@@ -84,8 +84,9 @@ cat > "$tmp/bin/gh" <<'STUB'
 case "${1:-} ${2:-}" in
     "pr view") printf 'GH_REPO=%s %s\n' "${GH_REPO:-}" "$*" > "$LOG/gh-prview.argv"; printf '{"author":{"login":"Stranger","id":"U_stranger"},"headRefName":"%s","headRefOid":"%s","baseRefName":"main","state":"%s"}\n' \
         "${STUB_BRANCH:-feat/outside-thing}" "$STUB_OID" "${STUB_STATE:-OPEN}" ;;
-    "repo view") t=$(git rev-parse --show-toplevel) || exit 1
-        printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${STUB_REPO_OWNER-acme}" "$(basename "$t")" ;;
+    "repo view") printf 'GH_REPO=%s\n' "${GH_REPO:-}" >> "$LOG/gh-repoview.argv"
+        t=$(git rev-parse --show-toplevel) || exit 1
+        printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${STUB_REPO_OWNER-acme}" "${STUB_REPO_NAME-$(basename "$t")}" ;;
     "api repos/acme/primary/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -107,6 +108,8 @@ git init -q --bare -b main "$O"
     git add -A && git commit -q -m base && git remote add origin "$O" && git push -q origin main
 ) || { echo "FAIL: fixture setup" >&2; exit 1; }
 git clone -q "$O" "$P"
+git -C "$P" config "url.$O.insteadOf" https://github.com/acme/primary.git
+git -C "$P" remote set-url origin https://github.com/acme/primary.git
 for k in diff.evil.command diff.evil.textconv filter.evil.clean filter.evil.smudge; do git -C "$P" config "$k" "touch $CANARY"; done
 GCD="$P/.git"; LEDGER="$GCD/cr-critic-scores.jsonl"
 
@@ -286,10 +289,28 @@ reset; out=$(cd "$A" && env GH_REPO=evil/elsewhere HOME="$tmp/home" PATH="$tmp/b
     bash "$AUDIT" --pr 7 --head "$H" --target "$P" 2>"$tmp/err"); rc=$?
 expect_row "Q1 a caller's GH_REPO" pass ""
 has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 a caller's GH_REPO does not steer the PR read off the target"
+eq "$(cat "$LOG/gh-repoview.argv")" "GH_REPO=" "Q1 a caller's GH_REPO never reaches the audit's slug read"
+git -C "$P" remote add upstream https://github.com/upstream/primary.git
+reset; STUB_REPO_OWNER=upstream target_audit "$A" --target "$P"
+expect_none "Q1 two remotes: gh's default is not origin" 2
+has "$err" "is not upstream/primary, the repository gh resolves" "Q1 two remotes: the refusal names gh's repository"
+for log in rc gh-prview pco; do
+    eq "$([ -e "$LOG/$log.argv" ] && echo ran)" "" "Q1 two remotes: $log not run"
+done
+git -C "$P" remote remove upstream
+git -C "$P" config --add remote.origin.url https://github.com/acme/primary.git
+reset; target_audit "$A" --target "$P"
+expect_none "Q1 an origin with two URLs" 2
+has "$err" "the target's origin has 2 URLs; exactly one is required" "Q1 two origin URLs: the refusal names the count"
+eq "$([ -e "$LOG/rc.argv" ] && echo ran)" "" "Q1 multiple origin URLs: ready-check not run"
+git -C "$P" config --replace-all remote.origin.url https://github.com/acme/primary.git
 for bad in 'ac me' 'acme;x' 'acme/x' ''; do
     reset; STUB_REPO_OWNER="$bad" target_audit "$A" --target "$P"
     expect_none "Q1 an owner outside [A-Za-z0-9._-] ('$bad')" 2
     has "$err" "cannot resolve the repository" "Q1 an owner outside [A-Za-z0-9._-] ('$bad'): the refusal names it"
+    reset; STUB_REPO_NAME="$bad" target_audit "$A" --target "$P"
+    expect_none "Q1 a name outside [A-Za-z0-9._-] ('$bad')" 2
+    has "$err" "cannot resolve the repository" "Q1 a name outside [A-Za-z0-9._-] ('$bad'): the refusal names it"
 done
 reset; mkdir -p "$tmp/not-a-repo-dir"
 target_audit "$P" --target "$tmp/not-a-repo-dir"

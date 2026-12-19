@@ -28,7 +28,8 @@ git -C "$REPO" config user.name tester
 git -C "$REPO" commit -q --allow-empty -m "chore: init"
 LEDGER="$REPO/.git/cr-critic-scores.jsonl"
 git init -q --bare "$tmp/repo-origin.git"
-git -C "$REPO" remote add origin "$tmp/repo-origin.git"
+git -C "$REPO" config "url.$tmp/repo-origin.git.insteadOf" "https://github.com/$NWO.git"
+git -C "$REPO" remote add origin "https://github.com/$NWO.git"
 git -C "$REPO" push -q origin HEAD:refs/heads/main
 git -C "$REPO" commit -q --allow-empty -m "feat(x): [$KP-1] the PR head"
 SHA=$(git -C "$REPO" rev-parse HEAD)

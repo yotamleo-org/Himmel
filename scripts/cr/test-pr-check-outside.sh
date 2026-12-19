@@ -58,7 +58,7 @@ cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "${1:-}" = repo ] && [ "${2:-}" = view ]; then
     if [ -n "${GH_REPO:-}" ]; then printf '{"owner":{"login":"%s"},"name":"%s"}\n' "${GH_REPO%%/*}" "${GH_REPO#*/}"
-    else printf '{"owner":{"login":"acme"},"name":"%s"}\n' "$(basename "$(git rev-parse --show-toplevel)")"; fi
+    else printf '{"owner":{"login":"%s"},"name":"%s"}\n' "${STUB_REPO_OWNER-acme}" "${STUB_REPO_NAME-$(basename "$(git rev-parse --show-toplevel)")}"; fi
     exit 0
 fi
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
@@ -105,6 +105,8 @@ H1="$(git -C "$W" rev-parse HEAD)"
 ) || { echo "FAIL: fixture second head" >&2; exit 1; }
 H2="$(git -C "$W" rev-parse HEAD)"
 git clone -q "$O" "$P"
+git -C "$P" config "url.$O.insteadOf" https://github.com/acme/primary.git
+git -C "$P" remote set-url origin https://github.com/acme/primary.git
 git -C "$P" config user.email t@t.test
 git -C "$P" config user.name tester
 git -C "$P" config commit.gpgsign false
@@ -187,6 +189,9 @@ eq "$rc" "2" "a linked worktree's copy, with HIMMEL_REPO naming that worktree, e
 has "$err" "the anchor's primary checkout" "a linked worktree's copy: the refusal names the anchor's primary checkout"
 if git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "a linked worktree's copy fetched the PR head"; else pass "a linked worktree's copy fetched nothing"; fi
 
+git -C "$A" config "url.$O.insteadOf" https://github.com/acme/anchor-wt.git
+git -C "$A" remote add origin https://github.com/acme/anchor-wt.git
+P="$AW"; GCD="$A/.git"
 reset
 route "$H1" Stranger U_stranger
 eq "$rc" "5" "T2.6 an unlisted author with no approval exits 5"
@@ -276,6 +281,8 @@ rm -f "$APPR"; approve 7 "$H1" ""
 route "$H1" Stranger U_stranger
 eq "$rc" "5" "T2.53 an approval with no stage exits 5"
 
+reset
+P="$tmp/primary"; GCD="$P/.git"
 reset; listed
 STUB_OID="$H2" route "$H1"
 eq "$rc" "2" "T2.14 a forge head that differs from --head exits 2"
@@ -354,10 +361,30 @@ eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)"
 if git -C "$A" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "Q1 --target: the PR head landed in the anchor"; else pass "Q1 --target: nothing landed in the anchor"; fi
 eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 --target: both PR reads (the route's and the authorizer's) name the target's slug"
 eq "$(cat "$A/scripts/handover/chief-kit/argv" 2>/dev/null)" "--target $P --outside 7" "Q1 --target: ready-check --outside is pointed at the target, not the anchor"
-reset; approve 7 "$H1" review; audit_row "$H1"
+reset; audit_row "$H1"
 target_route "$A" --target "$P"
-eq "$rc" "0" "Q1 --target: an unlisted author's approval and the audit pass in the target's ledger proceed from the anchor's cwd"
-has "$out" "authorized=approval:77" "Q1 --target: the authorizer read the target's ledger"
+eq "$rc" "5" "Q1 --target another repository: unlisted without approval"
+has "$err" "operator approvals cover the himmel repository only, so PR 7 of acme/primary needs an allowlisted author." "Q1 --target another repository: no inapplicable approval request"
+foreign_err="$err"
+approve 7 "$H1" review
+target_route "$A" --target "$P"
+eq "$rc" "5" "Q1 --target another repository: an approval and the target's audit pass do not authorize an unlisted author (exit 5)"
+eq "$err" "$foreign_err" "Q1 --target another repository: one refusal text with or without a matching approval"
+rm -f "$APPR"
+mkfifo "$APPR" || exit 1
+. "$HERE/../lib/timeout-bin.sh"
+rc=0
+(cd "$A" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" \
+    "$_TIMEOUT_BIN" -k 2 20 bash "$ROUTE" --pr 7 --head "$H1" --target "$P" >"$tmp/fifo-out" 2>"$tmp/err") || rc=$?
+eq "$rc" "5" "Q1 --target another repository: neither reader opens the approval file"
+reset; approve 7 "$H1" review
+target_route "$P" --target "$AW"
+eq "$rc" "5" "Q1 a target sharing the anchor's git common dir: an approval with no audit pass exits 5"
+has "$err" "no security-audit pass (stage 2)" "Q1 a target sharing the anchor's git common dir: names the missing audit"
+GCD="$A/.git" audit_row "$H1"
+target_route "$P" --target "$AW"
+eq "$rc" "0" "Q1 a target sharing the anchor's git common dir: the approval and its audit pass authorize"
+has "$out" "authorized=approval:77" "Q1 the anchor worktree reads the approval"
 reset; approve 7 "$H1" review; GCD="$A/.git" audit_row "$H1"
 target_route "$A" --target "$P"
 eq "$rc" "5" "Q1 --target: an audit pass only in the anchor's ledger does not authorize the target's PR"
@@ -386,6 +413,26 @@ out="$(cd "$A" && GH_REPO=evil/elsewhere HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="
     bash "$ROUTE" --pr 7 --head "$H1" --target "$P" 2>"$tmp/err")"; rc=$?
 eq "$rc" "0" "Q1 a caller's GH_REPO: the route still exits 0"
 eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 a caller's GH_REPO does not steer the PR reads off the target"
+refuse_target() {
+    local why="$1" reason="$2"
+    reset; listed; rm -f "$tmp/gh-prview" "$A/scripts/handover/chief-kit/ran"
+    target_route "$A" --target "$P"
+    eq "$rc" "2" "$why: exit 2"
+    has "$err" "$reason" "$why: the refusal names it"
+    eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7)" "" "$why: nothing fetched"
+    eq "$([ -e "$A/scripts/handover/chief-kit/ran" ] && echo ran)" "" "$why: ready-check not run"
+    eq "$([ -e "$tmp/gh-prview" ] && echo read)" "" "$why: no PR read"
+}
+git -C "$P" remote add upstream https://github.com/upstream/primary.git
+STUB_REPO_OWNER=upstream refuse_target "Q1 two remotes: gh's default is not origin, same head" "is not upstream/primary, the repository gh resolves"
+git -C "$P" remote remove upstream
+git -C "$P" config --add remote.origin.url https://github.com/acme/primary.git
+refuse_target "Q1 an origin with two URLs" "the target's origin has 2 URLs; exactly one is required"
+git -C "$P" config --replace-all remote.origin.url https://github.com/acme/primary.git
+for bad in 'ac me' 'acme;x' 'acme/x' ''; do
+    STUB_REPO_OWNER="$bad" refuse_target "Q1 an owner outside [A-Za-z0-9._-] ('$bad')" "cannot resolve the target's owner/repo"
+    STUB_REPO_NAME="$bad" refuse_target "Q1 a name outside [A-Za-z0-9._-] ('$bad')" "cannot resolve the target's owner/repo"
+done
 target_route "$P" --target
 eq "$rc" "2" "Q1 --target with no directory is a usage error"
 reset; listed

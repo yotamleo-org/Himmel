@@ -53,6 +53,7 @@ if [ "${1:-}" = "--pr" ]; then
         exit 2
     fi
     export GH_REPO="$pc_slug"
+    outside_origin_matches "$GH_REPO" || exit 2
     # swallow-ok: a failed or non-yes answer is refused by the check on the same line (exit 2)
     if ! pc_out="$(bash "$here/../handover/chief-kit/ready-check.sh" --target "$pc_top" --outside "$PR" 2>/dev/null)" || [ "$pc_out" != "outside-pr: yes" ]; then
         echo "pr-check-outside: PR #$PR is not confirmed outside (ready-check.sh --outside said '${pc_out:-nothing}'); this route is for outside PRs only. Nothing was fetched or reviewed." >&2
@@ -80,7 +81,9 @@ if [ "${1:-}" = "--pr" ]; then
     [ "$fetch_only" -eq 1 ] || pc_auth="$(bash "$here/review-round.sh" check --pr "$PR" --head "$HEAD" 2>/dev/null)" || pc_rc=$?
     if [ "$pc_rc" -eq 5 ]; then
         pc_ap="${HOME:-/nonexistent}/.himmel/outside-pr-approvals.jsonl"
-        if jq -nRe --argjson pr "$PR" --arg h "$HEAD" '[inputs | fromjson? | select(type == "object" and .pr == $pr and .head == $h and .stage == "review")] | length > 0' "$pc_ap" >/dev/null 2>&1 \
+        if ! outside_approvals_apply "$pc_anchor"; then
+            echo "pr-check-outside: author $pc_login ($pc_id) is not on ~/.himmel/outside-contributors.json (or has used its 3 full rounds); operator approvals cover the himmel repository only, so PR $PR of $pc_slug needs an allowlisted author. Nothing was fetched or reviewed." >&2
+        elif jq -nRe --argjson pr "$PR" --arg h "$HEAD" '[inputs | fromjson? | select(type == "object" and .pr == $pr and .head == $h and .stage == "review")] | length > 0' "$pc_ap" >/dev/null 2>&1 \
             && ! outside_contributor_allowed "$pc_login" "$pc_id" 2>/dev/null; then
             echo "pr-check-outside: PR $PR at ${HEAD:0:7} has no security-audit pass (stage 2); run outside-security-audit.sh --pr $PR --head $HEAD after stage 1. Nothing was fetched or reviewed." >&2
         else

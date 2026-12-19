@@ -71,6 +71,7 @@ if ! repo=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" repo view --json owner,name,defaul
 fi
 IFS=$'\t' read -r owner name defbranch <<< "$r"
 export GH_REPO="$owner/$name"
+outside_origin_matches "$GH_REPO" || exit 2
 # swallow-ok: any answer but yes is refused on the same line (exit 2)
 rc_out=$(bash "$anchor/scripts/handover/chief-kit/ready-check.sh" --target "$top" --outside "$PR" 2>/dev/null </dev/null) || rc_out="${rc_out:-nothing}"
 [ "$rc_out" = "outside-pr: yes" ] || die 2 "PR #$PR is not confirmed outside (ready-check.sh --outside said '$rc_out')"

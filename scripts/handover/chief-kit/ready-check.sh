@@ -499,6 +499,12 @@ while :; do
     esac
 done
 
+if [ -n "$TARGET" ] && { [ "${1:-}" = --only ] || [ "${1:-}" = --owner-review ]; }; then
+    usage
+    echo "ready-check: --target cannot be combined with $1" >&2
+    exit 2
+fi
+
 ONLY7=0
 PR_TITLE_READ=""
 OUTSIDE_MODE=0
@@ -613,6 +619,11 @@ fi
 owner="${nwo%%/*}"
 repo="${nwo#*/}"
 export GH_REPO="$nwo"
+# shellcheck source=../../lib/outside-contributors.sh
+. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
+if [ -n "$TARGET" ]; then
+    outside_origin_matches "$GH_REPO" || exit 2
+fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
@@ -646,9 +657,6 @@ refresh_snapshot_or_keep_last() {
 if [ "$ONLY7" -eq 0 ] && [ "$OWNER_MODE" -eq 0 ]; then
     refresh_snapshot_or_keep_last
 fi
-
-# shellcheck source=../../lib/outside-contributors.sh
-. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
 
 if [ "$OUTSIDE_MODE" -eq 1 ]; then
     if ! op=$(outside_pr_of "$snapshot"); then
@@ -730,6 +738,10 @@ EOF
     rm -f "$rs_err"
     if ! printf '%s\n' "$rset" | awk -F'\t' -v g="$OR_GATE_CHECK" '$1 == g { f = 1 } END { exit !f }'; then
         echo "not-required (no-rule: $base_ref does not require $OR_GATE_CHECK)"; return 0
+    fi
+    if [ -n "$TARGET" ]; then
+        echo "unknown (gate: not run for a --target repository)"
+        return 0
     fi
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh

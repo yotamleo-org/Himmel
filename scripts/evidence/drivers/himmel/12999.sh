@@ -14,6 +14,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_REPO
 
 for r in himmel other; do
     git init -q "$w/$r" || setup "no $r repository"
+    git -C "$w/$r" remote add origin "https://github.com/fixture/$r.git" || setup "no $r origin"
     echo "fixture/$r" > "$w/$r/.slug"
 done
 mkdir -p "$w/other/sub" "$w/nowhere" || setup "no fixture directories"
