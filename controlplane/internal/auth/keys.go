@@ -139,6 +139,8 @@ func (s *Service) ActivateKey(ctx context.Context, k StagedKey, signature []byte
 	if s.ServeDown {
 		return ErrReadOnly
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	a, err := s.account(ctx, k.AccountID)
 	if err != nil {
 		return errors.Join(err, s.discardUnnamed(ctx, k.Item))
@@ -151,7 +153,8 @@ func (s *Service) ActivateKey(ctx context.Context, k StagedKey, signature []byte
 		old = c.KeyringItem
 	}
 	put := k.Pending.Mutation.Put
-	if len(put) != 1 || put[0].Credential == nil {
+	if len(put) != 1 || put[0].Credential == nil ||
+		put[0].ID != k.AccountID || put[0].Credential.KeyringItem != k.Item {
 		return errors.Join(ErrInvalid, s.discardUnnamed(ctx, k.Item))
 	}
 	got, err := s.Keyring.Get(ctx, k.Item)
@@ -211,6 +214,11 @@ func (s *Service) CommitDeactivate(ctx context.Context, k StagedKey, signature [
 // Sweep deletes recorded items older than orphan_sweep_s that no verified row
 // names. It returns the items it could not delete (auth.staged-key-orphan).
 func (s *Service) Sweep(ctx context.Context) ([]string, error) {
+	if s.ServeDown {
+		return nil, ErrReadOnly
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	named, err := s.named(ctx)
 	if err != nil {
 		return nil, err
@@ -237,7 +245,8 @@ func (s *Service) Sweep(ctx context.Context) ([]string, error) {
 		if named[e.Item] || s.now().Unix()-e.At < int64(s.Rules.OrphanSweepS) {
 			continue
 		}
-		if err := s.discard(ctx, e.Item); err != nil {
+		// Read the rows again: a commit may have named the item meanwhile.
+		if err := s.discardUnnamed(ctx, e.Item); err != nil {
 			orphans = append(orphans, e.Item)
 		}
 	}

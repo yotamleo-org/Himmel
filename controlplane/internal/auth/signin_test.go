@@ -216,7 +216,8 @@ func TestServeDownAndLockedKeyring(t *testing.T) {
 	_, e4 := e.DeactivateKey(ctx, api)
 	_, e5 := e.SetState(ctx, si, Disabled)
 	_, e6 := e.RegisterSignIn(ctx, "claude", "m", "u")
-	for _, err := range []error{e1, e2, e3, e4, e5, e6, e.Commit(ctx, Pending{}, sig),
+	_, e7 := e.Sweep(ctx)
+	for _, err := range []error{e1, e2, e3, e4, e5, e6, e7, e.Commit(ctx, Pending{}, sig),
 		e.ActivateKey(ctx, StagedKey{}, sig), e.CommitDeactivate(ctx, StagedKey{}, sig)} {
 		if !errors.Is(err, ErrReadOnly) {
 			t.Fatal(err)

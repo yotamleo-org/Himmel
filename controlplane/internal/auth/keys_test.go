@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -183,6 +184,45 @@ func TestSweepOrphans(t *testing.T) {
 	}
 	if _, err := e.Sweep(ctx); err == nil {
 		t.Fatal("corrupt record must be reported")
+	}
+}
+
+// lateCommit runs commit after the first rows read has taken its snapshot.
+type lateCommit struct {
+	*fakeControl
+	commit func()
+}
+
+func (c *lateCommit) Accounts(ctx context.Context) ([]Account, error) {
+	rows, err := c.fakeControl.Accounts(ctx)
+	if f := c.commit; f != nil {
+		c.commit = nil
+		f()
+	}
+	return rows, err
+}
+
+func TestSweepKeepsKeyActivatedAfterSnapshot(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	k, err := e.StageKey(ctx, id, []byte("late"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock = e.clock.Add(e.Rules.orphanAge())
+	e.Store = &lateCommit{fakeControl: e.ctl, commit: func() {
+		if e.mu.TryLock() {
+			t.Fatal("Sweep runs unserialised with ActivateKey")
+		}
+		if err := e.ctl.Commit(ctx, k.Pending.Challenge.ID, sig); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	if o, err := e.Sweep(ctx); err != nil || len(o) != 0 {
+		t.Fatal(o, err)
+	}
+	if e.kr.items[k.Item] == nil {
+		t.Fatal("swept an active key")
 	}
 }
 

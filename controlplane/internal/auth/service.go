@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,8 @@ type Service struct {
 	// ServeDown marks an in-process CLI run while `himmel serve` is down (C.7).
 	ServeDown bool
 	Now       func() time.Time
+	// mu keeps Sweep from deleting a key ActivateKey is committing.
+	mu sync.Mutex
 }
 
 // Pending is an authority change waiting for the operator's signature.
