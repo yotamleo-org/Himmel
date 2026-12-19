@@ -599,7 +599,11 @@ if [ "$TRUST_SET" -eq 1 ]; then
         fi
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         PH=$(sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p' <<< "$RL")
-        [ -z "$PH" ] || [ "$PH" = "$SHA" ] || PRIORS="$PRIORS $PH"
+        if [ -n "$PH" ] && [ "$PH" != "$SHA" ] && ! grep -qxE "delta: no-op"$'\r'"?" "$vf" 2>/dev/null \
+            && go_verdict_mac_ok "$vf" "$NSCOPE" "$TRUST" "$(basename "$vf" .md)" \
+            && PHM=$(go_header_lines "$vf" | sed -nE 's/^model: (.*)$/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]'); then
+            case "$PHM" in *sonnet*|*haiku*) ;; *opus*) PRIORS="$PRIORS $PH" ;; esac
+        fi
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         case "$RL" in '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.') ;; *) continue ;; esac
         DRC=0; grep -qxE "delta: no-op"$'\r'"?" "$vf" 2>/dev/null || DRC=$?
@@ -621,7 +625,7 @@ if [ "$TRUST_SET" -eq 1 ]; then
         DELTA_OK=0
         for PH in $(tr ' ' '\n' <<< "$PRIORS" | sort -u); do
             DC=$(cd "$GITDIR" && bash "$HERE/delta-class.sh" --qid "$TRUST" ${VREPO:+--repo "$VREPO"} "$PH" "$SHA" 2>/dev/null) || DC=trust
-            case "$DC" in finding|none) DELTA_OK=1 ;; esac
+            case "$DC" in finding|none) DELTA_OK=1; break ;; esac
         done
         if [ "$DELTA_OK" -ne 1 ]; then
             echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - its real verdict was not recorded on an Opus model and no earlier judged head gives a delta that delta-class.sh classifies finding or none (a first judge or a trust delta keeps Opus). No GO written." >&2

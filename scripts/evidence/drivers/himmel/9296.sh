@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: go.sh --trust-reviewed refuses a real GO recorded on a non-Opus model when it is a first judge or its delta from the judged head touches a trust path, and still writes the same delta on Opus, so a trust-class delta judge cannot run on Sonnet unnoticed.
 # not-shown: a live Sonnet judge dispatch; the fixture writes the signed verdicts a judge's write-verdict.sh would
-# mutate: scripts/handover/chief-kit/go.sh:621
+# mutate: scripts/handover/chief-kit/go.sh:625
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -42,7 +42,9 @@ printf 'a\n' >> "$fx/docs/c.md"; fxg add -A && fxg commit -qm a
 A=$(fxg rev-parse HEAD)
 printf 'w\n' > "$fx/scripts/ci/w.sh"; fxg add -A && fxg commit -qm w
 W=$(fxg rev-parse HEAD)
-ready_pass_ledger "$fx" "$A" "$W"
+printf 's\n' >> "$fx/docs/c.md"; fxg add -A && fxg commit -qm s
+S=$(fxg rev-parse HEAD)
+ready_pass_ledger "$fx" "$A" "$W" "$S"
 
 gow() {
     local r=0
@@ -67,5 +69,12 @@ mverdict claude-sonnet-5-5 "$A" judge-A-sonnet
 got=$(gow "$A")
 echo "3. a Sonnet first judge with no earlier judged head: $got"
 [ "$got" = "10:none" ] || fail "a Sonnet first judge was not refused: $got"
+
+rm -rf "$ROOT29/$VSCOPE/verdicts"
+mverdict claude-sonnet-5-5 "$W" judge-W-sonnet
+mverdict claude-sonnet-5-5 "$S" judge-S-sonnet
+got=$(gow "$S")
+echo "4. a Sonnet GO on a docs-only descendant of a head only a Sonnet verdict ruled on: $got"
+[ "$got" = "10:none" ] || fail "a Sonnet GO resting on a Sonnet-only prior was not refused: $got"
 
 echo "EVIDENCE-CLAIM holds"
