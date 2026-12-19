@@ -3282,14 +3282,15 @@ this hook, an accepted residual.
 
 ### `block-t3code-unwatch-open-pr.sh` — no unwatch while the PR is open
 
-Fires on `mcp__t3-code__unwatch_pull_request`. T3 Code's wake text
+Fires on direct and wrapped `unwatch_pull_request` calls. T3 Code's wake text
 pairs "all required checks passed" with "call unwatch_pull_request first"; an
 agent followed it on an OPEN, `mergeStateStatus=BLOCKED` PR with no review
 decision, nothing watched the PR afterwards, and the operator re-armed the watch
 by hand. The hook reads the live PR (`gh pr view <n> [--repo o/r] --json
-state,mergeStateStatus,reviewDecision`; repo and number come from a
-`github.com/o/r/pull/N` URL in `tool_input`, else a number field plus an optional
-repo field) and denies (exit 2) while `state=OPEN`; the reason prints the state,
+state,mergeStateStatus,reviewDecision`). It looks first for a GitHub PR URL in
+`url`, `pullRequest`, `pr` or `pullRequestUrl`, then for a number with an optional
+repository, then for a PR URL in free text. It ignores `toolSummary` and wrapper
+metadata. It denies (exit 2) while `state=OPEN` and prints the state,
 `mergeStateStatus`, `reviewDecision` and the override. MERGED and CLOSED allow
 silently. Fails OPEN with a loud stderr `WARNING` when the PR cannot be resolved
 or read (no `jq`, bad JSON, `gh` error or unparseable output): a workflow nudge,
@@ -3297,7 +3298,7 @@ never a trap the agent cannot leave. Override for an operator-directed stop:
 `T3CODE_UNWATCH_OK=1` (launching shell, session-sticky); the allow is printed to
 stderr only (no file ledger). Wired in
 `EXPECTED_SCRIPT_ORDER` (`wire-hook-bash.mjs`) and the `.claude/settings.json`
-PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
+PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
 
 ### `guard-t3-thread-tools.sh` — T3 instances and chief titles stay operator choices
 
@@ -3314,7 +3315,7 @@ rules, each a deny (exit 2): instances (with its own-settings, harness-registry
 and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
 and `bad-tool-call`:
 
-- **Antigravity `tool_call` wrapper (`bad-tool-call`).** Antigravity calls a
+- **`tool_call` wrapper, every harness (`bad-tool-call`).** An agent can call a
   deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
   "arguments": {...}}`. The guard reads the real tool from `tool_input.name` and
   judges it with `tool_input.arguments` exactly as a direct call to that tool, so
@@ -3325,6 +3326,17 @@ and `bad-tool-call`:
   known T3 tool (the list in the hook; `tool_call` itself is not in it) or not
   made of `[a-z0-9_]`, or whose `arguments` is present (an absent or `null` one counts as `{}`) and not a plain object (one holding a `_wrapper` key included), denies
   under `bad-tool-call`. Denies, never allows, on anything it cannot read.
+  The wrapper is read by `scripts/hooks/lib/t3-tool-call.sh`, which the guards
+  source only on a wrapped call. The same rule holds in Claude, Codex and
+  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Four guards read the wrapped
+  name: `guard-t3-thread-tools.sh`, `guard-t3-route.sh`,
+  `block-t3code-unwatch-open-pr.sh` and `mcp-policy.sh`. An unreadable wrapper
+  or a missing lib denies in thread-tools and the route guard (`ROUTE_GUARD_OK`
+  does not lift that deny); the unwatch guard and `mcp-policy.sh` defer to
+  thread-tools. Direct and non-T3 calls never load the lib. A launch sent through
+  the wrapper may carry only `name`, `arguments` and a string `toolSummary`
+  (Antigravity's note on every call); any other wrapper-level key denies. Put
+  every launch field inside `arguments`.
 
 - **Instances.** Every value under a key named `instanceId` or
   `providerInstanceId` (case and `_` ignored) anywhere in `tool_input` is judged,
@@ -6303,7 +6315,7 @@ command/skill without a catalog entry is the primary gap this closes.
 top of each run the hook calls the `is_himmel_dev_repo` predicate in
 `scripts/guardrails/lib.sh`, which returns true iff a `.himmel-dev` marker
 file exists at the repo root. When the marker is absent the hook exits 0
-immediately — downstream adopters who only run himmel as a harness are never
+immediately — downstream adopters who only use himmel and never develop it are never
 gated. `.himmel-dev` is gitignored (never committed to the repo), so a fresh
 clone has no marker and the gate is inert by default. The
 `scripts/himmel-update.sh --plugins-check` run emits a non-fatal
