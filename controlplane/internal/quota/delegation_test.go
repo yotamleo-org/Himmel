@@ -185,6 +185,36 @@ func TestReceiptValidationAndFence(t *testing.T) {
 	}
 }
 
+// A runner that won the authorization file before the fence has spent its
+// permission: the claim stays open until the deadline, then closes lost and the
+// retry group does not delegate the step again.
+func TestAuthorizedWithoutResult(t *testing.T) {
+	for _, dead := range []bool{false, true} {
+		f, fs, v := delegate(t)
+		nonce := f.DelegateClaim("id", f.owner, f.r, v.Binding).Nonce
+		auth := canonical(record{Correlation: "id", Nonce: nonce, Phase: "authorized"})
+		fs.data[false] = []byte(`{"phase":"started"}`)
+		fs.data[true] = auth
+		f.alive[f.owner] = !dead
+		f.now += 179
+		f.Sweep()
+		eq(t, f.Jobs["id"].Outcome, Outcome(""))
+		f.alive[f.owner] = true // admit needs a live owner
+		eq(t, f.admit("early").Reason, "delegation_open")
+		f.now++
+		f.Sweep()
+		eq(t, f.Jobs["id"].Outcome, Lost)
+		eq(t, string(fs.data[true]), string(auth))
+		eq(t, f.admit("late").Reason, "api_delegation_lost")
+	}
+}
+
+func TestSampleWithoutSampler(t *testing.T) {
+	f := setup()
+	f.Sampler = nil
+	eq(t, f.Sample(f.step.Meter, false), false)
+}
+
 func TestRecovery(t *testing.T) {
 	for _, dead := range []bool{false, true} {
 		f, fs, v := delegate(t)

@@ -124,6 +124,9 @@ func (e *Engine) sampleDue(m Meter, last int64) int64 {
 
 func (e *Engine) Sample(m Meter, idle bool) bool {
 	s := e.Sampler
+	if s == nil {
+		return false
+	}
 	now := e.Now()
 	s.mu.Lock()
 	if s.flight == nil {
