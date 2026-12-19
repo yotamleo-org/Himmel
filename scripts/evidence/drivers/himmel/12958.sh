@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a judge or judge-ro subagent is denied every write command guard-judge-writes.sh screens, while its read-only commands still pass.
-# mutate: scripts/hooks/guard-judge-writes.sh:195
+# mutate: scripts/hooks/guard-judge-writes.sh:196
 # not-shown: a real judge subagent session; the hook runs over the payload a subagent's Bash call carries
 set -u
 
