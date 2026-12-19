@@ -485,6 +485,8 @@ EOF
     only "$pair"
     out=$(STUB_FLOOR_PID=$pair live_census --min-age 10 --reap --run-dir "$WORK/run-exe"); rc=$?
     if [ "$rc" -eq 2 ] && grepq "$out" -E "FLOOR $pair .*/usr/libexec/" && untouched "$pair" 2; then pass "an exe under /usr/libexec exits 2 and signals nothing"; else fail "exe floor: rc=$rc $out"; fi
+    out=$(STUB_FLOOR_PID=$pair live_census --min-age 10 --run-dir "$WORK/run-listfloor"); rc=$?
+    if [ "$rc" -eq 0 ] && grepq "$out" -E "FLOOR $pair .*/usr/libexec/" && untouched "$pair" 2; then pass "list mode prints the FLOOR line and exits 0"; else fail "list-mode floor: rc=$rc $out"; fi
 
     {
         declare -f row lstart_of

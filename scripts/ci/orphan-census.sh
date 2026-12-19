@@ -44,7 +44,7 @@
 #
 # Exit codes:
 #   0 — census printed (whether or not orphans were found)
-#   2 — usage error, no process listing, or a --reap/selection refusal
+#   2 — usage error, no process listing, unwritable selection file, or a --reap refusal
 set -uo pipefail
 
 MIN_AGE_MIN=10
@@ -68,7 +68,7 @@ Usage: orphan-census.sh [--min-age <minutes>] [--reap] [--expect <n>] [--max <n>
 
 A live run prints the selection and selected=<n>. A floor process (pid 1, this
 census or its ancestors, its session leader, systemd, sshd, launchd, a system
-exe or com.apple job) or a cap refusal exits 2 and signals nothing.
+exe or com.apple job) is printed as FLOOR; --reap then, or over a cap, exits 2.
 
 SESSION rows are leaked Claude session shells: argv names
 /shell-snapshots/snapshot-(bash|zsh|sh)-[<n>-]<id>.sh, argv[0] is a shell, pid == pgid,
@@ -438,8 +438,8 @@ check_selection() {
         why=$(floor_reason "$pid" "$comm" "$exe")
         [ -z "$why" ] || { echo "orphan-census: FLOOR $pid ($comm $exe): $why" >&2; floors=1; }
     done < "$SEL"
-    [ "$floors" -eq 0 ] || refuse "a floor process is in the selection"
     [ "$REAP" -eq 1 ] || return 0
+    [ "$floors" -eq 0 ] || refuse "a floor process is in the selection"
     n=$(selected)
     [ -z "$EXPECT" ] || [ "$n" -eq "$EXPECT" ] || refuse "selected $n, expected $EXPECT"
     [ -z "$CAP" ] || [ "$n" -le "$CAP" ] || refuse "selected $n exceeds the cap of $CAP"
