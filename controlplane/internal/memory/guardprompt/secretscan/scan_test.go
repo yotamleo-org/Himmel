@@ -31,6 +31,30 @@ func TestBoundaries(t *testing.T) {
 	}
 }
 
+func TestFixtureConcatenation(t *testing.T) {
+	const prefix = "ghp_HIMMELFIXTURE"
+	token := "ghp_" + strings.Repeat("Q9", 18)
+	// 20 to 22 filler characters let the first github match eat the real token's head.
+	for _, filler := range []int{0, 19, 20, 21, 22, 23} {
+		text := prefix + strings.Repeat("Z", filler) + token
+		for _, line := range []string{text, prefix + text} {
+			if r := Check(line); r == nil || r.Pattern != "github" {
+				t.Errorf("missed token glued after %d filler characters", filler)
+			}
+		}
+	}
+	mixed := "abcdefghijklmnopqrstuvwxyz0123456789"
+	if r := Check(prefix + mixed); r == nil || r.Pattern != "high_entropy" {
+		t.Error("missed high-entropy text glued to the fixture prefix")
+	}
+	fixture := prefix + strings.Repeat("x", 23)
+	for _, text := range []string{prefix, fixture, fixture + fixture, fixture + " " + fixture} {
+		if r := Check(text); r != nil {
+			t.Errorf("false positive: %+v", *r)
+		}
+	}
+}
+
 func TestBrokenPatternTable(t *testing.T) {
 	for _, data := range []string{"bad", "[]", strings.Replace(string(patterns), "AKIA", "(", 1)} {
 		r := scan("safe", compile([]byte(data)))

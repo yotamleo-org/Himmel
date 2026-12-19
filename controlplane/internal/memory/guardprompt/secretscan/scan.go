@@ -45,6 +45,9 @@ func compile(data []byte) []rule {
 	return table
 }
 
+// fixturePrefix starts a made-up test token.
+const fixturePrefix = "ghp_HIMMELFIXTURE"
+
 // Check reports the first affected line, numbered from one. Refuse invalid
 // UTF-8 before a JSON serializer could replace bytes after the scan.
 func Check(text string) *Refusal {
@@ -59,11 +62,19 @@ func scan(text string, table []rule) *Refusal {
 	for line := range strings.SplitSeq(text, "\n") {
 		number++
 		for _, p := range table {
-			for _, match := range p.re.FindAllString(line, -1) {
-				if p.Name == "github" && strings.HasPrefix(match, "ghp_HIMMELFIXTURE") {
+			for rest := line; ; {
+				loc := p.re.FindStringIndex(rest)
+				if loc == nil {
+					break
+				}
+				match := rest[loc[0]:loc[1]]
+				// Exempt only the fixture prefix: whatever is glued after it is rescanned.
+				if (p.Name == "github" || p.Name == "high_entropy") && strings.HasPrefix(match, fixturePrefix) {
+					rest = rest[loc[0]+len(fixturePrefix):]
 					continue
 				}
-				if p.Name == "high_entropy" && (strings.HasPrefix(match, "ghp_HIMMELFIXTURE") || entropy(match) < 4.5) {
+				if p.Name == "high_entropy" && entropy(match) < 4.5 {
+					rest = rest[loc[1]:]
 					continue
 				}
 				return &Refusal{Code: "secret_in_prompt", Pattern: p.Name, Line: number}
