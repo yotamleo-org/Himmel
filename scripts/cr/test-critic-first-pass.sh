@@ -982,6 +982,9 @@ check "print-launch: the refusal line compared above is the launch's own, not an
 pl "$EFF_REG" --model who/knows --slug whoknows --provider openai-codex
 check "print-launch: a codex launch with no registry row exits 2 and prints no answer" "$pl_rc:$pl_out" "2:"
 
+pl "$EFF_REG" --model who/knows --slug whoknows
+check "print-launch: a non-Claude model with no provider exits 2 and prints no answer, like the launch" "$pl_rc:$pl_out:$(grep -c 'no launcher to run' "$tmp/pl.err")" "2::1"
+
 pl "$EFF_REG" --model claude-opus-5-5 --slug claude --provider claude-subscription
 check "print-launch: a Claude launch answers no profile_passed key" "$pl_rc:$(jl "$pl_out" '"profile_passed" in d')" '0:false'
 

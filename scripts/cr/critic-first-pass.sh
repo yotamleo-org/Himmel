@@ -394,6 +394,7 @@ fi
 
 if [ "$print_launch" -eq 1 ]; then
     family="$(family_for_model "$model")"
+    [ -n "$_cfp_path" ] || { echo "critic-first-pass.sh: no provider for '$model' - no launcher to run; refusing (fail-closed, exit 2)" >&2; exit 2; }
     _cfp_launch_effort || exit 2
     CFP_PL_PATH="$_cfp_path" CFP_PL_PROVIDER="$provider" CFP_PL_EFFORT="$_cfp_effort" node -e '
       const e = process.env;
