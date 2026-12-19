@@ -180,20 +180,24 @@ lc_probe_rc() {
 }
 lc_s1() {
     local src="$1" work="$2" cap id bad="" reg fail_allow
+    shift 2
+    [ $# -gt 0 ] || { echo "no capture named"; return 1; }
     fail_allow=" $(lc_ids "${LC_DOCTOR_FAIL_ALLOW[@]}")"
     # shellcheck disable=SC1091
     . "$src/scripts/vm/upgrade-path-guest.sh" || return 1
-    for cap in base u1; do
+    for cap in "$@"; do
         doctor_valid "$work/doctor-$cap.txt" || { echo "doctor-$cap.txt is not a doctor report"; return 1; }
         while read -r id _; do
             case " $fail_allow" in *" $id "*) ;; *) bad="$bad $id" ;; esac
         done < <(doctor_worst "$work/doctor-$cap.txt" | awk '$2 == "FAIL"')
     done
     [ -z "$bad" ] || { echo "FAIL row(s) outside the allow list:$bad"; return 1; }
-    # shellcheck disable=SC2086,SC2046 # the allow lists are space-separated ids
-    reg=$(doctor_regressions "$work/doctor-base.txt" "$work/doctor-u1.txt" $DOCTOR_ARTEFACT_ALLOW $(lc_ids "${LC_DOCTOR_WORSE_ALLOW[@]}") | tr '\n' ';')
-    [ -z "$reg" ] || { echo "doctor regressed base to u1: $reg"; return 1; }
-    echo "both captures valid; no FAIL row beyond the allow list; no regression beyond the allow list"
+    if [ $# -gt 1 ]; then
+        # shellcheck disable=SC2086,SC2046 # the allow lists are space-separated ids
+        reg=$(doctor_regressions "$work/doctor-base.txt" "$work/doctor-u1.txt" $DOCTOR_ARTEFACT_ALLOW $(lc_ids "${LC_DOCTOR_WORSE_ALLOW[@]}") | tr '\n' ';')
+        [ -z "$reg" ] || { echo "doctor regressed base to u1: $reg"; return 1; }
+    fi
+    echo "capture(s) valid; no FAIL row beyond the allow list; no regression beyond the allow list"
 }
 lc_s2a() {
     local work="$1" cmd d a
@@ -217,7 +221,9 @@ lc_s2b() {
 }
 lc_s3() {
     local work="$1" cap rc cnt id bad="" allow
-    for cap in base u1; do
+    shift
+    [ $# -gt 0 ] || { echo "no capture named"; return 1; }
+    for cap in "$@"; do
         [ -f "$work/status-$cap.txt" ] || { echo "status-$cap.txt is missing"; return 1; }
         rc=$(cat "$work/status-$cap.rc" 2>/dev/null)
         [ "$rc" = 0 ] || { echo "himmelctl status ($cap) rc=${rc:-unrecorded}, not 0"; return 1; }
@@ -231,7 +237,7 @@ lc_s3() {
         done < <(status_red_rows "$(cat "$work/status-$cap.txt")")
     done
     [ -z "$bad" ] || { echo "red row(s) outside the allow list:$bad"; return 1; }
-    echo "rc 0 and a red count in both captures; every red row is on the allow list"
+    echo "rc 0 and a red count in each capture; every red row is on the allow list"
 }
 lc_s4() {
     local js="$1/scripts/jira/dist/index.js"
@@ -255,15 +261,28 @@ lc_sanity() {
     for id in S1 S2a S2b S3 S4 S5; do
         verdict=PASS
         case "$id" in
-            S1) out=$(lc_s1 "$src" "$work") || verdict=FAIL ;;
+            S1) out=$(lc_s1 "$src" "$work" base u1) || verdict=FAIL ;;
             S2a) out=$(lc_s2a "$work") || verdict=FAIL ;;
             S2b) out=$(lc_s2b "$work") || verdict=FAIL ;;
-            S3) out=$(lc_s3 "$work") || verdict=FAIL ;;
+            S3) out=$(lc_s3 "$work" base u1) || verdict=FAIL ;;
             S4) out=$(lc_s4 "$src") || verdict=FAIL ;;
             S5) out=$(lc_s5) || verdict=FAIL ;;
         esac
         echo "SANITY $id $verdict — $out"
     done
+    return 0
+}
+lc_baseline() {
+    local src="$1" work="$2" f out verdict
+    for f in doctor-base.txt status-base.txt status-base.rc; do
+        [ -f "$work/$f" ] || { echo "baseline: missing input $work/$f" >&2; return 2; }
+    done
+    # shellcheck disable=SC1091
+    . "$src/scripts/vm/over-install-guest.sh" || return 2
+    verdict=PASS; out=$(lc_s1 "$src" "$work" base) || verdict=FAIL
+    echo "BASELINE S1 $verdict — $out"
+    verdict=PASS; out=$(lc_s3 "$work" base) || verdict=FAIL
+    echo "BASELINE S3 $verdict — $out"
     return 0
 }
 
@@ -274,12 +293,13 @@ lc_main() {
         stage-origin) [ $# -eq 4 ] || { echo "usage: stage-origin <stage> <origin> <src> <sha>" >&2; return 2; }; lc_stage_origin "$@" ;;
         update) [ $# -eq 4 ] || { echo "usage: update <n> <src> <work> <hard-secs>" >&2; return 2; }; lc_update "$@" ;;
         sanity) [ $# -eq 2 ] || { echo "usage: sanity <src> <work>" >&2; return 2; }; lc_sanity "$@" ;;
+        baseline) [ $# -eq 2 ] || { echo "usage: baseline <src> <work>" >&2; return 2; }; lc_baseline "$@" ;;
         idem) [ $# -eq 2 ] || { echo "usage: idem <inv-dir-S> <inv-dir-U2>" >&2; return 2; }
             [ -f "$1/home.meta" ] && [ -f "$2/home.meta" ] && [ -f "$1/home.sha" ] && [ -f "$2/home.sha" ] \
                 || { echo "idem: missing home.meta or home.sha under $1 or $2" >&2; return 2; }
             lc_idem_diff "$1" "$2" | sed 's/^/LC-IDEM /' ;;
         rtk-check) [ $# -eq 1 ] || { echo "usage: rtk-check <inv-base>" >&2; return 2; }; lc_rtk_check "$1" ;;
-        *) echo "usage: lifecycle-guest.sh stage-origin|update|sanity|idem|rtk-check ..." >&2; return 2 ;;
+        *) echo "usage: lifecycle-guest.sh stage-origin|update|baseline|sanity|idem|rtk-check ..." >&2; return 2 ;;
     esac
 }
 
