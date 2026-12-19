@@ -102,7 +102,7 @@ func (r *Reader) unchanged() bool {
 		}
 	}
 	now, err := privateFile(r.path)
-	return err == nil && os.SameFile(now, r.snapshot) && now.Size() == r.snapshot.Size() && now.ModTime() == r.snapshot.ModTime()
+	return err == nil && os.SameFile(now, r.snapshot) && now.Size() == r.snapshot.Size() && now.ModTime().Equal(r.snapshot.ModTime())
 }
 
 func (r *Reader) Close() error { return r.db.Close() }

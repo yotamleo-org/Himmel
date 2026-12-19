@@ -88,6 +88,11 @@ func (l Log) Append(row []byte) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
+	return l.write(row, false)
+}
+
+// write appends row; rotating reports that the caller holds the rotation lock.
+func (l Log) write(row []byte, rotating bool) error {
 	f, err := privateFile(l.Path, os.O_CREATE|os.O_RDWR|os.O_APPEND)
 	if err != nil {
 		return err
@@ -112,6 +117,15 @@ func (l Log) Append(row []byte) error {
 	line = append(line, row...)
 	line = append(line, '\n')
 	if l.MaxBytes > 0 && size+int64(len(line)) > l.MaxBytes {
+		if !rotating {
+			unlock, err := rotationLock(l.Path + ".rot.d")
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			// Another writer may have rotated while we waited: measure again.
+			return l.write(row, true)
+		}
 		return l.rotate(io.NewSectionReader(f, 0, size), line[start:])
 	}
 	if err := writeLine(f, line); err != nil {

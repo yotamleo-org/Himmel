@@ -10,34 +10,36 @@ import (
 	"time"
 )
 
+const (
+	rotationWait  = 5 * time.Second
+	rotationRetry = 20 * time.Millisecond
+)
+
 // F1's other writers coordinate rotations with mkdir rather than flock.
-// Reclaim only a stale lock with a demonstrably dead holder.
+// Wait for a held lock; reclaim only a stale one with a demonstrably dead holder.
 func rotationLock(dir string) (func(), error) {
 	pidFile := filepath.Join(dir, "pid")
-	if err := os.Mkdir(dir, 0700); err != nil {
+	deadline := time.Now().Add(rotationWait)
+	for {
+		err := os.Mkdir(dir, 0700)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
 		info, statErr := os.Lstat(dir)
-		if !os.IsExist(err) || statErr != nil || !info.IsDir() || time.Since(info.ModTime()) <= time.Minute {
+		if statErr == nil && !info.IsDir() {
 			return nil, err
 		}
-		holder, openErr := privateFile(pidFile, os.O_RDONLY)
-		if openErr != nil {
-			return nil, openErr
+		if statErr == nil && time.Since(info.ModTime()) > time.Minute && deadHolder(pidFile) &&
+			os.Remove(pidFile) == nil && os.Remove(dir) == nil {
+			continue
 		}
-		data, readErr := io.ReadAll(io.LimitReader(holder, 32))
-		holder.Close()
-		pid, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
-		if readErr != nil || parseErr != nil || pid <= 0 || syscall.Kill(pid, 0) != syscall.ESRCH {
+		if time.Now().After(deadline) {
 			return nil, err
 		}
-		if err := os.Remove(pidFile); err != nil {
-			return nil, err
-		}
-		if err := os.Remove(dir); err != nil {
-			return nil, err
-		}
-		if err := os.Mkdir(dir, 0700); err != nil {
-			return nil, err
-		}
+		time.Sleep(rotationRetry)
 	}
 	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0600); err != nil {
 		os.Remove(dir)
@@ -46,12 +48,21 @@ func rotationLock(dir string) (func(), error) {
 	return func() { os.Remove(pidFile); os.Remove(dir) }, nil
 }
 
-func (l Log) rotate(current io.Reader, line []byte) error {
-	unlock, err := rotationLock(l.Path + ".rot.d")
+func deadHolder(pidFile string) bool {
+	holder, err := privateFile(pidFile, os.O_RDONLY)
 	if err != nil {
-		return err
+		return false
 	}
-	defer unlock()
+	defer holder.Close()
+	data, err := io.ReadAll(io.LimitReader(holder, 32))
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	return err == nil && pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH
+}
+
+func (l Log) rotate(current io.Reader, line []byte) error {
 	next, err := os.CreateTemp(filepath.Dir(l.Path), ".ledger-*")
 	if err != nil {
 		return err

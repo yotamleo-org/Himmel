@@ -166,6 +166,40 @@ func TestRotationLock(t *testing.T) {
 	}
 }
 
+func TestRotationLockWaits(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 18
+	l.Generations = 2
+	for _, s := range []string{`{"id":1}`, `{"id":2}`} {
+		if err := l.Append([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := l.Path + ".rot.d"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- l.Append([]byte(`{"id":4}`)) }()
+	time.Sleep(100 * time.Millisecond)
+	// The holder rotates, writes its own row and releases.
+	if err := os.Rename(l.Path, l.Path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.Path, []byte("{\"id\":3}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, l.Path+".1") + contents(t, l.Path); got != "{\"id\":1}\n{\"id\":2}\n{\"id\":3}\n{\"id\":4}\n" {
+		t.Fatalf("lost row: %q", got)
+	}
+}
+
 func TestConcurrentRotation(t *testing.T) {
 	l := newLog(t)
 	l.MaxBytes = 90
