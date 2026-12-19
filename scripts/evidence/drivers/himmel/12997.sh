@@ -35,12 +35,14 @@ rc_of() {
 nl=$'\n'
 bad=0
 check() {
-    local want="$1" cmd="$2" got
+    local want="$1" cmd="$2" got shown
     got="$(rc_of "$cmd")"
+    shown="${cmd//$base/<S>}"
+    shown="${shown//$nl/ / }"
     if [ "$got" = "$want" ]; then
-        echo "   ok   rc=$got  ${cmd//$nl/ / }"
+        echo "   ok   rc=$got  $shown"
     else
-        echo "   FAIL rc=$got want $want  ${cmd//$nl/ / }"
+        echo "   FAIL rc=$got want $want  $shown"
         bad=1
     fi
 }
