@@ -277,7 +277,7 @@ deal, and every guard has an off switch (see
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
 | | `user` | The harness is wired in **`~/.claude/settings.json`** | Nothing extra | Applies to *every* project you open on this machine, including ones you did not mean to gate |
-| **Install profile** | `starter` → `core` | 49 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins, the Jira CLI build, and, with `bun` installed, qmd search: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181 (without `bun` there is no qmd and a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3`; `bun` for qmd search | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 49 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: the Jira CLI build (`--with-jira`) and qmd search (`--with-qmd`): a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181 (without `bun` there is no qmd and a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3`; `bun` for qmd search | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, graphify MCP, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (61 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
@@ -302,8 +302,13 @@ written tracks the tip.
   `git config user.name`. That is the whole required configuration.
 - **Everything else is opt-in.** The companion vault, Telegram, hermes and Jira
   are all absent until you configure them; the harness runs fully without any of
-  them. Add Jira later by filling the `JIRA_*` values in `.env`; the local CLI
-  needs four values and no cloud ID.
+  them. A core install neither sets up qmd search nor builds the Jira CLI
+  unless asked: `adopt.sh` takes `--with-qmd` and `--with-jira`. The wizard adds
+  them for you: `--with-qmd` for the `luna` and `operator` presets, `--with-jira`
+  for `operator` or a Jira tracker. Add Jira later by filling the `JIRA_*` values
+  in `.env` (the local CLI needs four values and no cloud ID), then re-running
+  from your project root:
+  `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
 - **Handover state:** the install copies the resume and storage-setup scripts,
   so `/handover-setup` and `/handover-resume` run in your project.
   `/handover-setup` asks where cross-session notes live: a folder in your vault
@@ -381,7 +386,10 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   `block-destructive-commands.sh`. These are the two that fail *closed* around
   irreversible harm, and they cost nothing when nothing dangerous is happening.
 - **The `himmel-guard` plugin is optional.** It is installed but disabled; it
-  carries five safety guards for projects outside himmel. To turn it on run
+  carries five safety guards for projects outside himmel. To turn it on for one
+  project, answer `yes` to the wizard's `himmel-guard` question (project scope
+  only, default `no`) or pass `--with-guard-plugin` to `adopt.sh --scope project`;
+  either writes to that project's `.claude/settings.local.json`. You can also run
   `/profile enable himmel-guard@himmel`; the
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
   lists the guards and how to keep it on across a reconcile. If you relied on
