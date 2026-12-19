@@ -1206,11 +1206,7 @@ git_mentions_only() {
     [ "$bad" = 0 ] && [ "$xp" = 0 ] && [ -n "$sub" ] && [ "$dir" = 0 ] || return 1
     [ "$sub" != rm ] || [ "$cached" = 1 ]
 }
-if prlit_backstop "$cmd" && ! git_read_to_file; then
-    shown=${cmd//$'\n'/ }
-    shown=${shown:0:200}
-    deny "the command names a guarded script and can write text to a file or feed it as input (a '>' redirect that is not an fd dup or /dev/null, a <<< here-string, or tee), or shadows a reader (cat, tee, ...) with a function or alias - whatever later runs that file cannot be enumerated, so it cannot be proven safe. If the text contains '>' (an arrow in a message, a Results bullet), write it with the Write tool and pass the file (-F, --body-file, --comment-file), or use '→' / 'to' instead. Run each script as its own literal command."
-fi
+PR_RO_EXTRA=''
 readers_only() {
     local k sg=-1 cw=-1 w
     # shellcheck disable=SC2016 # a literal ${ is matched, never expanded
@@ -1234,7 +1230,7 @@ readers_only() {
                 case "$w" in
                     sed) st_sed_args "$k" 0 || return 1 ;;
                     git|/usr/bin/git) git_mentions_only "$k" || return 1 ;;
-                    *) case "$PR_READERS" in *" $w "*) ;; *) return 1 ;; esac ;;
+                    *) case "$PR_READERS$PR_RO_EXTRA" in *" $w "*) ;; *) return 1 ;; esac ;;
                 esac
                 cw=$k
             fi
@@ -1243,6 +1239,25 @@ readers_only() {
     done
     return 0
 }
+early_prose_only() {
+    local k
+    [[ $cmd == *'<<<'* || $cmd =~ $PRLIT_TEE_RE || $cmd =~ $PRLIT_SHADOW_RE ]] && return 1
+    PR_RO_EXTRA=' echo pgrep '
+    readers_only || { PR_RO_EXTRA=''; return 1; }
+    PR_RO_EXTRA=''
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        case "${ST_RO[k]}" in *'<<<'* | *'>>'*) return 1 ;; esac
+        k=$((k + 1))
+    done
+    return 0
+}
+early_prose_only && exit 0
+if prlit_backstop "$cmd" && ! git_read_to_file; then
+    shown=${cmd//$'\n'/ }
+    shown=${shown:0:200}
+    deny "the command names a guarded script and can write text to a file or feed it as input (a '>' redirect that is not an fd dup or /dev/null, a <<< here-string, or tee), or shadows a reader (cat, tee, ...) with a function or alias - whatever later runs that file cannot be enumerated, so it cannot be proven safe. If the text contains '>' (an arrow in a message, a Results bullet), write it with the Write tool and pass the file (-F, --body-file, --comment-file), or use '→' / 'to' instead. Run each script as its own literal command."
+fi
 meta_value() {
     _c_join_continuations "$1"
     case "$REPLY" in
