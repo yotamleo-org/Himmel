@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/test-yaml-to-json.sh -- scripts/lib/yaml-to-json.sh on its PyYAML
 # path, its Ruby path (PyYAML hidden) and with no YAML reader. No network.
+# Promise: a stock Mac python3 without PyYAML would turn the macOS cadence suites red again.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
