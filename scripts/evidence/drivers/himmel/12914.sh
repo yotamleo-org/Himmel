@@ -10,7 +10,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12914.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w"
 export HIMMEL_USAGE_STORE="$w"
-export HIMMEL_ROUTE_CLASS=himmel-code
+export HIMMEL_ROUTE_CLASS="himmel-code"
 unset ROUTE_GUARD_OK T3CODE_HOME
 
 launch() {
