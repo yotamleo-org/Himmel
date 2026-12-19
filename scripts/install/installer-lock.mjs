@@ -2,9 +2,11 @@
 /*
 # standalone-cli: operator — switching an install pointer by hand, keeping any real occupant
 */
-import { lstatSync, mkdirSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, lstatSync, mkdirSync, openSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { join, resolve as resolvePath } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const FETCH_TIMEOUT_MS = 120_000;
@@ -13,44 +15,56 @@ function refusal(code) {
   return Object.assign(new Error(code), { code });
 }
 
-export function createInstallerLock() {
-  let held = false;
-  const waiters = [];
+const FLOCK = ['-MFcntl=:flock', '-e',
+  'open(my $f, "<&=", 3) or exit 2; exit(flock($f, LOCK_EX | $ARGV[0]) ? 0 : 75)'];
+const BLOCK = '0';
+const NO_BLOCK = '4';
 
-  function acquire(waitMs) {
-    if (!held) {
-      held = true;
-      return Promise.resolve();
-    }
-    return new Promise((resolve, reject) => {
-      const waiter = { resolve, timer: undefined };
-      if (waitMs !== undefined) {
-        waiter.timer = setTimeout(() => {
-          waiters.splice(waiters.indexOf(waiter), 1);
-          reject(refusal('installer-lock-timeout'));
-        }, waitMs);
-      }
-      waiters.push(waiter);
+function flockFailed(detail) {
+  return Object.assign(refusal('installer-lock-failed'), { detail });
+}
+
+async function lockDescriptor(fd, waitMs) {
+  const stdio = ['ignore', 'ignore', 'ignore', fd];
+  const first = spawnSync('perl', [...FLOCK, NO_BLOCK], { stdio });
+  if (first.status === 0) return;
+  if (first.status !== 75) throw flockFailed(first.error?.message ?? `perl exit ${first.status}`);
+  if (waitMs === 0) throw refusal('installer-lock-timeout');
+  await new Promise((resolve, reject) => {
+    const child = spawn('perl', [...FLOCK, BLOCK], { stdio });
+    let expired = false;
+    const timer = waitMs === undefined ? undefined : setTimeout(() => {
+      expired = true;
+      child.kill('SIGKILL');
+    }, waitMs);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(flockFailed(error.message));
     });
-  }
+    child.on('exit', (status, signal) => {
+      clearTimeout(timer);
+      if (expired) reject(refusal('installer-lock-timeout'));
+      else if (status === 0) resolve();
+      else reject(flockFailed(`perl exit ${status ?? signal}`));
+    });
+  });
+}
 
-  function release() {
-    const next = waiters.shift();
-    if (!next) {
-      held = false;
-      return;
-    }
-    clearTimeout(next.timer);
-    next.resolve();
-  }
+export function installerLockPath() {
+  return process.env.HIMMEL_INSTALLER_LOCK || join(homedir(), '.himmel', 'state', 'installer.lock');
+}
 
+export function createInstallerLock({ path = installerLockPath() } = {}) {
   return {
     async run(operation, { waitMs } = {}) {
-      await acquire(waitMs);
+      if (process.platform === 'win32') throw refusal('installer-lock-unsupported');
+      mkdirSync(dirname(path), { recursive: true });
+      const fd = openSync(path, 'a', 0o600);
       try {
+        await lockDescriptor(fd, waitMs);
         return await operation();
       } finally {
-        release();
+        closeSync(fd);
       }
     },
   };
@@ -110,6 +124,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolvePath(process.arg
     console.error('usage: installer-lock.mjs <pointer> <target> <cache-dir>');
     process.exit(2);
   }
-  const moved = switchPointer(...args);
+  const moved = await createInstallerLock().run(() => switchPointer(...args));
   console.log(moved ? `switched, occupant moved to ${moved}` : 'switched');
 }

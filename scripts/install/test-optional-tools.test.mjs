@@ -1,7 +1,7 @@
 // Promise: the registry lint, installer lock and scan root refuse unsafe input.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
@@ -184,8 +184,61 @@ test('test-scan-root-noncanonical: canonical passes, other spellings and symlink
   assert.equal(checkScanRoot(join(dir, 'absent')).ok, false);
 });
 
-test('test-installer-lock: operations serialize and a waiter times out without running', async () => {
-  const lock = createInstallerLock();
+const noFlock = { skip: process.platform === 'win32' && 'installer lock refuses on win32' };
+const scratchLock = (t) => createInstallerLock({ path: join(scratch(t), 'state', 'installer.lock') });
+
+const lockImport = `import { createInstallerLock } from ${JSON.stringify(new URL('./installer-lock.mjs', import.meta.url).href)};`;
+const lockEnv = (path) => ({ ...process.env, HIMMEL_INSTALLER_LOCK: path });
+
+function holder(t, path) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    ${lockImport}
+    await createInstallerLock().run(() => new Promise((done) => {
+      process.stdout.write('held');
+      process.stdin.on('end', done).resume();
+    }));
+  `], { env: lockEnv(path), stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => child.kill('SIGKILL'));
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  const held = new Promise((resolve, reject) => {
+    child.stdout.once('data', resolve);
+    child.once('exit', (status) => reject(new Error(`holder exited ${status} without the lock`)));
+  });
+  return { child, exited, held };
+}
+
+test('test-installer-lock: a second process excludes this one until it releases or is killed', noFlock, async (t) => {
+  const path = join(scratch(t), 'installer.lock');
+  const lock = createInstallerLock({ path });
+  const refused = () => assert.rejects(lock.run(() => assert.fail('ran while held'), { waitMs: 100 }), { code: 'installer-lock-timeout' });
+
+  const clean = holder(t, path);
+  await clean.held;
+  await refused();
+  const waiting = lock.run(() => 'after-release');
+  clean.child.stdin.end();
+  assert.equal(await waiting, 'after-release');
+  assert.equal(await clean.exited, 0);
+
+  const killed = holder(t, path);
+  await killed.held;
+  await refused();
+  killed.child.kill('SIGKILL');
+  await killed.exited;
+  assert.equal(await lock.run(() => 'after-kill', { waitMs: 0 }), 'after-kill');
+
+  const contend = () => spawnSync(process.execPath, ['--input-type=module', '-e',
+    `${lockImport} await createInstallerLock().run(() => {}, { waitMs: 100 });`], { env: lockEnv(path), encoding: 'utf8' });
+  const blocked = await lock.run(contend);
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /installer-lock-timeout/);
+  const free = contend();
+  assert.equal(free.status, 0, free.stderr);
+  assert.equal(existsSync(path), true);
+});
+
+test('test-installer-lock: operations serialize and a waiter times out without running', noFlock, async (t) => {
+  const lock = scratchLock(t);
   const order = [];
   let finish;
   const first = lock.run(async () => {
@@ -203,8 +256,8 @@ test('test-installer-lock: operations serialize and a waiter times out without r
   assert.equal(await lock.run(() => 'free', { waitMs: 0 }), 'free');
 });
 
-test('test-installer-lock: a hung fetch times out, aborts and frees the lock', async () => {
-  const lock = createInstallerLock();
+test('test-installer-lock: a hung fetch times out, aborts and frees the lock', noFlock, async (t) => {
+  const lock = scratchLock(t);
   let aborted = false;
   const hung = lock.run(() => boundedFetch((signal) => new Promise(() => {
     signal.addEventListener('abort', () => { aborted = true; });
@@ -326,8 +379,10 @@ test('test-optional-tools: the scan-root CLI accepts a real directory and refuse
   assert.equal(cli('scan-root.mjs').status, 2);
 });
 
-test('test-optional-tools: the installer-lock CLI switches a pointer and keeps a real occupant', (t) => {
+test('test-optional-tools: the installer-lock CLI switches a pointer and keeps a real occupant', noFlock, (t) => {
   const dir = scratch(t);
+  process.env.HIMMEL_INSTALLER_LOCK = join(dir, 'installer.lock');
+  t.after(() => delete process.env.HIMMEL_INSTALLER_LOCK);
   const pointer = join(dir, 'current');
   mkdirSync(pointer);
   const done = cli('installer-lock.mjs', pointer, join(dir, 'v2'), join(dir, 'cache'));
