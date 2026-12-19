@@ -1,0 +1,374 @@
+{
+  "schema": 1,
+  "core": {
+    "plugins": [
+      "agent-sdk-dev@claude-plugins-official",
+      "ai-image-prompts@himmel",
+      "animejs-skills@himmel",
+      "anthropic-design-skills@himmel",
+      "anydesign@himmel",
+      "builder-visual@himmel",
+      "claude-code-setup@claude-plugins-official",
+      "claude-md-management@claude-plugins-official",
+      "code-review@claude-plugins-official",
+      "code-simplifier@claude-plugins-official",
+      "codex@openai-codex",
+      "commit-commands@claude-plugins-official",
+      "cook@himmel",
+      "design-dna@himmel",
+      "design-md@himmel",
+      "diagram-design@himmel",
+      "domain-modeling@himmel",
+      "emilkowalski-skills@himmel",
+      "feature-dev@claude-plugins-official",
+      "find-docs@himmel",
+      "frontend-design@claude-plugins-official",
+      "frontend-slides@himmel",
+      "github@claude-plugins-official",
+      "gsap-skills@himmel",
+      "hallmark@himmel",
+      "handover@himmel",
+      "hermes-artifact-design@himmel",
+      "himmel-bus@himmel",
+      "himmel-guard@himmel",
+      "himmel-ops@himmel",
+      "hookify@claude-plugins-official",
+      "humanizer@himmel",
+      "impeccable@himmel",
+      "lean-skills@himmel",
+      "lottie-motion-design@himmel",
+      "luna-correlate@himmel",
+      "mcp-server-dev@claude-plugins-official",
+      "motion-lexicon@himmel",
+      "obsidian-triage@himmel",
+      "plannotator-effective-html@himmel",
+      "platform-design-skills@himmel",
+      "playground@claude-plugins-official",
+      "plugin-dev@claude-plugins-official",
+      "popular-web-designs@himmel",
+      "pr-review-toolkit@claude-plugins-official",
+      "pstack@himmel",
+      "qmd@himmel",
+      "qmd@qmd",
+      "ralph-loop@claude-plugins-official",
+      "security-guidance@claude-plugins-official",
+      "skill-creator@claude-plugins-official",
+      "taste-skill-core@himmel",
+      "telegram-himmel@himmel",
+      "telegram@claude-plugins-official",
+      "threejs-skills@himmel",
+      "ui-ux-pro-max@himmel",
+      "unslop-ui@himmel",
+      "watch@claude-video"
+    ],
+    "skills": [
+      "banner-design",
+      "brainstorming",
+      "brand",
+      "cook",
+      "diagram-design",
+      "effort-assess",
+      "emil-design-eng",
+      "executing-plans",
+      "frontend-design",
+      "frontend-slides",
+      "gemini-frontend-design",
+      "gemini-prompting",
+      "gpt-prompting",
+      "grilling",
+      "gsap-core",
+      "gsap-timeline",
+      "handover",
+      "impeccable",
+      "minerva",
+      "motion-design",
+      "motion-lexicon",
+      "pr-check",
+      "qmd",
+      "receiving-code-review",
+      "release-manager",
+      "requesting-code-review",
+      "slides",
+      "stuck-playbook",
+      "systematic-debugging",
+      "taste-skill",
+      "test-driven-development",
+      "threejs-animation",
+      "threejs-fundamentals",
+      "threejs-react-three-fiber",
+      "ticket-standard",
+      "ui-styling",
+      "unslop",
+      "verification-before-completion",
+      "writing-plans"
+    ],
+    "mcp": [
+      "himmel-bus",
+      "qmd",
+      "t3-code"
+    ]
+  },
+  "tools": [
+    {
+      "id": "higgsfield",
+      "title": "Higgsfield",
+      "plain": "AI image and video generation through your Higgsfield account",
+      "category": "creative",
+      "detect": {
+        "path": [
+          "higgsfield"
+        ],
+        "versionArgs": [
+          "--version"
+        ]
+      },
+      "provides": {
+        "plugins": [
+          "higgsfield-skills@himmel",
+          "higgsfield-prompting@himmel"
+        ],
+        "skills": [
+          "higgsfield-generate",
+          "higgsfield-faceless-video",
+          "higgsfield-prompting",
+          "higgsfield-marketplace-cards"
+        ],
+        "mcp": []
+      },
+      "default": "on",
+      "sendsDataOffMachine": true,
+      "install": {
+        "kind": "user",
+        "note": "install the CLI and sign in once"
+      }
+    },
+    {
+      "id": "remotion",
+      "title": "Remotion",
+      "plain": "Videos built from code",
+      "category": "creative",
+      "detect": {
+        "path": [
+          "remotion"
+        ]
+      },
+      "provides": {
+        "plugins": [],
+        "skills": [
+          "remotion-create",
+          "remotion-render"
+        ],
+        "mcp": []
+      },
+      "default": "on",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "user",
+        "note": "added per project with npm"
+      }
+    },
+    {
+      "id": "playwright",
+      "title": "Playwright",
+      "plain": "Drives a real browser for end-to-end checks",
+      "category": "browser",
+      "detect": {
+        "path": [
+          "npx"
+        ]
+      },
+      "provides": {
+        "plugins": [
+          "playwright@claude-plugins-official"
+        ],
+        "skills": [],
+        "mcp": [
+          "playwright"
+        ]
+      },
+      "default": "on",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "user",
+        "note": "needs Node and a browser download"
+      }
+    },
+    {
+      "id": "shadcn",
+      "title": "shadcn",
+      "plain": "Adds ready-made interface components",
+      "category": "design",
+      "detect": {
+        "path": [
+          "npx"
+        ]
+      },
+      "provides": {
+        "plugins": [
+          "shadcn-mcp@himmel"
+        ],
+        "skills": [],
+        "mcp": [
+          "shadcn"
+        ]
+      },
+      "default": "on",
+      "sendsDataOffMachine": true,
+      "install": {
+        "kind": "user",
+        "note": "runs through npx"
+      }
+    },
+    {
+      "id": "context7",
+      "title": "Context7",
+      "plain": "Looks up current library documentation online",
+      "category": "docs",
+      "detect": {
+        "path": [
+          "npx"
+        ]
+      },
+      "provides": {
+        "plugins": [
+          "context7@claude-plugins-official"
+        ],
+        "skills": [],
+        "mcp": [
+          "context7"
+        ]
+      },
+      "default": "on",
+      "sendsDataOffMachine": true,
+      "install": {
+        "kind": "user",
+        "note": "remote server, no local install"
+      }
+    },
+    {
+      "id": "graphify",
+      "title": "graphify",
+      "plain": "Builds a map of how a codebase fits together",
+      "category": "code",
+      "detect": {
+        "path": [
+          "graphify"
+        ]
+      },
+      "provides": {
+        "plugins": [
+          "graphify@himmel"
+        ],
+        "skills": [],
+        "mcp": [
+          "graphify"
+        ]
+      },
+      "default": "on",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "user",
+        "note": "install the graphify CLI"
+      }
+    },
+    {
+      "id": "language-servers",
+      "title": "Language servers",
+      "plain": "Go-to-definition and error checks while editing code",
+      "category": "code",
+      "detect": {
+        "path": [
+          "typescript-language-server",
+          "pyright-langserver",
+          "gopls",
+          "rust-analyzer"
+        ]
+      },
+      "provides": {
+        "plugins": [
+          "typescript-lsp@claude-plugins-official",
+          "pyright-lsp@claude-plugins-official",
+          "gopls-lsp@claude-plugins-official",
+          "rust-analyzer-lsp@claude-plugins-official"
+        ],
+        "skills": [],
+        "mcp": []
+      },
+      "default": "on",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "user",
+        "note": "install the server for each language you use"
+      }
+    },
+    {
+      "id": "code-kit-clis",
+      "title": "Code kit commands",
+      "plain": "Structured code search, shell formatting and shell tests",
+      "category": "code",
+      "detect": {
+        "path": [
+          "ast-grep",
+          "shfmt",
+          "bats"
+        ]
+      },
+      "provides": {
+        "plugins": [],
+        "skills": [],
+        "mcp": []
+      },
+      "default": "on",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "user",
+        "note": "scripts/machine-setup/install-code-kit-clis.sh"
+      }
+    },
+    {
+      "id": "test-vm",
+      "title": "Test virtual machine",
+      "plain": "A throwaway machine for install and update checks",
+      "category": "testing",
+      "detect": {
+        "path": [
+          "virsh"
+        ]
+      },
+      "provides": {
+        "plugins": [],
+        "skills": [],
+        "mcp": []
+      },
+      "default": "off",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "manual",
+        "note": "set up a virtual machine backend"
+      }
+    },
+    {
+      "id": "blender",
+      "title": "Blender",
+      "plain": "3D modelling and rendering",
+      "category": "creative",
+      "detect": {
+        "path": [
+          "blender"
+        ]
+      },
+      "provides": {
+        "plugins": [],
+        "skills": [],
+        "mcp": []
+      },
+      "default": "off",
+      "sendsDataOffMachine": false,
+      "install": {
+        "kind": "detect-only",
+        "note": "detected only, never installed"
+      }
+    }
+  ],
+  "retiredCopies": []
+}
