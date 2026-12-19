@@ -245,6 +245,30 @@ VEXTRA=$'delta: no-op\ndelta-judged: '"$T29"$'\ndelta-class: none\n' verdict "$R
 check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta is refused (exit 10, no GO)" "$(go29 "$D29")" "10:none"
 VPR=
 
+rm -rf "$V29"
+fx29_git checkout -q -b u29 "$A29"
+printf 'u\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm u
+U29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -b w29 "$A29"
+printf 'w\n' > "$fx29/scripts/ci/w.sh"; fx29_git add -A && fx29_git commit -qm w
+W29=$(fx29_git rev-parse HEAD)
+ready_pass_ledger "$fx29" "$U29" "$W29"
+VPR=93
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "$KP"-1-judge-J
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+check "9296-a: a Sonnet GO on a trust delta from the judged head is refused (exit 10, no GO)" "$(go29 "$W29")" "10:none"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+check "9296-b: the same trust delta on an Opus GO is written" "$(go29 "$W29")" "0:go"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
+check "9296-c: a Sonnet GO on a docs-only delta (classifies none) is written" "$(go29 "$U29")" "0:go"
+rm -rf "$V29"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
+check "9296-d: a Sonnet first judge with no prior judged head is refused (exit 10, no GO)" "$(go29 "$U29")" "10:none"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+check "9296-e: a Sonnet judge of a trust head with no prior judged head is refused (exit 10, no GO)" "$(go29 "$W29")" "10:none"
+rm -rf "$V29"
+VPR=
+
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 GDIR30="$GO_TMP/root30"; mkdir -p "$GDIR30"
 KEYED30='fix(x): ['"$KP"'-1] a partial change'
