@@ -2,6 +2,7 @@
 # billed-exempt: hermetic hook-probe driver; feeds literal hook JSON to guard scripts and never starts claude, codex or a model
 # evidence: A T3 tool called through the tool_call wrapper gets the same allow or deny, with the same rule, as the direct call through the Claude, Codex and Antigravity hook paths, and an unreadable wrapper is refused.
 # not-shown: a live T3 session in any harness; the Claude runner wrapper (run-hook-with-bash.js), which needs a pinned session; Grok and Cursor; the plugin-lane retask nudge.
+# mutate: scripts/hooks/guard-t3-route.sh:86
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -60,7 +61,7 @@ verdict() {
     local h="$1" tool="$2" args="$3" payload out rc=0 s
     case "$h" in
         claude)
-            payload=$(jq -cn --arg t "mcp__t3-code__$tool" --argjson a "$args" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:"/tmp"}') || setup_error
+            payload=$(jq -cn --arg t "mcp__t3-code__$tool" --argjson a "$args" --arg cwd "$work" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:$cwd}') || setup_error
             while IFS= read -r s; do
                 [[ -n $s ]] || continue
                 out=$(printf '%s' "$payload" | clean bash "$s" 2>&1); rc=$?
@@ -69,7 +70,7 @@ verdict() {
             [[ $rc == 2 ]] && { printf 'deny:%s' "$out"; return; }
             printf allow ;;
         codex)
-            payload=$(jq -cn --arg t "mcp__t3_code__$tool" --argjson a "$args" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:"/tmp"}') || setup_error
+            payload=$(jq -cn --arg t "mcp__t3_code__$tool" --argjson a "$args" --arg cwd "$work" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:$cwd}') || setup_error
             out=$(printf '%s' "$payload" | clean bash .codex/run-hook.sh "$codex_chain" 2>&1)
             [[ $(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out" 2>/dev/null) == deny ]] && { printf 'deny:%s' "$out"; return; }
             printf allow ;;
