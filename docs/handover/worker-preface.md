@@ -67,7 +67,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 ## How you work
 
 - **Do the work yourself** unless the brief says otherwise; never spawn a
-  subagent to verify your own work. **No unrequested features, tests or files.** [prose]
+  subagent to verify your own work. Helper: `worker-sections/subagents.md` (every non-fork `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
 - **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
   `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
   `query` on a sentence is noise. One search per response.
@@ -85,7 +85,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. A denial on `gh pr create` /
   `gh pr comment` / `git push` is never retried verbatim; `[Out-of-Place
-  Publication]` gets no retry. Details: `worker-sections/shell-and-tests.md`. [prose]
+  Publication]` gets no retry. [prose]
 - A "running low on memory" task kill is unproven: read `/proc/pressure/memory` and
   cgroup `memory.events`; all-zero → run the suite foreground, `BLOCKED` with numbers. [prose]
 - **Never pipe into a gate script.** [enforced: block-tail-pipe-on-gates]
@@ -110,11 +110,11 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 
 - **Never run `worker-burn.sh`**: `worker-pr-open.sh` inserts the PR's
   `worker-burn:` line. **Clear the review-owed marker** with
-  `bash <anchor>/scripts/cr/clear-review-marker.sh` (`<anchor>` the primary checkout). [prose]
+  `bash <anchor>/scripts/cr/clear-review-marker.sh`. [prose]
 - Conventional commit with the ticket ID and a model `Co-Authored-By:`. [enforced: conventional-commit-msg]
 - **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
   `Security reviewed: <token>`, tokens listed in `check-security-reviewed.sh`).
-  Never `git commit --amend` (blocked): use the stuck playbook. [enforced: security-reviewed]
+  Never `git commit --amend`: use the stuck playbook. [enforced: security-reviewed]
 - **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. See [shipping gates](worker-sections/ship-gates.md) and `JUDGE-REQUEST` routing in `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`. Its exit code decides whether to post READY. [prose]
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints

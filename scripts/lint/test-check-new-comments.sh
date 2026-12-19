@@ -211,7 +211,7 @@ echo "== 9. paths that are not judged =="
 mkrepo
 mkdir -p "$R/src/fixtures"
 printf 'echo f\n%s a fixture comment\n' "$HASH" > "$R/src/fixtures/f.sh"
-printf 'key: v\n%s a yaml comment\n' "$HASH" > "$R/src/c.yaml"
+printf 'key: v\n%s a yaml comment\n' "$HASH" > "$R/src/c.toml"
 stage; want "fixtures path and a non-code file" 0
 
 echo "== 10. cannot evaluate =="
@@ -679,7 +679,7 @@ echo "== 23. --code-re and --proposed =="
 mkrepo
 mkdir -p "$T/outside"
 OUT="$(cd "$T/outside" && bash "$R/scripts/lint/check-new-comments.sh" --code-re 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts)$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml)$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
 OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re --staged 2>&1)"; RC=$?
 want "--code-re takes no other mode" 2
 propose() {
@@ -723,6 +723,47 @@ mkrepo
 printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
 stage
 if [ "$RC" -eq 1 ] && has "commit message"; then pass "a --staged refusal carries the commit-message line"; else fail "--staged remedy -> rc=$RC: $OUT"; fi
+
+echo "== 24. YAML comments =="
+mkrepo
+CRE="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re 2>&1)"
+case "$CRE" in *'yml|yaml)$') pass "--code-re matches .yml and .yaml" ;; *) fail "--code-re lacks yml|yaml: $CRE" ;; esac
+printf 'name: x\non: push\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '%s restates the next line\njobs: {}\n' "$HASH" >> "$R/src/w.yml"; stage
+if [ "$RC" -eq 1 ] && has "src/w.yml:3: $HASH restates the next line"; then pass "new prose comment in a .yml refused with path:line"; else fail "yml comment -> rc=$RC: $OUT"; fi
+mkrepo
+printf 'name: x\n' > "$R/src/w.yaml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf 'k: v %s trailing prose\n' "$HASH" >> "$R/src/w.yaml"; stage; want "new trailing comment in a .yaml refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 %s v4.2.2\n' "$HASH" >> "$R/src/w.yml"; stage; want "SHA-pin version tag passes" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@abc123 %s v4.2.2\n' "$HASH" >> "$R/src/w.yml"; stage; want "a version tag after a short ref is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf 'url: https://example.test%sfrag\nkey: foo%sbar\ncolor: a%sfff\n' "$HASH" "$HASH" "$HASH" >> "$R/src/w.yml"; stage; want "a # with no preceding whitespace is not a comment" 0
+mkrepo
+printf 'name: x\n%s old note\n' "$HASH" > "$R/src/old.yaml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf 'more: 1\n' >> "$R/src/old.yaml"; stage; want "existing YAML comments at the base count pass" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  body: |\n    %s Heading\n\n    text\n' "$HASH" >> "$R/src/w.yml"; stage; want "a # line inside a block scalar is content" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  body: |\n    text\n  %s prose after dedent\n' "$HASH" >> "$R/src/w.yml"; stage; want "a comment after the block scalar dedents is refused" 1
+mkrepo
+printf 'name: x\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf "name: don't merge  %s prose\n" "$HASH" >> "$R/src/w.yml"; stage; want "an apostrophe in a plain scalar does not hide a trailing comment" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '      - run: |\n          echo hi\n        %s why env is set\n        env:\n          FOO: bar\n' "$HASH" >> "$R/src/w.yml"; stage; want "a comment at the key indent after a sequence-item block scalar is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  note: x@0123456789abcdef0123456789abcdef01234567 %s v2 explains retry\n' "$HASH" >> "$R/src/w.yml"; stage; want "a version-looking comment on a non-uses line is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 %s v4.2.2 and more prose\n' "$HASH" >> "$R/src/w.yml"; stage; want "a pin tag followed by prose is refused" 1
 
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"

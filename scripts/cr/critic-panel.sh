@@ -2447,6 +2447,16 @@ fi
 if [ "$_FM" = 1 ] && { [ -n "$_fm_accepted" ] || [ "$_fm_families" != anthropic ]; }; then
     _fl_why=""
 fi
+_fl_class=critics-unavailable
+[ "$_fl_why" != "codex ran out" ] || _fl_class=codex-exhausted
+if [ -n "$_fl_why" ]; then
+    _sf_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _sf_line=""  # swallow-ok: an unreadable resolver declares no family, so the existing floor logic runs
+    case "$_sf_line" in
+        "mode=declared "*family=claude)
+            echo "critic-panel.sh: single review family ${_sf_line##*family=} is declared - the unsigned panel floor is skipped; floor-review.sh runs the signed floor review" >&2
+            _fl_why="" ;;
+    esac
+fi
 if [ -n "$_fl_why" ]; then
     _fl_slug="${_floor%%	*}"; _fl_rest="${_floor#*	}"
     _fl_model="${_fl_rest%%	*}"; _fl_provider="${_fl_rest#*	}"
@@ -2478,11 +2488,11 @@ if [ -n "$_fl_why" ]; then
     _fl_line="$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result${_fl_key:+
 $_fl_key}"
     if ! command -v critic_loud_alert >/dev/null 2>&1; then
-        echo "CRITIC-ALERT (codex-exhausted): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
+        echo "CRITIC-ALERT ($_fl_class): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
     elif [ "$_fl_result" = "ran rc=0" ]; then
-        critic_loud_alert codex-exhausted critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
+        critic_loud_alert "$_fl_class" critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
     else
-        critic_loud_alert codex-exhausted critic-no-review "$_fl_subject got no review: $_fl_line
+        critic_loud_alert "$_fl_class" critic-no-review "$_fl_subject got no review: $_fl_line
 Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude critic answers, or review it by hand"
     fi
 fi

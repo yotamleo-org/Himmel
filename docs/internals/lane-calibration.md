@@ -144,7 +144,7 @@ resolves for every cold `claude` spawn dispatched from a Telegram message,
 via `resolveProfileSettings`
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
-the floor plus `obsidian-triage` and `i-have-adhd`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
+the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
 allowlist without `himmel-bus`. Measured (`profile-context-probe.mjs`): `telegram` = 32541
 first-turn tokens against `contextBudget: 45000`, below the unleaned
 `bare` baseline of 33493 — so unlike `worker-impl`'s token-reduction win, this
@@ -713,13 +713,9 @@ Notes a future reader needs:
 - **The critic pin is what routes a critic.** `hermes-critic.sh` passes no
   `-p`, so it runs under whichever profile hermes has active, but it pins the
   model from `critics.json`; switching the active profile no longer changes
-  the critic's model. **Doctor
-  advisory: `himmel-doctor.sh` check C21** WARNs when the active
-  hermes profile's `config.yaml` `model.default` no longer matches the
-  `profileDefaultModel` this file's `lanes.json` records for the
-  `hermes-oneshot`/`hermes-critics` rows — warn-only, it never edits the
-  profile or lanes.json, and never runs the hermes CLI (a plain offline file
-  read).
+  the critic's model. The doctor no longer compares the hermes profile
+  default with `lanes.json`: check C21 was retired with the other hermes
+  checks.
 - **Expired.** ox-alpha's trial ended on 2026-10-04 and the profile default
   moved back to `gpt-6.1-sol`; the numbers above expired with it. Nothing in
   this repo pins ox-alpha by name, which is deliberate.

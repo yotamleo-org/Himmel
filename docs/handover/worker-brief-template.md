@@ -482,7 +482,9 @@ Edit both together.
   child, effort raised before tier): `codex-exec` is dormant in
   `scripts/lanes/lanes.json` and runs only on a dispatch that opts in with
   `CODEX_EXEC_LANE_OK`. Put the routing in the brief's Contract so the worker
-  does not have to infer it; the limits of an opted-in codex-exec dispatch live in
+  does not have to infer it, and point it at
+  [`worker-sections/subagents.md`](worker-sections/subagents.md) for the call shape (a `model`, a
+  `ROUTE:` line); the limits of an opted-in codex-exec dispatch live in
   [`../internals/lane-calibration.md`](../internals/lane-calibration.md#bank-scarcity-routing-rule).
 - (g) **Surface tickets route through minerva.** Before briefing a
   worker on a ticket that adds or aggregates a status, report, doctor, health,
