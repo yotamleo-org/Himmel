@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: adopt.sh --with-guard-plugin enables himmel-guard only in the project's settings.local.json, records that enablement in the provenance ledger, and uninstall.sh removes it again!
 # not-shown: the wizard question, the --with-qmd / --with-jira opt-ins (unit suite) and a real claude plugin install (claude is a stub)
-# mutate: scripts/adopt.sh:750
+# mutate: scripts/adopt.sh:751
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
