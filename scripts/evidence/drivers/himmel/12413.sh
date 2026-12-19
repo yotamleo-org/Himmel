@@ -91,12 +91,12 @@ check() {
     local label="$1" got="$2" expect="$3" word="$4" h="$5" side="$6"
     if [[ $expect == allow ]]; then
         [[ $got == allow ]] || fail "$side $label denied on $h"
-        echo "$h $label $side=allow"
+        echo "$h $label $side: allow"
         return 0
     fi
     [[ $got != allow ]] || fail "$side $label allowed on $h"
     [[ $got == *"$word"* ]] || fail "$side $label rule-missing on $h"
-    echo "$h $label $side=deny:rule-ok"
+    echo "$h $label $side: deny, rule ok"
 }
 
 UNROUTED='{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}'
