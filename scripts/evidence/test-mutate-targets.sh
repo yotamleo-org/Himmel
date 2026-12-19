@@ -40,12 +40,11 @@ check_target() {
 total=0
 failed=0
 for driver in scripts/evidence/drivers/*/*.sh; do
-    header=$(sed -n '/^# mutate:/p' "$driver") || exit 1
+    header=$(awk '!/^#/ { past = 1 } /^# mutate:/ { if (past || seen++) print "header-invalid"; sub(/^# mutate:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print }' "$driver") || exit 1
     [[ -n $header ]] || continue
-    target=$(sed 's/^# mutate:[[:space:]]*//; s/[[:space:]]*$//' <<< "$header") || exit 1
     total=$((total + 1))
-    if [[ $header == *$'\n'* ]] || ! check_target "$target"; then
-        echo "FAIL $driver -> $target" >&2
+    if [[ $header == *$'\n'* ]] || ! check_target "$header"; then
+        echo "FAIL $driver -> $header" >&2
         failed=$((failed + 1))
     fi
 done

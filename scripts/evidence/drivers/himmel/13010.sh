@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: every driver's declared mutation target passes the Check 25 replay, and a driver pointing past the end of a file is reported and fails the run.
-# mutate: scripts/evidence/test-mutate-targets.sh:49
-# tools: bun
+# mutate: scripts/evidence/test-mutate-targets.sh:48
+# tools: bun python3 node
 # not-shown: record.sh eligibility of each target against its own PR diff, mutant outcomes, and bash outside this platform (https://www.gnu.org/software/bash/manual/)
 set -uo pipefail
 
