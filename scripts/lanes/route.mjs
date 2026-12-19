@@ -265,6 +265,7 @@ function computeFacts(table, snapshot, ask) {
     finding: ask.phase === 're-judge' && ask.delta_class === 'finding',
     first_non_trust: ask.phase === 'first' && ask.delta_class === 'non-trust',
     first: ask.phase === 'first' ? 'yes' : 'no',
+    judge_trust: ask.kind === 'judge' && ask.delta_class === 'trust',
   };
 }
 

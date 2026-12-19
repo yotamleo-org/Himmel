@@ -53,7 +53,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | worker-eval | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-eval)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-eval --mcp-config)" --strict-mcp-config` |
 | worker-impl | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-impl)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-impl --mcp-config)" --strict-mcp-config` |
 | worker-vm | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-vm)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-vm --mcp-config)" --strict-mcp-config` |
-| auditor | agent | opus | high | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default | `claude --agent auditor` |
+| auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default | `claude --agent auditor` |
 | brief-drafter | agent | sonnet | medium | Read, Write, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent brief-drafter` |
 | closure-critic | agent | sonnet | high | Read, Bash, Write | - | default | `claude --agent closure-critic` |
 | closure-writer | agent | sonnet | medium | Read, Edit | - | default | `claude --agent closure-writer` |
@@ -61,25 +61,25 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | comment-sicko | agent | sonnet | medium | Read, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent comment-sicko` |
 | edit-runner | agent | haiku | medium | Read, Edit, Write, Bash, WebFetch, WebSearch | - | default | `claude --agent edit-runner` |
 | haiku-worker | agent | haiku | medium | -; deny: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task | - | default | `claude --agent haiku-worker` |
-| judge | agent | opus | high | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent judge` |
-| judge-ro | agent | opus | high | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
+| judge | agent | opus | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent judge` |
+| judge-ro | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
 | page-reviewer | agent | sonnet | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent page-reviewer` |
 | ticket-auditor | agent | haiku | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent ticket-auditor` |
-| audit | route | deep | high | auditor | - | - | `node scripts/lanes/route.mjs ask --kind audit` |
+| audit | route | deep | medium | auditor | - | - | `node scripts/lanes/route.mjs ask --kind audit` |
 | browser-check | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind browser-check` |
 | build | route | standard | high, medium | - | - | - | `node scripts/lanes/route.mjs ask --kind build` |
 | chief | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief` |
 | chief-coordination | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-coordination` |
 | chief-judgement | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-judgement` |
 | chief-operator | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-operator` |
-| closure-round | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind closure-round` |
+| closure-round | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind closure-round` |
 | comment-review | route | leaf | medium | himmel-ops:comment-review | - | - | `node scripts/lanes/route.mjs ask --kind comment-review` |
 | consult | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind consult` |
 | critic-plan | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-plan` |
 | critic-spec | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-spec` |
-| design | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind design` |
-| docs | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind docs` |
-| docs-leg | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind docs-leg` |
+| design | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind design` |
+| docs | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind docs` |
+| docs-leg | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind docs-leg` |
 | draft | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind draft` |
 | edit-list | route | leaf | medium | edit-runner | - | - | `node scripts/lanes/route.mjs ask --kind edit-list` |
 | extract | route | leaf | medium | haiku-worker | - | - | `node scripts/lanes/route.mjs ask --kind extract` |
@@ -90,11 +90,11 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | plan-writing | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind plan-writing` |
 | proof-run | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind proof-run` |
 | relay | route | leaf | low | - | - | - | `node scripts/lanes/route.mjs ask --kind relay` |
-| release-manager | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind release-manager` |
+| release-manager | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind release-manager` |
 | research | route | standard | medium | auditor | - | - | `node scripts/lanes/route.mjs ask --kind research` |
 | review | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind review` |
 | ship-only-resume | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind ship-only-resume` |
-| spec | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind spec` |
+| spec | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind spec` |
 | ticket-audit | route | leaf | medium | ticket-auditor | - | - | `node scripts/lanes/route.mjs ask --kind ticket-audit` |
 | ui-implement | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind ui-implement` |
 | chief | antigravity | - | - | fromProfiles: chief | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile chief` |
