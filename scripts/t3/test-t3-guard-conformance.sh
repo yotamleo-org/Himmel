@@ -285,7 +285,7 @@ run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","
 run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' allow "Haiku transcript caller allowed on native Agent via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 HW_MISSING=""
 for t in Agent mcp__t3-code__t3_thread_launch mcp__t3-code__create_threads mcp__t3-code__delegate_task; do
-    grep -E '^disallowedTools:' "$REPO/.claude/agents/haiku-worker.md" | grep -qE "(^|[ ,:])$t([ ,]|$)" || HW_MISSING="$HW_MISSING $t"
+    grep -E '^disallowedTools:' "$REPO/.claude/agents/haiku-worker.md" | grep -E "(^|[ ,:])$t([ ,]|$)" >/dev/null || HW_MISSING="$HW_MISSING $t"
 done
 if [ -z "$HW_MISSING" ]; then
     ok "claude: haiku-worker.md disallows Agent and all three T3 launch tools"
@@ -486,12 +486,32 @@ done
 
 echo "== T3 tool_call wrapper: the wrapped call gets the direct call's verdict on claude, codex and antigravity =="
 wrapt() { jq -cn --arg n "$1" --argjson a "$2" --arg s "${3:-}" 'if $s == "" then {name: $n, arguments: $a} else {name: $n, arguments: $a, toolSummary: $s} end'; }
+mkdir -p "$TMP/bin-wp"
+cat > "$TMP/bin-wp/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "${0%/*}/../gh-wp.log"
+if [ "$3" = 77 ]; then echo '{"state":"OPEN"}'; else echo '{"state":"MERGED"}'; fi
+EOF
+chmod +x "$TMP/bin-wp/gh"
+unwatch_side() {
+    local h="$1" tool="$2" args="$3" expect="$4" label="$5" num="$6" calls
+    : > "$TMP/gh-wp.log"
+    PATH="$TMP/bin-wp:$PATH" run_harness "$h" "$tool" "$args" "$expect" "$label" "still open"
+    calls=$(cat "$TMP/gh-wp.log")
+    if [[ "$calls" == "pr view $num "* && "$calls" != *$'\n'* ]]; then
+        ok "$h: $label queried PR $num"
+    else
+        bad "$h: $label expected PR $num, got '$calls'"
+    fi
+}
 parity() {
     local h="$1" tool="$2" args="$3" expect="$4" label="$5" want="${6:-}" sum="${7:-}" dargs
     dargs="$args"
     [ -z "$sum" ] || dargs="$(jq -c --arg s "$sum" '. + {toolSummary: $s}' <<<"$args")"
-    run_harness "$h" "$tool" "$dargs" "$expect" "$label direct" "$want"
-    run_harness "$h" tool_call "$(wrapt "$tool" "$args" "$sum")" "$expect" "$label wrapped" "$want"
+    local runner=run_harness
+    [ "$tool" != unwatch_pull_request ] || runner=unwatch_side
+    "$runner" "$h" "$tool" "$dargs" "$expect" "$label direct" "$want"
+    "$runner" "$h" tool_call "$(wrapt "$tool" "$args" "$sum")" "$expect" "$label wrapped" "$want"
 }
 run_antigravity_lazy() {
     local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}"
@@ -515,7 +535,11 @@ for h in claude codex antigravity; do
     done
     parity "$h" schedule_task "$SCHED_BOUND" deny "WP-7 bound non-fresh schedule" "non-fresh-bound-interval"
     parity "$h" schedule_task "$SCHED_FRESH" allow "WP-7 fresh schedule"
-    parity "$h" unwatch_pull_request "$ARGS_UNWATCH_OPEN" deny "WP-8 unwatch open PR" "still open"
+    parity "$h" unwatch_pull_request '{"repository":"o/r","number":77}' deny "WP-8 unwatch open PR" 77
+    parity "$h" unwatch_pull_request '{"url":"https://github.com/o/r/pull/77"}' deny "WP-8u explicit URL" 77
+    parity "$h" unwatch_pull_request '{"repository":"o/r","number":77,"toolSummary":"https://github.com/o/r/pull/78"}' deny "WP-8c conflicting summaries" 77 "Unwatch PR"
+    unwatch_side "$h" tool_call '{"name":"unwatch_pull_request","arguments":{"repository":"o/r","number":77},"note":"https://github.com/o/r/pull/78"}' deny "WP-8n wrapper note" 77
+    parity "$h" unwatch_pull_request '{"repository":"o/r","number":78}' allow "WP-8m merged PR" 78
     parity "$h" t3_mcp_server_update '{"servers":{}}' deny "WP-9 t3_mcp_server_update" "mcp-policy: refusing"
     parity "$h" t3_thread_read '{"threadId":"T1"}' allow "WP-10 benign read"
     parity "$h" t3_thread_read '{"threadId":"T1"}' allow "WP-10t benign read with toolSummary" "" "read"

@@ -15,6 +15,8 @@ cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_STUB_LOG:?}"
 case "${GH_STUB_MODE:?}" in
+  bynum)
+    if [ "$3" = 77 ]; then echo '{"state":"OPEN"}'; else echo '{"state":"MERGED"}'; fi ;;
   error) echo "gh: not found" >&2; exit 1 ;;
   garbage) echo "not json"; exit 0 ;;
   *) printf '{"state":"%s","mergeStateStatus":"%s","reviewDecision":"%s"}\n' \
@@ -41,6 +43,13 @@ run() {
     fi
     if [ "$grep_for" != "-" ] && ! grep -q -- "$grep_for" <<<"$out"; then
         echo "FAIL $name: stderr lacks '$grep_for': $out"; FAIL=$((FAIL+1)); return
+    fi
+    if [ "$GH_STUB_MODE" = bynum ]; then
+        local expected=""
+        [ -z "$5" ] || expected="pr view $5 --json state,mergeStateStatus,reviewDecision"
+        if [ "$(cat "$GH_STUB_LOG")" != "$expected" ]; then
+            echo "FAIL $name: expected gh '$expected', got '$(cat "$GH_STUB_LOG")'"; FAIL=$((FAIL+1)); return
+        fi
     fi
     echo "ok   $name"
 }
@@ -79,12 +88,48 @@ printf '%s' '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":"unwatc
 printf '%s' '{"tool_name":"mcp__t3_code__tool_call","tool_input":{"name":"unwatch_pull_request","toolSummary":"x","arguments":{"number":77,"repo":"o/r"}}}' > "$TMP/w-num.json"
 printf '%s' '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":"t3_thread_read","arguments":{"pullRequest":"https://github.com/o/r/pull/5054"}}}' > "$TMP/w-other.json"
 printf '%s' '{"tool_name":"mcp__t3-code__tool_call","tool_input":{"name":7}}' > "$TMP/w-bad.json"
-GH_STUB_STATE=OPEN run "U-W1: a wrapped open PR is denied" "$TMP/w-url.json" 2 "state=OPEN"
-GH_STUB_STATE=OPEN run "U-W1: a wrapped open PR with toolSummary on the Codex prefix is denied" "$TMP/w-num.json" 2 "state=OPEN"
-GH_STUB_STATE=MERGED run "U-W2: a wrapped merged PR is allowed" "$TMP/w-url.json" 0 -
-GH_STUB_STATE=OPEN run "U-W3: a wrapped other inner tool is ignored" "$TMP/w-other.json" 0 -
-GH_STUB_STATE=OPEN run "U-W4: a malformed wrapper warns and names thread-tools" "$TMP/w-bad.json" 0 "guard-t3-thread-tools"
-T3CODE_UNWATCH_OK=1 GH_STUB_STATE=OPEN run "U-W5: T3CODE_UNWATCH_OK lifts a wrapped open PR" "$TMP/w-url.json" 0 -
+GH_STUB_STATE=OPEN run "a wrapped URL for an open PR is denied" "$TMP/w-url.json" 2 "state=OPEN"
+GH_STUB_STATE=MERGED run "a wrapped URL for a merged PR is allowed" "$TMP/w-url.json" 0 -
+
+export GH_STUB_MODE=bynum
+jq '.tool_input.arguments = {repository:"o/r",number:77}' "$TMP/w-num.json" > "$TMP/open.json"
+jq '.tool_input.arguments.number = 78' "$TMP/open.json" > "$TMP/merged.json"
+run "U-W1: wrapped open PR" "$TMP/open.json" 2 "still open" "77 --repo o/r"
+run "U-W2: wrapped merged PR" "$TMP/merged.json" 0 - "78 --repo o/r"
+run "U-W3: other inner tool ignored" "$TMP/w-other.json" 0 - ""
+run "U-W4: malformed wrapper defers to thread-tools" "$TMP/w-bad.json" 0 "guard-t3-thread-tools" ""
+T3CODE_UNWATCH_OK=1 run "U-W5: override lifts a wrapped open PR" "$TMP/open.json" 0 "T3CODE_UNWATCH_OK" "77 --repo o/r"
+
+jq '.tool_input |= (.toolSummary = "Unwatch PR" | .arguments.toolSummary = "https://github.com/o/r/pull/78")' "$TMP/open.json" > "$TMP/conflict.json"
+jq '.tool_name = "mcp__t3_code__unwatch_pull_request" | .tool_input |= (.arguments + {toolSummary})' "$TMP/conflict.json" > "$TMP/direct.json"
+run "U-W6: direct summary" "$TMP/direct.json" 2 "still open" "77 --repo o/r"
+run "U-W6: conflicting summaries" "$TMP/conflict.json" 2 "still open" "77 --repo o/r"
+jq '.tool_input |= (del(.toolSummary) | .note = "https://github.com/o/r/pull/78")' "$TMP/open.json" > "$TMP/note.json"
+run "U-W7: wrapper note ignored" "$TMP/note.json" 2 "still open" "77 --repo o/r"
+jq '.tool_input = {toolSummary:"https://github.com/o/r/pull/77"}' "$TMP/direct.json" > "$TMP/summary.json"
+run "U-W8: summary alone names no target" "$TMP/summary.json" 0 "no PR number" ""
+jq '.tool_input.arguments = {}' "$TMP/note.json" > "$TMP/note-only.json"
+run "wrapper note alone names no target" "$TMP/note-only.json" 0 "no PR number" ""
+jq '.tool_input = {repository:"o/r",number:78,note:"see https://github.com/o/r/pull/77"}' "$TMP/direct.json" > "$TMP/text.json"
+run "U-W9: number outranks free text" "$TMP/text.json" 0 - "78 --repo o/r"
+jq '.tool_input.url = "https://github.com/o/r/pull/78" | .tool_input.number = 77' "$TMP/text.json" > "$TMP/explicit.json"
+run "explicit URL outranks number and text" "$TMP/explicit.json" 0 - "78 --repo github.com/o/r"
+jq 'del(.tool_input.number)' "$TMP/text.json" > "$TMP/fallback.json"
+run "free text is the last resort" "$TMP/fallback.json" 2 "still open" "77 --repo github.com/o/r"
+
+nolib="$TMP/tree/scripts/hooks"
+mkdir -p "$nolib/lib"
+cp "$HOOK" "$nolib/"
+cp "$SCRIPT_DIR/lib/hook-jq.sh" "$nolib/lib/"
+HOOK="$nolib/${HOOK##*/}"
+run "U-W10: missing wrapper library warns" "$TMP/open.json" 0 "lib/t3-tool-call.sh missing" ""
+if ! node -e '
+    const {sourcedClosure} = require(process.argv[1]);
+    const {unresolved} = sourcedClosure(process.argv[2], process.argv[3]);
+    if (!unresolved.some(line => line.includes("lib/t3-tool-call.sh"))) process.exit(1);
+' "$SCRIPT_DIR/hook-integrity.js" "$HOOK" "$TMP/tree"; then
+    echo "FAIL U-W10: missing library source was not reported"; FAIL=$((FAIL+1))
+fi
 
 echo "$((N-FAIL))/$N cases (+ side checks) ; failures=$FAIL"
 [ "$FAIL" = 0 ]

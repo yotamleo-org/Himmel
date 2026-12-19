@@ -27,16 +27,27 @@ case "$tool" in
     *) exit 0 ;;
 esac
 
-strings=$(jq -r '[.tool_input | .. | strings] | join("\n")' <<<"$input") || strings=""
-repo=""; num=""
-url=$(printf '%s\n' "$strings" | grep -Eo 'github\.com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+' | head -n 1)
-if [ -n "$url" ]; then
-    repo=${url%%/pull/*}
-    num=${url##*/}
+pr_in=$(jq -c --arg w "${T3_WRAPPED:-0}" '
+    .tool_input | objects | del(.toolSummary)
+    | if $w == "1" then del(._wrapper) else . end
+' <<<"$input") || pr_in=""
+[ -n "$pr_in" ] || pr_in='{}'
+
+target=$(jq -r '
+    def pr_url: strings | match("github[.]com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+").string;
+    first(
+        ((.url, .pullRequest, .pr, .pullRequestUrl) | pr_url),
+        ((.number // .prNumber // .pullRequestNumber // .pr // .pullRequest) | tostring | select(test("^[0-9]+$"))),
+        (.. | pr_url)
+    )
+' <<<"$pr_in") || target=""
+if [[ "$target" == github.com/* ]]; then
+    repo=${target%%/pull/*}
+    num=${target##*/}
 else
-    num=$(jq -r '.tool_input | (.number // .prNumber // .pullRequestNumber // .pr // .pullRequest // "") | tostring' <<<"$input")
-    repo=$(jq -r '.tool_input | (.repo // .repository // "") | tostring' <<<"$input")
-    owner=$(jq -r '.tool_input | (.owner // "") | tostring' <<<"$input")
+    num=$target
+    repo=$(jq -r '(.repository // .repo // "") | tostring' <<<"$pr_in")
+    owner=$(jq -r '(.owner // "") | tostring' <<<"$pr_in")
     case "$repo" in
         */*) ;;
         '') ;;

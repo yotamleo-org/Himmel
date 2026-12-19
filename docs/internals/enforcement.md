@@ -3282,14 +3282,15 @@ this hook, an accepted residual.
 
 ### `block-t3code-unwatch-open-pr.sh` — no unwatch while the PR is open
 
-Fires on `mcp__t3-code__unwatch_pull_request`. T3 Code's wake text
+Fires on direct and wrapped `unwatch_pull_request` calls. T3 Code's wake text
 pairs "all required checks passed" with "call unwatch_pull_request first"; an
 agent followed it on an OPEN, `mergeStateStatus=BLOCKED` PR with no review
 decision, nothing watched the PR afterwards, and the operator re-armed the watch
 by hand. The hook reads the live PR (`gh pr view <n> [--repo o/r] --json
-state,mergeStateStatus,reviewDecision`; repo and number come from a
-`github.com/o/r/pull/N` URL in `tool_input`, else a number field plus an optional
-repo field) and denies (exit 2) while `state=OPEN`; the reason prints the state,
+state,mergeStateStatus,reviewDecision`). It looks first for a GitHub PR URL in
+`url`, `pullRequest`, `pr` or `pullRequestUrl`, then for a number with an optional
+repository, then for a PR URL in free text. It ignores `toolSummary` and wrapper
+metadata. It denies (exit 2) while `state=OPEN` and prints the state,
 `mergeStateStatus`, `reviewDecision` and the override. MERGED and CLOSED allow
 silently. Fails OPEN with a loud stderr `WARNING` when the PR cannot be resolved
 or read (no `jq`, bad JSON, `gh` error or unparseable output): a workflow nudge,
@@ -3297,7 +3298,7 @@ never a trap the agent cannot leave. Override for an operator-directed stop:
 `T3CODE_UNWATCH_OK=1` (launching shell, session-sticky); the allow is printed to
 stderr only (no file ledger). Wired in
 `EXPECTED_SCRIPT_ORDER` (`wire-hook-bash.mjs`) and the `.claude/settings.json`
-PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
+PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
 
 ### `guard-t3-thread-tools.sh` — T3 instances and chief titles stay operator choices
 

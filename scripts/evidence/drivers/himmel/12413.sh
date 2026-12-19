@@ -18,7 +18,11 @@ work=$(mktemp -d "${TMPDIR:?}/ev-12413.XXXXXX") || setup_error # prim-ok: isolat
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/home" "$work/t3home/userdata" || setup_error
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$work/t3home/userdata/settings.json" || setup_error
-printf '#!/bin/sh\nprintf %s\n' "'{\"state\":\"OPEN\",\"mergeStateStatus\":\"BLOCKED\",\"reviewDecision\":\"\"}'" > "$work/bin/gh" || setup_error
+cat > "$work/bin/gh" <<'EOF'
+#!/bin/sh
+echo "$*" >> "${0%/*}/../gh.log"
+if [ "$3" = 77 ]; then echo '{"state":"OPEN"}'; else echo '{"state":"MERGED"}'; fi
+EOF
 chmod +x "$work/bin/gh" || setup_error
 
 clean() {
@@ -104,23 +108,35 @@ UNROUTED='{"title":"Work","message":"go","modelSelection":{"instanceId":"codex",
 ROUTED='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}'
 DELEGATE='{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}'
 BYPASS='{"title":"Work","message":"go","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}'
-UNWATCH='{"url":"https://github.com/o/r/pull/123"}'
+UNWATCH='{"repository":"o/r","number":77}'
+CONFLICT='{"repository":"o/r","number":77,"toolSummary":"https://github.com/o/r/pull/78"}'
 MERGE='{"pullRequestUrl":"https://github.com/o/r/pull/1"}'
 READ='{"threadId":"T1"}'
+
+check_side() {
+    local label="$1" h="$2" side="$3" tool="$4" args="$5" expect="$6" word="$7"
+    : > "$work/gh.log" || setup_error
+    check "$label" "$(verdict "$h" "$tool" "$args")" "$expect" "$word" "$h" "$side"
+    if [[ $label == WP-8* ]]; then
+        [[ $(cat "$work/gh.log") == "pr view 77 --repo o/r --json state,mergeStateStatus,reviewDecision" ]] || fail "$side $label wrong PR on $h"
+        echo "$h $label $side: pr view 77"
+    fi
+}
 
 row() {
     local label="$1" tool="$2" args="$3" expect="$4" word="$5" sum="${6:-}" h dargs sarg
     for h in claude codex antigravity; do
         dargs="$args"; sarg=""
-        if [[ $h == antigravity && -n $sum ]]; then dargs=$(jq -c --arg s "$sum" '. + {toolSummary: $s}' <<<"$args"); sarg="$sum"; fi
-        check "$label" "$(verdict "$h" "$tool" "$dargs")" "$expect" "$word" "$h" direct
-        check "$label" "$(verdict "$h" tool_call "$(wrap "$tool" "$args" "$sarg")")" "$expect" "$word" "$h" wrapped
+        if [[ -n $sum && ( $h == antigravity || $label == WP-8c ) ]]; then dargs=$(jq -c --arg s "$sum" '. + {toolSummary: $s}' <<<"$args"); sarg="$sum"; fi
+        check_side "$label" "$h" direct "$tool" "$dargs" "$expect" "$word"
+        check_side "$label" "$h" wrapped tool_call "$(wrap "$tool" "$args" "$sarg")" "$expect" "$word"
     done
 }
 
 row WP-1 t3_thread_launch "$UNROUTED" deny 'has no route'
 row WP-2 delegate_task "$DELEGATE" deny 'has no route'
 row WP-8 unwatch_pull_request "$UNWATCH" deny 'still open'
+row WP-8c unwatch_pull_request "$CONFLICT" deny 'still open' 'Unwatch PR'
 row WP-9 t3_mcp_server_update '{"servers":{}}' deny 'mcp-policy: refusing'
 row WP-5 t3_thread_launch "$BYPASS" deny 'claudeBypass'
 row WP-6 pull_request_merge "$MERGE" deny 't3-pr-route'
