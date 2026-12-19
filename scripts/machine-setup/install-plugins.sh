@@ -617,7 +617,7 @@ case "${HIMMEL_RECONCILE_PLUGINS:-}" in
       echo "──── Reconciling enabledPlugins to lean floor (HIMMEL_RECONCILE_PLUGINS) ────"
       RECONCILE_TEMPLATE="$TEMPLATE"
       if [[ "$PLUGIN_SET" == starter ]]; then
-        if ! { RECONCILE_TEMPLATE=$(mktemp "${TMPDIR:-/tmp}/starter-floor.XXXXXX") && printf '%s\n' "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
+        if ! { RECONCILE_TEMPLATE=$(mktemp -t starter-floor.XXXXXX) && printf '%s\n' "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
           echo "  ERROR: cannot write the starter floor for the reconcile" >&2; exit 1
         fi
       fi

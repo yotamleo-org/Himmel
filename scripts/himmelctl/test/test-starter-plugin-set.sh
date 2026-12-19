@@ -8,6 +8,7 @@ W=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1
 . "$W/scripts/himmelctl/test/_hermetic-home.sh"
 . "$W/scripts/lib/hermetic-path.sh"
 . "$W/scripts/lib/canon-path.sh"
+. "$W/scripts/lib/himmel-tmp.sh"
 adopt="$W/scripts/adopt.sh"
 wizard="$W/scripts/himmelctl/bin.js"
 template="$W/docs/setup/settings-template.json"
@@ -21,7 +22,7 @@ command -v node >/dev/null 2>&1 || die "node required"
 command -v jq >/dev/null 2>&1 || die "jq required"
 node_bin=$(command -v node)
 
-work_raw=$(mktemp -d "${TMPDIR:-/tmp}/starter-plugin-set.XXXXXX") || die "mktemp"
+work_raw=$(himmel_tmp_mkdir starter-plugin-set) || die "mktemp"
 trap 'rm -rf "$work_raw"' EXIT
 work=$(canon_path_native "$work_raw") || die "canon $work_raw"
 
