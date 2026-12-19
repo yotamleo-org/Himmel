@@ -695,9 +695,9 @@ test('the judge disposition asks the route verifier for the branch-scoped API ju
     "go_verdict_line() { grep -m1 '^[*][*]' \"$1\"; }",
     "go_header_lines() { printf 'branch: feat\\n'; }",
     'go_verdict_mac_ok_text() { return 0; }',
-    `go_check_verdict_route() { printf '%s' "\${7:-}" > '${seen}'; }`,
+    `go_check_verdict_route() { printf '%s %s' "\${7:-}" "\${8:-}" > '${seen}'; }`,
   ].join('\n'));
   const out = judgeDisposition(f.repo, head, anchor);
   assert.deepEqual(out, { by: 'judge:q1/judge', head, branch: 'feat' });
-  assert.equal(readFileSync(seen, 'utf8'), 'branch-disposition');
+  assert.equal(readFileSync(seen, 'utf8'), 'branch-disposition q1/judge.md');
 });

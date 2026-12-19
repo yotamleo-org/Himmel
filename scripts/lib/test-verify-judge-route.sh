@@ -344,5 +344,30 @@ out="$(trust borrowed "$SHA" 201)"; rc=$?
 check "23. a hand-written GO on the NO-GO route is refused" "$rc" 2
 has "23b. the refusal names the NO-GO" "$out" "backs no GO"
 
+echo "== pre-PR branch verdict through go_check_verdict_route =="
+printf 'Is the change sound? Rule.\n' > "$TMP/q.md"
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\necho "[]"\n' > "$TMP/bin/gh"
+chmod +x "$TMP/bin/gh"
+PREPR="$(mk_route "$SHA")"
+out="$(cd "$FX" && PATH="$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid prepr --base main --head "$SHA" --question-file "$TMP/q.md" \
+    --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$PREPR" 2>&1)"; rc=$?
+check "24. judge-call records a PR-less branch verdict" "$rc" 0
+[ "$rc" -eq 0 ] || echo "$out"
+PFILE="$(jq -r .verdict_path "$LOGS/judge-call-prepr.json" 2>/dev/null)"
+PSNAP="$(cat "$PFILE" 2>/dev/null)"
+route_check() {
+    # shellcheck source=scripts/lib/go-gate.sh
+    ( cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$1" "$REPO" "$SHA" prepr cross-family "$FX" "${@:2}" 2>&1 )
+}
+out="$(route_check "$PSNAP" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+check "25. the disposition accepts the PR-less branch GO" "$rc" 0
+[ "$rc" -eq 0 ] || echo "$out"
+out="$(route_check "$PSNAP" branch-disposition other/judge.md)"; rc=$?
+check "26. a verdict that is not the recorded source is refused" "$rc" 2
+has "26b. names bound-from" "$out" "bound-from"
+out="$(route_check "$PSNAP")"; rc=$?
+check "27. without the disposition mode it stays refused" "$rc" 2
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

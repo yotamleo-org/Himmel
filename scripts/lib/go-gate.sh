@@ -715,6 +715,10 @@ go_check_verdict_route() {
     [ -z "$veffort" ] || vargs+=(--effort "$veffort")
     [ -z "$vpr" ] || vargs+=(--pr "$vpr")
     bound=$(sed -n 's/^bound-from: //p' <<< "$header")
+    if [ "${7:-}" = branch-disposition ] && [ -z "$vpr" ]; then
+        vargs+=(--branch-disposition true)
+        [ -n "$bound" ] || bound=${8:-}
+    fi
     [ -z "$bound" ] || vargs+=(--bound-from "$bound")
     vrepo=$(sed -n 's/^repo: //p' <<< "$header")
     origin=$(go_origin_slug "${6:-$2}" --qualified) || origin=""
@@ -722,7 +726,6 @@ go_check_verdict_route() {
         vargs+=(--repo "$origin")
     fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
-    [ "${7:-}" != branch-disposition ] || [ -n "$vpr" ] || vargs+=(--branch-disposition true)
     delta_why=""
     if [ -n "${6:-}" ]; then
         if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}"); then
