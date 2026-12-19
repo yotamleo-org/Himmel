@@ -291,3 +291,62 @@ func TestExec(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A change signed after its row moved is refused; the other change survives.
+func TestCommitRefusesAMovedRow(t *testing.T) {
+	disable := func(e *env, id string) Pending {
+		t.Helper()
+		p, err := e.SetState(ctx, id, Disabled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// State changes while a key activation is pending.
+	e := newEnv(t)
+	id := e.api(t, "A")
+	k, err := e.StageKey(ctx, id, []byte("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.commit(t, disable(e, id), nil)
+	if err := e.ActivateKey(ctx, k, sig); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	if e.ctl.rows[0].State != Disabled || len(e.kr.items) != 0 {
+		t.Fatal(e.ctl.rows[0], e.kr.items)
+	}
+
+	// The key rotates while a state change and a key removal are pending.
+	e = newEnv(t)
+	id = e.api(t, "A")
+	e.activate(t, id, "one")
+	p := disable(e, id)
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k = e.activate(t, id, "two")
+	if err := e.Commit(ctx, p, sig); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, d, sig); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	if a := e.ctl.rows[0]; a.State != Active || a.Credential == nil || a.Credential.KeyringItem != k.Item || e.kr.items[k.Item] == nil {
+		t.Fatal(a, e.kr.items)
+	}
+
+	// The sign-in being retired changes while its replacement is pending.
+	e = newEnv(t)
+	old := e.signIn(t, "one")
+	p, err = e.RegisterSignIn(ctx, "claude", "main", "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.commit(t, disable(e, old), nil)
+	if err := e.Commit(ctx, p, sig); !errors.Is(err, ErrStale) || len(e.ctl.rows) != 1 || e.ctl.rows[0].State != Disabled {
+		t.Fatal(err, e.ctl.rows)
+	}
+}

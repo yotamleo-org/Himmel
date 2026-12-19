@@ -41,9 +41,14 @@ type Store interface {
 
 // Mutation is one authority change. Put rows replace the rows of the same ID,
 // credential included, all in one commit.
+//
+// Expect holds the rows Put was derived from: each Put ID must still read
+// exactly as its Expect row, or still be absent if it has none. It is part of
+// what the operator signs.
 type Mutation struct {
-	Op  string
-	Put []Account
+	Op     string
+	Put    []Account
+	Expect []Account
 }
 
 // Challenge is what the operator signs.
@@ -55,7 +60,9 @@ type Challenge struct {
 // Signer is the signed commit (S.3), the only authority write.
 type Signer interface {
 	Challenge(ctx context.Context, m Mutation) (Challenge, error)
-	// Commit verifies the signature and applies the mutation atomically.
+	// Commit verifies the signature and applies the mutation atomically. In the
+	// same transaction it checks Expect, and returns an error matching ErrStale,
+	// writing nothing, if a row has changed.
 	Commit(ctx context.Context, challengeID string, signature []byte) error
 }
 

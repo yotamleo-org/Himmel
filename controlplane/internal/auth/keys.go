@@ -76,6 +76,7 @@ func (s *Service) StageKey(ctx context.Context, id string, key []byte) (StagedKe
 	if a.Kind != APIKey || len(key) == 0 || strings.ContainsAny(string(key), "\x00\r\n") {
 		return StagedKey{}, ErrInvalid
 	}
+	was := a
 	version := 1
 	if a.Credential != nil {
 		version = a.Credential.KeyVersion + 1
@@ -98,7 +99,7 @@ func (s *Service) StageKey(ctx context.Context, id string, key []byte) (StagedKe
 	}
 	a.Credential = &Credential{Access: APIKey, KeySource: SourceKeyring, KeyringItem: item,
 		KeyVersion: version, Fingerprint: fingerprint(key)}
-	p, err := s.challenge(ctx, Mutation{Op: "credential.api_key.set", Put: []Account{a}})
+	p, err := s.challenge(ctx, Mutation{Op: "credential.api_key.set", Put: []Account{a}, Expect: []Account{was}})
 	if err != nil {
 		return StagedKey{}, errors.Join(err, s.discard(ctx, item))
 	}
@@ -184,8 +185,9 @@ func (s *Service) DeactivateKey(ctx context.Context, id string) (StagedKey, erro
 		return StagedKey{}, ErrNoKey
 	}
 	item := a.Credential.KeyringItem
+	was := a
 	a.Credential = nil
-	p, err := s.challenge(ctx, Mutation{Op: "credential.api_key.delete", Put: []Account{a}})
+	p, err := s.challenge(ctx, Mutation{Op: "credential.api_key.delete", Put: []Account{a}, Expect: []Account{was}})
 	if err != nil {
 		return StagedKey{}, err
 	}

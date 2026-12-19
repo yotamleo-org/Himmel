@@ -93,17 +93,28 @@ func (s *Service) checkSignIns(rows, puts []Account) error {
 	return nil
 }
 
-func (s *Service) addAccount(ctx context.Context, a Account, retire []Account) (Pending, error) {
+// addAccount puts a; replaceSignIn also retires the provider's other sign-in.
+// One read supplies both the Put rows and their Expect rows.
+func (s *Service) addAccount(ctx context.Context, a Account, replaceSignIn bool) (Pending, error) {
 	rows, err := s.Store.Accounts(ctx)
 	if err != nil {
 		return Pending{}, err
 	}
+	m := Mutation{Op: "account.set"}
 	for _, r := range rows {
 		if r.ProviderID == a.ProviderID && r.AccountKey == a.AccountKey && r.State != Removed {
 			return Pending{}, ErrDuplicateAccount
 		}
+		if r.ID == a.ID {
+			m.Expect = append(m.Expect, r) // a removed row being registered again
+		}
+		if replaceSignIn && r.ProviderID == a.ProviderID && r.Kind == SignIn && r.State != Removed && r.AccountKey != a.AccountKey {
+			m.Expect = append(m.Expect, r)
+			r.State, r.Credential = Removed, nil
+			m.Put = append(m.Put, r)
+		}
 	}
-	m := Mutation{Op: "account.set", Put: append(retire, a)}
+	m.Put = append(m.Put, a)
 	if err := s.checkSignIns(rows, m.Put); err != nil {
 		return Pending{}, err
 	}
@@ -133,7 +144,7 @@ func (s *Service) AddSignIn(ctx context.Context, providerID, label, identity str
 	if err != nil {
 		return Pending{}, err
 	}
-	return s.addAccount(ctx, a, nil)
+	return s.addAccount(ctx, a, false)
 }
 
 // RegisterSignIn is "Register this account" after the operator changed the
@@ -143,18 +154,7 @@ func (s *Service) RegisterSignIn(ctx context.Context, providerID, label, identit
 	if err != nil {
 		return Pending{}, err
 	}
-	rows, err := s.Store.Accounts(ctx)
-	if err != nil {
-		return Pending{}, err
-	}
-	var retire []Account
-	for _, r := range rows {
-		if r.ProviderID == providerID && r.Kind == SignIn && r.State != Removed && r.AccountKey != a.AccountKey {
-			r.State, r.Credential = Removed, nil
-			retire = append(retire, r)
-		}
-	}
-	return s.addAccount(ctx, a, retire)
+	return s.addAccount(ctx, a, true)
 }
 
 // AddAPIAccount registers one of any number of API accounts. Its credential is
@@ -170,7 +170,7 @@ func (s *Service) AddAPIAccount(ctx context.Context, providerID, label string) (
 	key := APIAccountKey(providerID, label)
 	return s.addAccount(ctx, Account{ID: accountID(providerID, APIKey, key), ProviderID: providerID,
 		Kind: APIKey, Label: label, AccountKey: key, State: Active,
-		Credential: &Credential{Access: APIKey, KeySource: SourceLegacy}}, nil)
+		Credential: &Credential{Access: APIKey, KeySource: SourceLegacy}}, false)
 }
 
 // SetState enables, disables or removes an account. Removing drops the
@@ -183,6 +183,7 @@ func (s *Service) SetState(ctx context.Context, id string, state AccountState) (
 	if err != nil {
 		return Pending{}, err
 	}
+	was := a
 	switch state {
 	case Active, Disabled:
 	case Removed:
@@ -191,7 +192,7 @@ func (s *Service) SetState(ctx context.Context, id string, state AccountState) (
 		return Pending{}, ErrInvalid
 	}
 	a.State = state
-	return s.challenge(ctx, Mutation{Op: "account.set", Put: []Account{a}})
+	return s.challenge(ctx, Mutation{Op: "account.set", Put: []Account{a}, Expect: []Account{was}})
 }
 
 // Commit applies a signed account change. OR-3 is checked again because the

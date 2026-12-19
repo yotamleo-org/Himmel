@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -100,7 +101,15 @@ func (c *fakeControl) Commit(_ context.Context, id string, sig []byte) error {
 	if string(sig) != "ok" {
 		return errors.New("bad signature")
 	}
-	for _, p := range c.pending[id].Put {
+	m := c.pending[id]
+	for _, p := range m.Put {
+		same := func(a Account) bool { return a.ID == p.ID }
+		i, j := slices.IndexFunc(c.rows, same), slices.IndexFunc(m.Expect, same)
+		if (i < 0) != (j < 0) || (i >= 0 && !reflect.DeepEqual(c.rows[i], m.Expect[j])) {
+			return ErrStale
+		}
+	}
+	for _, p := range m.Put {
 		if i := slices.IndexFunc(c.rows, func(a Account) bool { return a.ID == p.ID }); i >= 0 {
 			c.rows[i] = p
 		} else {
