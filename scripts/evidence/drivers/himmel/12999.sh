@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ready-check --target judges the named repository (from any directory inside it) instead of HIMMEL_REPO, and refuses a target outside a git work tree or given twice.
 # not-shown: real GitHub (gh is a stub), the full READY run and item 16 ledger reads (only --outside is driven), macOS
-# mutate: scripts/handover/chief-kit/ready-check.sh:593
+# mutate: scripts/handover/chief-kit/ready-check.sh:487
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
