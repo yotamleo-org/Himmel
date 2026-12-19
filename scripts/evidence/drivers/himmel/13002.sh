@@ -20,7 +20,7 @@ for row in go-batch:GO_BATCH_GH grant-delta:GRANT_DELTA_GH grant-round:GRANT_ROU
     name="${row%%:*}"
     seam="${row#*:}"
     out="$(cd "$fx/repo" && env -i PATH=/usr/bin:/bin HOME="$fx/home" CLAUDECODE=1 "$seam=/bin/false" \
-        bash "scripts/handover/chief-kit/$name.sh" </dev/null 2>&1)"
+        bash "$fx/repo/scripts/handover/chief-kit/$name.sh" </dev/null 2>&1)"
     rc=$?
     [ "$rc" -eq 96 ] || fail "$name.sh accepted $seam (exit $rc)"
     case "$out" in
