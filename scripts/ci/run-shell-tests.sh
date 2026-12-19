@@ -582,7 +582,6 @@ scripts/hooks/test-trigger-cr-on-pr-create.sh  jq
 scripts/hooks/test-trigger-cr-on-push.sh  jq
 scripts/lib/test-merge-block-alert.sh  jq
 scripts/observability/test-tool-call-census.sh  jq
-scripts/himmel/test-core-version.sh  go
 "
 SUITE_REQUIRE_TOOL="${SUITE_REQUIRE_TOOL:-$SUITE_REQUIRE_TOOL_DEFAULT}"
 
