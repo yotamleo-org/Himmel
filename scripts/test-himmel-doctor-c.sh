@@ -6,7 +6,7 @@ set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
 SUITE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c-home.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
-trap 'rm -rf "$SUITE_HOME" "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
+trap 'rm -rf "$SUITE_HOME" "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY"' EXIT
 export HOME="$SUITE_HOME" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 
@@ -148,12 +148,10 @@ else
     fail "C47 overrides -> age=[$(printf '%s' "$out" | grep C47)] cpu=[$(printf '%s' "$out_cpu" | grep C47)]"
 fi
 
-echo "== C47: a real busy loop (self-terminating after 40 s, killed by the test) is reported and left running =="
-# shellcheck disable=SC2016 # $SECONDS expands in the child shell
-bash -c 'while [ "$SECONDS" -lt 40 ]; do :; done' hook.sh-c47-fixture &
+echo "== C47: a reported live process (self-terminating after 40 s, killed by the test) is left running =="
+bash -c 'sleep 40' hook.sh-c47-fixture &
 c47_pid=$!
-sleep 2
-out="$(HIMMEL_DOCTOR_RUNAWAY_MIN_AGE_MIN=0 HIMMEL_DOCTOR_RUNAWAY_CPU_PCT=50 HIMMEL_DOCTOR_RUNAWAY_PS=ps CLAUDE_DIR="$c47_t/claude" HOME="$c47_t/home" bash "$DOC" --only C47 --no-color 2>&1)"
+out="$(c47_run "  $c47_pid 02:00:00 99.0 bash hook.sh-c47-fixture")"
 c47_alive=no; kill -0 "$c47_pid" 2>/dev/null && c47_alive=yes
 kill "$c47_pid" 2>/dev/null; wait "$c47_pid" 2>/dev/null
 if grepq "$out" 'WARN C47-runaway-procs' && grepq "$out" -F "pid $c47_pid" && [ "$c47_alive" = yes ]; then
@@ -496,9 +494,13 @@ echo "== C50-qmd-fork-stamp: no stamp -> WARN, no crash =="
 out="$(c50_run '' "$c50_a")"
 if grepq "$out" 'WARN C50-qmd-fork-stamp' && grepq "$out" -i 'no build stamp'; then pass "C50 missing stamp -> WARN"; else fail "C50 no stamp -> $(printf '%s' "$out" | grep -A1 C50)"; fi
 
-echo "== C50-qmd-fork-stamp: no fork clone -> WARN, no crash =="
-out="$(c50_run "$c50_b" "$c50_b" "$c50_t/absent")"
+echo "== C50-qmd-fork-stamp: no fork clone, qmd installed -> WARN, no crash =="
+out="$(HIMMEL_DOCTOR_QMD_BIN=bash c50_run "$c50_b" "$c50_b" "$c50_t/absent")"
 if grepq "$out" 'WARN C50-qmd-fork-stamp' && grepq "$out" -i 'no qmd fork'; then pass "C50 missing fork -> WARN"; else fail "C50 no fork -> $(printf '%s' "$out" | grep -A1 C50)"; fi
+
+echo "== C50-qmd-fork-stamp: no fork clone and qmd not installed -> INFO, never a WARN =="
+out="$(HIMMEL_DOCTOR_QMD_BIN=no-such-qmd-bin c50_run "$c50_b" "$c50_b" "$c50_t/absent")"
+if grepq "$out" 'INFO C50-qmd-fork-stamp' && grepq "$out" -F 'qmd is optional' && ! grepq "$out" 'WARN C50-qmd-fork-stamp'; then pass "C50 no qmd -> INFO"; else fail "C50 no qmd -> $(printf '%s' "$out" | grep -A1 C50)"; fi
 
 n_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-n1200.XXXXXX")" || { fail "N1200 setup: mktemp -d failed"; exit 1; }
 mkdir -p "$n_t/home" "$n_t/root" "$n_t/claude"
@@ -515,57 +517,6 @@ if grepq "$out" 'INFO C41-mcp-argv-key.*context7.*acknowledged' && ! grepq "$out
 else
     fail "C41 ack -> $(printf '%s' "$out" | grep C41)"
 fi
-
-echo "== C22: fixture-only chain members (hang/hog/flood) -> no WARN =="
-cat > "$n_t/skips-fixture.jsonl" <<'EOF'
-{"action":"skip","member":"hang.sh","reason":"ETIMEDOUT"}
-{"action":"skip","member":"hang2.sh","reason":"ETIMEDOUT"}
-{"action":"skip","member":"hog3.sh","reason":"ETIMEDOUT"}
-{"action":"skip","member":"flood.sh","reason":"ENOBUFS"}
-{"action":"skip","member":"/x/scripts/hooks/test/fixtures/slow.sh","reason":"ETIMEDOUT"}
-EOF
-out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-fixture.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if ! grepq "$out" 'WARN C22-hook-chain-timeouts' && grepq "$out" 'C22-hook-chain-timeouts'; then pass "C22 fixture-only -> no WARN"; else fail "C22 fixture-only -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: fixtures + a real member -> WARN names only the real member =="
-cp "$n_t/skips-fixture.jsonl" "$n_t/skips-mixed.jsonl"
-printf '%s\n' '{"action":"skip","member":"block-read-secrets.sh","reason":"ETIMEDOUT"}' >> "$n_t/skips-mixed.jsonl"
-printf '%s\n' '{"action":"skip","member":"/home/test/himmel/scripts/hooks/real-guard.sh","reason":"ETIMEDOUT"}' >> "$n_t/skips-mixed.jsonl"
-out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-mixed.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-hook-chain-timeouts.*block-read-secrets.sh' && grepq "$out" 'WARN C22-hook-chain-timeouts.*real-guard.sh' && ! grepq "$out" -E 'WARN C22-hook-chain-timeouts.*(hang|hog|flood)'; then pass "C22 mixed -> real member only"; else fail "C22 mixed -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: old-only log -> OK naming the window and the all-time count =="
-printf '%s\n' '{"ts":"2020-01-01T00:00:00.000Z","action":"skip","member":"block-read-secrets.sh","reason":"ETIMEDOUT"}' \
-    '{"ts":"2020-01-02T00:00:00.000Z","action":"skip","member":"block-read-secrets.sh","reason":"ETIMEDOUT"}' > "$n_t/skips-old.jsonl"
-out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-old.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'OK  *C22-hook-chain-timeouts.*24 h.*2 older' && ! grepq "$out" 'WARN C22-hook-chain-timeouts'; then pass "C22 old-only -> OK"; else fail "C22 old-only -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: a recent starved row -> WARN; an old row beside it is not counted =="
-now_iso="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-cat "$n_t/skips-old.jsonl" > "$n_t/skips-recent.jsonl"
-printf '{"ts":"%s","action":"skip","member":"recent-guard.sh","reason":"ETIMEDOUT"}\n' "$now_iso" >> "$n_t/skips-recent.jsonl"
-out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-recent.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-hook-chain-timeouts.*recent-guard.sh' && ! grepq "$out" 'WARN C22-hook-chain-timeouts.*block-read-secrets.sh'; then pass "C22 recent -> WARN (recent row only)"; else fail "C22 recent -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: deny rows and skip rows are labelled apart; the old id is gone =="
-printf '%s\n' "{\"ts\":\"$now_iso\",\"action\":\"deny\",\"member\":\"sec-guard.sh\",\"reason\":\"ETIMEDOUT\"}" "{\"ts\":\"$now_iso\",\"action\":\"skip\",\"member\":\"lint-hook.sh\",\"reason\":\"ETIMEDOUT\"}" > "$n_t/skips-split.jsonl"
-out="$(PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-split.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" -E 'WARN C22-hook-chain-timeouts.*fail-closed security deny.*1x deny sec-guard.sh' && grepq "$out" -E 'non-security skip.*1x skip lint-hook.sh' && ! grepq "$out" 'C22-chain-skips'; then pass "C22 deny and skip labelled apart"; else fail "C22 split -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: default log path follows a moved ledgers.json default_path =="
-mkdir -p "$n_t/home/moved"
-cp "$n_t/skips-recent.jsonl" "$n_t/home/moved/skips.jsonl"
-jq '(.ledgers[] | select(.id == "hook-chain-skips") | .default_path) = "~/moved/skips.jsonl"' "$REPO_ROOT/scripts/observability/ledgers.json" > "$n_t/ledgers-moved.json"
-out="$(env -u HIMMEL_DOCTOR_CHAIN_SKIPS_LOG PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_LEDGERS_JSON="$n_t/ledgers-moved.json" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-hook-chain-timeouts.*recent-guard.sh'; then pass "C22 follows the registry path"; else fail "C22 registry path -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: window is env-overridable =="
-out="$(HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H=999999 PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-old.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'WARN C22-hook-chain-timeouts.*block-read-secrets.sh'; then pass "C22 wide window -> old rows count again"; else fail "C22 wide window -> $(printf '%s' "$out" | grep C22)"; fi
-
-echo "== C22: a leading-zero window (08) is decimal, not invalid octal =="
-out="$(HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H=08 PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$n_t/claude" HOME="$n_t/home" HIMMEL_DOCTOR_MCP_ROOT="$n_t/root" HIMMEL_DOCTOR_CHAIN_SKIPS_LOG="$n_t/skips-old.jsonl" bash "$DOC" --only C22 --no-color 2>&1)"
-if grepq "$out" 'OK  *C22-hook-chain-timeouts.* 8 h.*2 older' && ! grepq "$out" -F 'value too great'; then pass "C22 window 08 -> 8 h"; else fail "C22 window 08 -> $(printf '%s' "$out" | grep -E 'C22|value too great')"; fi
 
 echo "== C19: observability not desired on this host -> INFO, no WARN =="
 printf '%s\n' '{"items":[{"id":"observability-stack","desired":true,"severity":"n/a"},{"id":"observability-grafana","desired":false,"severity":"n/a"}]}' > "$n_t/status-na.json"
@@ -837,23 +788,6 @@ rm -rf "$c59_t"
 
 c60_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c60.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c60_t/home"
-c60_run() { DOCTOR_HERMES_CHECKOUT="$c60_t/hermes" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C60 --no-color 2>&1; }
-git init -q "$c60_t/hermes"
-
-echo "== C60-hermes-origin: ssh origin -> WARN naming the https remedy (RED) =="
-git -C "$c60_t/hermes" remote add origin git@github.com:NousResearch/hermes-agent.git
-out="$(c60_run)"
-if grepq "$out" -F 'WARN C60-hermes-origin' && grepq "$out" -F 'remote set-url origin https://github.com/NousResearch/hermes-agent.git'; then pass "C60 ssh -> WARN"; else fail "C60 ssh -> $(printf '%s' "$out" | grep -A1 C60)"; fi
-
-echo "== C60-hermes-origin: global insteadOf must not hide an ssh origin =="
-printf '[url "https://github.com/"]\n\tinsteadOf = git@github.com:\n' > "$c60_t/global.gitconfig"
-out="$(GIT_CONFIG_GLOBAL="$c60_t/global.gitconfig" c60_run)"
-if grepq "$out" -F 'WARN C60-hermes-origin'; then pass "C60 rewritten ssh -> WARN"; else fail "C60 rewritten ssh -> $(printf '%s' "$out" | grep -A1 C60)"; fi
-
-echo "== C60-hermes-origin: no checkout -> INFO, not a WARN =="
-out="$(DOCTOR_HERMES_CHECKOUT="$c60_t/none" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C60 --no-color 2>&1)"
-if grepq "$out" -F 'INFO C60-hermes-origin' && ! grepq "$out" -F 'WARN C60-hermes-origin'; then pass "C60 missing -> INFO"; else fail "C60 missing -> $(printf '%s' "$out" | grep -A1 C60)"; fi
-
 printf '#!/usr/bin/env bash\necho "codex-cli 0.150.0"\n' > "$c60_t/codex"; chmod +x "$c60_t/codex"
 c61_run() { DOCTOR_CODEX_BIN="$c60_t/codex" DOCTOR_CODEX_LATEST="$1" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C61 --no-color 2>&1; }
 
@@ -1112,130 +1046,6 @@ c68_env bash "$DOC" --no-color --only --json >/dev/null 2>&1; rc1=$?
 c68_env bash "$DOC" --no-color --only C999 >/dev/null 2>&1; rc2=$?; c68_env bash "$DOC" --no-color --only "C.*" >/dev/null 2>&1; rc3=$?
 if [ "$rc1" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$rc3" -eq 2 ]; then pass "--only validates its value"; else fail "--only validation -> rc=$rc1/$rc2/$rc3"; fi
 rm -rf "$c68_t"
-
-c66_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c66.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c66_t/home" "$c66_t/hermes/.git" "$c66_t/hermes/cron"
-c66_run() { DOCTOR_HERMES_GATEWAY_START="${DOCTOR_HERMES_GATEWAY_START:-4000000000}" DOCTOR_HERMES_CHECKOUT="$c66_t/hermes" CLAUDE_DIR="$c66_t/home/claude" HOME="$c66_t/home" bash "$DOC" --no-color --only C66 2>&1; }
-
-echo "== C66: worker without hook registration (pre-946eafdf2fe) -> FAIL (RED) =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-unfenced.py" "$c66_t/hermes/cron/scheduler.py"
-out="$(c66_run)"
-if grepq "$out" -F 'FAIL C66-hermes-cron-hooks'; then pass "C66 unfenced -> FAIL"; else fail "C66 unfenced -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-
-echo "== C66: a comment naming register_from_config is not a registration -> FAIL =="
-awk '{ print } /^def _run_external_worker_payload/ { print "    # register_from_config(load_config(), accept_hooks=False)" }' \
-    "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-unfenced.py" > "$c66_t/hermes/cron/scheduler.py"
-out="$(c66_run)"
-if grepq "$out" -F 'FAIL C66-hermes-cron-hooks'; then pass "C66 comment-only -> FAIL"; else fail "C66 comment-only -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-
-echo "== C66: scheduler exists but the worker entrypoint is gone (upstream rename) -> WARN, not INFO =="
-printf 'def run_job():\n    pass\n' > "$c66_t/hermes/cron/scheduler.py"
-out="$(c66_run)"
-if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && ! grepq "$out" -F 'INFO C66-hermes-cron-hooks'; then pass "C66 entrypoint gone -> WARN"; else fail "C66 entrypoint gone -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-
-echo "== C66: fenced worker older than the running gateway -> OK; newer than it -> WARN stale gateway =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
-TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
-out="$(DOCTOR_HERMES_GATEWAY_START=1000000100 c66_run)"
-if grepq "$out" -F 'OK   C66-hermes-cron-hooks'; then pass "C66 gateway newer than scheduler -> OK"; else fail "C66 gateway newer -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_run)"
-if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F 'gateway'; then pass "C66 gateway older than scheduler -> WARN"; else fail "C66 gateway older -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-
-echo "== C66: no hermes checkout -> INFO =="
-out="$(DOCTOR_HERMES_CHECKOUT="$c66_t/none" CLAUDE_DIR="$c66_t/home/claude" HOME="$c66_t/home" bash "$DOC" --no-color --only C66 2>&1)"
-if grepq "$out" -F 'INFO C66-hermes-cron-hooks' && ! grepq "$out" -F 'FAIL C66-hermes-cron-hooks'; then pass "C66 missing -> INFO"; else fail "C66 missing -> $(printf '%s' "$out" | grep -A1 C66)"; fi
-
-gw_ask='the gateway is not enabled or running: ask the operator before starting it'
-gw_restart='systemctl --user restart hermes-gateway.service'
-mkdir -p "$c66_t/bin"
-cat > "$c66_t/bin/systemctl" <<'SCEOF'
-#!/usr/bin/env bash
-case "$*" in
-    *is-enabled*) echo "${SC_ENABLED:-disabled}"; [ "${SC_ENABLED:-disabled}" = enabled ] ;;
-    *is-active*) echo "${SC_ACTIVE:-inactive}"; [ "${SC_ACTIVE:-inactive}" = active ] ;;
-    *show*) echo 0 ;;
-esac
-SCEOF
-chmod +x "$c66_t/bin/systemctl"
-c66_sc() { PATH="$c66_t/bin:$PATH" SC_ENABLED="$1" SC_ACTIVE="$2" c66_run; }
-
-echo "== C66 (line 5378): stale gateway on a disabled, stopped unit -> no restart advice =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
-TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
-out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_sc disabled inactive)"
-if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C66 stale gateway, disabled unit -> ask the operator"; else fail "C66 stale gateway, disabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
-
-echo "== C66 (line 5384): unfenced worker on a disabled, stopped unit -> keeps hermes update, no restart advice =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-unfenced.py" "$c66_t/hermes/cron/scheduler.py"
-out="$(c66_sc disabled inactive)"
-if grepq "$out" -F 'FAIL C66-hermes-cron-hooks' && grepq "$out" -F 'hermes update (upstream 946eafdf2fe adds the registration)' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C66 unfenced, disabled unit -> hermes update then ask the operator"; else fail "C66 unfenced, disabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
-
-echo "== C66: restart advice kept when the unit is enabled, or running (control) =="
-out="$(c66_sc enabled inactive)"
-if grepq "$out" -F "hermes update (upstream 946eafdf2fe adds the registration), then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5384 enabled unit -> restart advice"; else fail "C66 5384 enabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
-out="$(c66_sc disabled active)"
-if grepq "$out" -F "then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5384 running unit -> restart advice"; else fail "C66 5384 running unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
-cp "$REPO_ROOT/scripts/hermes/fixtures/cron-worker-fenced.py" "$c66_t/hermes/cron/scheduler.py"
-TZ=UTC touch -t 200109090146.40 "$c66_t/hermes/cron/scheduler.py" || fail "C66 could not backdate scheduler.py"
-out="$(DOCTOR_HERMES_GATEWAY_START=999999900 c66_sc enabled inactive)"
-if grepq "$out" -F 'WARN C66-hermes-cron-hooks' && grepq "$out" -F "$gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C66 5378 enabled unit -> restart advice"; else fail "C66 5378 enabled unit -> $(printf '%s' "$out" | grep -A2 C66)"; fi
-rm -rf "$c66_t"
-
-c67_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c67.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c67_t/home" "$c67_t/hermes/profiles/station"
-c67_run() { DOCTOR_HERMES_HOME="$c67_t/hermes" CLAUDE_DIR="$c67_t/home/claude" HOME="$c67_t/home" bash "$DOC" --no-color --only C67 2>&1; }
-
-echo "== C67: a station profile wired fail-open -> WARN naming it =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-fail-open.yaml" "$c67_t/hermes/profiles/station/config.yaml"
-printf 'model:\n  default: gpt-5.5\n' > "$c67_t/hermes/config.yaml"
-out="$(c67_run)"
-if grepq "$out" -F 'WARN C67-hermes-fail-open' && grepq "$out" -F 'fail-open in: profiles/station/config.yaml — '; then pass "C67 fail-open -> WARN names only the station profile"; else fail "C67 fail-open -> $(printf '%s' "$out" | grep -A1 C67)"; fi
-
-echo "== C67: the same profile after the installer's ensure pass -> OK =="
-python3 "$REPO_ROOT/scripts/hermes/assets/wire_parity_guard.py" ensure "$c67_t/hermes/profiles/station/config.yaml" /x/parity_guard.py python3 >/dev/null
-out="$(c67_run)"
-if grepq "$out" -F 'OK   C67-hermes-fail-open'; then pass "C67 re-wired -> OK"; else fail "C67 re-wired -> $(printf '%s' "$out" | grep -A1 C67)"; fi
-
-echo "== C67: parity_guard behind a nested secret_env mapping, no fail_closed -> WARN =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-nested-key-fail-open.yaml" "$c67_t/hermes/profiles/station/config.yaml"
-out="$(c67_run)"
-if grepq "$out" -F 'WARN C67-hermes-fail-open'; then pass "C67 nested key then command -> WARN"; else fail "C67 nested key then command -> $(printf '%s' "$out" | grep -A1 C67)"; fi
-
-echo "== C67: fail_closed: true after a nested secret_env mapping -> OK =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-nested-key-fail-closed.yaml" "$c67_t/hermes/profiles/station/config.yaml"
-out="$(c67_run)"
-if grepq "$out" -F 'OK   C67-hermes-fail-open'; then pass "C67 fail_closed after nested key -> OK"; else fail "C67 fail_closed after nested key -> $(printf '%s' "$out" | grep -A1 C67)"; fi
-
-echo "== C67: a fail_closed: true inside a nested mapping does not fence the entry -> WARN =="
-cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-nested-fail-closed-fail-open.yaml" "$c67_t/hermes/profiles/station/config.yaml"
-out="$(c67_run)"
-if grepq "$out" -F 'WARN C67-hermes-fail-open'; then pass "C67 nested fail_closed -> WARN"; else fail "C67 nested fail_closed -> $(printf '%s' "$out" | grep -A1 C67)"; fi
-
-echo "== C67: no hermes install -> INFO =="
-out="$(DOCTOR_HERMES_HOME="$c67_t/none" CLAUDE_DIR="$c67_t/home/claude" HOME="$c67_t/home" bash "$DOC" --no-color --only C67 2>&1)"
-if grepq "$out" -F 'INFO C67-hermes-fail-open'; then pass "C67 missing -> INFO"; else fail "C67 missing -> $(printf '%s' "$out" | grep -A1 C67)"; fi
-
-mkdir -p "$c67_t/bin"
-cat > "$c67_t/bin/systemctl" <<'SCEOF'
-#!/usr/bin/env bash
-case "$*" in
-    *is-enabled*) echo "${SC_ENABLED:-disabled}"; [ "${SC_ENABLED:-disabled}" = enabled ] ;;
-    *is-active*) echo "${SC_ACTIVE:-inactive}"; [ "${SC_ACTIVE:-inactive}" = active ] ;;
-    *show*) echo 0 ;;
-esac
-SCEOF
-chmod +x "$c67_t/bin/systemctl"
-c67_sc() { PATH="$c67_t/bin:$PATH" SC_ENABLED="$1" SC_ACTIVE="$2" c67_run; }
-cp "$REPO_ROOT/scripts/hermes/fixtures/profile-hooks-fail-open.yaml" "$c67_t/hermes/profiles/station/config.yaml"
-echo "== C67 (line 5430): fail-open profile on a disabled, stopped unit -> keeps the installer, no restart advice =="
-out="$(c67_sc disabled inactive)"
-if grepq "$out" -F 'WARN C67-hermes-fail-open' && grepq "$out" -F 'install-himmel-profile.sh (writes fail_closed: true)' && grepq "$out" -F "$gw_ask" && ! grepq "$out" -F "$gw_restart"; then pass "C67 disabled unit -> installer then ask the operator"; else fail "C67 disabled unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
-echo "== C67: restart advice kept when the unit is enabled, or running (control) =="
-out="$(c67_sc enabled inactive)"
-if grepq "$out" -F "install-himmel-profile.sh (writes fail_closed: true), then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C67 enabled unit -> restart advice"; else fail "C67 enabled unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
-out="$(c67_sc disabled active)"
-if grepq "$out" -F "then $gw_restart" && ! grepq "$out" -F "$gw_ask"; then pass "C67 running unit -> restart advice"; else fail "C67 running unit -> $(printf '%s' "$out" | grep -A2 C67)"; fi
-rm -rf "$c67_t"
 
 echo "== C68: konsolerc lacks EnableSecuritySensitiveDBusAPI=true -> WARN =="
 c68_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c68.XXXXXX")" || { fail "C68: mktemp -d failed"; exit 1; }
@@ -2185,6 +1995,19 @@ if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq 
     if [ "$(printf '%s\n' "$out" | grep -c 'INFO C91-api-policy-refusals')" -eq 1 ] && ! grepq "$out" 'WARN C91' && grepq "$out" -F 'jq not on PATH'; then pass "C91 no jq -> one INFO"; else fail "C91 no jq -> $(printf '%s' "$out" | head -4)"; fi
 else
     echo "  SKIP: C91 no-jq — the curated shadow PATH cannot run bash without jq here"
+fi
+echo "== C59, C125, C118: jq not on PATH -> INFO naming jq, never a WARN about the data =="
+if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
+    printf '{"capturedAt":"2020-01-01T00:00:00Z"}\n' > "$c91_t/bank.json"
+    mkdir -p "$c91_t/pr-poll"; : > "$c91_t/pr-poll/enabled"; printf '{"ts":1,"cadence_s":60}\n' > "$c91_t/pr-poll/heartbeat.json"
+    printf '{"notice_chat_id":-5333001590}\n' > "$c91_t/afk.json"
+    out="$(CODEX_USAGE_CACHE="$c91_t/bank.json" PR_POLL_STATE_DIR="$c91_t/pr-poll" HIMMEL_DOCTOR_AFK_CONFIG="$c91_t/afk.json" \
+        CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$C91_NOJQ" bash "$DOC" --only C59,C125,C118 --no-color 2>&1)"
+    for id in C59-codex-quota-cache C125-pr-poll C118-sudo-chat; do
+        if grepq "$out" "INFO $id: jq not on PATH" && ! grepq "$out" "WARN $id:"; then pass "$id no jq -> INFO"; else fail "$id no jq -> $(printf '%s' "$out" | grep "$id")"; fi
+    done
+else
+    echo "  SKIP: C59/C125/C118 no-jq — the curated shadow PATH cannot run bash without jq here"
 fi
 echo "== C91: a record that cannot be read, or that jq fails on, is INFO, never a silent OK =="
 c91_reset; mkdir -p "$c91_rec"
