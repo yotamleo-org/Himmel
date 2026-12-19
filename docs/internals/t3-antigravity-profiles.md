@@ -429,6 +429,35 @@ sandbox for `HOME` and `T3CODE_HOME`, a local git repo as the pinned source, a s
 network, nothing under the real `~/.t3`, `~/.gemini`, `~/.himmel` or `~/.claude`). Run it from a
 worktree: on the primary checkout a suite that sets a registered seam exits 96 by design.
 
+## History cleanup (opt in)
+
+Nothing deletes the Antigravity data T3 keeps in each provider home, which grew about 11 GB a month on one
+station. `bash scripts/t3/agy-history-clean.sh run` is the opt-in job that does.
+
+- **Order: copy first, then clean.** Take and verify the compressed history copy
+  ([session history](../setup/session-history.md); its Antigravity source support is still to come),
+  then clean. The job cannot check that a copy exists, so a real run needs `--apply --copy-confirmed`: the
+  second flag is your statement that the copy is done. `--apply` alone exits 2 and deletes nothing.
+- **Dry run by default.** `run` prints, per home, each conversation and work folder it would remove (id, KiB,
+  age) and a total, and changes nothing. The default age is 30 days, the same as Claude Code
+  (`--older-than <days>`); the newest 5 conversations per home stay whatever their age (`--keep-recent <n>`).
+- **What goes.** For each conversation older than the age: `<home>/antigravity-acp/conversations/<id>.db` with its
+  `-wal` and `-shm` files, and everything in `brain/<id>/` except its top-level `*.md` files (the artifact files
+  the Antigravity docs say a clean keeps). A `brain/<id>/` folder with no database goes by its own newest file.
+- **What stays.** A conversation whose id appears in a running process's command line, or whose database a process
+  holds open (`lsof`, when installed); anything a symlink points through; every young conversation.
+- **Layout is taken from a station measurement, not from vendor docs.** `conversations/*.db` and `brain/<id>/`
+  under `antigravity-acp/` are what the 2026-12-17 audit found. The job never calls `agy conversations clean`
+  (it has no flag that names a provider home, and the himmel guard refuses probing it against one), so the first
+  dry run on a real station is the check: if it lists nothing, the layout differs and the job needs a fix.
+- **Schedule: off until you arm it.** `agy-history-clean.sh arm` installs the daily user timer
+  `himmel-agy-history-clean` (systemd only, no cron fallback); a plain `arm` schedules a dry run whose list
+  lands in the journal. `arm --apply --copy-confirmed [--older-than <days>] [--keep-recent <n>]` schedules the
+  deleting run. `status` and `disarm` do what they say; `--dry-run` on `arm` or `disarm` changes nothing.
+- It never calls agy, writes no harness setting, and never touches a Codex, Claude or Gemini store.
+
+Test: `bash scripts/quiet-run.sh suite -- bash scripts/t3/test-agy-history-clean.sh` (synthetic homes only).
+
 ## Live check notes
 
 The live check of a design thread grades the thread's transcript,
