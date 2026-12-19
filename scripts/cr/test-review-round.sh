@@ -393,8 +393,10 @@ printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$HOME/.himmel/outside-contrib
 ) || fail "fixture: extra heads"
 h1="$head_a"; h2="$head_b"; h3="$(git -C "$repo" rev-parse HEAD~2)"; h4="$(git -C "$repo" rev-parse HEAD~1)"; h5="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" checkout -q -b elsewhere 2>/dev/null
+pr_anchor="$tmp/pr-anchor"
+git -C "$repo" worktree add -q --detach "$pr_anchor" && cp -R "$fx/scripts" "$pr_anchor/" || exit 1
 rr_pr() {
-    out="$(cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN="${4:-Goomal}" STUB_ID="${5:-U_goomal}" STUB_OID="$3" bash "$RR" "$1" --pr "$2" --head "$3" 2>"$tmp/err")"; rc=$?
+    out="$(cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN="${4:-Goomal}" STUB_ID="${5:-U_goomal}" STUB_OID="$3" bash "$pr_anchor/scripts/cr/review-round.sh" "$1" --pr "$2" --head "$3" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"
 }
 pr_state() { local f n=0; for f in "$git_dir"/cr-review-rounds/outside-*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
