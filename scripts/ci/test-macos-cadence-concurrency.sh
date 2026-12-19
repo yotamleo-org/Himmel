@@ -3,8 +3,8 @@
 # group of .github/workflows/macos-cadence.yml carries the run mode, so a
 # `suites` dispatch never queues behind a full run on the same ref (the audit
 # saw 31-103 min waits), while two runs of one mode on one ref share a group.
-# Parses the workflow with PyYAML (python3 -I, as lint-required-check-cancel.sh
-# does). No network.
+# Parses the workflow through scripts/lib/yaml-to-json.sh (stdlib json in
+# python3 -I). No network.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -13,11 +13,15 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-check_wf() {
-  python3 -I - "$1" <<'PY'
-import re, sys, yaml
+tmpd="$(mktemp -d -t macos-conc.XXXXXX)" || exit 1
+trap 'rm -rf "$tmpd"' EXIT
 
-doc = yaml.safe_load(open(sys.argv[1]))
+check_wf() {
+  bash "$ROOT/scripts/lib/yaml-to-json.sh" "$1" > "$tmpd/wf.json" || { echo "yaml-to-json could not read $1"; return 1; }
+  python3 -I - "$tmpd/wf.json" <<'PY'
+import json, re, sys
+
+doc = json.load(open(sys.argv[1]))
 conc = doc.get("concurrency")
 group = str(conc.get("group", "")) if isinstance(conc, dict) else str(conc or "")
 bad = []
@@ -49,8 +53,6 @@ PY
 if out="$(check_wf "$WF")"; then ok "concurrency group carries the run mode, per ref, empty suites maps to full, cancel-in-progress false"
 else bad "macos-cadence.yml concurrency: $out"; fi
 
-tmpd="$(mktemp -d -t macos-conc.XXXXXX)" || exit 1
-trap 'rm -rf "$tmpd"' EXIT
 old="$tmpd/old.yml"
 cat > "$old" <<'YML'
 concurrency:
