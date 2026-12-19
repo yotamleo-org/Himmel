@@ -154,5 +154,45 @@ for seam in PS_BUCKET PS_TIMEOUT PS_STATE_DIR PS_CHIEF; do
     contains "7 $seam refusal names it" "$out" "periodic-state: $seam is honoured only"
 done
 
+cat > "$W/systemctl" <<'EOF'
+#!/usr/bin/env bash
+echo "systemctl $*" >> "$PS_T_CALLS"
+EOF
+chmod +x "$W/systemctl"
+UD="$W/units"
+: > "$CALLS"
+out="$(PS_UNIT_DIR="$UD" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" arm --dry-run 2>&1)"; rc=$?
+check "9 arm --dry-run rc" "$rc" 0
+contains "9 dry-run says it would install" "$out" "DRY periodic-state: would install"
+check "9 dry-run writes no unit" "$(find "$UD" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+check "9 dry-run runs no systemctl" "$(cat "$CALLS")" ""
+
+: > "$CALLS"
+out="$(PS_UNIT_DIR="$UD" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "10 arm rc" "$rc" 0
+ROOT_REAL="$(cd "$HERE/../.." && pwd -P)"
+contains "10 service ExecStart is rendered to this checkout" "$(cat "$UD/himmel-station-periodic.service")" "ExecStart=/usr/bin/env bash $ROOT_REAL/scripts/station-ops/periodic-state.sh"
+lacks "10 no placeholder left in the service" "$(cat "$UD/himmel-station-periodic.service")" "@HIMMEL_ROOT@"
+contains "10 timer carries its cadence" "$(cat "$UD/himmel-station-periodic.timer")" "OnUnitActiveSec=15min"
+contains "10 timer is enabled" "$(cat "$CALLS")" "systemctl --user enable --now himmel-station-periodic.timer"
+
+out="$(PS_UNIT_DIR="$UD" PS_PLIST_DIR="$W/agents" PS_LAUNCHCTL=true PS_OS=Darwin bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "11 mac arm rc" "$rc" 0
+contains "11 plist ProgramArguments rendered" "$(cat "$W/agents/com.himmel.station-periodic.plist")" "$ROOT_REAL/scripts/station-ops/periodic-state.sh"
+contains "11 plist home rendered" "$(cat "$W/agents/com.himmel.station-periodic.plist")" "$HOME/.himmel/station-periodic.err"
+
+: > "$CALLS"
+out="$(PS_UNIT_DIR="$UD" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" disarm --dry-run 2>&1)"; rc=$?
+contains "12 disarm --dry-run keeps the units" "$(ls "$UD")" "himmel-station-periodic.timer"
+check "12 disarm --dry-run runs no systemctl" "$(cat "$CALLS")" ""
+out="$(PS_UNIT_DIR="$UD" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" disarm 2>&1)"; rc=$?
+check "12 disarm rc" "$rc" 0
+check "12 disarm removes the units" "$(find "$UD" -type f | wc -l | tr -d ' ')" 0
+out="$(PS_UNIT_DIR="$UD" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" disarm 2>&1)"
+contains "12 second disarm is a no-op" "$out" "nothing armed"
+
+out="$(env -i PATH="$PATH" HOME="$HOME" PS_UNIT_DIR=x bash "$SCRIPT" arm 2>&1)"; rc=$?
+check "13 arm seam refused outside fixture mode rc" "$rc" 2
+
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

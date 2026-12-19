@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/station-ops/periodic-state.sh - the station's periodic state run, one pass.
 # standalone-cli: operator — invoked by systemd user timer himmel-station-periodic.service and launchd plist com.himmel.station-periodic.plist
-# Usage: periodic-state.sh
+# Usage: periodic-state.sh [run] | arm [--dry-run] | disarm [--dry-run]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,12 +20,82 @@ TO="${PS_TIMEOUT:-timeout}"
 command -v "$TO" >/dev/null 2>&1 || { TO=gtimeout; command -v "$TO" >/dev/null 2>&1 || TO=""; }
 bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@" 9>&-; else "$@" 9>&-; fi; }
 
-for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE; do
+for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE PS_UNIT_DIR PS_PLIST_DIR PS_SYSTEMCTL PS_LAUNCHCTL PS_OS; do
     if [ -n "${!ps_seam:-}" ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
         echo "periodic-state: $ps_seam is honoured only under HIMMEL_TEST_FIXTURE=1" >&2
         exit 2
     fi
 done
+UNIT_BASE="himmel-station-periodic"
+PLIST_LABEL="com.himmel.station-periodic"
+PATH_RE='^/[A-Za-z0-9._/@+-]+$'
+UNITS="$HERE/units"
+
+render_unit() {
+    local src="$1" line out=""
+    [ -f "$src" ] && [ ! -L "$src" ] || { echo "periodic-state: no unit template $src" >&2; return 1; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line//@HIMMEL_ROOT@/$ROOT_R}"; out+="${line//@HOME@/$HOME_R}"$'\n'
+    done < "$src"
+    printf '%s' "$out"
+}
+
+cmd_arm_disarm() {
+    local sub="$1" dry=0 root os sc lc dir f t
+    shift
+    while [ $# -gt 0 ]; do
+        case "$1" in --dry-run) dry=1; shift ;; *) echo "periodic-state: unknown arg: $1" >&2; return 1 ;; esac
+    done
+    root="$(cd "$HERE/../.." && pwd -P)" || return 2
+    [[ "$root" =~ $PATH_RE ]] && [[ "${HOME:-}" =~ $PATH_RE ]] || { echo "periodic-state: the checkout or home path holds a character a unit cannot carry" >&2; return 2; }
+    os="${PS_OS:-$(uname -s 2>/dev/null)}"
+    sc="${PS_SYSTEMCTL:-systemctl}"; lc="${PS_LAUNCHCTL:-launchctl}"
+    case "$os" in
+        Linux)
+            dir="${PS_UNIT_DIR:-$HOME/.config/systemd/user}"
+            if [ "$sub" = disarm ]; then
+                if [ ! -f "$dir/$UNIT_BASE.timer" ] && [ ! -f "$dir/$UNIT_BASE.service" ]; then echo "periodic-state: nothing armed, disarm is a no-op"; return 0; fi
+                if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would disable the timer and remove its units from $dir"; return 0; fi
+                "$sc" --user disable --now "$UNIT_BASE.timer" >/dev/null 2>&1 || true  # swallow-ok: an already-disabled timer still gets its files removed
+                rm -f "$dir/$UNIT_BASE.service" "$dir/$UNIT_BASE.timer" || return 4
+                "$sc" --user daemon-reload >/dev/null 2>&1 || true  # swallow-ok: no user manager means nothing is loaded
+                echo "periodic-state: disarmed"; return 0
+            fi
+            if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would install $UNIT_BASE.service and .timer in $dir and enable the timer"; return 0; fi
+            ROOT_R="${root//%/%%}"; HOME_R="${HOME//%/%%}"
+            mkdir -p "$dir" || return 4
+            for f in service timer; do
+                t="$(render_unit "$UNITS/$UNIT_BASE.$f")" && [ -n "$t" ] || return 4
+                printf '%s' "$t" > "$dir/$UNIT_BASE.$f" || return 4
+            done
+            "$sc" --user daemon-reload || { echo "periodic-state: systemctl --user daemon-reload failed" >&2; return 4; }
+            "$sc" --user enable --now "$UNIT_BASE.timer" || { echo "periodic-state: enabling the timer failed" >&2; return 4; }
+            echo "periodic-state ARMED: timer in $dir" ;;
+        Darwin)
+            dir="${PS_PLIST_DIR:-$HOME/Library/LaunchAgents}"
+            if [ "$sub" = disarm ]; then
+                if [ ! -f "$dir/$PLIST_LABEL.plist" ]; then echo "periodic-state: nothing armed, disarm is a no-op"; return 0; fi
+                if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would unload and remove $dir/$PLIST_LABEL.plist"; return 0; fi
+                "$lc" bootout "gui/$(id -u)/$PLIST_LABEL" >/dev/null 2>&1 || true  # swallow-ok: an unloaded agent still gets its plist removed
+                rm -f "$dir/$PLIST_LABEL.plist" || return 4
+                echo "periodic-state: disarmed"; return 0
+            fi
+            if [ "$dry" -eq 1 ]; then echo "DRY periodic-state: would install $PLIST_LABEL.plist in $dir and load it"; return 0; fi
+            ROOT_R="$root"; HOME_R="$HOME"
+            mkdir -p "$dir" || return 4
+            t="$(render_unit "$UNITS/$PLIST_LABEL.plist")" && [ -n "$t" ] || return 4
+            printf '%s' "$t" > "$dir/$PLIST_LABEL.plist" || return 4
+            "$lc" bootout "gui/$(id -u)/$PLIST_LABEL" >/dev/null 2>&1 || true  # swallow-ok: re-arm replaces a loaded agent, none loaded is fine
+            "$lc" bootstrap "gui/$(id -u)" "$dir/$PLIST_LABEL.plist" || { echo "periodic-state: launchctl bootstrap failed" >&2; return 4; }
+            echo "periodic-state ARMED: launchd agent in $dir" ;;
+        *) echo "periodic-state: Linux and macOS only" >&2; return 2 ;;
+    esac
+}
+
+case "${1:-run}" in
+    arm|disarm) cmd_arm_disarm "$@"; exit $? ;;
+esac
+
 PRIMARY="${PS_PRIMARY:-}"
 if [ -z "$PRIMARY" ]; then
     common="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
