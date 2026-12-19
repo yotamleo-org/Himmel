@@ -71,7 +71,7 @@ census or its ancestors, its session leader, systemd, sshd, launchd, a system
 exe or com.apple job) or a cap refusal exits 2 and signals nothing.
 
 SESSION rows are leaked Claude session shells: argv names
-/shell-snapshots/snapshot-(bash|zsh|sh)-<n>-, argv[0] is a shell, pid == pgid,
+/shell-snapshots/snapshot-(bash|zsh|sh)-[<n>-]<id>.sh, argv[0] is a shell, pid == pgid,
 no ancestor within 8 hops is a live Claude (comm claude, or node running a
 @anthropic-ai/claude-* package), older than --min-age, owned by you. A snapshot
 shell running a check-ci / merge-on-green watcher is listed WATCHER instead.
@@ -242,7 +242,7 @@ awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v c
     cdpfx = "(^|[^A-Za-z0-9_.-])cd +[^A-Za-z0-9_/.-]?$"
     cdnext = "(^|[^A-Za-z0-9_.-])cd +"
     dotdot = "(^|/)\\.\\.(/|$)"
-    snap = "/shell-snapshots/snapshot-(bash|zsh|sh)-[0-9]+-"
+    snap = "/shell-snapshots/snapshot-(bash|zsh|sh)-([0-9]+-)?[A-Za-z0-9]+[.]sh([^A-Za-z0-9_.-]|$)"
     allown = 1
     if ((getline line < ownfile) >= 0) {
       allown = 0

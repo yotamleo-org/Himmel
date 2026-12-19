@@ -23,13 +23,15 @@ cat > "$w/table" <<EOF
 540|999|540|bash|2400|20261201000500|/usr/bin/bash $root/scripts/merge-on-green.sh --pr 1
 600|601|600|bash|2400|20261201000700|/usr/bin/bash -c -l source $snap/snapshot-bash-1700-live.sh && eval 'sleep 95'
 601|1|601|claude|360000|20261201000800|/opt/u/.local/bin/claude
+660|400|660|zsh|2400|20261201000900|/usr/bin/zsh -c source $snap/snapshot-zsh-ytltxjgburvw.sh && eval 'sleep 94'
 EOF
 
-echo "census over a table with one leaked session shell (501) and five look-alikes (510 nested, 520 no marker, 530 young, 540 watcher, 600 under a live claude)"
+echo "census over a table with two leaked session shells (501, and 660 with the current snapshot name) and five look-alikes (510 nested, 520 no marker, 530 young, 540 watcher, 600 under a live claude)"
 out="$(ORPHAN_CENSUS_INPUT="$w/table" bash "$census" --min-age 10 2>&1)" || fail "the census exited non-zero: $out"
 printf '%s\n' "$out" | grep -E '^ +[0-9]+ |SUMMARY'
 
 printf '%s\n' "$out" | grep -Eq '^ +501 +400 +2400s +SESSION' || fail "the leaked marker shell 501 (parent systemd --user, leads its own group) is not listed as SESSION"
+printf '%s\n' "$out" | grep -Eq '^ +660 +400 +2400s +SESSION' || fail "the leaked shell 660 with a current snapshot name (no digit prefix) is not listed as SESSION"
 for p in 510 520 530 540 600; do
     if printf '%s\n' "$out" | grep -Eq "^ +$p .* SESSION "; then
         fail "look-alike $p was claimed as SESSION"

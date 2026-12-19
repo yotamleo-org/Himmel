@@ -313,11 +313,15 @@ cat > "$WORK/sess.txt" <<EOF
 651|1|651|2.1.112|360000|20261201002100|/home/u/.local/share/claude/versions/2.1.112 --resume
 565|400|565|bash|2400|20261201001800|/usr/bin/bash -c -l source $SNAP/snapshot-bash-1700-grp.sh && eval 'sleep 90'
 566|565|565|bash|2400|20261201001900|/usr/bin/bash $HIM_ROOT/scripts/merge-on-green.sh --pr 888
+660|400|660|zsh|2400|20261201002200|/usr/bin/zsh -c source $SNAP/snapshot-zsh-ytltxjgburvw.sh 2>/dev/null || true && eval 'sleep 88'
+670|400|670|bash|2400|20261201002300|/usr/bin/bash -c source $SNAP/snapshot-bash-ytltxjgburvw.shx && eval 'sleep 87'
 EOF
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 10 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "SESSION fixture rc=0"; else fail "SESSION fixture rc=$rc"; fi
 if grepq "$out" -E '^ +501 +400 +2400s +SESSION'; then pass "501 SESSION — marker root under systemd --user, pid==pgid (RED on main)"; else fail "501 not SESSION: $out"; fi
 if grepq "$out" -E '^ +502 +400 +2400s +SESSION'; then pass "502 SESSION — zsh marker root"; else fail "502 not SESSION: $out"; fi
+if grepq "$out" -E '^ +660 +400 +2400s +SESSION'; then pass "660 SESSION — current snapshot name with no digit prefix"; else fail "660 not SESSION: $out"; fi
+if grepq "$out" -E '^ +670 '; then fail "670 listed — the snapshot name must end at .sh: $out"; else pass "670 excluded — not a .sh snapshot"; fi
 for p in 510 520 530 540 550 600 610; do
     if grepq "$out" -E "^ +$p .* SESSION "; then fail "$p claimed as SESSION: $out"; else pass "$p not SESSION"; fi
 done
@@ -336,7 +340,7 @@ if grepq "$out" -E '^ +565 .* SESSION '; then fail "565 claimed as SESSION thoug
 if grepq "$out" -E '^ +630 '; then fail "630 listed — a claude-agent-sdk node parent owns it: $out"; else pass "630 excluded — parent is node running @anthropic-ai/claude-agent-sdk"; fi
 if grepq "$out" -E '^ +650 '; then fail "650 listed — a native-version claude parent owns it: $out"; else pass "650 excluded — parent is a native claude binary under .local/share/claude/versions"; fi
 if grepq "$out" -E '^ +640 '; then fail "640 listed — a wrapper under a live claude owns it: $out"; else pass "640 excluded — grandparent is claude, parent is a wrapper"; fi
-if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=3 young-skipped=1 scanned=24'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
+if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=4 young-skipped=1 scanned=26'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 1 2>&1)
 if grepq "$out" -E '^ +530 +400 +120s +SESSION'; then pass "530 becomes SESSION at --min-age 1"; else fail "530 still excluded at --min-age 1: $out"; fi
 
