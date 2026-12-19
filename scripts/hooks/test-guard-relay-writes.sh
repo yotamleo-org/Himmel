@@ -251,6 +251,9 @@ cn() { CN_NAME+=("$1"); CN_CMD+=("$2"); }
     cn cn-arith-let 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; let v; bash x.sh'
     cn cn-arith-test 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; [[ v -eq 0 ]]; bash x.sh'
     cn cn-brace-declare 'declare HIMMEL_CONSOLE_{RELAY,X}=0; bash x.sh'
+    for v in declare local typeset; do
+        cn "cn-nameref-$v" "a=HIMMEL_CONSOLE_; b=RELAY; $v -n r=\"\$a\$b\"; r=0; bash inbox-send.sh S x"
+    done
     cn cn-source '. ./ids.sh; bash x.sh'
     cn cn-eval-var 'eval "$c"; bash x.sh'
     cn cn-eval-body "eval 'unset \"\$a\$b\"'; bash x.sh"

@@ -256,6 +256,10 @@ check_computed_names() {
                             -*=*) ;;
                             -*i*) deny "computed-name" "$b $w makes later assignments evaluate arithmetic" ;;
                         esac
+                        case "$b:$w" in
+                            declare:-*=* | typeset:-*=* | local:-*=*) ;;
+                            declare:-*n* | typeset:-*n* | local:-*n*) deny "computed-name" "$b $w makes a nameref, whose target is set unseen" ;;
+                        esac
                         [[ $w =~ $SUBSCRIPT_RE ]] && deny "computed-name" "$b operand subscript evaluates arithmetic: $w"
                         computed_name "$k" && deny "computed-name" "$b operand built at run time: $w"
                         ;;
