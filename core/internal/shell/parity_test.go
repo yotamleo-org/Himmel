@@ -3,6 +3,7 @@ package shell
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -119,6 +120,15 @@ func TestShellParity(t *testing.T) {
 	if !bytes.Contains(wrapper, append(library, []byte("BASH_AST_JQ_EOF")...)) {
 		t.Fatal("bash-ast.sh differs from bash-ast.jq")
 	}
+	// The Core workflow's runner has no shfmt; shell-unit requires it.
+	for _, tool := range []string{"shfmt", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			if os.Getenv("HIMMEL_REQUIRE_SHFMT") == "1" {
+				t.Fatalf("%s is required (HIMMEL_REQUIRE_SHFMT=1): %v", tool, err)
+			}
+			t.Skipf("skipping shell parity oracle: %s not installed (set HIMMEL_REQUIRE_SHFMT=1 to require)", tool)
+		}
+	}
 	bin := filepath.Join(t.TempDir(), "himmel-core")
 	output(t, nil, "go", "build", "-o", bin, "../../cmd/himmel-core")
 	t.Setenv("HOME", "/fixture/home[1]")
@@ -152,7 +162,8 @@ func TestShellParity(t *testing.T) {
 					cmd := exec.Command(bin, args...)
 					cmd.Stdin = strings.NewReader(src)
 					out, err := cmd.Output()
-					if err == nil || cmd.ProcessState.ExitCode() != 2 || len(out) != 0 {
+					var ee *exec.ExitError
+					if !errors.As(err, &ee) || ee.ExitCode() != 2 || len(out) != 0 {
 						t.Fatalf("parse failure: %v %s", err, out)
 					}
 				}
