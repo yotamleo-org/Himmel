@@ -23,9 +23,9 @@ for key in worktreeCeiling worktreeAlarm fleetCap dispatchMaxConcurrent subagent
     case "$out" in *"unknown policy limit"*) fail "limit $key is missing" ;; esac
     row="$(jq -r --arg k "$key" '.limits[$k] | "\(.knob // "") \(.knobReader // "")"' "$registry")" || fail "unreadable registry"
     read -r knob reader <<<"$row"
-    echo "limit $key -> knob ${knob:-none} in ${reader:-none}"
     if [ -z "$knob" ] || [ ! -f "$reader" ]; then fail "limit $key names no knob and reader"; fi
-    grep -qF -- "$knob" "$reader" || fail "$reader does not mention $knob"
+    grep -qF -- "$knob" "$reader" || fail "the reader of $key does not mention its knob"
+    echo "limit $key: reader mentions its knob"
 done
 
 echo "EVIDENCE-CLAIM holds"
