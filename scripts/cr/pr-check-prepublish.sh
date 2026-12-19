@@ -184,7 +184,7 @@ shell_batch() {
     while IFS= read -r suite; do
         case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
     done < "$tmp/passed"
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-60}" \
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
         env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
     if [ "$rc" = 5 ]; then
         cat "$tmp/results"
@@ -234,6 +234,73 @@ local_suite() (
     esac
 )
 
+nonshell_jobs() {
+    local v=${PREPUBLISH_NONSHELL_JOBS:-} cpus
+    case "$v" in ""|*[!0-9]*|0*) ;; *) echo "$v"; return ;; esac
+    cpus=$(nproc 2>/dev/null) || cpus=$(sysctl -n hw.ncpu 2>/dev/null) || cpus=1  # swallow-ok: an unknown CPU count runs serially
+    case "$cpus" in ""|*[!0-9]*) cpus=1 ;; esac
+    if [ "$cpus" -ge 8 ]; then echo 4; else echo 1; fi
+}
+nonshell_one() {
+    local suite=$1 rc=0
+    env -u GIT_NO_REPLACE_OBJECTS bash "$impact" --run "$suite" || rc=$?
+    if [ "$rc" = 2 ] && ! bash "$impact" --runner "$suite" >/dev/null 2>&1; then
+        rc=0
+        local_suite "$suite" </dev/null || rc=$?
+    fi
+    printf '%s %s %s\n' "$tip" "$suite" "$rc" >> "$log" || return 1
+    printf '%s\n' "$rc" > "$2"
+}
+nonshell_worker() {
+    local unit i
+    for unit in "$tmp/ns/$1"-*; do
+        if [ ! -f "$unit" ] || ! mkdir "$tmp/ns/claim-${unit##*/}" 2>/dev/null; then continue; fi
+        while read -r i; do
+            nonshell_one "$(sed -n "${i}p" "$tmp/ns/list")" "$tmp/ns/$i.rc" </dev/null > "$tmp/ns/$i.out" 2>&1
+        done < "$unit"
+    done
+}
+nonshell_batch() {
+    local suite jobs dir key wave i=0 w rc bad=0
+    rm -rf "$tmp/ns" && mkdir "$tmp/ns" && : > "$tmp/ns/installing" || return 1
+    awk 'FILENAME==ARGV[1] {seen[$0];next} !/\.sh$/ && !($0 in seen)' "$tmp/passed" "$1" > "$tmp/ns/list" || return 1
+    jobs=$(nonshell_jobs)
+    while IFS= read -r suite; do
+        i=$((i + 1)) wave=b key=$i dir=${suite%/*}
+        while [ "$dir" != "${dir%/*}" ] && [ ! -f "$dir/package.json" ]; do dir=${dir%/*}; done
+        case "$suite" in
+            marketplace/plugins/claude-hud/*) key=claude-hud ;;
+            marketplace/plugins/luna-mcp/*) key=luna-mcp ;;
+        esac
+        if [ -f "$tmp/ns/a-$key" ]; then wave=a
+        elif [ -f "$dir/package.json" ] && [ ! -d "$dir/node_modules" ] && ! grep -Fxq -- "$dir" "$tmp/ns/installing"; then
+            wave=a
+            printf '%s\n' "$dir" >> "$tmp/ns/installing" || return 1
+        fi
+        printf '%s\n' "$i" >> "$tmp/ns/$wave-$key" || return 1
+    done < "$tmp/ns/list"
+    for wave in a b; do
+        if [ "$jobs" = 1 ]; then nonshell_worker "$wave"; continue; fi
+        for ((w = 0; w < jobs; w++)); do nonshell_worker "$wave" & done
+        wait
+    done
+    i=0
+    while IFS= read -r suite; do
+        i=$((i + 1))
+        cat "$tmp/ns/$i.out" || bad=1
+        rc=""
+        [ ! -f "$tmp/ns/$i.rc" ] || rc=$(cat "$tmp/ns/$i.rc")
+        if [ "$rc" = 0 ]; then
+            printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+        else
+            echo "suite failed: $suite (rc=${rc:-none recorded})"
+            printf '%s\n' "$suite" >> "$tmp/failed" || return 1
+            bad=1
+        fi
+    done < "$tmp/ns/list"
+    return "$bad"
+}
+
 suites() {
     local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0 fast_bad
     [ ! -L "$log" ] || return 1
@@ -255,18 +322,7 @@ suites() {
     shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
     if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
     [ "$suite_deferred" = 0 ] || return 1
-    while IFS= read -r suite; do
-        case "$suite" in *.sh) continue ;; esac
-        grep -Fxq -- "$suite" "$tmp/passed" && continue
-        rc=0
-        env -u GIT_NO_REPLACE_OBJECTS bash "$impact" --run "$suite" || rc=$?
-        if [ "$rc" = 2 ] && ! bash "$impact" --runner "$suite" >/dev/null 2>&1; then
-            rc=0
-            local_suite "$suite" </dev/null || rc=$?
-        fi
-        printf '%s %s %s\n' "$tip" "$suite" "$rc" >> "$log" || return 1
-        if [ "$rc" = 0 ]; then echo "$suite" >> "$tmp/passed"; else echo "$suite" >> "$tmp/failed"; bad=1; fi
-    done < "$tmp/local"
+    nonshell_batch "$tmp/local" || bad=1
     awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
         FILENAME==ARGV[2] {failed[$0];next}
         FILENAME==ARGV[3] {passed[$0];next}
@@ -405,7 +461,7 @@ check() {
     if suites; then
         pass suites
     elif [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
-        defer suites "suite slots busy after ${SUITE_LOCK_WAIT:-60}s" "rerun check when a slot frees or raise SUITE_LOCK_WAIT; not a pass, CI item 19 still requires the suite proof"
+        defer suites "suite slots busy after ${SUITE_LOCK_WAIT:-600}s" "rerun check when a slot frees or raise SUITE_LOCK_WAIT; not a pass, CI item 19 still requires the suite proof"
         finish
     else
         fail suites "suite run or record failed" "fix and rerun the failing suites"

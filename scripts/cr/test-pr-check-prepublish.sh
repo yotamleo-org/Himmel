@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset HIMMEL_CONFIG_DIR PREPUBLISH_SHELLCHECK_SCOPE SHELLCHECK_RESULT_CACHE SHELLCHECK_RANGE_JOBS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
+unset HIMMEL_CONFIG_DIR PREPUBLISH_SHELLCHECK_SCOPE SHELLCHECK_RESULT_CACHE SHELLCHECK_RANGE_JOBS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE PREPUBLISH_NONSHELL_JOBS FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -140,10 +140,25 @@ exit "$broke"
 RUN
 cat > "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" <<'LIST'
 case "$1" in
-    --run) exit 2 ;;
+    --run)
+        case "$2" in scripts/par/*) ;; *) exit 2 ;; esac
+        i=${2##*/}
+        i=${i%.test.mjs}
+        echo "start $i"
+        : > "$PAR_DIR/$i"
+        for ((t = 0; t < 100; t++)); do
+            set -- "$PAR_DIR"/*
+            [ "$#" -lt "${PAR_PEERS:-1}" ] || break
+            sleep 0.1
+        done
+        [ "$#" -ge "${PAR_PEERS:-1}" ] || { echo "no peers for $i"; exit 7; }
+        case " ${PAR_RED:-} " in *" $i "*) echo "diagnostic from $i"; exit 3 ;; esac
+        echo "end $i"
+        exit 0 ;;
     --runner) exit "${MAPPED:-2}" ;;
     --plan)
         if [ -n "${UNIT:-}" ]; then echo 'LOCAL scripts/unit/local.test.mjs (CI has no runner for it)'; fi
+        for i in ${PAR:-}; do echo "LOCAL scripts/par/$i.test.mjs"; done
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-mapped.sh (changed)'; fi
         if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$2")"; then echo 'LOCAL scripts/sample/test-extra.sh (changed)'; fi
         if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
@@ -162,7 +177,8 @@ case "$1" in
             grep -Eq '^SUITE scripts/sample/test-mapped\.sh = (PASS|SKIP .+)$' "$4" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
+    *) for i in ${PAR:-}; do echo "scripts/par/$i.test.mjs"; done
+        if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-mapped.sh; fi
         if grep -Fxq scripts/sample/test-extra.sh <<< "$(git diff --name-only "$1")"; then echo scripts/sample/test-extra.sh; fi
         if [ -n "${REMOTE:-}" ]; then echo scripts/sample/test-remote.sh; fi
         if [ -n "${FAST:-}" ]; then echo scripts/sample/test-fast.sh; fi
@@ -198,7 +214,7 @@ has 'SKIP evidence evidence: not required'
 check 0
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
-grep -q '^wait=60$' "$LOG" || fail "the runner does not queue 60s for the suite lock by default"
+grep -q '^wait=600$' "$LOG" || fail "the runner does not queue 600s for the suite lock by default"
 grep -q '^replace=unset$' "$LOG" || fail "the suites inherit the replace-object block"
 if grep -q '^ran .*test-sibling' "$LOG"; then fail "an unplanned sibling suite ran locally"; fi
 : > "$LOG"
@@ -223,7 +239,7 @@ echo defer >> scripts/sample/code
 commit defer
 : > "$LOG"
 LOCKED=1 check 75
-has 'DEFER suites: suite slots busy after 60s'
+has 'DEFER suites: suite slots busy after 600s'
 has 'not a pass'
 [ ! -e "$cert" ] || fail "a deferred suite run left a certificate"
 rm -f "$LOG.verdicts"
@@ -337,6 +353,27 @@ if grep -q '^ran unit' "$LOG"; then fail "a mapped runner failure fell back to t
 UNIT=1 check 0
 grep -q '^ran unit' "$LOG" || fail "the local-only suite did not run"
 grep -Fxq 'SUITE scripts/unit/local.test.mjs = PASS' "$LOG.verdicts" || fail "no local-only verdict"
+
+export PAR="p1 p2 p3 p4" PAR_DIR="$tmp/par"
+par() {
+    rm -rf "$PAR_DIR" && mkdir "$PAR_DIR"
+    echo par >> scripts/sample/code
+    commit "par $1"
+    check "$1"
+}
+par_log() { awk -v h="$(git rev-parse HEAD)" '$1==h && $2 ~ /^scripts\/par\// {print $2, $3}' "$cert.suites" | sort; }
+PREPUBLISH_NONSHELL_JOBS=4 PAR_PEERS=4 par 0
+[ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs 0\n' 1 2 3 4)" ] || fail "parallel ledger: $(par_log)"
+for i in 1 2 3 4; do grep -Fxq "SUITE scripts/par/p$i.test.mjs = PASS" "$LOG.verdicts" || fail "no parallel verdict p$i"; done
+PREPUBLISH_NONSHELL_JOBS=4 PAR_PEERS=4 PAR_RED="p2 p4" par 1
+has 'FAIL suites:'
+[ ! -e "$cert" ] || fail "a failing parallel suite wrote a certificate"
+has $'start p2\ndiagnostic from p2\nsuite failed: scripts/par/p2.test.mjs (rc=3)\nstart p3\nend p3\nstart p4\ndiagnostic from p4\nsuite failed: scripts/par/p4.test.mjs (rc=3)'
+[ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs %s\n' 1 0 2 3 3 0 4 3)" ] || fail "parallel failure ledger: $(par_log)"
+if grep -q 'par/p[24]\.' "$LOG.verdicts"; then fail "a failed parallel suite got a verdict"; fi
+PREPUBLISH_NONSHELL_JOBS=1 PAR="p1 p2" PAR_PEERS=2 par 1
+has 'no peers for p1'
+unset PAR PAR_DIR
 
 run 3 active
 has inactive
