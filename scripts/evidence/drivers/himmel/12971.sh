@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claim: the policy validator refuses the two retired budget limits as unknown, and each of the nine remaining limits in guards.json validates and names a knob that its reader file mentions.
+# evidence:the policy validator refuses the two retired budget limits as unknown, and each of the nine remaining limits in guards.json validates and names a knob that its reader file mentions.
 # not-shown: that each reader applies the knob's value at run time (only that the reader names it)
 # mutate: scripts/guardrails/guards.json:169
 set -u
