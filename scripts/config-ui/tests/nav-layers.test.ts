@@ -8,6 +8,7 @@ import { join } from "node:path";
 import * as nav from "../public/nav.js";
 import { ledgerReads, t3Reads } from "../cost";
 import { t3ToolScans } from "../t3-tool-health";
+import { layersOf } from "../layers";
 import { startServer } from "../server";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -109,6 +110,19 @@ describe("test-nav-layers", () => {
     const before = [ledgerReads(), t3Reads(), t3ToolScans()];
     expect(await layers()).toEqual({ ...ABSENT, toolhealth: true, cost: true });
     expect([ledgerReads(), t3Reads(), t3ToolScans()]).toEqual(before);
+  });
+
+  test("Cost shows for the sources the Cost page reads: a rotated records segment or T3 turns, else it is hidden", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nav-layers-cost-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const cost = (env: Record<string, string>) => layersOf({ HOME: join(dir, "home"), ...env }, join(dir, "rounds")).cost;
+    const store = join(dir, "usage"), t3 = join(dir, "t3", "userdata");
+    mkdirSync(store); mkdirSync(t3, { recursive: true });
+    expect(cost({ HIMMEL_USAGE_STORE: store, T3CODE_HOME: join(dir, "t3") })).toBe(false);
+    writeFileSync(join(store, "records.jsonl.1"), "");
+    expect(cost({ HIMMEL_USAGE_STORE: store })).toBe(true);
+    writeFileSync(join(t3, "statev2.sqlite"), "");
+    expect(cost({ T3CODE_HOME: join(dir, "t3") })).toBe(true);
   });
 
   test("Tool health shows on a station whose only tool rows are T3's, as GET /api/tool-health reads them", async () => {
