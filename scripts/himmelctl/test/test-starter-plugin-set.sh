@@ -125,6 +125,28 @@ console.log(JSON.stringify(out));
 jq -e '.core | test("--plugin-set starter")' <<< "$got" >/dev/null 2>&1 && pass "ensure: a core project re-installs the starter set" || fail "ensure: a core project re-installs the starter set" "$got"
 jq -e '.all | test("--plugin-set") | not' <<< "$got" >/dev/null 2>&1 && pass "ensure: an operator project re-installs the whole floor" || fail "ensure: an operator project re-installs the whole floor" "$got"
 
+ln -s "$W" "$work/clone-link" || die "link the clone"
+got=$("$node_bin" -e '
+const ie = require(process.argv[1]);
+const probes = require(process.argv[2]);
+const [repo, external, link] = process.argv.slice(3);
+const item = { id: "claude-plugins-pluginSet", deps: [], install: { type: "plugins" } };
+const out = {};
+for (const [name, targetPath] of [["self", repo], ["selfSlash", repo + "/"], ["selfLink", link], ["external", external]]) {
+  const ctx = { repoRoot: repo, scope: "project", profile: "core", targetPath, env: { HOME: process.env.HOME } };
+  const args = ie.planInstall([item], ctx)[0].args.join(" ");
+  const problem = String((probes.verifyPluginSet({ "himmel-ops@himmel": true }, ctx, {}) || {}).problem || "");
+  out[name] = { starterEnsure: args.includes("--plugin-set starter"), fullStatus: problem.includes("missing:") };
+}
+console.log(JSON.stringify(out));
+' "$W/scripts/himmelctl/lib/install-engine.js" "$W/scripts/himmelctl/lib/probes.js" "$W" "$P1" "$work/clone-link" 2>&1)
+for name in self selfSlash selfLink; do
+  jq -e --arg n "$name" '.[$n] | (.starterEnsure | not) and .fullStatus' <<< "$got" >/dev/null 2>&1 \
+    && pass "$name: ensure and status expect the whole floor in the himmel clone" || fail "$name: ensure and status expect the whole floor in the himmel clone" "$got"
+done
+jq -e '.external | .starterEnsure and (.fullStatus | not)' <<< "$got" >/dev/null 2>&1 \
+  && pass "external: ensure and status expect the starter set" || fail "external: ensure and status expect the starter set" "$got"
+
 P2="$work/operator"; new_repo "$P2"
 ( cd "$P2" && "${noclaude[@]}" bash "$adopt" --scope project --target "$P2" --profile all --luna-target "$work/vault" ) > "$work/adopt-all.log" 2>&1 \
   || { cat "$work/adopt-all.log" >&2; die "adopt.sh --profile all into $P2 failed"; }

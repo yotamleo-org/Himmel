@@ -128,6 +128,7 @@ prov_finish() {
     [[ "${MKT_CONTAINER_ABSENT:-false}" == true ]] && prov_settings_created /extraKnownMarketplaces .extraKnownMarketplaces
     [[ "${EP_CONTAINER_ABSENT:-false}" == true ]] && prov_settings_created /enabledPlugins .enabledPlugins
   fi
+  if [[ -n "${RECONCILE_TEMPLATE:-}" && "$RECONCILE_TEMPLATE" != "$TEMPLATE" ]]; then rm -f "$RECONCILE_TEMPLATE"; fi
   if [[ $rc -eq 0 ]]; then prov_end ok || true; else prov_end failed "$PROV_STEP" || true; fi
 }
 trap prov_finish EXIT
@@ -622,7 +623,6 @@ case "${HIMMEL_RECONCILE_PLUGINS:-}" in
       fi
       bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$RECONCILE_TEMPLATE" \
         || echo "  warn: plugin-set reconcile failed (non-fatal)." >&2
-      [[ "$RECONCILE_TEMPLATE" == "$TEMPLATE" ]] || rm -f "$RECONCILE_TEMPLATE"
     else
       echo "  warn: HIMMEL_RECONCILE_PLUGINS is set but reconcile-enabled-plugins.sh not found ($RECONCILE) — lean floor NOT enforced." >&2
     fi ;;

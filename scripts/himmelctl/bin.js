@@ -2297,7 +2297,7 @@ function writeHandoverDir(p) {
 
 function applyAnchorStep(answers, dryRun) {
   if ((answers.scope || 'project') !== 'project' || behaviourConfigLib.readConfigVar('HIMMEL_REPO').value) return true;
-  const root = repoRoot();
+  const root = behaviourConfigLib.confPathNormalize(repoRoot());
   if (!behaviourConfigLib.confPathOk(root)) {
     console.error(`himmelctl: WARN: HIMMEL_REPO not recorded: ${root} is not a path himmel.conf can hold; set it with: himmelctl config set himmel.repo <dir>`);
     return true;

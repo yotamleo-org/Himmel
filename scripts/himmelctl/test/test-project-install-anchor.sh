@@ -91,5 +91,15 @@ grep -qxF "HIMMEL_REPO=$other" "$conf" && pass "kept: a recorded HIMMEL_REPO is 
 got=$(jq -r '.env.HIMMEL_REPO // empty' "$P2/.claude/settings.local.json" 2>&1)
 [ "$got" = "$other" ] && pass "kept: the local settings carry the recorded value" || fail "kept: the local settings carry the recorded value" "$got"
 
-[ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
+# shellcheck disable=SC2016
+got=$("$node_bin" -e '
+const { confPathNormalize: n, confPathOk: ok } = require(process.argv[1]);
+const good = ["/srv/dev/himmel", "C:/src/dev/himmel", "C:\\src\\dev\\himmel"];
+const bad = ["himmel", "./himmel", "C:himmel", "C:/src/dev\nX=1", "/srv/a\nb", "C:\\a\\..\\b", "C:/a$b", "C:/a\"b", "/a\\b"];
+console.log(JSON.stringify({ rejected: good.filter((v) => !ok(n(v))), accepted: bad.filter((v) => ok(n(v))), win: n(good[2]) }));
+' "$W/scripts/himmelctl/lib/behaviour-config.js" 2>&1)
+[ "$got" = '{"rejected":[],"accepted":[],"win":"C:/src/dev/himmel"}' ] && pass "paths: POSIX and drive-letter roots pass, unsafe and relative ones do not" \
+  || fail "paths: POSIX and drive-letter roots pass, unsafe and relative ones do not" "$got"
+
+[ "$fails" -eq 0 ] ||{ echo "$fails check(s) failed" >&2; exit 1; }
 echo "PASS test-project-install-anchor"

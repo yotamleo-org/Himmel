@@ -382,6 +382,12 @@ function marketplaceSourceDrift(settings, template, ctx) {
   return out;
 }
 
+function isStarterProject(ctx) {
+  if (ctx.scope !== 'project' || ctx.profile !== 'core') return false;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
+  return !sameProjectPath(real(ctx.targetPath || ctx.repoRoot), real(ctx.repoRoot));
+}
+
 function verifyPluginSet(enabledPlugins, ctx, settings) {
   const templatePath = path.join(ctx.repoRoot, 'docs', 'setup', 'settings-template.json');
   let template;
@@ -391,7 +397,7 @@ function verifyPluginSet(enabledPlugins, ctx, settings) {
     return { problem: `cannot read/parse recorded pluginSet at ${templatePath}` };
   }
   const recordedFlags = template.enabledPlugins || {};
-  const recordedSet = (ctx.scope === 'project' && ctx.profile === 'core' && Array.isArray(template.starterPlugins)
+  const recordedSet = (isStarterProject(ctx) && Array.isArray(template.starterPlugins)
     ? template.starterPlugins.slice()
     : Object.keys(recordedFlags).filter((k) => recordedFlags[k] === true)).sort();
   const actualMap = enabledPlugins && typeof enabledPlugins === 'object' ? enabledPlugins : {};
@@ -2627,4 +2633,4 @@ function runProbe(item, ctx) {
   }
 }
 
-module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, setLegacyUserSettings };
+module.exports = { runProbe, parseDotEnv, scopeConfigPathToCtx, statusDeadline, setLegacyUserSettings, verifyPluginSet, isStarterProject };
