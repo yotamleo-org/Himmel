@@ -564,6 +564,19 @@ hasnt "sys: a user crontab section change is not compared" 'CHECK system [a-z-]+
 sys_world; printf '%s  /etc/hosts\n' "$(sha hosts2)" >"$INV/inv-C/etc.sha"
 sys_run
 has "sys: a changed /etc file fails" 'CHECK system too-little FAIL sys:/etc/hosts '
+both_world() {
+    sys_world
+    local l; for l in A C; do printf 'f\t644\t5\t/etc/hosts\t\n' >>"$INV/inv-$l/sys.meta"; done
+}
+both_world; printf '%s  /etc/hosts\n' "$(sha hosts2)" >"$INV/inv-C/etc.sha"
+sys_run
+has "sys: a path in both sys.meta and etc.sha, only its sha changed, fails" 'CHECK system too-little FAIL sys:/etc/hosts '
+both_world; sed -i 's/^f\t644\t/f\t600\t/' "$INV/inv-C/sys.meta"  # gnu-ok: linux-only suite (uname guard at the top)
+sys_run
+has "sys: a path in both sys.meta and etc.sha, only its mode changed, fails" 'CHECK system too-little FAIL sys:/etc/hosts '
+both_world; printf '%s  /etc/hosts\n' "$(sha hosts2)" >"$INV/inv-C/etc.sha"
+printf '/etc/hosts\n' >"$CHURN"; sys_run
+hasnt "sys: a churn path covers both its sha and meta rows" 'CHECK system [a-z-]+ FAIL'
 sys_world; sed -i '/corepack/d' "$INV/inv-C/pkgs.txt"  # gnu-ok: linux-only suite (uname guard at the top)
 sys_run
 has "sys: a global node_modules entry gone at C fails too-much" 'CHECK system too-much FAIL sys:corepack '

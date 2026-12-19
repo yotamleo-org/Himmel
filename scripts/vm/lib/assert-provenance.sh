@@ -19,7 +19,8 @@ for f in "$INV"/inv-{A,B,C}/home.{meta,sha} "$D/seeded.list" "$D/state.list" "$S
     [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
 done
 if [ "$SYS" = 1 ]; then
-    for f in "$INV"/inv-{A,C}/{sys.meta,etc.sha,pkgs.txt} "${RT_SYS_CHURN_FILE:-RT_SYS_CHURN_FILE}"; do
+    [ -n "${RT_SYS_CHURN_FILE:-}" ] || { echo "assert-provenance.sh: missing input: RT_SYS_CHURN_FILE is unset" >&2; exit 2; }
+    for f in "$INV"/inv-{A,C}/{sys.meta,etc.sha,pkgs.txt} "$RT_SYS_CHURN_FILE"; do
         [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
     done
 fi
@@ -315,8 +316,8 @@ if [ "$SYS" = 1 ]; then
     sec() { awk -v s="$2" '/^## / { on = ($0 == "## " s); next } on && $0 != ""' "$INV/inv-$1/pkgs.txt"; }
     sys_keys() {
         {
-            awk -F'\t' '{ print $4 "\t" $0 }' "$INV/inv-$1/sys.meta"
-            awk '{ print substr($0, 67) "\t" $0 }' "$INV/inv-$1/etc.sha"
+            awk -F'\t' '{ print "meta:" $4 "\t" $0 }' "$INV/inv-$1/sys.meta"
+            awk '{ print "sha:" substr($0, 67) "\t" $0 }' "$INV/inv-$1/etc.sha"
             sec "$1" dpkg | awk -v u=" ${RT_SYS_UPDATER_PKGS:-} " 'index(u, " " $1 " ") == 0 { print "pkg:" $1 "\t" $0 }'
             sec "$1" "global node_modules" | awk '{ print $0 "\t" $0 }'
             sec "$1" "PATH lookups" | awk '{ print $0 "\t" $0 }'
@@ -330,7 +331,7 @@ if [ "$SYS" = 1 ]; then
         sys_any=1
         check system "$dir" FAIL "sys:${k#pkg:}" "differs between A and C"
     done < <(awk -F'\t' 'NR == FNR { a[$1] = $0; next } { if (!($1 in a) || a[$1] != $0) print $1 "\ttoo-little"; delete a[$1] } END { for (k in a) print k "\ttoo-much" }' \
-        "$D/sys-A.tsv" "$D/sys-C.tsv" | sort)
+        "$D/sys-A.tsv" "$D/sys-C.tsv" | sed -E 's/^(meta|sha)://' | sort -u)
     [ "$sys_any" = 1 ] || check system too-little PASS system "no difference between A and C beyond the churn list"
 fi
 reg_left=""
