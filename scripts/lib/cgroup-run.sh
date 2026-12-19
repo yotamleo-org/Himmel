@@ -14,6 +14,29 @@ CR_PROC_CGROUP="${CGROUP_RUN_PROC_CGROUP:-/proc/self/cgroup}"
 CR_FS="${CGROUP_RUN_FS:-/sys/fs/cgroup}"
 CR_OOM_ADJ="${CGROUP_RUN_OOM_ADJ:-/proc/self/oom_score_adj}"
 CR_FSE="$CR_HERE/../handover/fleet-slice-exec.sh"
+CR_META=""
+CR_META_SC=""
+CR_META_TMO=""
+
+cr_meta_write() {
+  local dir="${HIMMEL_STATE_DIR:-${HOME:-}/.himmel/state}/cgroup-scopes"
+  mkdir -p "$dir" 2>/dev/null || return 0
+  CR_META="$dir/$CR_UNIT.meta"
+  printf 'launcher_pid=%s\nparent_pid=%s\n' "$$" "$PPID" > "$CR_META" 2>/dev/null || CR_META=""
+}
+
+cr_meta_rm() {
+  [ -n "$CR_META" ] || return 0
+  if [ -n "$CR_META_SC" ] && [ -n "$CR_META_TMO" ] \
+    && "$CR_META_TMO" -k 1 3 "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
+    return 0
+  fi
+  if [ -n "$CR_META_SC" ] && [ -z "$CR_META_TMO" ] \
+    && "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$CR_META"
+}
 
 cr_armed() {
   [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && [ ! -e "$CR_STATE/cgroup-run.off" ] && [ -e "$CR_SLICE_FILE" ]
@@ -201,6 +224,9 @@ cr_run() {
   fi
   [ -z "$reason" ] || { [ -z "${res:-}" ] || rm -f "$res"; cr_plain "$reason" "$@"; }
   if [ "$usermgr" = yes ]; then CR_UNIT="$CR_UNIT.scope"; else CR_UNIT="$CR_UNIT.service"; fi
+  cr_meta_write
+  CR_META_SC="$sc" CR_META_TMO="$tmo"
+  trap cr_meta_rm EXIT
 
   if [ "$mode" = enforce ] && [ -n "$sc" ]; then
     slice_max="$("$tmo" -k 1 3 "$sc" --user show -p MemoryMax himmel-batch.slice 2>/dev/null)" || slice_max=""
@@ -265,6 +291,7 @@ cr_run() {
     cr_warn "the scope did not start the command - running unscoped"
     cr_row unscoped false "the scope did not start the command"
     export HIMMEL_BATCH_SCOPE=1
+    cr_meta_rm
     exec "$@"
   fi
   if [ "$scoped" = yes ]; then

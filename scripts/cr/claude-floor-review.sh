@@ -96,6 +96,14 @@ if ! declare -F load_policy >/dev/null 2>&1 \
     die "could not read CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK from ~/.himmel/config.json or .env" 3
 fi
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+if [ "$sf_mode" = declared ] && [ "$sf_family" != claude ]; then
+    die "not eligible: the declared single review family is $sf_family, not claude. Nothing spent." 3
+fi
+if [ "$sf_mode" = declared ]; then
+    unlocked="OK single-family-declared"
+else
 case "$(norm "${CR_REQUIRE_CROSS_MODEL:-}")" in
     1|true|on|yes) ;;
     *) die "not eligible: CR_REQUIRE_CROSS_MODEL is not set, so the gate needs no floor. Nothing spent." 3 ;;
@@ -133,6 +141,7 @@ unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" 
   }
   console.log("OK " + out.join(" "));
 ' 2>/dev/null)
+fi
 case "$unlocked" in
     OK\ *) unlocked="${unlocked#OK }" ;;
     *) echo "claude-floor-review: not eligible at ${head:0:8} — ${unlocked:-could not read the ledger at $ledger}. Nothing spent." >&2; exit 3 ;;
@@ -235,7 +244,7 @@ mkdir -p "$git_dir/cr-floor" || die "cannot create $git_dir/cr-floor" 1
 if ! jq -n --arg head "$head" --arg base "$base" --arg diff_hash "$diff_hash" --arg session_id "$session_id" \
     --arg dispatch_id "$dispatch_id" --arg unlocked "$unlocked" --argjson findings "$findings" \
     '{schema:2, head:$head, base:$base, diff_hash:$diff_hash, session_id:$session_id, dispatch_id:$dispatch_id,
-      model:"claude-floor", reviewer:"scripts/cr/floor-reviewer.md", same_model:true, context_free:true,
+      model:"claude-floor", family:"claude", reviewer:"scripts/cr/floor-reviewer.md", same_model:true, context_free:true,
       unlocked_by:($unlocked | split(" ")), findings:$findings}' > "$work/artifact.json" \
     || ! node "$SCRIPT_DIR/claude-floor.mjs" sign "$work/artifact.json" "$row" >"$git_dir/cr-floor/$head.json.tmp" \
     || ! mv "$git_dir/cr-floor/$head.json.tmp" "$git_dir/cr-floor/$head.json"; then
