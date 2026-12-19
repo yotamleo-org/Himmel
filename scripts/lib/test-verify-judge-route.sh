@@ -199,6 +199,16 @@ out=$(verify); check 'no unbound branch trust' "$?" 2
 has 'binding reason' "$out" 'bound-from'
 out=$(verify --bound-from other/judge.md); check 'no transplanted branch trust' "$?" 2
 has 'transplant reason' "$out" 'bound-from'
+nopr() {
+    ( cd "$FX" && node "$VERIFY" "$ROUTE" "$SHA" "$CLAUDE_CODE_SESSION_ID" --branch feat/codex-work \
+        --model gemini-4-carbon --provider gemini --effort high --repo "$NWO" --bound-from branch/judge.md "$@" 2>&1 )
+}
+out=$(nopr); check 'a PR-less branch GO is refused without the disposition flag' "$?" 2
+out=$(nopr --branch-disposition true); check 'a PR-less branch GO verifies under the disposition flag' "$?" 0
+out=$(nopr --branch-disposition false); check 'a disposition flag other than true is refused' "$?" 2
+has 'disposition flag reason' "$out" 'invalid branch-disposition'
+out=$(verify --bound-from branch/judge.md --branch-disposition true); check 'the disposition flag with a PR is refused' "$?" 2
+has 'disposition with PR reason' "$out" 'invalid branch-disposition'
 out=$(cd "$FX" && node "$VERIFY" --bind-check "$ROUTE" "$SHA" 201 "$NWO" feat/codex-work main "$src")
 check 'v2 bind-check' "$?" 0
 sign_record "$v2" 1

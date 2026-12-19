@@ -357,7 +357,7 @@ while IFS= read -r f; do
     if grep -qE '^delta-(scope|from): ' <<< "$snap"; then continue; fi
     [ "$(printf '%s' "$snap" | go_header_lines /dev/stdin | sed -n 's/^branch: //p')" = "$branch" ] \
         || { why="$qid/$name is not bound to branch $branch"; continue; }
-    route="$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" cross-family "$checkout")" \
+    route="$(go_check_verdict_route "$snap" "$anchor" "$head" "$qid" cross-family "$checkout" branch-disposition)" \
         || { why="$qid/$name: $route"; continue; }
     hit="$qid/$name"
 done <<< "$files"

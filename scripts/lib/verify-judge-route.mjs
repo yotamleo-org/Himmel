@@ -43,7 +43,7 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
-  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified']);
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified', '--branch-disposition']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -56,6 +56,9 @@ function parseCli(argv) {
     throw new RouteRefusal('invalid verifier lane options');
   }
   if (opts.pr && !/^[1-9][0-9]*$/.test(opts.pr)) throw new RouteRefusal('invalid verifier PR number');
+  if (opts['branch-disposition'] && (opts['branch-disposition'] !== 'true' || opts.pr)) {
+    throw new RouteRefusal('invalid branch-disposition option');
+  }
   if (opts['require-cross-family'] && opts['require-cross-family'] !== 'true') {
     throw new RouteRefusal('invalid cross-family verifier option');
   }
@@ -496,7 +499,8 @@ function checkApiAsks(asks) {
 }
 
 function verifyApiScope(record, opts, verdict) {
-  if (!opts.pr || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
+  const prePrBranch = opts['branch-disposition'] === 'true' && !opts.pr && record.scope === 'branch';
+  if (!(opts.pr || prePrBranch) || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
     throw new RouteRefusal('API judge launch record repo or PR does not match the verdict');
   }
   const lane = opts.lane === 'true';

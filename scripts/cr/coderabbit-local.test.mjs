@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
+import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, judgeDisposition, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -674,4 +674,30 @@ test('only the Himmel origin counts as himmel', () => {
   for (const url of ['https://github.com/acme/widget.git', 'https://example.com/github.com/yotamleo-org/Himmel', '', null]) {
     assert.equal(isHimmelOrigin(url), false, String(url));
   }
+});
+
+test('the judge disposition asks the route verifier for the branch-scoped API judge GO', () => {
+  const f = fixture();
+  const anchor = mkdtempSync(join(tmpdir(), 'crl-anchor-'));
+  roots.push(anchor);
+  const head = sh(f.repo, 'rev-parse', 'HEAD');
+  const lib =join(anchor, 'scripts', 'lib');
+  const verdicts = join(anchor, 'root', 'u', 'b', 'verdicts', 'q1');
+  const seen = join(anchor, 'seen');
+  mkdirSync(lib, { recursive: true });
+  mkdirSync(verdicts, { recursive: true });
+  writeFileSync(join(verdicts, 'judge.md'), `## Verdict\n\n**GO** for head \`${head}\`.\n`);
+  writeFileSync(join(lib, 'handover-path.sh'), '');
+  writeFileSync(join(lib, 'go-gate.sh'), [
+    `go_resolve_root() { printf '%s\\n' '${join(anchor, 'root')}'; }`,
+    "go_verdict_scope() { printf 'u/b\\n'; }",
+    'go_verdict_snapshot() { GO_VERDICT_SNAP=$(cat "$1"); }',
+    "go_verdict_line() { grep -m1 '^[*][*]' \"$1\"; }",
+    "go_header_lines() { printf 'branch: feat\\n'; }",
+    'go_verdict_mac_ok_text() { return 0; }',
+    `go_check_verdict_route() { printf '%s' "\${7:-}" > '${seen}'; }`,
+  ].join('\n'));
+  const out = judgeDisposition(f.repo, head, anchor);
+  assert.deepEqual(out, { by: 'judge:q1/judge', head, branch: 'feat' });
+  assert.equal(readFileSync(seen, 'utf8'), 'branch-disposition');
 });
