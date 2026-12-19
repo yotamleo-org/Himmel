@@ -10,9 +10,9 @@ src=$PWD/scripts
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" HIMMEL_TMP_ROOT="$w"
-mkdir -p "$w/repo/bin" && cd "$w/repo" || exit 2
+mkdir -p "$w/r/bin" && cd "$w/r" || exit 2
 git init -qb main
-git config user.email fixture@example.org
+git config user.email t
 git config user.name fixture
 git commit -qm base --allow-empty
 git init -q --bare .git/origin
