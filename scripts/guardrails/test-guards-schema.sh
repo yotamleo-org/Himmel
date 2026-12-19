@@ -49,6 +49,9 @@ check('every script resolves to a file, or is builtin:', reg.guards.filter((g) =
   && !(g.script.includes('/') ? existsSync(join(root, g.script)) : HOOK_DIRS.some((d) => existsSync(join(root, d, g.script))))).map((g) => g.id));
 check('a builtin: script names the guard itself', reg.guards.filter((g) => g.script.startsWith('builtin:') && g.script !== `builtin:${g.id}`).map((g) => g.id));
 check('a maintainer-module guard is audience internal', reg.guards.filter((g) => g.module === 'maintainer' && g.audience !== 'internal').map((g) => g.id));
+const PLUGIN_INTERNAL = ['inject-doc-freshness', 'inject-where-are-we', 'inject-worktree-nudge', 'jira-nudge-on-end', 'refresh-where-are-we-on-end', 'telegram-notification', 'telegram-session-end'];
+check('a guard wired in a shipped plugin is audience adopter', reg.guards.filter((g) => (g.group['himmel-ops'] || g.group['himmel-guard']) && g.audience !== 'adopter'
+  && !(PLUGIN_INTERNAL.includes(g.id) && !g.events.includes('PreToolUse'))).map((g) => g.id));
 check('an adopter guard names an existing corpus; an internal guard names none', reg.guards.filter((g) => (g.audience === 'adopter') !== (g.corpus !== null) || (g.corpus && !existsSync(join(root, g.corpus)))).map((g) => g.id));
 check('standalone exactly when the guard is in the himmel-guard bundle', reg.guards.filter((g) => g.standalone !== ('himmel-guard' in g.group)).map((g) => g.id));
 check('defaultMode is one of allowedModes', reg.guards.filter((g) => !g.allowedModes.includes(g.defaultMode)).map((g) => g.id));
@@ -93,6 +96,7 @@ refused "a stale matchers list is refused" '(.guards[] | select(.id == "block-re
 refused "an event the guard is not wired at is refused" '(.guards[] | select(.id == "block-read-secrets") | .events) += ["Stop"]' "events equal the events of the guard's groups for a wired guard"
 refused "a script with no file is refused" '(.guards[] | select(.id == "block-read-secrets") | .script) = "block-read-secretz.sh"' "every script resolves to a file, or is builtin:"
 refused "a maintainer guard shipped to adopters is refused" '(.guards[] | select(.id == "inject-where-are-we") | .audience) = "adopter"' "a maintainer-module guard is audience internal"
+refused "a plugin PreToolUse guard tagged internal is refused" '(.guards[] | select(.id == "block-vault-sweep") | .audience) = "internal"' "a guard wired in a shipped plugin is audience adopter"
 refused "an adopter guard with no corpus is refused" '(.guards[] | select(.id == "block-read-secrets") | .corpus) = null' "an adopter guard names an existing corpus; an internal guard names none"
 refused "a git gate lowered to warn is refused" '(.guards[] | select(.id == "check-commit-msg") | .defaultMode) = "warn" | (.guards[] | select(.id == "check-commit-msg") | .allowedModes) = ["warn","enforce"]' "the four git gates sit in their module at enforce with only their git event"
 refused "a standalone flag off the himmel-guard bundle is refused" '(.guards[] | select(.id == "block-read-secrets") | .standalone) = true' "standalone exactly when the guard is in the himmel-guard bundle"
