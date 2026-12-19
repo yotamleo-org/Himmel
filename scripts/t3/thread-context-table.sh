@@ -118,20 +118,19 @@ ORDER BY t.updated_at DESC, t.thread_id
 
 
 def thread_row(thread):
-    found = details(f"t.thread_id = {literal(thread)}", extras=True)
+    found = details(f"t.thread_id = {literal(thread)}")
     if not found:
         return None
     row = found[0]
-    known = 1 if row.pop("x_known") else 0
-    first = None
-    if known and row["provider_thread_id"]:
+    known, first = 0, None
+    if row["provider_thread_id"]:
+        pid = literal(row["provider_thread_id"])
+        known = 1 if query(f"SELECT {known_col(pid)} AS known")[0]["known"] else 0
         first = query(f"""SELECT payload_json ->> '$.tokenUsage.usedTokens' AS used FROM {TURNS}
-                          WHERE provider_thread_id = {literal(row["provider_thread_id"])}
-                            AND payload_json ->> '$.tokenUsage.usedTokens' IS NOT NULL
+                          WHERE provider_thread_id = {pid} AND payload_json ->> '$.tokenUsage.usedTokens' IS NOT NULL
                           ORDER BY ordinal LIMIT 1""")
         first = first[0]["used"] if first else None
-    for key in ("title", "x_instance", "x_compactions", "x_runs"):
-        row.pop(key, None)
+    row.pop("title")
     row.update(used_tokens=row["used_tokens"] if known else None, first_used_tokens=first,
                context_known=known, settled=bool(row["settled"]))
     return row
@@ -384,13 +383,17 @@ RATIOS = ("coverage", "cached_share", "cached_per_call_est", "max_thread_share",
 UNTIMED = "NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
 
 
+def known_col(pid):
+    return f"""COALESCE((SELECT l.payload_json ->> '$.tokenUsage.usedTokens' FROM {TURNS} l
+                 WHERE l.provider_thread_id = {pid} ORDER BY l.ordinal DESC LIMIT 1),
+                (SELECT p2.payload_json ->> '$.contextUsage.usedTokens' FROM {PROVIDERS} p2
+                 WHERE p2.provider_thread_id = {pid})) IS NOT NULL"""
+
+
 def extras_cols(pid):
     return f"""(SELECT COALESCE(p2.provider_instance_id, p2.provider) FROM {PROVIDERS} p2
         WHERE p2.provider_thread_id = {pid}) AS x_instance,
-       COALESCE((SELECT l.payload_json ->> '$.tokenUsage.usedTokens' FROM {TURNS} l
-                 WHERE l.provider_thread_id = {pid} ORDER BY l.ordinal DESC LIMIT 1),
-                (SELECT p2.payload_json ->> '$.contextUsage.usedTokens' FROM {PROVIDERS} p2
-                 WHERE p2.provider_thread_id = {pid})) IS NOT NULL AS x_known,
+       {known_col(pid)} AS x_known,
        (SELECT COUNT(*) FROM {ITEMS} i LEFT JOIN {RUNS} r ON r.run_id = i.run_id
         WHERE i.provider_thread_id = {pid} AND i.type = 'compaction' AND i.status = 'completed'
           AND COALESCE(r.status, '') <> 'rolled_back') AS x_compactions,
