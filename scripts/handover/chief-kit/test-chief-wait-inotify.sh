@@ -19,6 +19,7 @@ export STUB
 cat > "$STUB/tick.sh" <<'EOF'
 #!/usr/bin/env bash
 [ ! -f "$STUB/tick.sleep" ] || sleep "$(cat "$STUB/tick.sleep")"
+[ ! -f "$STUB/tick.mark" ] || touch "$STUB/tick.done"
 if [ -f "$STUB/tick.append" ]; then printf 'late\n' >> "$(cat "$STUB/tick.append")"; rm -f "$STUB/tick.append"; fi
 cat "$STUB/tick.line"
 EOF
@@ -41,6 +42,7 @@ EOF
 cat > "$BIN/inotifywait" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/inotify.calls"
+[ ! -f "$STUB/inotify.fail" ] || exit 1
 t=1
 while [ $# -gt 0 ]; do
     case "$1" in -t) t="$2"; shift ;; -e) shift ;; -*) ;; *) [ -n "${first:-}" ] || first="$1" ;; esac
@@ -148,10 +150,11 @@ check "(sample) an inbox line wakes the waiter while a 30 s sample is in flight"
 check "(sample) within 5 s" "1" "$([ "$took" -le 5 ] && echo 1 || echo 0)"
 check "(sample) exit code 0" "0" "$rc"
 stop_waiter "$WPID"
+printf '3\n' > "$STUB/tick.sleep"
 start "$I" "$WORK/slow2.out"
 sleep 1.5
 printf 'again\n' >> "$I"
-wait_exit "$WPID" 80
+wait_exit "$WPID" 150
 check "(sample) a second waiter on the same inbox is woken the same way" "WAKE telegram" "$(grep '^WAKE ' "$WORK/slow2.out" | head -n 1)"
 check "(sample) the first wake left no file behind" "0" "$(find "$(dirname "$I")" -name '*.sample-tick' | grep -c .)"
 stop_waiter "$WPID"
@@ -204,6 +207,53 @@ CHIEF_WAIT_PR_WATCH_REST=0 start "$I" "$WORK/restoff.out" --doc "$FD" --workers-
 sleep 3
 check "(rest) CHIEF_WAIT_PR_WATCH_REST=0 on an active poller makes no gh call" "0" "$([ -f "$STUB/gh.calls" ] && wc -l < "$STUB/gh.calls" | tr -d '[:space:]' || echo 0)"
 check "(rest) and does not wake" "0" "$(grep -c '^WAKE pr-watch' "$WORK/restoff.out")"
+stop_waiter "$WPID"
+
+I="$(new_inbox starve)"
+printf '6\n' > "$STUB/tick.sleep"; : > "$STUB/tick.mark"; rm -f "$STUB/tick.done"
+start "$I" "$WORK/starve1.out"
+sleep 1.5
+printf 'one\n' >> "$I"
+wait_exit "$WPID" 80
+check "(starve) the first line aborts the in-flight sample and wakes" "WAKE telegram" "$(grep '^WAKE ' "$WORK/starve1.out" | head -n 1)"
+check "(starve) and that sample did not finish" "no" "$([ -f "$STUB/tick.done" ] && echo yes || echo no)"
+stop_waiter "$WPID"
+start "$I" "$WORK/starve2.out"
+sleep 1.5
+printf 'two\n' >> "$I"
+wait_exit "$WPID" 150
+check "(starve) the next waiter's sample runs to its end despite a new line" "yes" "$([ -f "$STUB/tick.done" ] && echo yes || echo no)"
+check "(starve) and the line is delivered after it" "WAKE telegram" "$(grep '^WAKE ' "$WORK/starve2.out" | head -n 1)"
+stop_waiter "$WPID"
+rm -f "$STUB/tick.sleep" "$STUB/tick.mark" "$STUB/tick.done"
+
+I="$(new_inbox inofail)"
+: > "$STUB/inotify.fail"
+PATH="$BIN:$OLD_PATH" start "$I" "$WORK/inofail.out"
+sleep 2
+printf 'hello\n' >> "$I"
+t0="$(date +%s)"
+wait_exit "$WPID" 150
+took=$(( $(date +%s) - t0 ))
+check "(inofail) a failing inotifywait falls back to the poll sleep, not the full nap" "1" "$([ "$took" -le 4 ] && echo 1 || echo 0)"
+check "(inofail) and the line still wakes" "WAKE telegram" "$(grep '^WAKE ' "$WORK/inofail.out" | head -n 1)"
+stop_waiter "$WPID"
+rm -f "$STUB/inotify.fail"
+
+I="$(new_inbox p1cap)"
+register_active "$I"
+evt() {
+    local dir="$1.wait.cp-events" seq="$2" cls="$3" created="$4" dsecs="$5" kinds="$6"; shift 6
+    mkdir -p "$dir"
+    { printf 'cp-event v1\nclass: %s\ncreated: %s\ndigest_secs: %s\nkinds: %s\n---\n' "$cls" "$created" "$dsecs" "$kinds"; printf '%s\n' "$@"; } > "$dir/$(printf '%012d' "$seq")-$(printf '%016x' "$seq").evt"
+}
+evt "$I" 1 p1 "$(date +%s)" 4 GREEN_CLEAR "GREEN_CLEAR acme/app#7"
+t0="$(date +%s)"
+PATH="$BIN:$OLD_PATH" start "$I" "$WORK/p1cap.out"
+wait_exit "$WPID" 120
+took=$(( $(date +%s) - t0 ))
+check "(p1cap) a p1 digest comes due on its own deadline, not a full nap later" "WAKE cp-pr GREEN_CLEAR" "$(grep '^WAKE ' "$WORK/p1cap.out" | head -n 1)"
+check "(p1cap) within 8 s of a 4 s digest" "1" "$([ "$took" -le 8 ] && echo 1 || echo 0)"
 stop_waiter "$WPID"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failure(s)"; exit 1; fi

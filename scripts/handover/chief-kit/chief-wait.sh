@@ -756,6 +756,9 @@ inotify_bin=""
 [ "${CHIEF_WAIT_INOTIFY:-1}" = 0 ] || inotify_bin="$(command -v inotifywait 2>/dev/null)" || inotify_bin=""  # swallow-ok: no inotifywait means the sleep-poll fallback
 inotify_max="${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}"
 case "$inotify_max" in ''|0|*[!0-9]*) inotify_max=15 ;; esac
+liveness_sec="${CHIEF_WAIT_LIVENESS_SEC:-5}"
+case "$liveness_sec" in ''|0|*[!0-9]*) liveness_sec=5 ;; esac
+cp_p1_wait=0
 idle_poll_default=1
 [ -z "$inotify_bin" ] || idle_poll_default=5
 idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-$idle_poll_default}"
@@ -1035,18 +1038,23 @@ stoppable() {
     fi
     wait "$child_pid"; rc=$?
     child_pid=""
+    [ "${sample_watch:-}" != 1 ] || rm -f "$sample_abort_stamp"
     return "$rc"
 }
+sample_abort_stamp="$inbox.wait.sample-aborted"
 sample_wake_check() {
     local prc
+    [ ! -e "$sample_abort_stamp" ] || return 1
     bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; prc=$?
     if [ "$prc" -eq 0 ]; then
+        : > "$sample_abort_stamp"
         child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
         printf 'WAKE telegram\n'
         bash "$HERE/inbox-follow.sh" --once "$inbox" 9>&- || { exit_reason='inbox-error'; exit 1; }
         exit_reason='wake-telegram'; exit 0
     fi
     if cp_events_wake || cp_flag_wake; then
+        : > "$sample_abort_stamp"
         child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
         exit_reason='wake-cp-pr'; exit 0
     fi
@@ -1071,7 +1079,7 @@ nap() {
             fi
             wait "$child_pid"; nrc=$?
             child_pid=""
-            [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || { sleep "$1" 9>&- & child_pid=$!; wait "$child_pid"; child_pid=""; }
+            [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || { sleep "$poll" 9>&- & child_pid=$!; wait "$child_pid"; child_pid=""; }
             return 0 ;;
         esac
     fi
@@ -3726,7 +3734,7 @@ cp_events_wake() {
             printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
             return 1
         fi
-        [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || return 1
+        [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || { cp_p1_wait=$((p1_age_from + p1_dsecs - now)); return 1; }
     fi
     printf 'WAKE cp-pr %s\n' "$all_kinds"
     printf '%s\n' "$out" | cap_lines "$wake_cap" "... +" " more cp-pr lines in $cp_events_dir"
@@ -4635,6 +4643,7 @@ while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
     renudge_sampled=""
+    cp_p1_wait=0
     [ -z "$inotify_bin" ] || nap_sig_top="$(nap_sig)"
     inbox_fence || { exit_reason='inbox-error'; exit 1; }
     bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; rc=$?
@@ -5056,6 +5065,9 @@ while :; do
         nap_room=$(( next_tick - $(date +%s) ))
         [ "$nap_room" -ge 1 ] || nap_room=1
         [ "$nap_room" -le "$inotify_max" ] || nap_room="$inotify_max"
+        [ "$nap_room" -le "$liveness_sec" ] || nap_room="$liveness_sec"
+        if [ -n "$succession" ] || [ -s "$inbox.relay-on-live" ]; then [ "$nap_room" -le 2 ] || nap_room=2; fi
+        if [ "$cp_p1_wait" -gt 0 ] && [ "$nap_room" -gt "$cp_p1_wait" ]; then nap_room="$cp_p1_wait"; fi
         nap "$nap_room"
     else
         nap "$poll"
