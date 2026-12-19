@@ -37,6 +37,7 @@ mode=container runtime="" image="archlinux:base-devel" keep=0 nc_cmd=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --host) mode=host ;;
+    --static) mode=static ;;
     --in-container) mode=in-container ;;
     --keep) keep=1 ;;
     --namcap) [ $# -ge 2 ] || usage; nc_cmd="$2"; shift ;;
@@ -96,7 +97,25 @@ hooks_fail_open() {
   [ "$n" -gt 0 ] && [ "$bad_n" -eq 0 ] && ok "$scope hook fail-open: no hook fails closed or errors beyond the known XFAILs" || true
 }
 
+UPSTREAM_SLUG='yotamleo-org/Himmel'
+# shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
+check_static() {
+  local want got urls
+  want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
+  got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
+  [ -n "$want" ] && [ "$got" = "$want" ] && ok "pkgver ($got) matches VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
+  urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
+  ! grep -vqF "https://github.com/$UPSTREAM_SLUG/" <<<"$urls" \
+    && ok "url and every source name the current upstream $UPSTREAM_SLUG" || bad "a PKGBUILD URL does not name $UPSTREAM_SLUG" "$(printf '%s' "$urls" | tr '\n' ' ')"
+}
+
+if [ "$mode" = static ]; then
+  check_static
+  finish
+fi
+
 if [ "$mode" = host ]; then
+  check_static
   command -v makepkg >/dev/null 2>&1 || { echo "test-pkgbuild: --host needs makepkg (an Arch host); use the container mode elsewhere" >&2; exit 3; }
   command -v jq >/dev/null 2>&1 || { echo "test-pkgbuild: jq is required" >&2; exit 2; }
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/himmel-aur-host.XXXXXX")" || exit 1
@@ -106,7 +125,7 @@ if [ "$mode" = host ]; then
 
   # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines source and sha256sums
   ( . "$b/PKGBUILD"
-    [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! printf '%s\n' "${sha256sums[@]}" | grep -qvE '^[0-9a-f]{64}$' ) \
+    [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! grep -qvE '^[0-9a-f]{64}$' < <(printf '%s\n' "${sha256sums[@]}") ) \
     && ok "PKGBUILD pins a 64-hex sha256 for every source (no SKIP)" || bad "PKGBUILD sha256sums missing, short or SKIP"
 
   if ( cd "$b" && BUILDDIR="$b/work" SRCDEST="$b" PKGDEST="$b" makepkg -f -d --noconfirm --nocolor >"$tmp/makepkg.log" 2>&1 ); then
