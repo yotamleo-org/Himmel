@@ -2,7 +2,7 @@
 # evidence: The control migration populates 18 STRICT tables, permits API siblings, rejects a second sign-in and binds every hold to its admission.
 # not-shown: Ed25519 verification, the pin, live providers, the Keychain and the eventual route cutover.
 # billed-exempt: Check 25 uses Python's in-memory SQLite with the embedded migration and synthetic rows only.
-# mutate: scripts/himmel/test-controlplane.sh:16
+# mutate: scripts/himmel/test-controlplane.sh:28
 set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || exit 2
 ddl=controlplane/internal/store/control/schema.sql
