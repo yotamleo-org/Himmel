@@ -314,7 +314,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:qmd | https://github.com/tobi/qmd | — | — | [Fork pin](../scripts/lib/qmd-bin.sh) |
 | plugin:obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | — | MIT | In-tree |
 | plugin:lean-skills | https://github.com/obra/superpowers , https://github.com/mattpocock/skills | — | — | [Per-family pins](../marketplace/plugins/lean-skills/VENDORED.md) |
-| plugin:i-have-adhd | https://github.com/ayghri/i-have-adhd | — | — | [Vendoring pin](../marketplace/plugins/i-have-adhd/VENDORED.md) |
 | plugin:pstack | https://github.com/cursor/plugins/tree/main/pstack | — | — | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
 | plugin:humanizer | https://github.com/blader/humanizer | — | — | [Vendoring pin](../marketplace/plugins/humanizer/VENDORED.md) |
 | plugin:domain-modeling | https://github.com/mattpocock/skills | — | — | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |

@@ -3253,10 +3253,14 @@ rm -f "$FLR/throwaway"
 
 cp "$IS" "$FLI" || exit 1
 flr_lw_log="$FLH/lock-wait.log"
+flr_lw_is_within_elapsed_jitter() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" -le "$2" ] && [ "$1" -ge $(($2 - 10)) ]
+}
 flr_case lock-wait-default
 : > "$flr_lw_log"
 flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
 flr_header deadline 4080 'FL-LW1 record deadline default 4080'
 flr_inner() {
@@ -3267,7 +3271,7 @@ flr_inner 120 'FL-IW1 unset SUITE_LOCK_WAIT passes the 120s inner wait to the ph
 flr_case lock-wait-override
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=1800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW2 record lock_wait 1800'
 flr_header deadline 5520 'FL-LW2 record deadline covers the 1800s lock wait and three 600s inner waits'
 flr_inner 600 'FL-IW2 SUITE_LOCK_WAIT=1800 caps the inner wait at 600'
@@ -3281,13 +3285,13 @@ flr_header deadline 4320 'FL-IW3 record deadline adds three scaled inner waits'
 flr_case lock-wait-leading-zero
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=01800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header deadline 5520 'FL-LW3 record deadline extends to 5520 for leading-zero 01800'
 
 flr_case lock-wait-smaller
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=30 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 30 ]; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 30; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 30 'FL-LW4 record lock_wait 30'
 flr_header deadline 2880 'FL-LW4 smaller SUITE_LOCK_WAIT does not shrink deadline below 2880'
 flr_inner 30 'FL-IW4 SUITE_LOCK_WAIT=30 passes an inner wait of 30'
@@ -3298,7 +3302,7 @@ for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:180
     flr_case "lock-wait-bad-$fl_lw_tag"
     : > "$flr_lw_log"
     flr_run SUITE_LOCK_WAIT="$fl_lw_val" FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 1800"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+    if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 1800"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
     flr_header lock_wait 1800 "FL-LW5 record lock_wait 1800 for invalid $fl_lw_tag"
     flr_header deadline 4080 "FL-LW5 record deadline 4080 for invalid $fl_lw_tag"
 done

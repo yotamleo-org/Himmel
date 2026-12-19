@@ -833,13 +833,21 @@ read_round() {
 }
 
 ledger_query() {
-    LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    _lq_floor=""
+    case "$1" in
+        avail|seen) ;;
+        *)
+            _lq_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _lq_line=""
+            case "$_lq_line" in "mode=declared "*) _lq_floor="${_lq_line##*family=}-floor" ;; esac ;;
+    esac
+    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
 const fs = require("fs"), e = process.env;
 let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
-const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
-let reviewed = false, rowed = false, seen = false;
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
+const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
+let reviewed = false, rowed = false, seen = false, floorLive = false;
 const notDispatchedSkipReasons = new Set(["same-family-skipped", "standby-skipped", "tier-excluded", "keep-one-skipped"]);
 const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
 // One finding is id + artifact + perspective, as the defer
@@ -856,13 +864,18 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   if (!o || (e.MATCH_ANY_BRANCH !== "1" && o.branch !== e.BRANCH)) continue;
   if ((o.kind === "avail" || o.kind === "finding") && at(o.head) && !(o.kind === "avail" && o.status === "unavailable" && notDispatchedSkipReasons.has(String(o.reason || "")))) seen = true;
   if (o.kind === "avail" && o.status === "ok" && critic(o.model) && at(o.head)) reviewed = true;
-  if (o.kind === "finding" && critic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
+  if (o.kind === "avail" && e.SF_FLOOR !== "" && o.model === e.SF_FLOOR && at(o.head)) {
+    if (o.status === "ok") floorLive = true;
+    else if (o.status === "unavailable" && o.reason === "record-failed") floorLive = false;
+  }
+  if (o.kind === "finding" && findCritic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
   if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o)) && o.set) {
     if (typeof o.set.verdict === "string") note(keyOf(o), o.set.verdict);
     if (typeof o.set.severity === "string") severities.set(keyOf(o), o.set.severity);
   }
 }
 if (e.MODE === "avail") { if (reviewed) process.stdout.write("ok"); }
+else if (e.MODE === "floorok") { if (floorLive) process.stdout.write("ok"); }
 else if (e.MODE === "row") { if (rowed) process.stdout.write("row"); }
 else if (e.MODE === "seen") { if (seen) process.stdout.write("seen"); }
 else if (e.MODE === "open-blocking") { if ([...verdicts].some(([id, v]) => (v === "" || v === "agreed") && ["crit", "imp"].includes(severities.get(id)))) process.stdout.write("open"); }
@@ -873,7 +886,10 @@ else if ([...verdicts].some(([id, v]) => !settled.has(id) && (v === "" || v === 
 }
 
 repeat_keys() {
-    LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    _rk_floor=""
+    _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
+    case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
 const fs = require("fs"), e = process.env;
 let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
@@ -881,7 +897,7 @@ const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
 }
-const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
 const lc = (h) => String(h || "").toLowerCase();
 const reviewed = rows.filter((o) => o.kind === "avail" && o.status === "ok" && critic(o.model) && lc(o.head).length >= 7).map((o) => lc(o.head));
 const reviewedAt = (h) => { h = lc(h); return h.length >= 7 ? reviewed.find((r) => r.startsWith(h) || h.startsWith(r)) : undefined; };
@@ -941,7 +957,7 @@ reviewed_head() {
 anchor_of() {
     _ao_head="$1" _ao_delta="$2" _ao_prev="$3"
     [ -n "$_ao_head" ] || return 1
-    if [ "$(ledger_query avail "$_ao_head")" = "ok" ]; then
+    if head_reviewed "$_ao_head"; then
         printf '%s\n' "$_ao_head"
         return 0
     fi
@@ -951,13 +967,22 @@ $_ao_delta
 EOF
     if [ -n "$_ao_from" ] && [ "$_ao_to" = "$_ao_head" ] \
         && _ao_from="$(git rev-parse --verify --quiet "$_ao_from^{commit}")" \
-        && [ "$(ledger_query avail "$_ao_from")" = "ok" ]; then
+        && head_reviewed "$_ao_from"; then
         printf '%s\n' "$_ao_from"
         return 0
     fi
     [ -n "$_ao_prev" ] || return 1
-    [ "$(ledger_query avail "$_ao_prev")" = "ok" ] || return 1
+    head_reviewed "$_ao_prev" || return 1
     printf '%s\n' "$_ao_prev"
+}
+
+head_reviewed() {
+    [ "$(ledger_query avail "$1")" = "ok" ] && return 0
+    _hr_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || return 1
+    _hr_mode="${_hr_line#mode=}"; _hr_mode="${_hr_mode%% *}"
+    [ "$_hr_mode" = declared ] || return 1
+    bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$1" --family "${_hr_line##*family=}" >/dev/null 2>&1 || return 1
+    [ "$(ledger_query floorok "$1")" = "ok" ]
 }
 
 counter_lock() {
@@ -1162,7 +1187,7 @@ const FAIL = new Set(["timeout", "quota-5h", "quota-long", "rate-limit", "auth",
   "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed",
   "codex-dispatch-refused"]);
 const failing = (r) => FAIL.has(r) || /^generic-rc-[0-9]+$/.test(r);
-const critic = (m) => !["claude", "claude-floor", "codex-adv", "critic-panel"].includes(m);
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv", "critic-panel"].includes(m);
 const isAnswer = (o) => critic(o.model) && ((o.kind === "avail" && o.status === "ok") || o.kind === "finding");
 const head = String(e.HEAD_).toLowerCase();
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && head.startsWith(h); };
@@ -2103,18 +2128,18 @@ delta_check() {
     if [ -n "$last_reviewed" ]; then
         delta_from="$(git rev-parse --verify --quiet "$last_reviewed^{commit}" 2>/dev/null)" || delta_from=""
     fi
-    if [ -n "$delta_from" ] && [ "$(ledger_query avail "$delta_from")" != "ok" ] \
+    if [ -n "$delta_from" ] && ! head_reviewed "$delta_from" \
         && [ "$delta_used" != "unreadable" ] && [ -n "$delta_used" ]; then
         read -r used_from used_to _ <<EOF
 $delta_used
 EOF
         if [ -n "$used_from" ] && [ "$used_to" = "$delta_from" ] \
             && used_base="$(git rev-parse --verify --quiet "$used_from^{commit}" 2>/dev/null)" \
-            && [ "$(ledger_query avail "$used_base")" = "ok" ]; then
+            && head_reviewed "$used_base"; then
             delta_from="$used_base"
         fi
     fi
-    if [ -z "$delta_from" ] || [ "$(ledger_query avail "$delta_from")" != "ok" ]; then
+    if [ -z "$delta_from" ] || ! head_reviewed "$delta_from"; then
         delta_refuse "review-round: no critic-reviewed head of the last counted round on $branch to scope a delta round from (${last_reviewed:-none} has no critic avail row) - $full_note"
         return 8
     fi
@@ -3180,7 +3205,7 @@ EOF_R8
     tmp_prev="$prev_state.tmp.$$"
     if [ "$round" -eq 1 ] && [ "$counted" -eq 1 ]; then
         rm -f "$prev_state"
-    elif old_head="$(state_sha "$head_state")" && [ "$(ledger_query avail "$old_head")" = "ok" ]; then
+    elif old_head="$(state_sha "$head_state")" && head_reviewed "$old_head"; then
         { printf '%s\n' "$old_head" > "$tmp_prev" && mv "$tmp_prev" "$prev_state"; } || rm -f "$tmp_prev" "$prev_state"  # prim-ok: start's tmp-then-mv idiom under the counter lock; this script does not source prim.sh
     fi
     tmp_head="$head_state.tmp.$$"
