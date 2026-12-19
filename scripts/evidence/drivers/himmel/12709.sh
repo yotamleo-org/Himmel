@@ -13,14 +13,14 @@ mkdir -p "$work/home" || fail "no scratch home"
 
 cat >"$work/codex.sh" <<'STUB'
 #!/usr/bin/env bash
-case "$1" in
-  --list) printf '%s\n' design creative ;;
-  --purposes) echo '{}' ;;
-  --check)
-    if [ "$3" = creative ]; then echo "creative check blew up" >&2; exit 2; fi
-    echo "OK codex_$3" ;;
-  --instance) printf '{"homePath":"/h/%s"}\n' "$2" ;;
-esac
+verb="$1"
+if [ "$verb" = "--list" ]; then printf '%s\n' design creative; fi
+if [ "$verb" = "--purposes" ]; then echo '{}'; fi
+if [ "$verb" = "--check" ]; then
+  if [ "$3" = creative ]; then echo "creative check blew up" >&2; exit 2; fi
+  echo "OK codex_$3"
+fi
+if [ "$verb" = "--instance" ]; then printf '{"homePath":"/h/%s"}\n' "$2"; fi
 STUB
 printf '#!/usr/bin/env bash\nexit 0\n' >"$work/agy.sh"
 # shellcheck disable=SC2016
@@ -43,17 +43,15 @@ e2e="$tree/scripts/t3/profile-e2e.sh"
 mkdir -p "$work/h/.claude/plugins" || fail "no scratch plugin cache"
 cat >"$work/agy2.sh" <<'STUB'
 #!/usr/bin/env bash
-case "$1" in
-  --list) printf '%s\n' design creative ;;
-  --resolve)
-    if [ "$3" = creative ]; then
-      echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: cook" >&2; exit 2
-    fi ;;
-esac
+verb="$1"
+if [ "$verb" = "--list" ]; then printf '%s\n' design creative; fi
+if [ "$verb" = "--resolve" ] && [ "$3" = creative ]; then
+  echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: cook" >&2; exit 2
+fi
 STUB
 cat >"$work/codex2.sh" <<'STUB'
 #!/usr/bin/env bash
-case "$1" in --list) printf '%s\n' design creative ;; esac
+if [ "$1" = "--list" ]; then printf '%s\n' design creative; fi
 STUB
 printf 'console.log("plugin-profiles: registry valid");\n' >"$work/plugin.mjs"
 printf '{"profiles":{}}' >"$work/codex-reg.json"
