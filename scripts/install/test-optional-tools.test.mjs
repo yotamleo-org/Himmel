@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { REGISTRY, baseRegistry, lintCheckout, lintRegistry, namedByRegistries } from './optional-tools-lint.mjs';
+import { REGISTRY, autoBase, baseRegistry, lintCheckout, lintRegistry, namedByRegistries } from './optional-tools-lint.mjs';
 import { checkScanRoot } from './scan-root.mjs';
 import { boundedFetch, createInstallerLock, moveOccupant, switchPointer } from './installer-lock.mjs';
 
@@ -126,6 +126,45 @@ test('test-retired-copy: the base revision is read from git, and an unresolvable
   assert.throws(() => baseRegistry(dir, 'no-such-rev'));
   const run = spawnSync(process.execPath, [join(here, 'optional-tools-lint.mjs'), '--root', dir, '--base-rev', 'no-such-rev'], { encoding: 'utf8' });
   assert.equal(run.status, 2, run.stderr);
+});
+
+test('test-optional-tools: a checkout without origin/main lints, and origin/main still enforces', (t) => {
+  const dir = scratch(t);
+  for (const path of [REGISTRY, 'scripts/lanes/plugin-profiles.json', 'scripts/codex/codex-profiles.json',
+    'scripts/t3/antigravity-profiles.json', 'marketplace/.claude-plugin/marketplace.json', 'docs/setup/settings-template.json']) {
+    mkdirSync(join(dir, dirname(path)), { recursive: true });
+    writeFileSync(join(dir, path), readFileSync(join(root, path)));
+  }
+  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { stdio: 'pipe' });
+  const run = (...args) => cli('optional-tools-lint.mjs', ...args, '--root', dir);
+  const passes = (base) => {
+    assert.equal(autoBase(dir), base);
+    const result = run('--auto-base');
+    assert.equal(result.status, 0, result.stderr);
+  };
+
+  passes(null);
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-q', '-m', 'snapshot');
+  passes('HEAD');
+  assert.equal(run().status, 2);
+
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  passes(undefined);
+  const registry = JSON.parse(readFileSync(join(dir, REGISTRY), 'utf8'));
+  registry.retiredCopies.push('skills:gone');
+  writeFileSync(join(dir, REGISTRY), JSON.stringify(registry));
+  git('commit', '-q', '-am', 'retire');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('checkout', '-q', '--orphan', 'other');
+  registry.retiredCopies.pop();
+  writeFileSync(join(dir, REGISTRY), JSON.stringify(registry));
+  git('commit', '-q', '-am', 'unrelated');
+  assert.equal(autoBase(dir), 'origin/main');
+  const shrunk = run('--auto-base');
+  assert.equal(shrunk.status, 1, shrunk.stderr);
+  assert.match(shrunk.stderr, /retired-shrunk/);
 });
 
 test('test-scan-root-noncanonical: canonical passes, other spellings and symlinks are refused', (t) => {

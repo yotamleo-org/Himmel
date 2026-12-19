@@ -113,12 +113,27 @@ export function baseRegistry(root, rev) {
   return JSON.parse(git(root, ['show', `${commit}:${REGISTRY}`]));
 }
 
+export function autoBase(root) {
+  const ok = (...args) => {
+    try {
+      git(root, args);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (ok('rev-parse', '--verify', 'origin/main^{commit}')) {
+    return ok('merge-base', 'HEAD', 'origin/main') ? undefined : 'origin/main';
+  }
+  return ok('rev-parse', '--verify', 'HEAD^{commit}') ? 'HEAD' : null;
+}
+
 export function lintCheckout(root, baseRev) {
   const load = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'));
-  const rev = baseRev ?? git(root, ['merge-base', 'HEAD', 'origin/main']).trim();
+  const rev = baseRev === undefined ? git(root, ['merge-base', 'HEAD', 'origin/main']).trim() : baseRev;
   return lintRegistry({
     registry: load(REGISTRY),
-    base: baseRegistry(root, rev),
+    base: rev === null ? null : baseRegistry(root, rev),
     named: namedByRegistries({
       claude: load('scripts/lanes/plugin-profiles.json'),
       codex: load('scripts/codex/codex-profiles.json'),
@@ -134,16 +149,24 @@ export function lintCheckout(root, baseRev) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const opts = { '--root': join(dirname(fileURLToPath(import.meta.url)), '..', '..'), '--base-rev': undefined };
+  const auto = args[0] === '--auto-base';
+  if (auto) args.shift();
   for (let i = 0; i < args.length; i += 2) {
-    if (!(args[i] in opts) || args[i + 1] === undefined) {
-      console.error('usage: optional-tools-lint.mjs [--root <checkout>] [--base-rev <rev>]');
+    if (!Object.hasOwn(opts, args[i]) || args[i + 1] === undefined) {
+      console.error('usage: optional-tools-lint.mjs [--auto-base] [--root <checkout>] [--base-rev <rev>]');
       process.exit(2);
     }
     opts[args[i]] = args[i + 1];
   }
   let errors;
   try {
-    errors = lintCheckout(resolve(opts['--root']), opts['--base-rev']);
+    const root = resolve(opts['--root']);
+    let rev = opts['--base-rev'];
+    if (auto && rev === undefined) {
+      rev = autoBase(root);
+      if (rev !== undefined) console.error(`optional-tools-lint: no merge-base with origin/main; base is ${rev ?? 'none'}`);
+    }
+    errors = lintCheckout(root, rev);
   } catch (e) {
     console.error(`optional-tools-lint: cannot run: ${e.message}`);
     process.exit(2);
