@@ -129,8 +129,8 @@ func TestShellParity(t *testing.T) {
 			t.Skipf("skipping shell parity oracle: %s not installed (set HIMMEL_REQUIRE_SHFMT=1 to require)", tool)
 		}
 	}
-	bin := filepath.Join(t.TempDir(), "himmel-core")
-	output(t, nil, "go", "build", "-o", bin, "../../cmd/himmel-core")
+	bin := filepath.Join(t.TempDir(), "himmel")
+	output(t, nil, "go", "build", "-o", bin, "../../cmd/himmel")
 	t.Setenv("HOME", "/fixture/home[1]")
 	var version struct {
 		Sh string `json:"mvdan_sh"`
