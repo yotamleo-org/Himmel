@@ -4,10 +4,33 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
+import { formatComments, selectComments } from './comments.js';
+import type { JiraCommentEntry } from './comments.js';
 
 type IssueWithLabels = JiraIssue & {
-  fields: JiraIssue['fields'] & { labels?: string[]; fixVersions?: Array<{ name: string }>; priority?: { name: string } | null };
+  fields: JiraIssue['fields'] & {
+    labels?: string[];
+    fixVersions?: Array<{ name: string }>;
+    priority?: { name: string } | null;
+    comment?: { comments?: JiraCommentEntry[]; total?: number };
+  };
 };
+
+const RECENT_COMMENTS = 10;
+
+type CommentMode = { comments: boolean; allComments: boolean };
+
+function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
+  const all = issue.fields.comment?.comments ?? [];
+  if (!mode.comments || all.length === 0) return [];
+  const total = Math.max(issue.fields.comment?.total ?? 0, all.length);
+  const shown = selectComments(all, mode.allComments ? undefined : String(RECENT_COMMENTS));
+  const head =
+    shown.length < total
+      ? `Comments: last ${shown.length} of ${total}, oldest first (--all-comments for all)`
+      : `Comments: ${total}, oldest first`;
+  return [head, formatComments(shown)];
+}
 
 function labelsLine(issue: IssueWithLabels): string | undefined {
   const labels = issue.fields.labels;
@@ -32,7 +55,7 @@ async function fetchIssue(key: string): Promise<Fetched> {
     return {
       issue: await request<IssueWithLabels>(
         'GET',
-        `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${sectorField() ? `,${sectorField()}` : ''}`,
+        `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority,comment${sectorField() ? `,${sectorField()}` : ''}`,
       ),
     };
   } catch (err) {
@@ -60,7 +83,7 @@ function fetchPool(keys: string[]): { results: Array<Promise<Fetched>>; stop: ()
   return { results, stop: () => { stopped = true; } };
 }
 
-function renderIssue(issue: IssueWithLabels, key: string): string[] {
+function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): string[] {
   if (issue.fields.description === undefined) {
     process.stderr.write(
       `jira: get ${key} returned no description field (field perms? try --json to confirm)\n`,
@@ -76,6 +99,7 @@ function renderIssue(issue: IssueWithLabels, key: string): string[] {
   if (sector) lines.push(`Sector: ${sector}`);
   const browse = browseLine(issue.key ?? key);
   if (browse) lines.push(browse);
+  lines.push(...commentLines(issue, mode));
   return lines;
 }
 
@@ -90,7 +114,10 @@ export function registerGet(program: Command): void {
       '--short',
       'Suppress the description body (one-line header only — backward-compatible with the old header-only output)',
     )
-    .action(async (keys: string[], options: { json?: boolean; short?: boolean }) => {
+    .option('--no-comments', 'Omit the recent comments (printed by default, last 10)')
+    .option('--all-comments', 'Print every comment, not just the last 10')
+    .action(async (keys: string[], options: { json?: boolean; short?: boolean; comments: boolean; allComments?: boolean }) => {
+      const mode: CommentMode = { comments: options.comments, allComments: options.allComments === true };
       if (keys.length > 1) {
         if (options.json || options.short) {
           process.stderr.write('jira: get with several keys does not take --json or --short\n');
@@ -107,7 +134,7 @@ export function registerGet(program: Command): void {
             return;
           }
           try {
-            const block = renderIssue(fetched.issue, k).map((l) => `${l}\n`).join('');
+            const block = renderIssue(fetched.issue, k, mode).map((l) => `${l}\n`).join('');
             process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
             process.stdout.write(block);
           } catch (err) {
@@ -131,7 +158,7 @@ export function registerGet(program: Command): void {
       } else if (options.short) {
         console.log(formatIssue(issue));
       } else {
-        for (const l of renderIssue(issue, key)) console.log(l);
+        for (const l of renderIssue(issue, key, mode)) console.log(l);
       }
     });
 }
