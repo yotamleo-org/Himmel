@@ -47,6 +47,7 @@ for t in anchor-handoff.sh clear-review-marker.sh \
     echo "echo $t" >"$ORIGIN/scripts/cr/$t"
 done
 echo 'echo mog' >"$ORIGIN/scripts/handover/merge-on-green.sh"
+echo 'echo mfp' >"$ORIGIN/scripts/handover/merge-fork-pr.sh"
 echo 'echo go' >"$ORIGIN/scripts/handover/chief-kit/go.sh"
 echo 'echo gate' >"$ORIGIN/scripts/handover/chief-kit/himmel-gate.sh"
 echo 'echo verdict' >"$ORIGIN/scripts/handover/chief-kit/write-verdict.sh"
@@ -287,6 +288,17 @@ echo ': edited' >>"$WT/scripts/handover/merge-on-green.sh"
 run "merge-on-green.sh edited, go.sh -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
 run "merge-on-green.sh edited, review-round -> allow" 0 "$(payload "$RR" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/handover/merge-on-green.sh
+MFP='bash scripts/handover/merge-fork-pr.sh'
+run "clean tree, bash scripts/handover/merge-fork-pr.sh -> allow" 0 "$(payload "$MFP" "$WT")" "$HR"
+echo ': edited' >>"$WT/scripts/handover/merge-fork-pr.sh"
+run "edited merge-fork-pr.sh -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
+need_in_err "deny names merge-fork-pr.sh" "scripts/handover/merge-fork-pr.sh"
+need_in_err "merge-fork-pr.sh deny prints the anchored spelling" "bash $PRIMARY/scripts/handover/merge-fork-pr.sh <args>"
+g -C "$WT" checkout -q -- scripts/handover/merge-fork-pr.sh
+echo ': edited' >>"$WT/scripts/cr/anchor-handoff.sh"
+run "edited anchor-handoff.sh, merge-fork-pr -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
+g -C "$WT" checkout -q -- scripts/cr/anchor-handoff.sh
+run "merge-fork-pr.sh restored -> allow" 0 "$(payload "$MFP" "$WT")" "$HR"
 chmod +x "$WT/scripts/handover/chief-kit/go.sh"
 run "chmod +x on go.sh -> deny" 2 "$(payload "$GO" "$WT")" "$HR"
 chmod -x "$WT/scripts/handover/chief-kit/go.sh"
@@ -2378,11 +2390,14 @@ printf '%s\n' '#!/usr/bin/env bash' '# header' 'set -uo pipefail' '' "$AH_CASE" 
 # shellcheck disable=SC2016 # the entry's literal hand-off line
 printf '%s\n' "$AH_CASE" '. "$_ah_d/../../cr/anchor-handoff.sh" || exit 2' 'echo go' >"$PRIMARY/scripts/handover/chief-kit/go.sh"
 # shellcheck disable=SC2016 # the entry's literal hand-off line
+printf '%s\n' '#!/usr/bin/env bash' 'set -u' "$AH_CASE" '. "$_ah_d/../cr/anchor-handoff.sh" || exit 2' 'echo mfp' >"$PRIMARY/scripts/handover/merge-fork-pr.sh"
+# shellcheck disable=SC2016 # the entry's literal hand-off line
 printf '%s\n' '#!/usr/bin/env bash' 'set -uo pipefail' "$AH_CASE" '. "$_ah_d/anchor-handoff.sh" || exit 2' 'echo wv' >"$PRIMARY/scripts/cr/write-verdicts.sh"
 g -C "$PRIMARY" commit -qam 'entries source the hand-off'
 BASE_MAIN=$(g -C "$PRIMARY" rev-parse refs/heads/main)
 g -C "$WT" reset -q --hard "$BASE_MAIN"
 echo 'echo mog v2' >"$PRIMARY/scripts/handover/merge-on-green.sh"
+echo 'echo mfp v2' >"$PRIMARY/scripts/handover/merge-fork-pr.sh"
 echo 'echo go v2' >"$PRIMARY/scripts/handover/chief-kit/go.sh"
 echo 'echo write-verdicts v2' >"$PRIMARY/scripts/cr/write-verdicts.sh"
 echo 'echo review-round v2' >"$PRIMARY/scripts/cr/review-round.sh"
@@ -2390,6 +2405,10 @@ g -C "$PRIMARY" commit -qam 'main moves on'
 run "behind main, untouched merge-on-green.sh -> allow" 0 "$(payload "$MOG" "$WT")" "$HR"
 no_spelling_deny "behind main, untouched merge-on-green.sh"
 run "behind main, untouched go.sh -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
+run "behind main, untouched merge-fork-pr.sh -> allow" 0 "$(payload "$MFP" "$WT")" "$HR"
+echo ': edited' >>"$WT/scripts/handover/merge-fork-pr.sh"
+run "behind main, dirty merge-fork-pr.sh -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
+g -C "$WT" checkout -q -- scripts/handover/merge-fork-pr.sh
 run "behind main, untouched scripts/cr writer -> allow" 0 "$(payload 'bash scripts/cr/write-verdicts.sh' "$WT")" "$HR"
 run "behind main, two untouched writers in one call -> deny (not one simple command)" 2 \
     "$(payload 'bash scripts/cr/write-verdicts.sh; bash scripts/handover/merge-on-green.sh' "$WT")" "$HR"

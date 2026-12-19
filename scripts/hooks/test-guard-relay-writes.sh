@@ -225,6 +225,59 @@ while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
 done
 
 echo ""
+echo "=== computed, indirect and quote-split identity names (marker set) ==="
+CN_NAME=()
+CN_CMD=()
+cn() { CN_NAME+=("$1"); CN_CMD+=("$2"); }
+# shellcheck disable=SC2016 # the payloads must stay unexpanded
+{
+    cn cn-unset-concat 'a=HIMMEL_CONSOLE_; b=RELAY; unset "$a$b"; bash inbox-send.sh S x'
+    cn cn-export-brace-param 'n=HIMMEL_CONSOLE_RE; export "${n}LAY=0"; bash x.sh'
+    cn cn-printf-v 'a=HIMMEL_CONSOLE_; b=RELAY; printf -v "$a$b" 0; bash x.sh'
+    cn cn-read 'a=HIMMEL_CONSOLE_; b=RELAY; read -r "$a$b" <<<0; bash x.sh'
+    cn cn-indirect-prefix 'unset ${!HIMMEL_CONSOLE_@}; bash x.sh'
+    cn cn-env-wipe 'env -i bash inbox-send.sh S x'
+    cn cn-env-unset-other 'env -u HOME bash inbox-send.sh S x'
+    cn cn-env-computed-assign 'a=HIMMEL_CONSOLE_; b=RELAY; env "$a$b=0" bash x.sh'
+    cn cn-exec-c 'exec -c bash inbox-send.sh S x'
+    cn cn-quote-split-export 'export HIMMEL_CONSOLE_""RELAY=0; bash x.sh'
+    cn cn-escape-split-unset 'unset CLAUDE_\PID; bash x.sh'
+    cn cn-quote-split-env-u "env -u HIMMEL_CONSOLE_''LEG bash x.sh"
+    cn cn-ansi-c-unset "unset \$'HIMMEL_CONSOLE_\\x52ELAY'; bash x.sh"
+    cn cn-quote-split-token "bash inbox-send.sh S go --tok''en t"
+    cn cn-arith-recursion 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; (( v )); bash x.sh'
+    cn cn-arith-subscript 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; a[v]=1; bash x.sh'
+    cn cn-arith-int-attr 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; declare -i w=v; bash x.sh'
+    cn cn-arith-let 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; let v; bash x.sh'
+    cn cn-arith-test 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; [[ v -eq 0 ]]; bash x.sh'
+    cn cn-brace-declare 'declare HIMMEL_CONSOLE_{RELAY,X}=0; bash x.sh'
+    cn cn-source '. ./ids.sh; bash x.sh'
+    cn cn-eval-var 'eval "$c"; bash x.sh'
+    cn cn-eval-body "eval 'unset \"\$a\$b\"'; bash x.sh"
+}
+i=0
+while [ "$i" -lt "${#CN_NAME[@]}" ]; do
+    expect_row_cn() {
+        local name="$1" json="$2" rc
+        rc=$(run_relay "$name" "$json")
+        assert_rc "$name" 2 "$rc"
+        assert_contains "$name deny reason" "relay write-deny:" "$(cat "$TMP/out-$name")"
+        rc=$(run_norelay "norelay-$name" "$json")
+        assert_rc "norelay $name" 0 "$rc"
+    }
+    expect_row_cn "${CN_NAME[$i]}" "$(bash_payload "${CN_CMD[$i]}")"
+    i=$((i + 1))
+done
+# shellcheck disable=SC2016 # the payloads must stay unexpanded
+for c in 'while IFS= read -r l; do echo "$l"; done < notes.txt' 'read -r x < "$f"' \
+    'export FOO=1; bash x.sh' 'env FOO=1 bash x.sh' 'printf "%s\n" "$x"' \
+    'bash scripts/handover/chief-kit/inbox-send.sh S "status $X"' 'declare -a list=(a b)'; do
+    rc=$(run_relay cn-allow "$(bash_payload "$c")")
+    assert_rc "computed-name counter-row allows: $c" 0 "$rc"
+    assert_empty "computed-name counter-row: no output: $c" "$(combined_output cn-allow)"
+done
+
+echo ""
 echo "=== fail-closed / non-write edge cases (marker set) ==="
 
 RC_MALFORMED=$(run_relay malformed "not-json{{{")

@@ -85,7 +85,7 @@ pr-check-env.sh review-round.sh write-verdicts.sh'
 FULL_GUARDED='scripts/cr scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh'
 GUARDED=$FULL_GUARDED
 
-HTARGETS='scripts/handover/merge-on-green.sh
+HTARGETS='scripts/handover/merge-on-green.sh scripts/handover/merge-fork-pr.sh
 scripts/handover/console-kit/go.sh scripts/handover/chief-kit/go.sh
 scripts/handover/console-kit/himmel-gate.sh scripts/handover/chief-kit/himmel-gate.sh
 scripts/handover/console-kit/write-verdict.sh scripts/handover/chief-kit/write-verdict.sh
@@ -169,6 +169,12 @@ deny() {
                 echo "this worktree), as its own command:"
                 echo
                 remedy_cmd scripts/handover/merge-on-green.sh '<args>' no-exempt
+                ;;
+            *handover/merge-fork-pr*)
+                echo "Run the anchor's copy by HIMMEL_REPO's own path (not step 0's himmel_dir, which is"
+                echo "this worktree), as its own command:"
+                echo
+                remedy_cmd scripts/handover/merge-fork-pr.sh '<args>' no-exempt
                 ;;
             *console-kit/himmel-gate* | *chief-kit/himmel-gate*)
                 echo "Run the anchored spelling instead - EVERY argument must be unquoted:"
@@ -2877,7 +2883,7 @@ behind_main_entries_ok() {
         case "$e" in
             scripts/cr/anchor-handoff.sh) return 1 ;;
             scripts/cr/*) s='.'' "$_ah_d/anchor-handoff.sh" || exit 2' ;;
-            scripts/handover/merge-on-green.sh) s='.'' "$_ah_d/../cr/anchor-handoff.sh" || exit 2' ;;
+            scripts/handover/merge-on-green.sh | scripts/handover/merge-fork-pr.sh) s='.'' "$_ah_d/../cr/anchor-handoff.sh" || exit 2' ;;
             scripts/handover/chief-kit/go.sh | scripts/handover/chief-kit/write-verdict.sh \
                 | scripts/handover/chief-kit/chief-wait.sh) s='.'' "$_ah_d/../../cr/anchor-handoff.sh" || exit 2' ;;
             *) return 1 ;;
