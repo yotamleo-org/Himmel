@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/retire-units.sh"
 W="$(mktemp -d "${TMPDIR:?}/retire-units.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
-export HOME="$W/home"; mkdir -p "$HOME"
+export HOME="$W/home"; mkdir -p "$HOME"; unset PR_POLL_STATE_DIR
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2] != [$3]"; fails=$((fails + 1)); fi; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails + 1)) ;; esac; }
@@ -81,6 +81,40 @@ PS_OS=Darwin run
 check "6 macOS rc" "$rc" 0
 check "6 macOS never ran systemctl" "$calls" ""
 check "6 macOS leaves a user-dir unit alone" "$([ -f "$UD/himmel-pr-poll.timer" ] && echo kept || echo lost)" kept
+
+PS_DIR="$W/pr-poll-state"
+arm_stale_state() { rm -rf "$PS_DIR"; mkdir -p "$PS_DIR"; printf '1\n' > "$PS_DIR/enabled"; printf 'pollerdown last_ok=100\n' > "$PS_DIR/watchdog.P0.flag"; printf '{}\n' > "$PS_DIR/state.json"; }
+state_of() { [ -e "$PS_DIR/$1" ] && echo present || echo gone; }
+
+arm_legacy; arm_stale_state
+PR_POLL_STATE_DIR="$PS_DIR" run
+check "9 stale state rc" "$rc" 0
+check "9 the leftover enabled file is removed" "$(state_of enabled)" gone
+check "9 the leftover watchdog P0 flag is removed" "$(state_of watchdog.P0.flag)" gone
+check "9 other state files are left alone" "$(state_of state.json)" present
+contains "9 the state cleanup is reported" "$out" "removed stale enabled watchdog.P0.flag"
+PR_POLL_STATE_DIR="$PS_DIR" run
+check "9 second run rc" "$rc" 0
+check "9 second run is a no-op: no systemctl call" "$calls" ""
+contains "9 second run says nothing to retire" "$out" "nothing to retire"
+lacks "9 second run reports no state removal" "$out" "removed stale"
+
+arm_legacy; arm_stale_state
+PR_POLL_STATE_DIR="$PS_DIR" run --dry-run
+check "10 dry-run with stale state rc" "$rc" 0
+check "10 dry-run keeps the enabled file" "$(state_of enabled)" present
+check "10 dry-run keeps the watchdog P0 flag" "$(state_of watchdog.P0.flag)" present
+contains "10 dry-run names the stale state" "$out" "DRY retire-units: would remove stale enabled watchdog.P0.flag"
+
+arm_legacy; arm_stale_state
+PS_OS=Darwin PR_POLL_STATE_DIR="$PS_DIR" run
+check "11 macOS clears stale state rc" "$rc" 0
+check "11 macOS clears the leftover enabled file" "$(state_of enabled)" gone
+check "11 macOS clears the leftover watchdog P0 flag" "$(state_of watchdog.P0.flag)" gone
+
+arm_legacy; mkdir -p "$HOME/.himmel/state/pr-poll"; printf '1\n' > "$HOME/.himmel/state/pr-poll/enabled"
+run
+check "12 the default state dir under HOME is cleaned" "$([ -e "$HOME/.himmel/state/pr-poll/enabled" ] && echo present || echo gone)" gone
 
 out="$(env -i PATH="$PATH" HOME="$HOME" PS_UNIT_DIR=x bash "$SCRIPT" 2>&1)"; rc=$?
 check "7 a seam outside fixture mode is refused rc" "$rc" 2

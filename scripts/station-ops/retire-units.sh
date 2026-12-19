@@ -22,6 +22,23 @@ done
 RETIRED_TIMERS=(himmel-pr-poll.timer himmel-pr-poll-watchdog.timer)
 RETIRED_SERVICES=(himmel-pr-poll.service himmel-pr-poll-watchdog.service)
 
+RETIRED_STATE_FILES=(enabled watchdog.P0.flag)
+state_dir="${PR_POLL_STATE_DIR:-${HOME:?}/.himmel/state/pr-poll}"
+stale=()
+for f in "${RETIRED_STATE_FILES[@]}"; do
+    if [ -e "$state_dir/$f" ] || [ -L "$state_dir/$f" ]; then stale+=("$f"); fi
+done
+if [ "${#stale[@]}" -gt 0 ]; then
+    if [ "$dry" -eq 1 ]; then
+        echo "DRY retire-units: would remove stale ${stale[*]} from the pr-poll state dir"
+    else
+        for f in "${stale[@]}"; do
+            rm -f "$state_dir/$f" || { echo "retire-units: could not remove $f from $state_dir" >&2; exit 4; }
+        done
+        echo "retire-units: removed stale ${stale[*]} from the pr-poll state dir"
+    fi
+fi
+
 os="${PS_OS:-$(uname -s 2>/dev/null)}"
 case "$os" in
     Linux) ;;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the legacy PR poller and its watchdog are gone from the tree with nothing left referring to them, and an armed station's leftover poller and watchdog user units are disabled and removed while its other units stay
+# evidence: the legacy PR poller and its watchdog are gone from the tree with nothing left referring to them, and an armed station's leftover poller and watchdog user units are disabled and removed together with the stale pr-poll enabled and watchdog flag files while its other units stay
 # not-shown: a real systemd user manager stopping the timers and a live station carrying the old units; the unit directory and systemctl are fixtures
 # mutate: scripts/station-ops/retire-units.sh:23
 set -u
@@ -45,7 +45,9 @@ echo "systemctl $*" >> "$RU_CALLS"
 SH
 chmod +x "$w/systemctl"
 export HOME="$w/home" RU_CALLS="$w/calls" HIMMEL_TEST_FIXTURE=1 PS_UNIT_DIR="$ud" PS_SYSTEMCTL="$w/systemctl" PS_OS=Linux
-mkdir -p "$HOME"
+export PR_POLL_STATE_DIR="$w/poll"
+mkdir -p "$PR_POLL_STATE_DIR"
+for f in enabled watchdog.P0.flag; do : > "$PR_POLL_STATE_DIR/$f"; done
 : > "$RU_CALLS"
 
 out="$(bash scripts/station-ops/retire-units.sh 2>&1)"; rc=$?
@@ -62,6 +64,10 @@ echo "   the poller and watchdog service and timer files and wants links are rem
 [ -f "$ud/himmel-station-periodic.service" ] && [ -f "$ud/himmel-station-periodic.timer" ] && [ -L "$ud/timers.target.wants/himmel-station-periodic.timer" ] \
     || fail "the periodic units were not left alone"
 echo "   the station periodic units are untouched"
+for f in enabled watchdog.P0.flag; do
+    if [ -e "$PR_POLL_STATE_DIR/$f" ]; then fail "the stale pr-poll $f was not removed"; fi
+done
+echo "   the stale pr-poll enabled file and watchdog P0 flag are removed"
 
 : > "$RU_CALLS"
 out="$(bash scripts/station-ops/retire-units.sh 2>&1)"; rc=$?
