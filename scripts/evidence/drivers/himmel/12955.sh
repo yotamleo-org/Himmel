@@ -13,17 +13,17 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12955.XXXXXX")" || fail "no scratch directory" # 
 trap 'chmod -R u+rwX "$w"; rm -rf "$w"' EXIT
 
 mk_home() {
-    rm -rf "${w:?}/home" "${w:?}/lane"
-    mkdir -p "$w/home/.claude/skills/real" "$w/home/.claude/skills/.trash/old" \
-        "$w/home/.claude/skills/synced/b1/.staging/9" "$w/lane"
-    echo '{}' > "$w/home/.claude/settings.json"
-    echo skill > "$w/home/.claude/skills/real/SKILL.md"
-    echo trash > "$w/home/.claude/skills/.trash/old/x.md"
-    echo staged > "$w/home/.claude/skills/synced/b1/.staging/9/y.md"
+    rm -rf "${w:?}/fx" "${w:?}/lane"
+    mkdir -p "$w/fx/.claude/skills/real" "$w/fx/.claude/skills/.trash/old" \
+        "$w/fx/.claude/skills/synced/b1/.staging/9" "$w/lane"
+    echo '{}' > "$w/fx/.claude/settings.json"
+    echo skill > "$w/fx/.claude/skills/real/SKILL.md"
+    echo trash > "$w/fx/.claude/skills/.trash/old/x.md"
+    echo staged > "$w/fx/.claude/skills/synced/b1/.staging/9/y.md"
 }
 
 seed() {
-    ( HOME="$w/home" CONFIG_DIR="$w/lane" CHURN="$1" bash -c '
+    ( HOME="$w/fx" CONFIG_DIR="$w/lane" CHURN="$1" bash -c '
         . "$0"
         seed_fail() { echo "FAILED to $1" >&2; exit 4; }
         sanitize_settings() { cp "$1" "$2"; }
