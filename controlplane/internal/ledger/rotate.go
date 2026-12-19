@@ -66,39 +66,23 @@ func deadHolder(pidFile string) bool {
 	return err != nil || pid <= 0 || syscall.Kill(pid, 0) == syscall.ESRCH
 }
 
-func (l Log) rotate(current io.Reader, line []byte) error {
-	next, err := os.CreateTemp(filepath.Dir(l.Path), ".ledger-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(next.Name())
-	defer next.Close()
-	if err := writeLine(next, line); err != nil {
-		return err
-	}
-	// A temporary hard link would leave an unsafe two-link active file
-	// after a crash. Stage a private copy before replacing either name.
-	previous, err := os.CreateTemp(filepath.Dir(l.Path), ".ledger-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(previous.Name())
-	defer previous.Close()
-	if _, err := io.Copy(previous, current); err != nil {
-		return err
-	}
-	if err := previous.Sync(); err != nil {
-		return err
-	}
+// rotate renames the active file, so rows a non-flock writer appends to it late
+// survive. Appending to the new file never replaces one such a writer created.
+func (l Log) rotate(line []byte) error {
 	for i := l.Generations; i > 1; i-- {
 		if err := os.Rename(l.Path+"."+strconv.Itoa(i-1), l.Path+"."+strconv.Itoa(i)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
-	if err := os.Rename(previous.Name(), l.Path+".1"); err != nil {
+	if err := os.Rename(l.Path, l.Path+".1"); err != nil {
 		return err
 	}
-	if err := os.Rename(next.Name(), l.Path); err != nil {
+	f, err := privateFile(l.Path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := writeLine(f, line); err != nil {
 		return err
 	}
 	return syncDir(l.Path)

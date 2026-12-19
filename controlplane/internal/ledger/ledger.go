@@ -126,7 +126,7 @@ func (l Log) write(row []byte, rotating bool) error {
 			// Another writer may have rotated while we waited: measure again.
 			return l.write(row, true)
 		}
-		return l.rotate(io.NewSectionReader(f, 0, size), line[start:])
+		return l.rotate(line[start:])
 	}
 	if err := writeLine(f, line); err != nil {
 		return err

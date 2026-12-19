@@ -260,6 +260,31 @@ func TestConcurrentRotation(t *testing.T) {
 	}
 }
 
+// An F1 writer that opened the active file before a rotation appends to that
+// inode, past the size the rotator read.
+func TestRotationKeepsLateAppends(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 3
+	l.Generations = 1
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	late, err := os.OpenFile(l.Path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer late.Close()
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := late.WriteString("{ }\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, l.Path+".1"); got != "{}\n{ }\n" {
+		t.Fatalf("lost late row: %q", got)
+	}
+}
+
 func TestRotationDoesNotRemoveDirectories(t *testing.T) {
 	l := newLog(t)
 	l.MaxBytes = 3
