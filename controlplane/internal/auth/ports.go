@@ -60,15 +60,20 @@ type Challenge struct {
 // Signer is the signed commit (S.3), the only authority write.
 type Signer interface {
 	Challenge(ctx context.Context, m Mutation) (Challenge, error)
-	// Commit verifies the signature and applies the mutation atomically. In the
-	// same transaction it checks Expect, and returns an error matching ErrStale,
-	// writing nothing, if a row has changed.
+	// Commit verifies the signature and applies the mutation atomically. m is
+	// the mutation the caller checked: unless it is exactly the one stored under
+	// challengeID (Op, Put and Expect, credentials included), Commit returns an
+	// error matching ErrInvalid, writing nothing. Challenge must therefore keep
+	// its own copy of m, not one that shares memory with the caller's.
+	//
+	// In the same transaction it checks Expect, and returns an error matching
+	// ErrStale, writing nothing, if a row has changed.
 	//
 	// Expect cannot see a newly inserted row, so the same transaction also
 	// enforces OR-3 on the accounts as they would read after the mutation: at
 	// most one sign-in that is not removed per provider. It returns an error
 	// matching ErrSecondSignIn, writing nothing, if there would be more.
-	Commit(ctx context.Context, challengeID string, signature []byte) error
+	Commit(ctx context.Context, challengeID string, m Mutation, signature []byte) error
 }
 
 // ProbeResult is what a zero-quota provider probe reports.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -214,7 +215,7 @@ func TestSweepKeepsKeyActivatedAfterSnapshot(t *testing.T) {
 		if e.mu.TryLock() {
 			t.Fatal("Sweep runs unserialised with ActivateKey")
 		}
-		if err := e.ctl.Commit(ctx, k.Pending.Challenge.ID, sig); err != nil {
+		if err := e.ctl.Commit(ctx, k.Pending.Challenge.ID, k.Pending.Mutation, sig); err != nil {
 			t.Fatal(err)
 		}
 	}}
@@ -439,5 +440,67 @@ func TestKeyCommitsCheckTheOp(t *testing.T) {
 	}
 	if err := e.ActivateKey(ctx, d, sig); !errors.Is(err, ErrInvalid) || e.ctl.rows[0].Credential == nil || e.kr.items[k.Item] == nil {
 		t.Fatal(err, e.ctl.rows[0], e.kr.items)
+	}
+}
+
+// A signature covers only the mutation it was challenged for: a challenge
+// paired with a rewritten one commits nothing.
+func TestCommitRefusesARewrittenMutation(t *testing.T) {
+	for name, c := range map[string]struct {
+		deactivate bool // challenge from DeactivateKey, else from StageKey
+		rewrite    func(*Mutation)
+		commit     func(*env, StagedKey) error
+	}{
+		"stage via Commit": {false,
+			func(m *Mutation) { m.Op = "account.state.set" },
+			func(e *env, k StagedKey) error { return e.Commit(ctx, k.Pending, sig) }},
+		"deactivate via Commit": {true,
+			func(m *Mutation) { m.Op = "account.state.set" },
+			func(e *env, k StagedKey) error { return e.Commit(ctx, k.Pending, sig) }},
+		"stage via CommitDeactivate": {false,
+			func(m *Mutation) { m.Op = "credential.api_key.delete" },
+			func(e *env, k StagedKey) error { return e.CommitDeactivate(ctx, k, sig) }},
+		"deactivate via ActivateKey": {true,
+			func(m *Mutation) {
+				a := m.Expect[0]
+				m.Op, m.Put = "credential.api_key.set", []Account{a}
+			},
+			func(e *env, k StagedKey) error {
+				k.Version = k.Pending.Mutation.Put[0].Credential.KeyVersion + 1
+				return e.ActivateKey(ctx, k, sig)
+			}},
+		"row edited in place": {false,
+			func(m *Mutation) { m.Put[0].State = Removed },
+			func(e *env, k StagedKey) error { return e.ActivateKey(ctx, k, sig) }},
+		"expect edited in place": {true,
+			func(m *Mutation) { m.Expect[0].Credential = &Credential{} },
+			func(e *env, k StagedKey) error { return e.CommitDeactivate(ctx, k, sig) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.api(t, "A")
+			live := e.activate(t, id, "one")
+			var k StagedKey
+			var err error
+			if c.deactivate {
+				k, err = e.DeactivateKey(ctx, id)
+			} else {
+				k, err = e.StageKey(ctx, id, []byte("two"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := e.ctl.Accounts(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.rewrite(&k.Pending.Mutation)
+			if err := c.commit(e, k); !errors.Is(err, ErrInvalid) {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(e.ctl.rows, before) || e.kr.items[live.Item] == nil {
+				t.Fatal(e.ctl.rows, e.kr.items)
+			}
+		})
 	}
 }

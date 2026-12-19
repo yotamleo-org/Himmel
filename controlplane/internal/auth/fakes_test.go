@@ -94,11 +94,24 @@ func (c *fakeControl) Challenge(_ context.Context, m Mutation) (Challenge, error
 	}
 	c.n++
 	id := fmt.Sprint(c.n)
+	m.Put, m.Expect = cloneRows(m.Put), cloneRows(m.Expect)
 	c.pending[id] = m
 	return Challenge{ID: id}, nil
 }
 
-func (c *fakeControl) Commit(_ context.Context, id string, sig []byte) error {
+// cloneRows copies rows and their credentials, keeping nil as nil.
+func cloneRows(rows []Account) []Account {
+	out := slices.Clone(rows)
+	for i, a := range out {
+		if a.Credential != nil {
+			cred := *a.Credential
+			out[i].Credential = &cred
+		}
+	}
+	return out
+}
+
+func (c *fakeControl) Commit(_ context.Context, id string, got Mutation, sig []byte) error {
 	if c.commitErr != nil && !c.applyThenFail {
 		return c.commitErr
 	}
@@ -107,7 +120,10 @@ func (c *fakeControl) Commit(_ context.Context, id string, sig []byte) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	m := c.pending[id]
+	m, ok := c.pending[id]
+	if !ok || !reflect.DeepEqual(m, got) {
+		return ErrInvalid
+	}
 	for _, p := range m.Put {
 		same := func(a Account) bool { return a.ID == p.ID }
 		i, j := slices.IndexFunc(c.rows, same), slices.IndexFunc(m.Expect, same)

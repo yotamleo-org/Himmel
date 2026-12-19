@@ -167,7 +167,7 @@ func (s *Service) ActivateKey(ctx context.Context, k StagedKey, signature []byte
 	if err != nil {
 		return errors.Join(err, s.discardUnnamed(ctx, k.Item))
 	}
-	if err := s.Signer.Commit(ctx, k.Pending.Challenge.ID, signature); err != nil {
+	if err := s.Signer.Commit(ctx, k.Pending.Challenge.ID, k.Pending.Mutation, signature); err != nil {
 		// The commit may have landed despite the error; only the rows say.
 		return errors.Join(fmt.Errorf("auth: activate key: %w", err), s.discardUnnamed(ctx, k.Item))
 	}
@@ -208,7 +208,7 @@ func (s *Service) CommitDeactivate(ctx context.Context, k StagedKey, signature [
 	if k.Pending.Mutation.Op != "credential.api_key.delete" {
 		return ErrInvalid
 	}
-	if err := s.Signer.Commit(ctx, k.Pending.Challenge.ID, signature); err != nil {
+	if err := s.Signer.Commit(ctx, k.Pending.Challenge.ID, k.Pending.Mutation, signature); err != nil {
 		return fmt.Errorf("auth: deactivate key: %w", err)
 	}
 	if k.Item == "" {

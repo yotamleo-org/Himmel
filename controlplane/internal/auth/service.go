@@ -217,7 +217,7 @@ func (s *Service) Commit(ctx context.Context, p Pending, signature []byte) error
 	if err := s.checkSignIns(rows, p.Mutation.Put); err != nil {
 		return err
 	}
-	return s.Signer.Commit(ctx, p.Challenge.ID, signature)
+	return s.Signer.Commit(ctx, p.Challenge.ID, p.Mutation, signature)
 }
 
 // SignInHelp returns the provider's login command for the operator to run.
