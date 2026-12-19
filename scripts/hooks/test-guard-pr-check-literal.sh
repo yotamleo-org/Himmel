@@ -310,6 +310,7 @@ mv "$TMP/mog.real" "$WT/scripts/handover/merge-on-green.sh"
 mv "$WT/scripts/handover" "$WT/scripts/handover-real"
 ln -s handover-real "$WT/scripts/handover"
 run "symlinked scripts/handover dir, merge-on-green -> deny" 2 "$(payload "$MOG" "$WT")" "$HR"
+run "symlinked scripts/handover dir, merge-fork-pr -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
 rm "$WT/scripts/handover"
 mv "$WT/scripts/handover-real" "$WT/scripts/handover"
 mv "$WT/scripts/handover/chief-kit" "$WT/scripts/handover/chief-kit-real"
@@ -692,6 +693,18 @@ no_line_starting "R5 space anchor, bash -n prints no runnable line" "bash "
 need_in_err "R5 space anchor, bash -n says the chief merges" "the chief merges"
 run "R6 bash -n on the path -> deny" 2 "$(payload "bash -n $W1" "$WT")" "$HR"
 need_line "R6 the printed line keeps -n" "bash -n $ANCH"
+for n in merge-on-green merge-fork-pr; do
+    run "floor-1 [$n] writer of a file naming it -> deny" 2 \
+        "$(payload "echo 'bash scripts/handover/$n.sh 1' > notes.sh" "$WT")" "$HR"
+done
+FP=scripts/handover/merge-fork-pr.sh
+for w in "\"\$HIMMEL_REPO/$FP\"" "\"\${HIMMEL_REPO}/$FP\"" "\$HIMMEL_REPO/$FP" "\${HIMMEL_REPO}/$FP"; do
+    run "floor-3 bash $w 1 -> deny" 2 "$(payload "bash $w 1" "$WT")" "$HR"
+    need_line "floor-3 [$w] prints the anchor literal" "bash $PRIMARY/$FP 1"
+    need_in_err "floor-3 [$w] names merge-fork-pr.sh in the refusal" "spelling of merge-fork-pr.sh is refused"
+done
+run "floor-3 space anchor, merge-fork-pr -> deny" 2 "$(payload "bash \"\$HIMMEL_REPO/$FP\" 1" "$WT")" "HIMMEL_REPO=$TMP/sp ace"
+need_line "floor-3 space anchor prints the relative spelling" "bash $FP 1"
 run "R7 the path as write-verdict.sh's argument -> deny" 2 \
     "$(payload "bash scripts/handover/chief-kit/write-verdict.sh $W1 4918" "$WT")" "$HR"
 need_line "R7 the printed line keeps the script and its argument" "bash scripts/handover/chief-kit/write-verdict.sh $ANCH 4918"
