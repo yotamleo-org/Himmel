@@ -220,10 +220,24 @@ cmp -s "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" "$CDEST/rollout-2026-1
 
 echo "== codex: a rename from .jsonl to .jsonl.zst is the same session"
 rows="$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')"
-"$REAL_ZSTD" -q --rm "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl" -o "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst"
-touch -d "40 days ago" "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst"
+"$REAL_ZSTD" -q "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl" -o "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst"
+touch -r "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl" "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst"
+rm -f "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'nothing to copy' <<< "$out" && [ "$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')" -eq "$rows" ] && pass "renamed session not copied again" || fail "rename copied again (rc=$rc): $out"
+
+echo "== codex: a session copied as .jsonl, then updated and compressed, is copied again"
+build_codex
+a="rollout-2026-10-01T10-00-00-aaaa"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
+"$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && fail "setup: late turn already archived"
+printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
+"$REAL_ZSTD" -q --rm "$CSRC/$a.jsonl" -o "$CSRC/$a.jsonl.zst"
+touch -d "50 days ago" "$CSRC/$a.jsonl.zst"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "copied $a.jsonl.zst" <<< "$out" && cmp -s "$CSRC/$a.jsonl.zst" "$CDEST/$a.jsonl.zst" && "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && pass "the updated .zst replaced the older shorter copy" || fail "updated zst not re-copied (rc=$rc): $out"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
+grep -q 'nothing to copy' <<< "$out" && pass "and then it is stable" || fail "re-copied again: $out"
 
 echo "== codex: a corrupt .zst is refused and named"
 build_codex
@@ -295,8 +309,17 @@ out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'FAILED broken.db' <<< "$out" && [ ! -e "$ADEST/broken.db.zst" ] && pass "refused, named, not copied" || fail "broken db rc=$rc: $out"
 
 echo "== no model or network use"
-names="$(grep -v '^ *#' "$TOOL" | grep -v 'lib/claude-config-dir.sh' | grep -E '(^|[|;&(`]|[$][(]|then|do)[[:space:]]*(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)([[:space:]]|$)')"
-if [ -n "$names" ]; then fail "script names a network or model tool"; else pass "script names no network or model tool"; fi
+guard_hits() { grep -v '^ *#' | grep -v 'lib/claude-config-dir.sh' | sed -E 's/"[$]KIND" (=|!=) [a-z]+//g' | grep -E '(^|[[:space:]|;&(`!{]|[$][(])(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)([[:space:]]|$)'; }
+names="$(guard_hits < "$TOOL")"
+if [ -n "$names" ]; then fail "script names a network or model tool: $names"; else pass "script names no network or model tool"; fi
+missed=""
+# shellcheck disable=SC2016 # the shapes are literal script text, never expanded
+for shape in 'curl x' 'if curl x; then' 'elif curl x; then' 'while curl x; do' 'until curl x; do' '! curl x' 'else curl x' 'exec curl x' 'command curl x' 'timeout 5 curl x' 'x | codex exec' 'a && claude -p' '$(wget x)' '`ssh h`'; do
+    [ -n "$(printf '%s\n' "    $shape" | guard_hits)" ] || missed="$missed [$shape]"
+done
+[ -z "$missed" ] && pass "the guard check catches every command position" || fail "the guard check misses:$missed"
+# shellcheck disable=SC2016 # literal script text, never expanded
+! printf '%s\n' 'src="$HOME/.codex/sessions"' | guard_hits | grep -q . && pass "a directory name is not a command" || fail "directory name flagged"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # transcript-archive.sh - keep a compressed copy of old session transcripts. Usage: transcript-archive.sh --dest <dir> [--kind claude|codex|antigravity] [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]
 # COPIES only: it never deletes or moves a source file and never writes a harness setting. One transcript at a time, resumable through <dest>/ledger.tsv; no model call, no network call.
-# Exit: 0 done; 1 a copy failed its check (not recorded, retried next run), the ledger cannot be written, or part of the store could not be read; 2 usage error, refused destination, or a scratch or ledger read/write failure before any copy; 3 budget spent or a file changed while copying, run again.
+# Exit: 0 done; 1 a copy failed its check or a source .jsonl.zst was corrupt and refused (not recorded, retried next run), the ledger cannot be written, or part of the store could not be read; 2 usage error, refused destination, or a scratch or ledger read/write failure before any copy; 3 budget spent or a file changed while copying, run again.
 set -uo pipefail
 set -f
 umask 077
@@ -118,9 +118,9 @@ CUT=$((NOW - DAYS * 86400))
 : > "$WORK/have.txt"
 [ ! -d "$DEST" ] || find -P "$DEST" -type f -name '*.zst' -print > "$WORK/have.txt" || die "cannot list the archive $DEST"
 awk -F'\t' -v cut="$CUT" -v dest="$DEST/" '
-    FILENAME == ARGV[1] { done[$1] = $2 "\t" $3; next }
+    FILENAME == ARGV[1] { done[$1] = $2 "\t" $3; dmt[$1] = $3; next }
     FILENAME == ARGV[2] { have[substr($0, length(dest) + 1)] = 1; next }
-    $3 <= cut && !(($1 ".zst") in have && ($1 in done) && ($5 == 1 || done[$1] == $2 "\t" $3)) && !seen[$1]++ { print }
+    $3 <= cut && !(($1 ".zst") in have && ($1 in done) && ($5 == 1 ? dmt[$1] == $3 : done[$1] == $2 "\t" $3)) && !seen[$1]++ { print }
 ' "$WORK/done.tsv" "$WORK/have.txt" "$WORK/all.tsv" > "$WORK/cand.tsv" || die "cannot build the list of transcripts to copy; free space in $ROOT"
 TOTAL="$(wc -l < "$WORK/cand.tsv" | tr -d ' ')"
 
@@ -195,7 +195,7 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
     if [ "$KIND" = antigravity ]; then
         bak="$WORK/backup.db"
         rm -f "$bak"
-        if ! sqlite3 -readonly -cmd '.timeout 5000' "$src" ".backup '$bak'" >/dev/null 2>&1; then
+        if ! (cd "$WORK" && sqlite3 -readonly -cmd '.timeout 5000' "$src" ".backup backup.db") >/dev/null 2>&1; then
             echo "[$i/$TOTAL] FAILED $srel: the database backup failed"
             rm -f "$bak"; failed=$((failed + 1)); continue
         fi
