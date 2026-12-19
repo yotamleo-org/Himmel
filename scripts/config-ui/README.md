@@ -468,11 +468,15 @@ theme (`public/nav.js`, `public/theme.css`). The rail groups its pages:
 **Project** (Configure, Board), **Chief** (Shift, Morning report, Fleet, plus Run
 on a run page), **Maintainer** (Tool health, Workflow, Cost) and **System**
 (Health, Agent setup, Docs). `GET /api/layers` (`layers.ts`) answers, for each
-Chief and Maintainer page, whether its own source read is present: Chief pages
-need `HANDOVER_DIR`, Tool health a rollup that is not `absent`, Cost a usage
-store, Workflow a measured phase. An entry shows only when present and a group
-only when one entry is, so an adopter machine sees Project and System only; a
-`page=` landing on a hidden page opens Configure. Soaks & Rollouts is off the
+Chief and Maintainer page, whether the files that page reads exist (it never
+reads them, so every page load gets an answer at once): Chief pages need
+`HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
+usage store, Workflow status events or CR round markers; with
+`HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
+An entry shows only when present and a group only when one entry is, so an
+adopter machine sees Project and System only; the page you are on stays on the
+rail while the answer is pending or failed. A `page=` landing on a hidden page
+opens Configure, unless you moved to another page before the answer came. Soaks & Rollouts is off the
 rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
 default; the rail's "Light theme" toggle is kept per browser in `localStorage`
 (`himmel-theme`) and applied at load by both documents.

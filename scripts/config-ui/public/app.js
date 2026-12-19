@@ -174,12 +174,13 @@ function renderPages() {
 }
 
 async function loadLayers() {
+  const landedPage = landing ? currentPage.id : null;
   try {
     const r = await fetch("/api/layers", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     if (r.ok) layers = await r.json();
   } catch (_) { }
   const land = landingPage(currentPage.id, layers);
-  if (landing && land !== currentPage.id) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
+  if (currentPage.id === landedPage && land !== landedPage) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
   renderPages();
   if (currentPage.id === "health" || currentPage.id === "shift") paint();
 }

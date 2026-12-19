@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as nav from "../public/nav.js";
+import { ledgerReads, t3Reads } from "../cost";
+import { t3ToolScans } from "../t3-tool-health";
 import { startServer } from "../server";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -23,12 +25,13 @@ const idsOf = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((
 const ABSENT = { shift: false, report: false, fleet: false, toolhealth: false, workflow: false, cost: false };
 const PRESENT = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
 
-function machine(maintainer: boolean) {
+function machine(maintainer: boolean, extra?: (dir: string, env: Record<string, string | undefined>) => void) {
   const dir = mkdtempSync(join(tmpdir(), "nav-layers-"));
   const home = join(dir, "home"), root = join(dir, "root");
   mkdirSync(home); mkdirSync(root);
   execFileSync("git", ["init", "-q", root]);
   const env: Record<string, string | undefined> = { PATH: process.env.PATH, HOME: home, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" };
+  extra?.(dir, env);
   if (maintainer) {
     const handover = join(dir, "handover"), store = join(dir, "usage"), state = join(dir, "state");
     mkdirSync(handover); mkdirSync(store); mkdirSync(state);
@@ -92,5 +95,100 @@ describe("test-nav-layers", () => {
     expect(n.landingPage("cost", ABSENT)).toBe("config");
     expect(n.landingPage("health", ABSENT)).toBe("health");
     expect(n.landingPage("shift", PRESENT)).toBe("shift");
+  });
+
+  test("GET /api/layers only tests that each page's files exist: it scans no route ledger and no T3 store", async () => {
+    const layers = machine(false, (dir, env) => {
+      const store = join(dir, "usage"), t3 = join(dir, "t3", "userdata");
+      mkdirSync(store); mkdirSync(t3, { recursive: true });
+      writeFileSync(join(store, "records.jsonl"), "");
+      writeFileSync(join(store, "route-ledger.jsonl"), JSON.stringify({ event: "launch", ts: `${DAY}T10:00:00Z` }) + "\n");
+      writeFileSync(join(t3, "statev2.sqlite"), "");
+      Object.assign(env, { HIMMEL_USAGE_STORE: store, T3CODE_HOME: join(dir, "t3") });
+    });
+    const before = [ledgerReads(), t3Reads(), t3ToolScans()];
+    expect(await layers()).toEqual({ ...ABSENT, toolhealth: true, cost: true });
+    expect([ledgerReads(), t3Reads(), t3ToolScans()]).toEqual(before);
+  });
+
+  test("Tool health shows on a station whose only tool rows are T3's, as GET /api/tool-health reads them", async () => {
+    const layers = machine(false, (dir, env) => {
+      mkdirSync(join(dir, "t3", "userdata"), { recursive: true });
+      writeFileSync(join(dir, "t3", "userdata", "statev2.sqlite"), "");
+      env.T3CODE_HOME = join(dir, "t3");
+    });
+    expect((await layers()).toolhealth).toBe(true);
+  });
+
+  test("the current page stays on the rail while the layers are unknown or say absent", () => {
+    for (const layers of [undefined, ABSENT]) {
+      expect(idsOf(n.railMarkup({ token: TOKEN, current: "shift", layers }))).toContain("shift");
+      expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "fleet", layers }))).toContain("fleet");
+      expect(idsOf(n.railMarkup({ token: TOKEN, current: "config", layers }))).not.toContain("shift");
+    }
+  });
+
+  test("the AG-UI Shell keeps the layers unknown when GET /api/layers answers an error", () => {
+    const shell = readFileSync(join(import.meta.dir, "../agui-web/src/Shell.tsx"), "utf8");
+    expect(shell).toMatch(/fetch\("\/api\/layers"[^\n]*\.then\(\(r\) => \(r\.ok \? r\.json\(\) : undefined\)\)\.then\(setLayers\)/);
+  });
+});
+
+const APP_IMPORT_STUBS: Record<string, unknown> = {
+  renderInventory: () => "", renderTriage: () => "", renderHeader: () => "", renderProbe: () => "", reviewGateDraft: () => [],
+  renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
+  renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
+  boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderAgentSetup: () => "",
+  apiRolesDraft: () => null, render: () => "",
+  renderShift: () => "",
+  renderReport: () => "", reportBar: () => "",
+  fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: n.parseLanding, railMarkup: () => "",
+  applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: n.landingPage,
+};
+
+function landed(page: string) {
+  const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/^import .*$/gm, "")
+    .concat("\nglobalThis.__route = route;\nglobalThis.__page = () => currentPage.id;\n");
+  const urls: string[] = [];
+  let answer!: (layers: unknown) => void;
+  const layersReply = new Promise((done) => { answer = done; });
+  const el = () => ({ textContent: "", innerHTML: "", hidden: false, focus() {}, setSelectionRange() {}, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {}, classList: { toggle() {} }, setAttribute() {} });
+  const location = { hash: `#t=${TOKEN}&page=${page}`, pathname: "/", search: "", host: "x" };
+  const g = globalThis as Record<string, unknown>;
+  const names = [...Object.keys(APP_IMPORT_STUBS), "document", "location", "history", "fetch", "addEventListener", "__route", "__page"];
+  const saved = names.map((k) => [k, k in g, g[k]] as const);
+  cleanups.push(() => { for (const [k, had, v] of saved) { if (had) g[k] = v; else delete g[k]; } });
+  Object.assign(g, {
+    ...APP_IMPORT_STUBS,
+    document: { querySelector: el, querySelectorAll: () => [], getElementById: el, activeElement: null, addEventListener() {}, documentElement: { dataset: {} } },
+    location, history: { replaceState: (_a: unknown, _b: unknown, u: string) => { urls.push(u); location.hash = u.slice(u.indexOf("#")); } },
+    fetch: (url: string) => url === "/api/layers" ? layersReply.then((j) => ({ ok: true, json: async () => j })) : new Promise(() => {}),
+    addEventListener() {},
+  });
+  new Function("setInterval", src)(() => 0);
+  return {
+    urls, page: () => (g.__page as () => string)(),
+    go: (hash: string) => { location.hash = hash; (g.__route as () => void)(); },
+    answer: async (layers: unknown) => { answer(layers); await new Promise((r) => setTimeout(r, 20)); },
+  };
+}
+
+describe("test-nav-layers landing", () => {
+  test("a page= landing on a hidden page opens Configure once the layers answer", async () => {
+    const app = landed("shift");
+    expect(app.page()).toBe("shift");
+    await app.answer(ABSENT);
+    expect(app.page()).toBe("config");
+    expect(app.urls.at(-1)).toBe("/#/config");
+  });
+
+  test("a user who moved to another page before GET /api/layers answered is never bounced to Configure", async () => {
+    const app = landed("shift");
+    app.go("#/cost");
+    const seen = app.urls.length;
+    await app.answer(ABSENT);
+    expect(app.page()).toBe("cost");
+    expect(app.urls.slice(seen)).toEqual([]);
   });
 });

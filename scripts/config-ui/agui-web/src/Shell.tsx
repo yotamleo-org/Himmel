@@ -21,7 +21,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
   const [layers, setLayers] = useState<Record<string, boolean> | undefined>(undefined);
   useEffect(() => {
     if (!token) return;
-    fetch("/api/layers", { headers: { "X-Himmel-Token": token } }).then((r) => r.json()).then(setLayers).catch(() => {});
+    fetch("/api/layers", { headers: { "X-Himmel-Token": token } }).then((r) => (r.ok ? r.json() : undefined)).then(setLayers).catch(() => {});
   }, [token]);
   const [theme, setTheme] = useState<string>(() => applyTheme(document.documentElement, storedTheme(themeStore)));
   const onRail = (e: { target: EventTarget }) => {

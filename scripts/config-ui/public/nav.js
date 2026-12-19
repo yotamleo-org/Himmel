@@ -44,7 +44,7 @@ export const shownPage = (p, { sources, layers } = {}) =>
 
 export function navLinks({ here, token, current, run, sources, layers }) {
   const link = (p) => ({ ...p, href: pageHref({ here, token, id: p.id, run }), current: p.id === current });
-  const shown = PAGES.filter((p) => shownPage(p, { sources, layers })).map(link);
+  const shown = PAGES.filter((p) => shownPage(p, { sources, layers }) || (p.id === current && LAYERED.includes(p.group))).map(link);
   if (run) shown.splice(shown.findLastIndex((p) => p.group === "chief" || p.group === "project") + 1, 0, link({ id: "run", label: "Run", group: "chief" }));
   return [...shown, { id: "docs", label: "Docs", group: "system", href: docsHref("/"), current: false, external: true }];
 }

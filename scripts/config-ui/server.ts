@@ -854,8 +854,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const common = gitCommonDir(root);
-        const [toolHealth, cost] = await Promise.all([readToolHealthAsync(env, new URLSearchParams(), now(), { repoRoot: null }), readCostAsync(env)]);
-        return json(layersOf(env, { toolHealth, cost, phases: readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now()) }));
+        return json(layersOf(env, common ? join(common, "cr-review-rounds") : ""));
       }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
