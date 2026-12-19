@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # scripts/himmel/test-core-version.sh - `himmel-core version` names its build; a bad or missing verb exits 2, never 42.
+# Promise: a himmel-core build that misreports its version, or exits wrong on a bad verb, would go unnoticed.
 # Builds core/ with go, or tests HIMMEL_CORE_BIN. Platform guard: Linux/macOS bash 3.2+ (go, jq).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CORE="$(cd "$HERE/../../core" && pwd)"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-core-version.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 fails=0; passes=0
 pass()     { echo "ok - $1"; passes=$((passes+1)); }
