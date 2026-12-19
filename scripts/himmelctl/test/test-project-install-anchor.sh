@@ -74,13 +74,15 @@ install_into() {
     || { cat "$work/install.log" >&2; die "himmelctl install --scope project in $1 failed"; }
 }
 conf="$HOME/.himmel/himmel.conf"
+anchor=$W
+[ ! -e "$W/.git" ] || anchor=$(canon_path_native "$(git -C "$W" rev-parse --path-format=absolute --git-common-dir)/..") || die "anchor"
 
 P1="$work/fresh"; new_repo "$P1"
 [ ! -e "$conf" ] || die "the sandbox starts with a himmel.conf"
 install_into "$P1"
 got=$(jq -r '.env.HIMMEL_REPO // empty' "$P1/.claude/settings.local.json" 2>&1)
-[ "$got" = "$W" ] && pass "fresh: the local settings carry env.HIMMEL_REPO = the clone" || fail "fresh: the local settings carry env.HIMMEL_REPO = the clone" "got '$got', want '$W'"
-grep -qxF "HIMMEL_REPO=$W" "$conf" 2>/dev/null && pass "fresh: himmel.conf records HIMMEL_REPO = the clone" || fail "fresh: himmel.conf records HIMMEL_REPO = the clone" "$(cat "$conf" 2>&1)"
+[ "$got" = "$anchor" ] && pass "fresh: the local settings carry env.HIMMEL_REPO = the clone" || fail "fresh: the local settings carry env.HIMMEL_REPO = the clone" "got '$got', want '$anchor'"
+grep -qxF "HIMMEL_REPO=$anchor" "$conf" 2>/dev/null && pass "fresh: himmel.conf records HIMMEL_REPO = the clone" || fail "fresh: himmel.conf records HIMMEL_REPO = the clone" "$(cat "$conf" 2>&1)"
 got=$(jq -r '.env.HIMMEL_REPO // empty' "$P1/.claude/settings.json" 2>&1)
 [ -z "$got" ] && pass "fresh: the shared settings carry no HIMMEL_REPO" || fail "fresh: the shared settings carry no HIMMEL_REPO" "$got"
 
@@ -91,6 +93,17 @@ install_into "$P2"
 grep -qxF "HIMMEL_REPO=$other" "$conf" && pass "kept: a recorded HIMMEL_REPO is not overwritten" || fail "kept: a recorded HIMMEL_REPO is not overwritten" "$(cat "$conf")"
 got=$(jq -r '.env.HIMMEL_REPO // empty' "$P2/.claude/settings.local.json" 2>&1)
 [ "$got" = "$other" ] && pass "kept: the local settings carry the recorded value" || fail "kept: the local settings carry the recorded value" "$got"
+
+primary="$work/clone"; linked="$work/clone-linked"; new_repo "$primary"
+git -C "$primary" worktree add -q -b linked "$linked" || die "worktree add"
+for e in "$W"/* "$W"/.[!.]*; do
+  case "${e##*/}" in .git) continue ;; esac
+  [ ! -e "$e" ] || ln -s "$e" "$linked/${e##*/}" || die "link $e"
+done
+rm -f "$conf"
+P3="$work/from-linked"; new_repo "$P3"
+HIMMELCTL_REPO_ROOT="$linked" install_into "$P3"
+grep -qxF "HIMMEL_REPO=$primary" "$conf" 2>/dev/null && pass "linked: himmel.conf records the primary checkout" || fail "linked: himmel.conf records the primary checkout" "$(cat "$conf" 2>&1)"
 
 # shellcheck disable=SC2016
 got=$("$node_bin" -e '
