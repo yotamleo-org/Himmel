@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for clear-review-marker.sh --preflight (every missing floor in one run,
 # nothing written) and exit 75 for a CI run still pending, in both modes.
+# Promise: --preflight lists every missing floor and writes nothing; a pending CI run exits 75, not a refusal.
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL CHECK_CI_DISTINCT_DEADLINE
