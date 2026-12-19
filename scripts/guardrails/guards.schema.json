@@ -62,7 +62,7 @@
           "propertyNames": { "$ref": "#/$defs/groupId" },
           "additionalProperties": { "type": "integer", "minimum": 0 }
         },
-        "timeoutS": { "type": "integer", "minimum": 1 },
+        "timeoutS": { "type": "integer", "minimum": 1, "description": "The guard's budget inside its group, which also caps it: the largest non-null timeoutS among the guard's groups (enforced by test-guards-schema.sh), or the guard's own budget when no group sets one. registry-effective.mjs reports the group's timeoutS for hook harnesses and this field for git." },
         "standalone": { "type": "boolean" },
         "corpus": { "type": ["string", "null"], "pattern": "^scripts/guardrails/corpus/[a-z0-9-]+\\.jsonl$" },
         "legacyKey": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }

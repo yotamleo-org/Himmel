@@ -54,6 +54,11 @@ check('a guard wired in a shipped plugin is audience adopter', reg.guards.filter
   && !(PLUGIN_INTERNAL.includes(g.id) && !g.events.includes('PreToolUse'))).map((g) => g.id));
 check('an adopter guard names an existing corpus; an internal guard names none', reg.guards.filter((g) => (g.audience === 'adopter') !== (g.corpus !== null) || (g.corpus && !existsSync(join(root, g.corpus)))).map((g) => g.id));
 check('standalone exactly when the guard is in the himmel-guard bundle', reg.guards.filter((g) => g.standalone !== ('himmel-guard' in g.group)).map((g) => g.id));
+// guard timeoutS is the guard's budget inside its group (spec 5.5): the group caps it, so it equals the largest of its groups' timeouts; with none set it stands alone.
+check('a wired guard\'s timeoutS is the largest timeout of its groups', reg.guards.flatMap((g) => {
+  const set = refs(g).map(([, id]) => groups.get(id).timeoutS).filter((t) => t !== null);
+  return set.length && g.timeoutS !== Math.max(...set) ?[`${g.id} ${g.timeoutS} vs ${Math.max(...set)}`] : [];
+}));
 check('defaultMode is one of allowedModes', reg.guards.filter((g) => !g.allowedModes.includes(g.defaultMode)).map((g) => g.id));
 const GIT = { 'check-no-force-push': ['guard', 'git:pre-push'], 'check-push-target': ['guard', 'git:pre-push'], 'check-commit-msg': ['gate', 'git:commit-msg'], 'check-worktree-isolation': ['gate', 'git:pre-commit'] };
 check('the four git gates sit in their module at enforce with only their git event', Object.entries(GIT).filter(([id, [m, e]]) => {
@@ -95,6 +100,9 @@ refused "two guards at one position are refused" '(.guards[] | select(.id == "re
 refused "a stale matchers list is refused" '(.guards[] | select(.id == "block-read-secrets") | .matchers.claude) = ["Bash"]' "matchers lists the distinct matchers of the guard's groups, per table"
 refused "an event the guard is not wired at is refused" '(.guards[] | select(.id == "block-read-secrets") | .events) += ["Stop"]' "events equal the events of the guard's groups for a wired guard"
 refused "a script with no file is refused" '(.guards[] | select(.id == "block-read-secrets") | .script) = "block-read-secretz.sh"' "every script resolves to a file, or is builtin:"
+BUDGET="a wired guard's timeoutS is the largest timeout of its groups"
+refused "a guard budget above every group timeout is refused" '(.guards[] | select(.id == "block-read-secrets") | .timeoutS) = 181' "$BUDGET"
+refused "a guard budget below its largest group timeout is refused" '(.guards[] | select(.id == "block-read-secrets") | .timeoutS) = 60' "$BUDGET"
 refused "a maintainer guard shipped to adopters is refused" '(.guards[] | select(.id == "inject-where-are-we") | .audience) = "adopter"' "a maintainer-module guard is audience internal"
 refused "a plugin PreToolUse guard tagged internal is refused" '(.guards[] | select(.id == "block-vault-sweep") | .audience) = "internal"' "a guard wired in a shipped plugin is audience adopter"
 refused "an adopter guard with no corpus is refused" '(.guards[] | select(.id == "block-read-secrets") | .corpus) = null' "an adopter guard names an existing corpus; an internal guard names none"
