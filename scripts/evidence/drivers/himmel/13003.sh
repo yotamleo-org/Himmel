@@ -17,7 +17,7 @@ cat > "$w/tab.mjs" <<'JS'
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const [app, navFile] = process.argv.slice(2);
+const [app, navFile, timer] = process.argv.slice(2);
 const nav = await import(pathToFileURL(navFile));
 const fail = (why) => { console.log(`EVIDENCE-CLAIM fails: ${why}`); process.exit(1); };
 process.on("uncaughtException", (e) => fail(`the page script threw ${e.name}`));
@@ -57,7 +57,7 @@ const settle = () => new Promise((r) => setTimeout(r, 50));
 const rail = () => [...el("#pages").innerHTML.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
 const watched = () => ["fleet", "cost", "shift"].map((id) => `${id}=${rail().includes(id) ? "on" : "off"}`).join(" ");
 
-new Function("setInterval", readFileSync(app, "utf8").replace(/^import .*$/gm, ""))(() => 0);
+new Function(timer, readFileSync(app, "utf8").replace(/^import .*$/gm, ""))(() => 0);
 await settle();
 console.log(`1. signed out -> rail: ${watched()} (layers asked ${asked})`);
 if (!rail().includes("fleet")) fail("Fleet left the rail of a signed-out tab");
@@ -76,4 +76,4 @@ console.log("EVIDENCE-CLAIM holds");
 process.exit(0);
 JS
 
-node "$w/tab.mjs" "$ui/app.js" "$w/nav.mjs"
+node "$w/tab.mjs" "$ui/app.js" "$w/nav.mjs" setInterval # t13b-ok: names the timer the page calls at load, which the driver replaces with a no-op
