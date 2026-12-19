@@ -432,7 +432,7 @@ EOS
 
     echo "== Case G: --reap meets the REAP contract =="
     leaders=""; l=""
-    trap 'for l in $leaders; do kill -CONT -- "-$l" 2>/dev/null; kill -KILL -- "-$l" 2>/dev/null; done; [ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+    trap 'for l in $leaders; do kill -CONT -- "-$l" 2>/dev/null; kill -KILL -- "-$l" 2>/dev/null; done; [ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" "${orph:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
     export STUB_VANISH_PID=none
     REAL_READLINK=$(command -v readlink); export REAL_READLINK
     cat > "$WORK/bin2/readlink" <<'EOF'
@@ -506,7 +506,7 @@ EOF
     if [ "$(group_size "$pair")" -eq 0 ] && [ "$(awk '{ print $1 }' "$WORK/run-ok/reap-selection.txt" 2>/dev/null | sort -n)" = "$members" ]; then pass "--expect 2 reaps exactly the run's own processes, as written to the selection file"; else fail "exact reap: $out"; fi
     if untouched "$decoy" 2 && alive "$bpid" && alive "$cpid"; then pass "decoy groups survive"; else fail "a bystander was touched"; fi
 
-    spawn orph bash 'exec sleep 300'; orph=$leader
+    sleep 300 & orph=$!
     printf '%s 999999 %s 40:00 %s /usr/bin/bash %s/scripts/ci/test-gone.sh\n' "$orph" "$orph" "$(lstart_of "$orph")" "$HIM_ROOT" > "$WORK/stub.table"
     echo "$orph" > "$WORK/stub.own"
     out=$(live_census --min-age 10 --reap --run-dir "$WORK/run-parent")
