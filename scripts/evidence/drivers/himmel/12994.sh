@@ -6,6 +6,7 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
+AMP='&'
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 hook=scripts/hooks/block-chokepoint-env-prefix.sh
 [ -f "$hook" ] || fail "the hook is missing from the checkout"
@@ -29,7 +30,7 @@ echo "   exit $rc"
 [ "$rc" -eq 2 ] || fail "a read into PAGER beside a glob was not refused (exit $rc)"
 
 echo "3. a detached env-clearing launch of a chokepoint still denies"
-run_hook 'nohup env -i bash scripts/lib/usage-preflight.sh &'
+run_hook "nohup env -i bash scripts/lib/usage-preflight.sh $AMP"
 rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 2 ] || fail "a detached env -i launch was not refused (exit $rc)"
