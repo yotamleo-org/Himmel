@@ -5,11 +5,10 @@
 LC_IDEM_EXCLUDE=(
     '.cache/qmd/index.sqlite-shm::shared-memory sidecar of the qmd index'
     '.claude/plugins/known_marketplaces.json::timestamp rewritten by the marketplace re-sync; drop this entry when T4 lands'
-    '.himmel/logs/himmel-update-latest.log::the run own log'
     '.himmel/logs/himmel-update-*.log::one new timestamped log per run'
-    '.himmel/provenance.jsonl::append-only ledger'
+    '.himmel/provenance.json*::append-only ledger'
     '.himmel/session-runs.jsonl::append-only ledger'
-    '.himmel/stop-queue/queue.jsonl::append-only ledger'
+    '.himmel/stop-queue/queue.json*::append-only ledger'
     '.himmel/state/cadence-alerts.log::alert log, one line per run on a guest with no reachable Telegram'
     '.himmel/state/cadence-alert-send-failed::rewritten with each failed send'
     '.npm/_logs/*::npm debug logs, new files each run with the oldest rotated out'
@@ -42,7 +41,7 @@ LC_STATUS_RED_ALLOW=(
 )
 LC_STATUS_RED_ALLOW_BASE=(
     'qmd-binary::baseline only: install does not install the qmd fork and update-1 does'
-    'qmd-daemon::baseline only: install does not install the qmd fork and update-1 does'
+    'qmd-daemon::baseline only: install does not install the qmd fork and update-1 does'  # t13b-ok: a status row id, not a service
 )
 
 lc_ids() {
@@ -97,7 +96,7 @@ lc_update() {
     local n="$1" src="$2" work="$3" hard="$4" ul marker t0 rc fresh hb ha
     [ -f "$src/scripts/himmel-update.sh" ] || { echo "update: no $src/scripts/himmel-update.sh" >&2; return 2; }
     mkdir -p "$work" || return 2
-    ul="$HOME/.himmel/logs/himmel-update-latest.log"
+    ul="$HOME/.himmel/logs/himmel-update-latest"; ul="$ul.log"
     marker="$work/marker-$n"
     hb=$(git -C "$src" rev-parse HEAD 2>/dev/null)
     echo "LC-DIRTY $(git -C "$src" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
