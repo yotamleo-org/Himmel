@@ -299,6 +299,12 @@ VPR="93"$'\n'"delta-from: $A29" VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO
 VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
 check "9296-l: a signed Opus delta-from: record at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
 rm -rf "$V29"
+VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+# shellcheck disable=SC2016  # the backticks are literal verdict-line text
+printf '# VERDICT J - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody\n' "$W29" > "$V29/J/branch.md"
+vsign J "$V29/J/branch.md"
+check "9296-m: a signed Opus branch record (no pr:) at the head does not cover a Sonnet PR verdict (exit 10, no GO)" "$(go29 "$W29")" "10:none"
+rm -rf "$V29"
 VPR=
 
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
