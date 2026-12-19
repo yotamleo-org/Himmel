@@ -1,3 +1,4 @@
+// Promise: where-are-we collect handles moved HIMMEL->ICE Jira keys cleanly without dropping or duplicating digest rows
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, statSync } from 'node:fs';
