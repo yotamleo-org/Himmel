@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pkgbuild.sh -- the AUR package's acceptance test (design
-# §2 and §4.3). Three modes:
+# §2 and §4.3). Four modes:
 #
 #   (default)       CONTAINER. Builds a tarball + git bundle of this checkout's
 #                   HEAD, then runs `--in-container` in archlinux:base-devel
@@ -18,13 +18,13 @@
 #                   `himmelctl update` deferring to pacman, and the hook
 #                   fail-open check against a scratch HOME wired to a prefix
 #                   that is then deleted.
-#   --in-container  internal: the body the default mode runs as root in the
-#                   container (/src = this checkout read-only, /art = artifacts).
+#   --static        no network: PKGBUILD tag vs VERSION, URLs vs upstream slug.
+#   --in-container  internal: the default mode's body, as root (/src, /art).
 #
 # USAGE:
 #   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]
 #   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]
-#   test-pkgbuild.sh --in-container
+#   test-pkgbuild.sh --static | --in-container
 # Exit: 0 all assertions passed | 1 an assertion failed | 2 usage | 3 no usable
 # container runtime (default mode) or no makepkg (--host): not a code failure
 # shellcheck disable=SC2015  # `A && ok || bad`: both helpers return 0, so C never masks a failed A
@@ -105,7 +105,7 @@ check_static() {
   got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
   [ -n "$want" ] && [ "$got" = "$want" ] && ok "pkgver ($got) matches VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
   urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
-  ! grep -vqF "https://github.com/$UPSTREAM_SLUG/" <<<"$urls" \
+  ! grep -vq "^https://github\.com/$UPSTREAM_SLUG/" <<<"$urls" \
     && ok "url and every source name the current upstream $UPSTREAM_SLUG" || bad "a PKGBUILD URL does not name $UPSTREAM_SLUG" "$(printf '%s' "$urls" | tr '\n' ' ')"
 }
 
