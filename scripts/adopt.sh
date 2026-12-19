@@ -721,23 +721,41 @@ install_plugins() {
 }
 
 wire_guard_plugin() {
-  local settings="$TARGET/.claude/settings.local.json" updated
+  local settings="$TARGET/.claude/settings.local.json" updated container_absent=0
+  if [[ -L "$TARGET/.claude" || -L "$settings" ]]; then
+    echo "  WARNING: himmel-guard: not enabled ($settings is reached through a symlink)" >&2
+    return 0
+  fi
+  if jq -e '.enabledPlugins["himmel-guard@himmel"] == false' "$settings" >/dev/null 2>&1; then
+    echo "  himmel-guard: left disabled (turned off in $settings)"
+    return 0
+  fi
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: enable himmel-guard@himmel → $settings"
     return 0
   fi
   mkdir -p "$TARGET/.claude"
   [[ -s "$settings" ]] || printf '{}\n' > "$settings"
-  if jq -e '.enabledPlugins["himmel-guard@himmel"] == false' "$settings" >/dev/null 2>&1; then
-    echo "  himmel-guard: left disabled (turned off in $settings)"
+  if jq -e '.enabledPlugins["himmel-guard@himmel"] == true' "$settings" >/dev/null 2>&1; then
+    echo "  himmel-guard: already enabled in $settings"
     return 0
   fi
+  jq -e 'has("enabledPlugins")' "$settings" >/dev/null 2>&1 || container_absent=1
   # shellcheck source=scripts/lib/prim.sh
   # shellcheck disable=SC1091
   . "$SCRIPT_DIR/lib/prim.sh"
   if updated=$(jq -e '.enabledPlugins = ((.enabledPlugins // {}) + {"himmel-guard@himmel": true})' "$settings"); then
     atomic_write "$settings" <<< "$updated" || return 1
     echo "  himmel-guard: enabled in $settings"
+    prov_record create json-key "$settings" --unit /enabledPlugins/himmel-guard@himmel --scope project \
+      --class code --row project-settings --writer adopt.sh --pre-absent --post-json true \
+      || echo "  warning: provenance record failed for $settings" >&2
+    if [[ $container_absent -eq 1 ]]; then
+      prov_record create json-key "$settings" --unit /enabledPlugins --scope project \
+        --class code --row project-settings --writer adopt.sh --pre-absent \
+        --post-json "$(jq -c .enabledPlugins "$settings")" \
+        || echo "  warning: provenance record failed for $settings" >&2
+    fi
   else
     echo "  WARNING: himmel-guard was not enabled ($settings is not valid JSON)" >&2
   fi

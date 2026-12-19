@@ -58,6 +58,32 @@ out=$(PATH="$work/bin:$native_free_path" HOME="$gh_home" bash "$adopt" --profile
 [ "$rc" -eq 2 ] || fail "user scope: --with-guard-plugin should be a usage error (rc=$rc): $out"
 echo "ok: --with-guard-plugin is refused outside project scope"
 
+pt="$gh_home/guard-prov"; pt_ledger="$gh_home/prov"; mkdir -p "$pt"; HOME="$gh_home" git -C "$pt" init -q
+out=$(HIMMEL_PROVENANCE_DIR="$pt_ledger" g_adopt "$gh_home" "$pt" --with-guard-plugin) || fail "provenance: adopt exited non-zero: $out"
+jq -es --arg p "$(cd -P "$pt" && pwd)/.claude/settings.local.json" \
+  'any(.[]; .path == $p and .kind == "json-key" and .unit == "/enabledPlugins/himmel-guard@himmel"
+     and .manifest_row == "project-settings" and .pre.state == "absent")' \
+  "$pt_ledger/provenance.jsonl" >/dev/null || fail "provenance: no json-key record for /enabledPlugins/himmel-guard@himmel"
+out=$(cd "$pt" && PATH="$work/bin:$native_free_path" HOME="$gh_home" HIMMEL_PROVENANCE_DIR="$pt_ledger" \
+  bash "$repo_root/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null 2>&1) \
+  || fail "provenance: uninstall exited non-zero: $out"
+[ "$(local_guard "$pt")" != "true" ] || fail "provenance: uninstall left himmel-guard enabled: $out"
+echo "ok: the enablement is recorded and uninstall removes it"
+
+jq "$guard_key"' = false' "$gt/.claude/settings.local.json" > "$work/g.json" && mv "$work/g.json" "$gt/.claude/settings.local.json"
+out=$(g_adopt "$gh_home" "$gt" --with-guard-plugin --dry-run) || fail "dry-run: adopt exited non-zero: $out"
+grepq "$out" -F 'himmel-guard: left disabled' || fail "dry-run: a user-disabled himmel-guard is not reported: $out"
+echo "ok: --dry-run reports a user-disabled himmel-guard as left disabled"
+
+st="$work/guard-link"; mkdir -p "$st" "$work/link-dest"; HOME="$gh_home" git -C "$st" init -q
+ln -s "$work/link-dest" "$st/.claude"
+if [ -L "$st/.claude" ]; then
+  out=$(g_adopt "$gh_home" "$st" --with-guard-plugin) || true
+  grepq "$out" -F 'himmel-guard: not enabled' || fail "symlink: no refusal: $out"
+  [ "$(local_guard "$st")" != "true" ] || fail "symlink: himmel-guard written through the link"
+  echo "ok: a symlinked .claude is not written for himmel-guard"
+fi
+
 node_bin=$(PATH="$saved_path" command -v node) || fail "node required"
 wiz="$repo_root/scripts/himmelctl/bin.js"
 wfix="$work/wiz-fixture"; mkdir -p "$wfix/scripts"
