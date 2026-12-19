@@ -22,7 +22,7 @@ usage() {
     printf '  --home <dir>      wire <dir>/config/hooks.json (a Himmel profile home); always allowed\n'
     printf '  --global          this run only: also wire ~/.gemini and every provider home\n'
     printf '  --enable-global   record the opt-in marker, then wire the global scope; later plain runs keep it wired\n'
-    printf '  --disable-global  drop the marker and remove only the Himmel entry from ~/.gemini and the bare antigravity home\n'
+    printf '  --disable-global  drop the marker and remove only the Himmel entry from ~/.gemini and every non-profile provider home (registry profile homes stay wired)\n'
     printf 'with none of the global flags and no marker, a plain run writes nothing global (vanilla by default)\n'
 }
 while [ $# -gt 0 ]; do
@@ -177,7 +177,7 @@ remove_target() {
         printf 'WOULD REMOVE: %s\n' "$target"
         return 0
     fi
-    rest="$(jq -S --arg k "$BACKSTOP_KEY" 'del(.[$k])' "$target")" || return 1
+    rest="$(jq --arg k "$BACKSTOP_KEY" 'del(.[$k])' "$target")" || return 1
     if [ "$rest" = "{}" ]; then
         rm -f "$target" || return 1
         rmdir "$dir" 2>/dev/null || true
@@ -200,9 +200,22 @@ if [ "$DISABLE" -eq 1 ]; then
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/sha256-bin.sh" 2>/dev/null
     [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; exit 1; }
-    bare_hex="$(printf '%s' antigravity | sha256_hex)" || exit 1
+    registry="$SCRIPT_DIR/../t3/antigravity-profiles.json"
+    profile_hexes=" "
+    for pname in $(jq -r '.profiles | keys_unsorted[]' "$registry"); do
+        phex="$(printf '%s' "antigravity_$pname" | sha256_hex)" || exit 1
+        profile_hexes="$profile_hexes$phex "
+    done
     remove_target "$HOME/.gemini/config/hooks.json" || rc=1
-    remove_target "$AGY_PROVIDERS_DIR/$bare_hex/config/hooks.json" || rc=1
+    if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
+        shopt -s nullglob
+        for hdir in "$AGY_PROVIDERS_DIR"/*; do
+            [ -d "$hdir" ] && [ ! -L "$hdir" ] || continue
+            case "$profile_hexes" in *" ${hdir##*/} "*) continue ;; esac
+            remove_target "$hdir/config/hooks.json" || rc=1
+        done
+        shopt -u nullglob
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         [ ! -e "$MARKER" ] || printf 'WOULD REMOVE: %s\n' "$MARKER"
     elif [ -L "$MARKER" ]; then
@@ -225,15 +238,6 @@ if [ "$GLOBAL" -eq 0 ]; then
     exit "$rc"
 fi
 
-if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
-    if [ -L "$MARKER" ] || [ -L "$CONF_DIR" ]; then
-        printf 'install-antigravity-backstop: refusing symlink marker or config dir at %s\n' "$MARKER" >&2
-        exit 1
-    fi
-    mkdir -p "$CONF_DIR" && : > "$MARKER" || exit 1
-    printf 'CHANGED     : %s\n' "$MARKER"
-fi
-
 if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
     shopt -s nullglob
     for hdir in "$AGY_PROVIDERS_DIR"/*; do
@@ -244,4 +248,13 @@ if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
 fi
 
 install_target "$HOME/.gemini/config/hooks.json" || rc=1
+
+if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$rc" -eq 0 ]; then
+    if [ -L "$MARKER" ] || [ -L "$CONF_DIR" ]; then
+        printf 'install-antigravity-backstop: refusing symlink marker or config dir at %s\n' "$MARKER" >&2
+        exit 1
+    fi
+    mkdir -p "$CONF_DIR" && : > "$MARKER" || exit 1
+    printf 'CHANGED     : %s\n' "$MARKER"
+fi
 exit "$rc"

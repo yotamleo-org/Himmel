@@ -16,6 +16,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 export HOME="$TMP/home"
 export T3CODE_HOME="$TMP/t3home"
+export HIMMEL_CONFIG_DIR="$TMP/himmel-conf"
 HASH_DIR="$T3CODE_HOME/userdata/providers/antigravity/abc123def"
 NON_HIMMEL="$TMP/other-repo"
 mkdir -p "$HOME/.himmel" "$HASH_DIR/config" "$NON_HIMMEL"
@@ -168,9 +169,11 @@ fi
 
 echo "== 7. Default is vanilla: no opt-in writes nothing global =="
 V="$TMP/vanilla"
+export HIMMEL_CONFIG_DIR="$V/home/.himmel"
 VP="$V/t3/userdata/providers/antigravity"
-. "$REPO/scripts/lib/sha256-bin.sh"; BARE_HEX="$(printf %s antigravity | sha256_hex "$@")"
-mkdir -p "$V/home/.himmel" "$VP/$BARE_HEX/config" "$VP/prof222/config"
+. "$REPO/scripts/lib/sha256-bin.sh"; BARE_HEX="$(printf %s antigravity | sha256_hex)"
+PROF_HEX="$(printf %s antigravity_worker | sha256_hex)"
+mkdir -p "$V/home/.himmel" "$VP/$BARE_HEX/config" "$VP/prof222/config" "$VP/$PROF_HEX/config"
 printf '{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]}}\n' > "$VP/$BARE_HEX/config/hooks.json"
 has_key() { jq -e 'has("himmel-antigravity-backstop")' "$1" >/dev/null 2>&1; }
 out_v="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_v=$?
@@ -210,6 +213,8 @@ fi
 
 echo "== 10. --disable-global removes only Himmel's entry and the marker =="
 printf '{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]},"himmel-antigravity-backstop":{"Stop":[]}}\n' > "$V/home/.gemini/config/hooks.json"
+has_key "$VP/prof222/config/hooks.json" || bad "fixture: --enable-global should have wired the extra provider home"
+has_key "$VP/$PROF_HEX/config/hooks.json" || bad "fixture: --enable-global should have wired the registry profile home"
 out_d="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --disable-global 2>&1)"; rc_d=$?
 if [ "$rc_d" -eq 0 ] && [ ! -e "$MARKER" ] && ! has_key "$V/home/.gemini/config/hooks.json" \
     && jq -e '.["custom-user-hook"].Stop[0].command == "true"' "$V/home/.gemini/config/hooks.json" >/dev/null 2>&1 \
@@ -218,6 +223,11 @@ if [ "$rc_d" -eq 0 ] && [ ! -e "$MARKER" ] && ! has_key "$V/home/.gemini/config/
     ok "--disable-global removes the marker and only Himmel's key, keeping the user's hook"
 else
     bad "--disable-global clobbered or left Himmel's entry (rc=$rc_d out=$out_d)"
+fi
+if [ ! -e "$VP/prof222/config/hooks.json" ] && has_key "$VP/$PROF_HEX/config/hooks.json"; then
+    ok "--disable-global cleans a non-registry provider home and keeps a registry profile home wired"
+else
+    bad "--disable-global left an extra provider home wired or unwired a registry profile home"
 fi
 printf '{"himmel-antigravity-backstop":{}}\n' > "$V/home/.gemini/config/hooks.json"
 HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --disable-global >/dev/null 2>&1
