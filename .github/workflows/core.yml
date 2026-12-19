@@ -109,10 +109,14 @@ jobs:
         run: |
           HIMMEL_CORE_BIN="$PWD/dist/himmel-core-linux-amd64" bash scripts/himmel/test-core-version.sh
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static >/dev/null
+          # newer Ubuntu images have no qemu-user-static candidate; qemu-user carries the emulator
+          sudo apt-get install -y -qq --no-install-recommends qemu-user >/dev/null \
+            || sudo apt-get install -y -qq --no-install-recommends qemu-user-static >/dev/null
+          QEMU_BIN=$(command -v qemu-aarch64-static || command -v qemu-aarch64) \
+            || { echo "no qemu-aarch64 emulator on PATH" >&2; exit 1; }
           for triple in linux-amd64 linux-arm64; do
             run=("dist/himmel-core-$triple")
-            [ "$triple" = linux-amd64 ] || run=(qemu-aarch64-static "${run[@]}")
+            [ "$triple" = linux-amd64 ] || run=("$QEMU_BIN" "${run[@]}")
             out=$("${run[@]}" version --json)
             [ "$(jq -r .version <<< "$out")" = "$VERSION" ] || { echo "$triple: $out does not name $VERSION" >&2; exit 1; }
             [ "$(jq -r .triple <<< "$out")" = "$triple" ] || { echo "$triple: $out names another triple" >&2; exit 1; }
