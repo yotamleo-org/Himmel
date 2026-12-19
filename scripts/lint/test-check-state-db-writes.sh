@@ -605,7 +605,7 @@ put scripts/other/mixed.mjs 'const db = new DatabaseSync("himmel-telemetry.db", 
 lint
 want "I2 mixed readonly and writable options report" 1
 mkroot
-put scripts/other/ok.mjs "import { readStoreCoverage, uiReadsTelemetry as ui } from '../telemetry/read.mjs';
+put scripts/other/ok.mjs "import { readStoreCoverage, telemetryStoreExists, uiReadsTelemetry as ui } from '../telemetry/read.mjs';
 // openTelemetryWriter lives in telemetry/db.mjs
 /* import x from '../telemetry/db.mjs'; */
 const s = 'openTelemetryWriter';"

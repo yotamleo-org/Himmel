@@ -204,7 +204,7 @@ GATE_RE = re.compile(r"himmel-telemetry\.db|HIMMEL_TELEMETRY_DB_DIR|scripts/tele
 ALLOWED_EXPORTS = set(
     "HEAD MISSING HOOK_TOOL readFreshToolRows readT3ToolTelemetry readToolHealthTelemetry readPhaseCostTelemetry "
     "readLegTrajectoryTelemetry readStoreCoverage readUsageTelemetry readEvalTelemetry readHookTelemetry "
-    "readJsonlTelemetryRollups uiReadsTelemetry".split()
+    "readJsonlTelemetryRollups telemetryStoreExists uiReadsTelemetry".split()
 )
 JS_EXT = (".mjs", ".js", ".cjs", ".ts", ".tsx", ".mts")
 failed = []

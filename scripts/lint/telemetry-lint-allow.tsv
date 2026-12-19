@@ -457,3 +457,9 @@ gate-edge	scripts/handover/merge-on-green.sh	"$himmel_repo/scripts/cr/cr-thread-
 gate-edge	scripts/handover/merge-on-green.sh	"$himmel_repo/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	"$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/lib/review-merge-gate.sh	"$anchor/scripts/cr/critic-pair.cjs"	scripts/cr/critic-pair.cjs	unresolved word
+gate-edge	scripts/cr/single-family.sh	. "$lib"	scripts/lib/load-dotenv.sh	unresolved word
+gate-edge	scripts/lib/cgroup-run.sh	"$CR_META_TMO"	-	variable or substitution in command position
+gate-edge	scripts/lib/cgroup-run.sh	"$CR_META_SC"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-semaphore.sh	"$tmo"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-semaphore.sh	bash "$reaper"	scripts/station-ops/reap-orphan-scopes.sh	unresolved word
+gate-edge	scripts/station-ops/reap-orphan-scopes.sh	"$sc"	-	variable or substitution in command position

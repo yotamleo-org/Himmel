@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 // @ts-ignore plain ES module, no types
-import { telemetryPath, uiReadsTelemetry } from "../telemetry/read.mjs";
+import { telemetryStoreExists, uiReadsTelemetry } from "../telemetry/read.mjs";
 import { hasStore } from "./cost";
 import { statusEventsFile } from "./phase-stats";
 import { t3File } from "./t3-tool-health";
@@ -16,16 +16,13 @@ export type Layers = { shift: boolean; report: boolean; fleet: boolean; toolheal
 export const chiefPresent = (env: Env): boolean => !!env.HANDOVER_DIR;
 
 const there = (file: string) => !!file && existsSync(file);
-function telemetryThere(env: Env): boolean {
-  try { return there(telemetryPath(env)); } catch { return false; }
-}
 function storeThere(env: Env): boolean {
   try { return hasStore(env); } catch { return false; }
 }
 
 export function layersOf(env: Env, roundsDir: string): Layers {
   const chief = chiefPresent(env);
-  const telemetry = uiReadsTelemetry(env) ? telemetryThere(env) : null;
+  const telemetry = uiReadsTelemetry(env) ? telemetryStoreExists(env) : null;
   const evals = env.HIMMEL_EVAL_RUNS_LEDGER || join(env.HOME || homedir(), ".himmel", "eval-runs.jsonl");
   return {
     shift: chief, report: chief, fleet: chief,
