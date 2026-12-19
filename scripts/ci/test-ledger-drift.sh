@@ -259,4 +259,41 @@ else
   fail "LD11: the committed ledger does not balance the red run's logs; rc=$rc_now $(grep -F 'slowest/floor' <<< "$out_now")"
 fi
 
+echo "== LD12: a PR-shaped run replays at its own shard count and counts its retries =="
+PR="$SUITE_LOCK_SANDBOX/pr"
+mkdir -p "$PR/retry" "$PR/clean" || fail "LD12: cannot create the PR fixture dirs"
+for i in $(seq 1 40); do printf 'scripts/x/test-%02d.sh\t100\n' "$i"; done > "$PR/ledger.tsv"
+pr_log() {
+  local flake_sec=$1 i n line
+  for i in $(seq 1 40); do
+    n=$(( (i - 1) % 20 + 1 ))
+    if [ "$i" -eq 1 ] && [ "$flake_sec" -gt 0 ]; then
+      line="[FLAKE] scripts/x/test-01.sh (first run rc=1, passed on retry, ${flake_sec}s)"
+    else
+      line=$(printf '[PASS] scripts/x/test-%02d.sh (100s)' "$i")
+    fi
+    printf 'shell-unit-shard (ubuntu-latest, %d)\trun\t2026-12-18T00:00:00Z %s\n' "$n" "$line"
+  done
+}
+pr_log 250 > "$PR/retry/run-1.log"
+pr_log 0 > "$PR/clean/run-1.log"
+out_r=$(bash "$LD" --logs "$PR/retry" --ledger "$PR/ledger.tsv" --tiers "$NR/tiers.tsv" --tracked "$NR/tracked" 2>&1); rc_r=$?
+out_r8=$(bash "$LD" --logs "$PR/retry" --ledger "$PR/ledger.tsv" --shards 8 --tiers "$NR/tiers.tsv" --tracked "$NR/tracked" 2>&1); rc_r8=$?
+out_k=$(bash "$LD" --logs "$PR/clean" --ledger "$PR/ledger.tsv" --tiers "$NR/tiers.tsv" --tracked "$NR/tracked" 2>&1); rc_k=$?
+if [ "$rc_r" -eq 1 ] && grepq "$out_r" -F 'shards=20 ' && grepq "$out_r" -F 'DRIFT' && grepq "$out_r" -F 'retries=1 retry-seconds=150s'; then
+  pass "LD12: the retried 20-shard run -> rc 1, DRIFT at shards=20, retries=1 retry-seconds=150s"
+else
+  fail "LD12: expected rc 1, shards=20, DRIFT and retries=1 retry-seconds=150s; rc=$rc_r out: $out_r"
+fi
+if [ "$rc_r8" -eq 0 ] && grepq "$out_r8" -F 'shards=8 ' && grepq "$out_r8" -F 'ledger-drift: OK'; then
+  pass "LD12: the same logs replayed at 8 shards pass, the drift a fixed 8 missed"
+else
+  fail "LD12: expected rc 0 and OK at --shards 8; rc=$rc_r8 out: $out_r8"
+fi
+if [ "$rc_k" -eq 0 ] && grepq "$out_k" -F 'shards=20 ' && grepq "$out_k" -F 'retries=0 retry-seconds=0s' && grepq "$out_k" -F 'ledger-drift: OK'; then
+  pass "LD12: the retry-free 20-shard control -> rc 0, OK, retries=0"
+else
+  fail "LD12: expected rc 0, shards=20, OK and retries=0 on the control; rc=$rc_k out: $out_k"
+fi
+
 rst_tally

@@ -127,21 +127,6 @@
       ]
     },
     {
-      "name": "i-have-adhd",
-      "source": "./plugins/i-have-adhd",
-      "description": "[himmel vendor, no carried delta] ayghri/i-have-adhd's Claude Code plugin, copied verbatim at commit 1ecea199: one disable-model-invocation skill (/i-have-adhd) that shapes output for an ADHD reader, plus a SessionStart hook that injects it only when ~/.claude/.i-have-adhd-always exists. No per-prompt hook, no network, no writes. See marketplace/plugins/i-have-adhd/README.md.",
-      "author": {
-        "name": "Ayoub G. (upstream) / yotamleo (vendor)"
-      },
-      "license": "MIT",
-      "keywords": [
-        "himmel",
-        "vendored",
-        "output-style",
-        "adhd"
-      ]
-    },
-    {
       "name": "pstack",
       "source": "./plugins/pstack",
       "description": "[himmel vendor] Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. Immutable per-file pins in VENDORED.md. All disable-model-invocation; no hooks, agents or autonomy. Statechart runs with optional Java/TLC prerequisites. Interactive profile only; one-step disable. See marketplace/plugins/pstack/README.md.",

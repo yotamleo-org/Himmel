@@ -110,7 +110,7 @@ const rj = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const wj = (p, j) => writeFileSync(p, `${JSON.stringify(j, null, 2)}\n`);
 const [cmd, ...a] = process.argv.slice(2);
 const E = process.env;
-const UPLOAD = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json'];
+const UPLOAD = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json', 'before-after.mp4'];
 const body = (m, urls) => {
     const u = (n) => (urls ? `https://github.com/${m.host}/releases/download/${m.tag}/${n}` : `{{asset:${n}}}`);
     return ['## Evidence', '', 'The fixture claim. One driver ran on both commits in an offline Linux sandbox.', '',
@@ -155,6 +155,8 @@ if (cmd === 'side') {
         sides[name] = { recorded_at: s.recorded_at, ref: s.ref, driver_blob: s.driver_blob, exit: s.exit, claim: s.claim, size: s.size, duration_ms: s.duration_ms, sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: s.stable, text_hashes: s.text_hashes, files: s.files };
         for (const f of ['screenshot.png', 'recording.mp4', 'transcript.txt']) assets[`${name}-${f}`] = s.files[f];
     }
+    copyFileSync(`${bdir}/recording.mp4`, `${d}/before-after.mp4`);
+    assets['before-after.mp4'] = sha(readFileSync(`${d}/before-after.mp4`));
     copyFileSync(driver, `${d}/driver.sh`);
     assets['driver.sh'] = sha(readFileSync(driver));
     assets['manifest.json'] = null;
@@ -362,9 +364,18 @@ pubbad "a mismatched tag" 'j.tag="ev-test-1-000000000000"'
 pubbad "a mismatched toolchain" 'j.toolchain="main@'"$BASE40"'"'
 pubbad "a mismatched test flag" 'j.test=false'
 pubbad "a mismatched manifest_sha256" 'j.manifest_sha256="'"$(printf '0%.0s' $(seq 64))"'"'
-for an in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt driver.sh manifest.json; do
+for an in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt driver.sh manifest.json before-after.mp4; do
     pubbad "a mismatched $an digest" "j.assets[\"$an\"]=\"$(printf '1%.0s' $(seq 64))\""
 done
+pubbad "an eight-asset published.json beside a manifest that lists the video" 'delete j.assets["before-after.mp4"]'
+mkgh c0q; rm -rf "$SUITE/bundles/pq"; cp -a "$PUBOK" "$SUITE/bundles/pq"; B="$SUITE/bundles/pq"
+rm -f "$B/before-after.mp4"
+stamp 'delete j.assets["before-after.mp4"]'
+newsha="$(sha256sum "$B/manifest.json")"; newsha="${newsha%% *}"
+fxj patch "$B/published.json" 'delete j.assets["before-after.mp4"]; j.assets["manifest.json"]="'"$newsha"'"; j.manifest_sha256="'"$newsha"'"'
+printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$BASE40" "$HEAD40" > "$GH/pr.json"
+tgh
+[ "$RC" -eq 3 ] && pass "(c0) a published.json from before the video existed (eight assets) still validates" || bad "(c0) eight-asset published.json (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
 pubbad "a malformed comment_url" 'j.comment_url="https://example.invalid/x"'
 noart "(c0) published"; clean "(c0) published"
 

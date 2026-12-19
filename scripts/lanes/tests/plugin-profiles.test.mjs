@@ -1506,28 +1506,37 @@ test('no non-kit profile enables a code kit plugin; the kit composes with worker
   for (const id of kitIds) assert.equal(both[id], true, id);
 });
 
-test('i-have-adhd is in no base and no profile except telegram, alone or composed', () => {
+test('i-have-adhd is dropped everywhere: no base, catalog, profile, resolved set or marketplace entry', () => {
   const id = 'i-have-adhd@himmel';
-  assert.ok(!REG.base.includes(id), 'base no longer carries i-have-adhd');
-  assert.ok(REG.catalog.includes(id), 'it stays in the catalog so a lane still turns an installed copy off');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  assert.ok(!REG.base.includes(id), 'base does not carry i-have-adhd');
+  assert.ok(!REG.floor.includes(id), 'floor does not carry i-have-adhd');
+  assert.ok(!REG.catalog.includes(id), 'the catalog does not list i-have-adhd');
   for (const [name, spec] of Object.entries(REG.profiles)) {
-    if (spec === null || name === 'telegram') continue;
-    assert.equal(resolveProfile(REG, name, { installed: [] }).enabledPlugins[id], false, `${name} does not enable ${id}`);
-    assert.ok(!(spec.drop ?? []).includes(id), `${name} needs no drop entry: nothing enables it`);
+    if (spec === null) continue;
+    assert.ok(!(spec.enable ?? []).includes(id), `${name} does not enable ${id}`);
+    assert.ok(!(spec.drop ?? []).includes(id), `${name} needs no drop entry for ${id}`);
+    assert.ok(!(id in resolveProfile(REG, name, { installed: [] }).enabledPlugins), `${name} resolves with no ${id} key`);
   }
-  for (const list of ['worker-impl,code', 'worker-impl,code-ui', 'worker-e2e,code', 'user,code', 'user,design']) {
-    assert.notEqual(resolveProfile(REG, list, { installed: [] }).enabledPlugins[id], true, `${list} must not enable ${id}`);
+  for (const list of ['worker-impl,code', 'worker-impl,code-ui', 'worker-e2e,code', 'user,code', 'user,design', 'telegram,code']) {
+    assert.ok(!(id in resolveProfile(REG, list, { installed: [] }).enabledPlugins), `${list} resolves with no ${id} key`);
   }
+  const mkt = JSON.parse(readFileSync(join(root, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
+  assert.ok(!mkt.plugins.some((p) => p.name === 'i-have-adhd'), 'marketplace.json lists no i-have-adhd');
+  assert.ok(!existsSync(join(root, 'marketplace', 'plugins', 'i-have-adhd')), 'the vendored plugin directory is gone');
+  assert.ok(!existsSync(join(root, 'scripts', 'machine-setup', 'enable-i-have-adhd-always.sh')), 'the always-on flag script is gone');
 });
 
-test('lane-impl, lane-review and lane-content drop i-have-adhd; telegram keeps it; the chief carries its own brief instead', () => {
+test('lane-impl, lane-review and lane-content keep the floor and lean-skills; the chief carries its own reply-style brief', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   for (const name of ['lane-impl', 'lane-review', 'lane-content']) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    assert.equal(p['i-have-adhd@himmel'], false, `${name}: i-have-adhd dropped`);
     for (const id of [...REG.floor, 'lean-skills@himmel']) assert.equal(p[id], true, `${name}: ${id}`);
   }
-  for (const name of ['telegram']) {
-    assert.equal(resolveProfile(REG, name, { installed: [] }).enabledPlugins['i-have-adhd@himmel'], true, `${name} keeps i-have-adhd`);
+  const brief = readFileSync(join(root, 'docs', 'handover', 'chief-adhd-brief.md'), 'utf8');
+  assert.match(brief, /^# Chief reply style/);
+  for (const launcher of [['scripts', 'handover', 'headed-arm.sh'], ['scripts', 'handover', 'chief', 'chief.sh']]) {
+    assert.match(readFileSync(join(root, ...launcher), 'utf8'), /chief-adhd-brief\.md/, `${launcher.at(-1)} wires the chief brief`);
   }
 });
 
@@ -1866,19 +1875,18 @@ test('vmLaunch is restricted to worker-vm', () => {
   assert.ok(validateRegistry(registry).some((e) => e.includes('vmLaunch')));
 });
 
-test('worker family drops i-have-adhd, keeps the floor, and keeps lean-skills only on worker-docs on native', () => {
+test('worker family keeps the floor, and keeps lean-skills only on worker-docs on native', () => {
   const workers = Object.keys(REG.profiles).filter((n) => n.startsWith('worker-'));
   assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
   for (const name of workers) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    for (const id of ['i-have-adhd@himmel']) assert.equal(p[id], false, `${name}: ${id}`);
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);
     assert.equal(p['lean-skills@himmel'], name === 'worker-docs', `${name}: lean-skills on native only where spec workers launch`);
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'openrouter' }).enabledPlugins['lean-skills@himmel'], true, `${name}: openrouter keeps lean-skills`);
     assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-docs' ? ['himmel-ops@himmel', 'lean-skills@himmel'] : ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
   }
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
-  for (const id of ['i-have-adhd@himmel', 'lean-skills@himmel']) assert.equal(chief[id], false, `chief drops ${id}`);
+  assert.equal(chief['lean-skills@himmel'], false, 'chief drops lean-skills@himmel');
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 

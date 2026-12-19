@@ -3,7 +3,9 @@
 // rc=0, a verdict without evidence, a refused launch that skips the alert or the subscription fallback,
 // an unbounded parent artifact,
 // a tool grant wider than Read/Glob/Grep, a non-judgment-tier model.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn, spawnSync } from 'node:child_process';

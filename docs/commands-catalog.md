@@ -85,13 +85,6 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > can add or remove one without a catalog edit, since none of them are himmel
 > slash commands.
 
-> **Not itemized: `marketplace/plugins/i-have-adhd/skills/`**.
-> One vendored skill, `i-have-adhd` (`ayghri/i-have-adhd`, copied verbatim),
-> with `disable-model-invocation: true`: the operator invokes it as the skill
-> `/i-have-adhd`, it ships no `commands/` directory, and it stays on until
-> "stop adhd mode". See
-> [marketplace/plugins/i-have-adhd/README.md](../marketplace/plugins/i-have-adhd/README.md).
-
 > **Not itemized: `marketplace/plugins/pstack/skills/`**.
 > Twelve vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
 > (`/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
@@ -250,7 +243,7 @@ slash alias exists).
 | luna-vitals-extract (obsidian-triage) | Backfill salus health series for one vault time-bucket — extracts (date, metric, value) tuples via the luna-vitals CLI + an LLM prose pass, writing one per-bucket review artifact. Single-writer; never writes 50-Vitals/ directly. |
 | /grow-feed-log (obsidian-triage) | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. |
 
-The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core `SKILL.md` and load their detail on demand from a `references/` directory next to it (`obsidian-triage/references/luna-ingest/` for `luna-ingest`). The `memory-compound` references cover the inventory, propagation review, qmd gate, lost-line gate (restore conflicts and the explained-drops file), prompt-cache cost, monthly nudge and lesson provenance.
+The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core `SKILL.md` and load their detail on demand from a `references/` directory next to it (`obsidian-triage/references/luna-ingest/` for `luna-ingest`). The `memory-compound` references cover the inventory, propagation review, qmd gate, lost-line gate (restore conflicts and the explained-drops file), prompt-cache cost, monthly nudge, lesson provenance and the `known-wrong` correction-ledger format.
 
 ## Utility
 

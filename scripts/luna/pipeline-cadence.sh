@@ -133,14 +133,6 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/macos-fda-warning.sh"
-SUBAGENT_CAPS_ENV=()
-_caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
-# shellcheck source=../lib/subagent-caps.sh
-# shellcheck disable=SC1091
-if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
-    echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
-fi
-
 FETCH_HEALTH_TIME="03:30"
 HARVEST_TIME="02:00"
 IG_LIMIT="10"
@@ -282,6 +274,15 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+SUBAGENT_CAPS_ENV=()
+if [ "$DRY_RUN" = 1 ] || [ "$SUBCMD" = status ] || [ "$SUBCMD" = disarm ]; then export SUBAGENT_CAPS_LAZY=1; fi
+_caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
+# shellcheck source=../lib/subagent-caps.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
+    echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
+fi
 
 HARVEST_PROMPT="Run /harvest-clips to completion, then run /triage-clips, then run /ig-media-enrich --limit $IG_LIMIT --include-evidence. The /ig-media-enrich step uses --limit $IG_LIMIT --include-evidence (triage moves finished clips into Clippings/_evidence/, which the default selection skips); 0 means unlimited, otherwise one night's batch is bounded and the ig_media_pending backlog drains across nights. If /ig-media-enrich fails due to missing ffmpeg/whisper, expired IG cookies, or media download errors, report the failure but it must not abort or fail the harvest+triage worker; finish the session normally. Then run /x-media-enrich --limit $X_MEDIA_LIMIT --include-evidence. Run its x-media-fetch.py command as one foreground Bash call with the Bash tool timeout parameter set to 600000 (milliseconds), in exactly this form: PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py <vault> --limit $X_MEDIA_LIMIT --include-evidence with no timeout, env or other prefix, no pipe and no redirect. The tool stops starting clips once its 420 s run budget is spent and caps each download and transcription at the time left, so the call ends inside the tool timeout; a clip it did not reach stays pending for the next night. When the call has printed its x-media-fetch summary line, run the digest and re-scan steps for the clips it wrote, then print one line in exactly this form: $X_MEDIA_DONE_LINE <E> enriched, <F> failed, <P> pending, with E and F from the summary line and P every clip still pending: the sum of its partial and failed counts and its remaining and not started counts. If the call hits the Bash tool timeout anyway, or /x-media-enrich fails due to missing ffmpeg/whisper, expired X cookies or credentials, or media download errors: do not retry or background it, stop it, still run the digest and re-scan steps for the clips it wrote, and print one line X-MEDIA-ENRICH unfinished: <reason>. Either line is a reported result, and it must not abort or fail the harvest+triage worker; finish the session normally. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means every step above ran to its budget or --limit and wrote its own completion output. A backlog left for later runs is not unfinished work (X or IG media still pending, slides-pending-digest clips, deferred harvest partials): report the remaining counts and still print the marker. Withhold the marker only when a step itself failed or aborted (a non-zero exit, a crash, a refused write), not because items remain; the /ig-media-enrich and /x-media-enrich failures named above are reported and do not withhold it. $COMPLETION_INSTRUCTIONS"
 

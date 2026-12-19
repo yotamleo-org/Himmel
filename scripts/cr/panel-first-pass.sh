@@ -361,24 +361,7 @@ ceilings_header() {
     return 0
 }
 
-if [ "${CR_PROFILE:-}" = "none" ]; then
-    echo "claude-only review (CR_PROFILE=none)"
-    ceilings_header
-elif [ "$diff_rc" -ne 0 ]; then
-    echo "critic panel unavailable - claude-only review (git diff failed rc=$diff_rc: $diff_out)" >&2
-    ceilings_header
-elif [ -z "$diff_out" ]; then
-    echo "empty diff - critic panel skipped"
-    ceilings_header
-else
-    if [ -n "$PR" ]; then
-        pr_auth_rc=0
-        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
-        if [ "$pr_auth_rc" -ne 0 ]; then
-            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
-            exit 5
-        fi
-    fi
+known_findings_preflight() {
     pf_ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl" # swallow-ok: a failed rev-parse names no ledger, so the preflight runs and ledger-append refuses (exit 9)
     pf_found=0
     if [ -n "$PR" ]; then
@@ -406,6 +389,50 @@ else
             exit 9
         fi
     fi
+}
+
+sf_line="mode=none family=none"
+if [ -f "$HIMMEL_ROOT/scripts/cr/single-family.sh" ]; then
+    sf_line=$(bash "$HIMMEL_ROOT/scripts/cr/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+
+if [ "${CR_PROFILE:-}" = "none" ]; then
+    echo "claude-only review (CR_PROFILE=none)"
+    ceilings_header
+elif [ "$diff_rc" -ne 0 ]; then
+    echo "critic panel unavailable - claude-only review (git diff failed rc=$diff_rc: $diff_out)" >&2
+    ceilings_header
+elif [ -z "$diff_out" ]; then
+    echo "empty diff - critic panel skipped"
+    ceilings_header
+elif [ "$sf_mode" = declared ] && [ "$sf_family" = claude ]; then
+    if [ -n "$PR" ]; then
+        pr_auth_rc=0
+        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
+        if [ "$pr_auth_rc" -ne 0 ]; then
+            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
+            exit 5
+        fi
+    fi
+    known_findings_preflight
+    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then   # swallow-ok: an unset key means CodeRabbit is not armed
+        cr_rec_rc=0
+        cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
+        [ "$cr_rec_rc" -eq 0 ] || echo "NOTE: CodeRabbit threads not recorded (recorder exit $cr_rec_rc: $(printf '%s' "$cr_rec_out" | tail -n 1))" >&2
+    fi
+    echo "panel-first-pass: single-family mode=declared family=$sf_family panel=skipped - the cross-family critic panel is not run; review is the ${sf_family}-floor (scripts/cr/single-family.sh)"
+    ceilings_header
+else
+    if [ -n "$PR" ]; then
+        pr_auth_rc=0
+        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
+        if [ "$pr_auth_rc" -ne 0 ]; then
+            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
+            exit 5
+        fi
+    fi
+    known_findings_preflight
     if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then
         cr_rec_rc=0
         cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?

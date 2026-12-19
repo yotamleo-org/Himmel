@@ -5,6 +5,7 @@ import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health
 import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, searchWithPins, togglePin } from "/roadmap.js";
 import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost } from "/cost.js";
+import { renderSoaks } from "/soaks.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
@@ -84,6 +85,7 @@ const wfUi = { tab: "workflow", phase: null, step: null, walk: null, at: 0 };
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
+let soaksModel = null, soaksErr = false, soaksGen = 0;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify })), onVisit: () => { if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
@@ -92,6 +94,7 @@ const PAGES = [
   { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
   { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
+  { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
@@ -672,6 +675,17 @@ async function loadCost() {
     costModel = m; costErr = false;
   } catch (_) { if (gen !== costGen) return; costErr = true; }
   if (currentPage.id === "cost") paint();
+}
+async function loadSoaks() {
+  const gen = ++soaksGen;
+  try {
+    const r = await fetch("/api/soaks", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== soaksGen) return;
+    soaksModel = m; soaksErr = false;
+  } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
+  if (currentPage.id === "soaks") paint();
 }
 function costMount() {
   const main = $("#main");

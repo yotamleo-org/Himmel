@@ -96,7 +96,7 @@ for (const k of ['slug', 'host']) if (opt[k] !== null && !SLUG.test(opt[k])) die
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const repos = [opt.slug, opt.host].filter(Boolean).map(escRe);
 const urlExempt = repos.length === 0 ? null : new RegExp(
-    `^https:\\/\\/github\\.com\\/(?:${repos.join('|')})\\/(?:commit\\/[0-9a-f]{40}|pull\\/[0-9]+(?:#issuecomment-[0-9]+)?|releases\\/download\\/ev-[a-z0-9]+-[0-9]+-[0-9a-f]{12}\\/(?:(?:before|after)-(?:screenshot\\.png|recording\\.mp4|transcript\\.txt)|driver\\.sh|manifest\\.json))$`);
+    `^https:\\/\\/github\\.com\\/(?:(?:${repos.join('|')})\\/(?:commit\\/[0-9a-f]{40}|pull\\/[0-9]+(?:#issuecomment-[0-9]+)?|releases\\/download\\/ev-[a-z0-9]+-[0-9]+-[0-9a-f]{12}\\/(?:(?:before|after)-(?:screenshot\\.png|recording\\.mp4|transcript\\.txt)|before-after\\.mp4|driver\\.sh|manifest\\.json))|user-attachments\\/assets\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`);
 
 let identFixed = [];
 if (opt.identity !== null) {

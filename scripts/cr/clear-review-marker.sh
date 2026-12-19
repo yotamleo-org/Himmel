@@ -509,6 +509,16 @@ esac
 cr_floor_fallback=$(printf '%s' "${CR_FLOOR_FALLBACK:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 fi
 
+sf_line="mode=none family=none"
+if [ -f "$SCRIPT_DIR/single-family.sh" ]; then
+    sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+case "$sf_mode:$sf_family" in
+    declared:claude|declared:gemini|declared:codex|fallback:claude|none:none|invalid:none) ;;
+    *) sf_mode=invalid; sf_family=none ;;
+esac
+
 command -v node >/dev/null 2>&1 || {
     echo "clear-cr-marker: required tool 'node' not on PATH (cannot read the CR ledger) — refusing." >&2
     audit "REFUSED reason=no-node branch=$branch sha=$tip"
@@ -866,7 +876,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
                   if (model === "claude-floor") floorOk = false;
               }
           }
-          if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") {
+          if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") {
               availByModel.set(model, {
                   status: (typeof o.status === "string" ? o.status : "").trim().toLowerCase(),
                   reason: (typeof o.reason === "string" ? o.reason : "").trim().toLowerCase(),
@@ -890,9 +900,9 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               // "codex-adv" is a RETIRED lane (the adversarial pass
               // was removed); a legacy row of that name is not cross-model
               // evidence and not an exhaustion-tracked lane.
-              if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
+              if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
               // Family = first token of the model slug (claude-floor is claude).
-              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
+              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
               if (model === "claude") claudeOk = true;
               if (model === "claude-floor") floorOk = true;
           }
@@ -1177,7 +1187,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   if (emptyPanel) exhaustedLanes.push("empty-panel");
   const floorFallbackEligible = floorOk && (nonClaudeAvailModels.length > 0 || emptyPanel) &&
       nonExhaustedLanes.length === 0 && blocking.length === 0;
-  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, exhaustedLanes, nonExhaustedLanes,
+  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, floorOkModels: [...okTally.keys()].filter((m) => m.endsWith("-floor")), exhaustedLanes, nonExhaustedLanes,
       familyMode, familyError, familyAuthors: authorSet?.families.join(",") || "none",
       familyFloor: authorSet && familyOwner.floorEligible(authorSet.families),
       familyResponder: familyAnswers.values().next().value || "" }));
@@ -1197,7 +1207,7 @@ if [ -n "$check_sweeps" ]; then
 fi
 _cr_fields_verdict() {
     local _rec _n
-    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes family_mode family_error family_authors family_floor family_responder; do
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -1221,7 +1231,8 @@ family_error:()=>j.familyError,
 family_authors:()=>j.familyAuthors,
 family_floor:()=>String(j.familyFloor?1:0),
 family_responder:()=>j.familyResponder,
-exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
+exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" "),
+floor_ok_models:()=>(j.floorOkModels||[]).join(" ")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 # shellcheck disable=SC2154
@@ -1240,6 +1251,7 @@ missing_sweep=$F_missing_sweep
 certify_refused=$F_certify_refused
 floor_fallback_eligible=$F_floor_fallback_eligible
 exhausted_lanes=$F_exhausted_lanes
+floor_ok_models=$F_floor_ok_models
 family_mode=$F_family_mode
 family_author_families=$F_family_authors
 family_floor_eligible=$F_family_floor
@@ -1320,35 +1332,9 @@ if [ "$check_findings" -eq 1 ]; then
 fi
 
 floor_provenance_ok() {
-    local _art="$git_dir/cr-floor/$tip.json" _fields _base _want _got
-    [ -s "$_art" ] || { floor_provenance_why="no floor artifact at $_art"; return 1; }
-    _fields=$(ART="$_art" node -e '
-      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
-            const ok = typeof a.head === "string" && typeof a.base === "string" &&
-                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
-                       a.session_id.trim() !== "" && Array.isArray(a.findings);
-            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
-      } catch (_) { console.log(""); }' 2>/dev/null)
-    [ -n "$_fields" ] || { floor_provenance_why="floor artifact $_art is malformed (needs head, base, diff_hash, session_id, findings)"; return 1; }
-    read -r _got _base _want <<<"$_fields"
-    [ "$_got" = "$tip" ] || { floor_provenance_why="floor artifact names head $_got, not ${tip}"; return 1; }
-    case "$_base" in *[!0-9a-f]*|'') floor_provenance_why="floor artifact base '$_base' is not a commit sha"; return 1 ;; esac
-    local _ref
-    # shellcheck source=scripts/lib/review-default-base.sh
-    if ! { [ -f "$SCRIPT_DIR/../lib/review-default-base.sh" ] && . "$SCRIPT_DIR/../lib/review-default-base.sh" && _ref=$(cr_default_base_ref); }; then
-        floor_provenance_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
-    fi
-    git merge-base --is-ancestor "$_base" "$_ref" 2>/dev/null ||
-        { floor_provenance_why="floor artifact base ${_base:0:8} is not on the default branch ($_ref) — the review did not cover the whole branch"; return 1; }
-    _got=$(git diff --no-color --no-ext-diff "$_base...$tip" 2>/dev/null | git hash-object --stdin 2>/dev/null)
-    if [ -z "$_got" ] || [ "$_got" != "$_want" ]; then
-        floor_provenance_why="floor artifact diff hash $_want does not match the diff $_base...${tip:0:8} ($_got)"; return 1
-    fi
-    [ -f "$SCRIPT_DIR/claude-floor.mjs" ] || { floor_provenance_why="the stamp verifier $SCRIPT_DIR/claude-floor.mjs is missing"; return 1; }
-    if ! _got=$(node "$SCRIPT_DIR/claude-floor.mjs" verify "$_art" 2>&1); then
-        floor_provenance_why="${_got#claude-floor: }"; return 1
-    fi
-    return 0
+    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$tip" ${1:+--family "$1"}) && return 0
+    [ -n "$floor_provenance_why" ] || floor_provenance_why="floor-provenance.sh could not run"
+    return 1
 }
 if [ -n "$applied_amends" ]; then
     echo "clear-cr-marker: merged amend(s) while evaluating ${tip:0:8}: $applied_amends" >&2
@@ -1380,8 +1366,28 @@ fi
 
 clear_basis=""
 cleared_via_floor=0
+declared_single=0
 
-if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
+if [ "$sf_mode" = declared ]; then
+    floor_provenance_why=""
+    if ! floor_provenance_ok "$sf_family"; then
+        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
+        audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
+        exit 14
+    fi
+    case " $floor_ok_models " in
+        *" ${sf_family}-floor "*) ;;
+        *)
+            echo "clear-cr-marker: single review family '$sf_family' is declared, but the ledger has no 'avail ... ok' row for ${sf_family}-floor at ${tip:0:8} (missing, or invalidated by record-failed): its findings did not reach the ledger. Run the ${sf_family} floor review at this head." >&2
+            audit "REFUSED reason=floor-ledger-missing family=$sf_family branch=$branch sha=$tip"
+            exit 14 ;;
+    esac
+    echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+    audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
+    cleared_via_floor=1
+    declared_single=1
+    clear_basis=" via=${sf_family}-floor same_model=1"
+elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
    { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
     floor_provenance_why=""
     if [ "$family_mode" = family ]; then
@@ -1396,7 +1402,7 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
             exit 14
         fi
     fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok; then
+    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
         exit 14
@@ -1414,7 +1420,7 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
 fi
 
 case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;; esac
-if [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
+if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     exit 14
@@ -2088,7 +2094,9 @@ if [ "$stale_marker" -eq 1 ]; then
 else
     audit "CLEARED branch=$branch sha=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"
 fi
-if [ "${cleared_via_floor:-0}" = "1" ]; then
+if [ "${declared_single:-0}" = "1" ]; then
+    echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE DECLARED SINGLE-FAMILY FLOOR ($sf_family): a context-free ${sf_family} floor review cleared it, NOT a cross-model critic. Safe to gh pr create."
+elif [ "${cleared_via_floor:-0}" = "1" ]; then
     floor_clear_alert || true
     echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE SAME-MODEL FLOOR: a context-free Claude floor review cleared it, NOT a cross-model critic (unlocked by ${exhausted_lanes:-none}). The shared-model blind spot is uncovered at this SHA — say so wherever this PR's review coverage is reported. Safe to gh pr create."
 else

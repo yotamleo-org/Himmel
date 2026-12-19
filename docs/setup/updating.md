@@ -454,7 +454,7 @@ plugins, so it can't surface a himmel plugin that is missing or being served
 from a non-`@himmel` marketplace; the report prints the
 `claude plugin install …@himmel` / migrate commands for any gap; run it
 standalone with `bash scripts/himmel-update.sh --plugins-check`), a lean
-plugin-set reconcile, the `i-have-adhd` always-on flag, a **retired-plugin
+plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and

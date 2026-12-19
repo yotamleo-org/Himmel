@@ -8,8 +8,8 @@ let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
 const RAIL = (tracker: TrackerKind) => tracker === "local"
-  ? ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Workflow", "Cost", "Docs"]
-  : ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Docs"];
+  ? ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Workflow", "Cost", "Soaks & Rollouts", "Docs"]
+  : ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Docs"];
 
 async function open(page: Page, tracker: TrackerKind, landing = "") {
   h = await boot({}, { tracker });

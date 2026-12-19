@@ -27,6 +27,8 @@ set -uo pipefail
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+TMP_REAP_SCOPE_REAPER="${TMP_REAP_SCOPE_REAPER:-/bin/true}"
+export TMP_REAP_SCOPE_REAPER
 # shellcheck source=/dev/null
 . "$HERE/lib/portable-timeout.sh"
 SCRIPT="$HERE/tmp-reap.sh"

@@ -162,7 +162,6 @@ remaining() {
   if [ "$?" -gt 1 ]; then echo "snapshot-diff-failed"; return; fi
   grep -E '^[<>]' "$d/snap.diff" | awk '{print $NF}' | sort -u | grep -vE "$ALLOWLIST_RE" | while IFS= read -r p; do
     if [ "$STRICT" -ne 1 ]; then
-      [ "$p" = home/.claude/.i-have-adhd-always ] && continue
       [ "$p" = home/proj/.gitignore ] && [ "$(cat "$d/$p")" = ".claude/worktrees/" ] && continue
     fi
     case "$p" in
