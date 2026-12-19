@@ -2339,8 +2339,9 @@ fi
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
 _suite_slot_default() {
-  if [ "$1" -ge 20 ] && [ "$2" -ge 20971520 ]; then echo 3
-  elif [ "$1" -ge 16 ]; then echo 2
+  if [ "$1" -ge 20 ] && [ "$2" -ge 25165824 ]; then echo 4
+  elif [ "$1" -ge 20 ] && [ "$2" -ge 16777216 ]; then echo 3
+  elif [ "$1" -ge 12 ] && [ "$2" -ge 12582912 ]; then echo 2
   else echo 1
   fi
 }
@@ -2348,7 +2349,7 @@ _host_lock_ok=0
 ! flock -E 75 -n -s /dev/null true 2>/dev/null || _host_lock_ok=1  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
 suite_slots=1
 if [ "$sandbox_active" -eq 1 ] && [ "$_host_lock_ok" -eq 1 ]; then
-  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns the third slot
+  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns a second slot
   case "$_mem_kib" in ''|*[!0-9]*) _mem_kib=0 ;; esac
   suite_slots=$(_suite_slot_default "$_ncpu" "$_mem_kib")
 fi

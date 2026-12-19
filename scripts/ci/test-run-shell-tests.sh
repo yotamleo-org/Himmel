@@ -2500,16 +2500,17 @@ SHEOF
   rm -rf "$sb40"
 fi
 
-echo "== Case 41: the third sandboxed slot needs 20 CPUs and 20 GiB available =="
+echo "== Case 41: sandboxed slot tiers follow CPUs and available RAM, 4 at most =="
 fn41=$(sed -n '/^_suite_slot_default() {/,/^}/p' "$RUNNER")
-got41=$(eval "$fn41"; for a41 in "24 20971520" "20 20971520" "24 20971519" "19 41943040" "16 0" "15 41943040"; do
+got41=$(eval "$fn41"; for a41 in "24 25165824" "20 25165824" "24 25165823" "20 16777216" "24 16777215" "19 41943040" \
+  "12 12582912" "12 12582911" "11 41943040" "64 67108864"; do
   # shellcheck disable=SC2086
   _suite_slot_default $a41
 done 2>&1 | tr '\n' ' ')
-if [ "$got41" = "3 3 2 2 2 1 " ]; then
+if [ "$got41" = "4 4 3 3 2 2 2 1 1 4 " ]; then
   pass "41: slot default follows CPUs and available RAM"
 else
-  fail "41: expected '3 3 2 2 2 1 ' got '$got41'"
+  fail "41: expected '4 4 3 3 2 2 2 1 1 4 ' got '$got41'"
 fi
 
 rst_tally

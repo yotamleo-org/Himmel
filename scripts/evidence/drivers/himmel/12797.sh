@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: prepublish runs the PR-range shellcheck through cgroup-run.sh, and a failing lint still fails the range gate through that wrapper.
 # not-shown: a real memory scope (the wrapper is a logging stub), a real shellcheck run (the lint script is a stub), the other prepublish steps, macOS
-# mutate: scripts/cr/pr-check-prepublish.sh:118
+# mutate: scripts/cr/pr-check-prepublish.sh:134
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
