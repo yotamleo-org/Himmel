@@ -1,0 +1,293 @@
+package auth
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func (e *env) records(t *testing.T) []string {
+	t.Helper()
+	f, err := filepath.Glob(filepath.Join(e.StagingDir, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestStageActivateDeactivate(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	k := e.activate(t, id, "canary-one")
+	files := e.records(t)
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	info, err := os.Stat(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil || info.Mode().Perm() != 0o600 || strings.Contains(string(b), "canary") {
+		t.Fatal(info.Mode(), string(b), err)
+	}
+	if k.Version != 1 || k.Item != "provider/claude/"+id+"/api_key@v1" {
+		t.Fatalf("%+v", k)
+	}
+	k2 := e.activate(t, id, "canary-two")
+	if _, old := e.kr.items[k.Item]; old || k2.Version != 2 || len(e.kr.items) != 1 {
+		t.Fatal(e.kr.items)
+	}
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, d, sig); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.kr.items) != 0 || len(e.records(t)) != 0 || e.verdict(t, id).Reason != "unconfigured" {
+		t.Fatal(e.kr.items, e.records(t))
+	}
+	if st, err := e.Status(ctx); err != nil || st.Accounts[0].Rollup != RollupUnconfigured {
+		t.Fatal(st, err)
+	}
+	if _, err := e.DeactivateKey(ctx, id); !errors.Is(err, ErrNoKey) {
+		t.Fatal(err)
+	}
+}
+
+func TestStageFailuresRollBack(t *testing.T) {
+	for name, breakIt := range map[string]func(*env){
+		"keyring set": func(e *env) { e.kr.setErr = errBoom },
+		"challenge":   func(e *env) { e.ctl.challengeErr = errBoom },
+		"store":       func(e *env) { e.ctl.readErr = errBoom },
+		"staging dir": func(e *env) { e.StagingDir = "/dev/null/x" },
+	} {
+		e := newEnv(t)
+		id := e.api(t, "A")
+		breakIt(e)
+		if _, err := e.StageKey(ctx, id, []byte("k")); err == nil {
+			t.Fatal(name)
+		}
+		if len(e.kr.items) != 0 {
+			t.Fatal(name, e.kr.items)
+		}
+	}
+	e := newEnv(t)
+	si := e.signIn(t, "u")
+	api := e.api(t, "A")
+	for _, c := range []struct{ id, key string }{{si, "k"}, {api, ""}, {api, "a\nb"}} {
+		if _, err := e.StageKey(ctx, c.id, []byte(c.key)); !errors.Is(err, ErrInvalid) {
+			t.Fatal(c, err)
+		}
+	}
+}
+
+func TestActivateFailuresKeepTheOldKey(t *testing.T) {
+	for name, c := range map[string]struct {
+		breakIt func(*env, StagedKey)
+		sig     []byte
+	}{
+		"bad signature": {func(*env, StagedKey) {}, []byte("no")},
+		"commit":        {func(e *env, _ StagedKey) { e.ctl.commitErr = errBoom }, sig},
+		"keyring get":   {func(e *env, _ StagedKey) { e.kr.getErr = errBoom }, sig},
+		"swapped item":  {func(e *env, k StagedKey) { e.kr.items[k.Item] = []byte("evil") }, sig},
+	} {
+		e := newEnv(t)
+		id := e.api(t, "A")
+		first := e.activate(t, id, "one")
+		k, err := e.StageKey(ctx, id, []byte("two"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.breakIt(e, k)
+		if err := e.ActivateKey(ctx, k, c.sig); err == nil {
+			t.Fatal(name)
+		}
+		if _, ok := e.kr.items[k.Item]; ok || e.ctl.rows[0].Credential.KeyringItem != first.Item || e.kr.items[first.Item] == nil {
+			t.Fatal(name, e.kr.items)
+		}
+	}
+}
+
+func TestActivateEdges(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	// The commit lands but reports an error: the named key must survive.
+	k, err := e.StageKey(ctx, id, []byte("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ctl.commitErr, e.ctl.applyThenFail = errBoom, true
+	if err := e.ActivateKey(ctx, k, sig); !errors.Is(err, errBoom) || e.kr.items[k.Item] == nil {
+		t.Fatal(err, e.kr.items)
+	}
+	e.ctl.commitErr, e.ctl.applyThenFail = nil, false
+	// Two stages get distinct versions; the older one is stale after the newer.
+	older, err1 := e.StageKey(ctx, id, []byte("two"))
+	newer, err2 := e.StageKey(ctx, id, []byte("three"))
+	if errors.Join(err1, err2) != nil || older.Version != 2 || newer.Version != 3 {
+		t.Fatal(older.Version, newer.Version)
+	}
+	if err := e.ActivateKey(ctx, newer, sig); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ActivateKey(ctx, older, sig); !errors.Is(err, ErrStale) || len(e.kr.items) != 1 {
+		t.Fatal(err, e.kr.items)
+	}
+	bad, err := e.StageKey(ctx, id, []byte("four"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad.Pending.Mutation = Mutation{}
+	if err := e.ActivateKey(ctx, bad, sig); !errors.Is(err, ErrInvalid) || len(e.kr.items) != 1 {
+		t.Fatal(err, e.kr.items)
+	}
+	if err := e.ActivateKey(ctx, StagedKey{AccountID: "none", Item: bad.Item}, sig); !errors.Is(err, ErrNoAccount) {
+		t.Fatal(err)
+	}
+}
+
+// T10: a failed staging cleanup leaves an inactive item that the sweep deletes.
+func TestSweepOrphans(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	live := e.activate(t, id, "live")
+	k, err := e.StageKey(ctx, id, []byte("orphan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.kr.delErr = errBoom
+	if err := e.ActivateKey(ctx, k, []byte("no")); err == nil || !strings.Contains(err.Error(), "auth.staged-key-orphan") {
+		t.Fatal(err)
+	}
+	if o, err := e.Sweep(ctx); err != nil || len(o) != 0 {
+		t.Fatal("too young to sweep", o, err)
+	}
+	e.clock = e.clock.Add(e.Rules.orphanAge())
+	if o, err := e.Sweep(ctx); err != nil || len(o) != 1 || o[0] != k.Item {
+		t.Fatal(o, err)
+	}
+	e.kr.delErr = nil
+	if o, err := e.Sweep(ctx); err != nil || len(o) != 0 {
+		t.Fatal(o, err)
+	}
+	if len(e.kr.items) != 1 || e.kr.items[live.Item] == nil {
+		t.Fatal(e.kr.items)
+	}
+	if err := os.WriteFile(filepath.Join(e.StagingDir, "bad.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Sweep(ctx); err == nil {
+		t.Fatal("corrupt record must be reported")
+	}
+}
+
+func TestDeactivateFailures(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	k := e.activate(t, id, "k")
+	e.ctl.challengeErr = errBoom
+	if _, err := e.DeactivateKey(ctx, id); !errors.Is(err, errBoom) {
+		t.Fatal(err)
+	}
+	e.ctl.challengeErr = nil
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, d, []byte("no")); err == nil || e.kr.items[k.Item] == nil {
+		t.Fatal(err)
+	}
+	legacy := e.api(t, "B")
+	d, err = e.DeactivateKey(ctx, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, d, sig); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DeactivateKey(ctx, "none"); !errors.Is(err, ErrNoAccount) {
+		t.Fatal(err)
+	}
+}
+
+// T10 fixtures: the test binary runs as runner R, or as R's child, when
+// AUTH_FIXTURE is set.
+func TestMain(m *testing.M) {
+	switch mode := os.Getenv("AUTH_FIXTURE"); mode {
+	case "":
+		os.Exit(m.Run())
+	case "child":
+		if err := os.WriteFile(os.Getenv("AUTH_OUT"), []byte(strings.Join(os.Environ(), "\n")), 0o600); err != nil {
+			os.Exit(2)
+		}
+	default:
+		if os.Getenv("CANARY_API_KEY") != "canary-key" {
+			os.Exit(3)
+		}
+		if mode == "clean-runner" {
+			_ = os.Unsetenv("CANARY_API_KEY")
+		}
+		_ = os.Setenv("AUTH_FIXTURE", "child")
+		if err := exec.Command(os.Args[0]).Run(); err != nil {
+			os.Exit(4)
+		}
+	}
+	os.Exit(0)
+}
+
+func TestExec(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	cmd := func() *exec.Cmd { return exec.Command(os.Args[0]) }
+	if err := e.Exec(ctx, "fixture", id, cmd()); !errors.Is(err, ErrRunnerNotListed) {
+		t.Fatal("the shipped list is empty", err)
+	}
+	e.Rules.KeyRunners = []string{"fixture"}
+	if err := e.Exec(ctx, "fixture", id, cmd()); !errors.Is(err, ErrNoKey) {
+		t.Fatal("legacy credential", err)
+	}
+	k := e.activate(t, id, "canary-key")
+	for mode, leaks := range map[string]bool{"clean-runner": false, "leaking-runner": true} {
+		out := filepath.Join(t.TempDir(), "env")
+		c := cmd()
+		c.Env = append(os.Environ(), "AUTH_FIXTURE="+mode, "AUTH_OUT="+out)
+		if err := e.Exec(ctx, "fixture", id, c); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Wait(); err != nil {
+			t.Fatal(mode, err)
+		}
+		b, err := os.ReadFile(out)
+		if err != nil || strings.Contains(string(b), "canary-key") != leaks {
+			t.Fatal(mode, "leak detection wrong", err)
+		}
+	}
+	if os.Getenv("CANARY_API_KEY") != "" {
+		t.Fatal("key in our own environment")
+	}
+	refuse := func(want error) {
+		t.Helper()
+		c := cmd()
+		if err := e.Exec(ctx, "fixture", id, c); !errors.Is(err, want) || c.Process != nil {
+			t.Fatal(err, c.Process)
+		}
+	}
+	e.kr.items[k.Item] = []byte("tampered")
+	refuse(ErrFingerprintMismatch)
+	e.kr.getErr = ErrLocked
+	refuse(ErrLocked)
+	e.Providers = fakeProviders{"claude": {APIKey: true}}
+	refuse(ErrUnsupported)
+	e.Providers = fakeProviders{}
+	if err := e.Exec(ctx, "fixture", id, cmd()); err == nil {
+		t.Fatal("no provider")
+	}
+	if err := e.Exec(ctx, "fixture", "none", cmd()); !errors.Is(err, ErrNoAccount) {
+		t.Fatal(err)
+	}
+}
