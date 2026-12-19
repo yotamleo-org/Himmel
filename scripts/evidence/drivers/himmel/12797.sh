@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: prepublish runs the PR-range shellcheck through cgroup-run.sh, and a failing lint still fails the range gate through that wrapper.
 # not-shown: a real memory scope (the wrapper is a logging stub), a real shellcheck run (the lint script is a stub), the other prepublish steps, macOS
-# mutate: scripts/cr/pr-check-prepublish.sh:96
+# mutate: scripts/cr/pr-check-prepublish.sh:118
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -17,7 +17,13 @@ export HIMMEL_REPO="$anchor" LOG="$w/log"
 git config --global user.name t || setup "no git config"
 git config --global user.email t || setup "no git config"
 
-mkdir -p "$anchor/scripts/cr" || setup "no anchor"
+policy=marketplace/plugins/himmel-ops/scripts
+mirror="$HOME/.himmel/state/jira-mirror/TEST"
+mkdir -p "$anchor/scripts/cr" "$anchor/scripts/evidence" "$anchor/$policy" "$mirror" || setup "no anchor"
+cp "$repo/$policy"/ticket-policy*.mjs "$anchor/$policy/" || setup "no ticket policy"
+printf '## Proof\nRun the test.\n' > "$mirror/TEST-1.md"
+echo 'echo "evidence: not required (fixture)"' > "$anchor/scripts/evidence/required.sh"
+echo 'exit 0' > "$anchor/scripts/cr/impacted-suites.sh"
 cp -R "$repo/scripts/lib" "$anchor/scripts/" || setup "no anchor lib"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$anchor/scripts/lib/cgroup-run.sh"
@@ -26,7 +32,7 @@ echo 'exit 0' > "$anchor/scripts/cr/clear-review-marker.sh"
 git init -q --bare -b main "$w/origin" || setup "no origin"
 git clone -q "$w/origin" "$w/work" 2>/dev/null || setup "no clone"
 cd "$w/work" || setup "no clone"
-for f in ci/check-test-ratchet.sh ci/check-host-file-read-sinks.sh hooks/check-unchecked-mktemp.sh \
+for f in ci/check-pr-body-local.sh ci/check-test-ratchet.sh ci/check-host-file-read-sinks.sh hooks/check-unchecked-mktemp.sh \
     ci/check-commit-range.sh ci/check-hooks-on-pr-range.sh docs/check-version-timing-words.sh \
     ci/check-hardcoded-env-values.sh ci/hardcoded-env-values-allow.txt lint/check-history-comments.sh \
     lint/check-new-ticket-ids.sh lint/check-new-comments.sh lint/check-platform-dropped.sh \
@@ -40,7 +46,7 @@ done
 echo 'exit "${RANGE_RC:-0}"' > scripts/ci/shellcheck-pr-range.sh
 if ! { git add . && git commit -qm base && git push -q origin main; }; then setup "no base commit"; fi
 if ! { git checkout -qb topic && echo x > change && git add . && git commit -qm change; }; then setup "no topic commit"; fi
-echo 'fix: x' > "$w/title"
+echo 'fix: [TEST-1] x' > "$w/title"
 echo x > "$w/body"
 
 prepublish() {
