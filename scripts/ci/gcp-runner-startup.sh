@@ -48,7 +48,7 @@ unzip -q -o -d "$bun_dir/x64" "$bun_zip" || exit 1
 install -D -m 755 -o runner -g runner "$bun_dir/x64/bun-linux-x64/bun" /home/runner/.bun/bin/bun || exit 1
 chown -R runner:runner /home/runner/.bun
 md check25-tools > /root/check25-tools.sh || exit 1
-bash /root/check25-tools.sh --verify || { bash /root/check25-tools.sh && bash /root/check25-tools.sh --verify; } || exit 1
+bash /root/check25-tools.sh --verify || echo "gcp-runner-startup: image not baked with the current Check 25 tools (gcp-image.sh bake), starting the runner without them" >&2
 rm -f /root/check25-tools.sh
 rm -rf "$bun_dir"
 mkdir -p /opt/runner

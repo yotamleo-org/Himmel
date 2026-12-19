@@ -96,7 +96,24 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 if grep -q 'check25-tools.sh"$' "$ROOT/scripts/vm/ci-runner/guest-provision.sh" && grep -q 'check25-tools.sh" --verify' "$ROOT/scripts/vm/ci-runner/guest-provision.sh"; then ok "guest-provision.sh runs and verifies the installer"; else bad "guest-provision.sh does not call check25-tools.sh"; fi
-if grep -q '^md check25-tools > ' "$ROOT/scripts/ci/gcp-runner-startup.sh" && grep -q 'check25-tools.sh --verify' "$ROOT/scripts/ci/gcp-runner-startup.sh"; then ok "the boot startup script fetches, runs and verifies the installer"; else bad "gcp-runner-startup.sh does not run the installer"; fi
+if grep -q '^md check25-tools > ' "$ROOT/scripts/ci/gcp-runner-startup.sh" && grep -q 'check25-tools.sh --verify' "$ROOT/scripts/ci/gcp-runner-startup.sh"; then ok "the boot startup script fetches and verifies the installer"; else bad "gcp-runner-startup.sh does not check the installer"; fi
+
+mkdir -p "$T/root"
+block="$(sed -n '/^md check25-tools > /,/^rm -f \/root\/check25-tools.sh$/p' "$ROOT/scripts/ci/gcp-runner-startup.sh")"
+# shellcheck disable=SC2016  # the stub installer body expands at its own run time
+md_stub='md() { printf "%s\n" "echo \"ran:\${1:-install}\" >> \"$T/calls\"; exit \"\$STUB_VERIFY_RC\""; }'
+for want in 1 0; do
+    : > "$T/calls"
+    out="$(export T STUB_VERIFY_RC="$want"; bash -c "set -uo pipefail; $md_stub; ${block//\/root\//$T/root/}; echo REACHED" 2>&1)"; rc=$?
+    if [ -n "$block" ] && [ "$rc" -eq 0 ] && grep -q REACHED <<< "$out" && [ "$(cat "$T/calls")" = "ran:--verify" ]; then
+        ok "boot (verify rc=$want): no cold install, the runner still starts"
+    else
+        bad "boot (verify rc=$want): rc=$rc calls=$(tr '\n' ' ' < "$T/calls")"
+    fi
+    if [ "$want" -eq 1 ]; then
+        if grep -q 'not baked' <<< "$out"; then ok "a stock image says it lacks the Check 25 tools"; else bad "a stock image boots silently without the tools"; fi
+    fi
+done
 # shellcheck disable=SC2016  # the literal source text, not an expansion
 if grep -qF 'check25-tools=$HERE/../vm/ci-runner/check25-tools.sh' "$ROOT/scripts/ci/gcp-runners.sh"; then ok "gcp-runners.sh up ships the installer as metadata"; else bad "up does not ship check25-tools"; fi
 
