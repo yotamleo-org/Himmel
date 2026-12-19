@@ -180,8 +180,122 @@ out="$(SHIM_TOUCH=old3 run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 3 ] && grep -q 'PARTIAL, run again' <<< "$out" && pass "reported as partial, exit 3" || fail "changed file not reported as partial (rc=$rc)"
 grep -q 'CHANGED proj-a/old3.jsonl' <<< "$out" && ! grep -q '^proj-a/old3.jsonl	' "$DEST/ledger.tsv" && [ ! -e "$DEST/proj-a/old3.jsonl.zst" ] && pass "not recorded" || fail "recorded a file that changed mid-copy: $out"
 
+CSRC="$WORK/codex"
+CDEST="$WORK/codex-archive"
+mkc() {
+    mkdir -p "$CSRC/$(dirname "$1")"
+    awk -v f="$1" 'BEGIN { for (i = 0; i < 200; i++) printf "{\"n\":%d,\"file\":\"%s\"}\n", i, f }' > "$CSRC/$1"
+    touch -d "$2 days ago" "$CSRC/$1"
+}
+mkcz() { mkc "$1" "$2"; "$REAL_ZSTD" -q --rm "$CSRC/$1" -o "$CSRC/$1.zst" && touch -d "$2 days ago" "$CSRC/$1.zst"; }
+csnap() { (cd "$1" && find . -printf '%p %y %s %T@\n' | sort && find . -type f -exec sha256sum {} + | sort) | sha256sum; }
+build_codex() {
+    rm -rf "$CSRC" "$CDEST"
+    mkc rollout-2026-10-01T10-00-00-aaaa.jsonl 60
+    mkcz rollout-2026-10-02T10-00-00-bbbb.jsonl 60
+    mkc 2026/10/03/rollout-2026-10-03T10-00-00-cccc.jsonl 60
+    mkcz 2026/10/04/rollout-2026-10-04T10-00-00-dddd.jsonl 60
+    mkc rollout-2026-12-01T10-00-00-eeee.jsonl 3
+    mkcz rollout-2026-12-02T10-00-00-ffff.jsonl 3
+    printf 'not a session\n' > "$CSRC/notes.txt"
+    touch -d "60 days ago" "$CSRC/notes.txt"
+}
+
+echo "== codex: compressed and top-level files are copied"
+build_codex
+cbefore="$(csnap "$CSRC")"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
+[ "$rc" -eq 0 ] && pass "codex run exits 0" || fail "codex run rc=$rc: $out"
+ok=1
+for rel in rollout-2026-10-01T10-00-00-aaaa rollout-2026-10-02T10-00-00-bbbb 2026/10/03/rollout-2026-10-03T10-00-00-cccc 2026/10/04/rollout-2026-10-04T10-00-00-dddd; do
+    z="$CDEST/$rel.jsonl.zst"
+    [ -f "$z" ] && "$REAL_ZSTD" -t -q "$z" && "$REAL_ZSTD" -dc "$z" | grep -q "\"file\":\"$rel.jsonl\"" || { ok=0; echo "    bad copy: $rel"; }
+done
+[ "$ok" -eq 1 ] && pass "plain and compressed, top-level and nested, each passes zstd -t" || fail "a codex copy is wrong"
+cmp -s "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" "$CDEST/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" && pass "a .jsonl.zst is copied byte for byte" || fail "compressed file was re-encoded"
+[ ! -e "$CDEST/rollout-2026-12-01T10-00-00-eeee.jsonl.zst" ] && [ ! -e "$CDEST/rollout-2026-12-02T10-00-00-ffff.jsonl.zst" ] && pass "recent sessions skipped by the age rule" || fail "copied a recent session"
+[ ! -e "$CDEST/notes.txt.zst" ] && pass "non-session file skipped" || fail "copied notes.txt"
+[ "$(csnap "$CSRC")" = "$cbefore" ] && pass "codex source untouched" || fail "codex source changed"
+[ "$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')" -eq 4 ] && pass "ledger holds the 4 sessions" || fail "codex ledger rows wrong"
+
+echo "== codex: a rename from .jsonl to .jsonl.zst is the same session"
+rows="$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')"
+"$REAL_ZSTD" -q --rm "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl" -o "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst"
+touch -d "40 days ago" "$CSRC/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q 'nothing to copy' <<< "$out" && [ "$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')" -eq "$rows" ] && pass "renamed session not copied again" || fail "rename copied again (rc=$rc): $out"
+
+echo "== codex: a corrupt .zst is refused and named"
+build_codex
+printf 'not a zstd stream' > "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
+touch -d "60 days ago" "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
+[ "$rc" -eq 1 ] && grep -q 'REFUSED rollout-2026-10-02T10-00-00-bbbb.jsonl.zst' <<< "$out" && pass "exit 1 and the file is named" || fail "corrupt zst rc=$rc: $out"
+[ ! -e "$CDEST/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" ] && ! grep -q 'bbbb' "$CDEST/ledger.tsv" && [ -z "$(find "$CDEST" -name '*.partial')" ] && pass "not copied, not recorded, no partial left" || fail "corrupt zst was kept"
+[ "$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')" -eq 3 ] && pass "the other 3 were still copied" || fail "codex ledger rows wrong"
+
+echo "== codex: the Claude layout rules are unchanged without --kind"
+out="$(run --source "$CSRC" --dest "$WORK/claude-view")"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$WORK/claude-view/rollout-2026-10-01T10-00-00-aaaa.jsonl.zst" ] && pass "default kind still skips top-level files" || fail "default kind changed (rc=$rc)"
+out="$(run --kind nope --source "$CSRC" --dest "$WORK/x")"; rc=$?
+[ "$rc" -eq 2 ] && pass "unknown --kind is a usage error" || fail "unknown kind rc=$rc"
+
+echo "== antigravity: a live database with a write-ahead file goes through a backup"
+ASRC="$WORK/agy"
+ADEST="$WORK/agy-archive"
+rm -rf "$ASRC" "$ADEST"
+mkdir -p "$ASRC"
+cat > "$WORK/hold-db.py" <<'PY'
+import os, sqlite3, sys, time
+path, ready, stop = sys.argv[1:4]
+c = sqlite3.connect(path)
+c.execute("PRAGMA journal_mode=WAL")
+c.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+c.executemany("INSERT INTO t (v) VALUES (?)", [("base %d" % i,) for i in range(10)])
+c.commit()
+c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+c.execute("PRAGMA wal_autocheckpoint=0")
+c.executemany("INSERT INTO t (v) VALUES (?)", [("live %d" % i,) for i in range(100)])
+c.commit()
+open(ready, "w").close()
+while not os.path.exists(stop):
+    time.sleep(0.1)
+c.close()
+PY
+python3 -I "$WORK/hold-db.py" "$ASRC/conv-live.db" "$WORK/db-ready" "$WORK/db-stop" &
+holder=$!
+for _ in $(seq 1 100); do [ -e "$WORK/db-ready" ] && break; sleep 0.1; done
+touch -d "60 days ago" "$ASRC/conv-live.db" "$ASRC/conv-live.db-wal" "$ASRC/conv-live.db-shm"
+mkdir -p "$ASRC/old" && sqlite3 "$ASRC/old/conv-quiet.db" "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t (v) VALUES ('a'),('b');" && touch -d "60 days ago" "$ASRC/old/conv-quiet.db"
+printf 'x\n' > "$ASRC/old/log.jsonl"; touch -d "60 days ago" "$ASRC/old/log.jsonl"
+asnap() { (cd "$ASRC" && find . -type f ! -name '*-shm' -exec sha256sum {} + | sort) | sha256sum; }
+abefore="$(asnap)"
+cpdir="$WORK/plain-cp"; mkdir -p "$cpdir"; cp "$ASRC/conv-live.db" "$cpdir/c.db"
+[ "$(sqlite3 "$cpdir/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" != "110" ] && pass "a plain cp of the live database misses the write-ahead rows" || fail "a plain cp already has every row; the fixture is not live"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 0 ] && pass "antigravity run exits 0" || fail "antigravity run rc=$rc: $out"
+rm -rf "$WORK/open" && mkdir "$WORK/open"
+if "$REAL_ZSTD" -t -q "$ADEST/conv-live.db.zst" && "$REAL_ZSTD" -dc "$ADEST/conv-live.db.zst" > "$WORK/open/c.db"; then
+    [ "$(sqlite3 "$WORK/open/c.db" 'SELECT count(*) FROM t')" = "110" ] && [ "$(sqlite3 "$WORK/open/c.db" 'PRAGMA integrity_check')" = "ok" ] && pass "the copy opens and returns all 110 rows" || fail "backup copy row count wrong"
+else
+    fail "no valid compressed backup of the live database"
+fi
+"$REAL_ZSTD" -dc "$ADEST/old/conv-quiet.db.zst" > "$WORK/open/q.db" 2>/dev/null && [ "$(sqlite3 "$WORK/open/q.db" 'SELECT count(*) FROM t')" = "2" ] && pass "a nested quiet database is copied too" || fail "quiet database missing"
+[ ! -e "$ADEST/conv-live.db-wal.zst" ] && [ ! -e "$ADEST/conv-live.db-shm.zst" ] && [ ! -e "$ADEST/old/log.jsonl.zst" ] && pass "write-ahead files and logs are not copied on their own" || fail "copied a side file"
+[ "$(asnap)" = "$abefore" ] && pass "antigravity source untouched" || fail "antigravity source changed"
+rows="$(wc -l < "$ADEST/ledger.tsv" | tr -d ' ')"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"
+grep -q 'nothing to copy' <<< "$out" && [ "$(wc -l < "$ADEST/ledger.tsv" | tr -d ' ')" -eq "$rows" ] && pass "second run copies nothing" || fail "second antigravity run copied: $out"
+touch "$WORK/db-stop"; wait "$holder"
+
+echo "== antigravity: a database that will not open is refused and named"
+rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"
+printf 'this is not a database' > "$ASRC/broken.db"; touch -d "60 days ago" "$ASRC/broken.db"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 1 ] && grep -q 'FAILED broken.db' <<< "$out" && [ ! -e "$ADEST/broken.db.zst" ] && pass "refused, named, not copied" || fail "broken db rc=$rc: $out"
+
 echo "== no model or network use"
-names="$(grep -v '^ *#' "$TOOL" | grep -v 'lib/claude-config-dir.sh' | grep -E '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b')"
+names="$(grep -v '^ *#' "$TOOL" | grep -v 'lib/claude-config-dir.sh' | grep -E '(^|[|;&(`]|[$][(]|then|do)[[:space:]]*(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)([[:space:]]|$)')"
 if [ -n "$names" ]; then fail "script names a network or model tool"; else pass "script names no network or model tool"; fi
 
 echo

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# transcript-archive.sh - keep a compressed copy of old session transcripts. Usage: transcript-archive.sh --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]
+# transcript-archive.sh - keep a compressed copy of old session transcripts. Usage: transcript-archive.sh --dest <dir> [--kind claude|codex|antigravity] [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]
 # COPIES only: it never deletes or moves a source file and never writes a harness setting. One transcript at a time, resumable through <dest>/ledger.tsv; no model call, no network call.
 # Exit: 0 done; 1 a copy failed its check (not recorded, retried next run), the ledger cannot be written, or part of the store could not be read; 2 usage error, refused destination, or a scratch or ledger read/write failure before any copy; 3 budget spent or a file changed while copying, run again.
 set -uo pipefail
@@ -12,11 +12,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 
 SRC=""
 DEST=""
+KIND=claude
 DAYS=30
 BUDGET=240
 DRY=0
 
-usage() { echo "Usage: transcript-archive.sh --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]" >&2; exit 2; }
+usage() { echo "Usage: transcript-archive.sh --dest <dir> [--kind claude|codex|antigravity] [--source <dir>] [--older-than <days>] [--budget-seconds <n>] [--dry-run]" >&2; exit 2; }
 die() { echo "transcript-archive: $1" >&2; exit 2; }
 is_pos_int() { case "$1" in ''|*[!0-9]*|0*) return 1 ;; esac; }
 needs_value() { [ "$1" -ge 2 ] && case "$2" in ''|-*) return 1 ;; esac; }
@@ -24,6 +25,7 @@ needs_value() { [ "$1" -ge 2 ] && case "$2" in ''|-*) return 1 ;; esac; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --source) needs_value $# "${2:-}" || usage; SRC="$2"; shift 2 ;;
+        --kind) needs_value $# "${2:-}" || usage; KIND="$2"; shift 2 ;;
         --dest) needs_value $# "${2:-}" || usage; DEST="$2"; shift 2 ;;
         --older-than) needs_value $# "${2:-}" || usage; DAYS="$2"; shift 2 ;;
         --budget-seconds) needs_value $# "${2:-}" || usage; BUDGET="$2"; shift 2 ;;
@@ -33,10 +35,13 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$DEST" ] || usage
+case "$KIND" in claude|codex|antigravity) ;; *) usage ;; esac
 is_pos_int "$DAYS" || die "--older-than needs a whole number of days, 1 or more"
 is_pos_int "$BUDGET" || die "--budget-seconds needs a whole number, 1 or more"
 command -v zstd >/dev/null 2>&1 || die "zstd is missing; install it first"
-[ -n "$SRC" ] || SRC="$(claude_config_dir)/projects"
+if [ "$KIND" = antigravity ]; then command -v sqlite3 >/dev/null 2>&1 || die "sqlite3 is missing; install it first"; fi
+[ -n "$SRC" ] || [ "$KIND" != claude ] || SRC="$(claude_config_dir)/projects"
+[ -n "$SRC" ] || die "--source is required with --kind $KIND"
 [ -d "$SRC" ] || die "source is not a directory: $SRC"
 
 real_path() {
@@ -77,19 +82,29 @@ NOW="$(date +%s)"
 skipped_name=0
 n_scanned=0
 scan_incomplete=0
-find -P "$SRC" -mindepth 2 -type d -name memory -prune -o -type f -name '*.jsonl' -print0 > "$WORK/found0" || scan_incomplete=1
+case "$KIND" in
+    claude) find -P "$SRC" -mindepth 2 -type d -name memory -prune -o -type f -name '*.jsonl' -print0 > "$WORK/found0" || scan_incomplete=1 ;;
+    codex) find -P "$SRC" -type f \( -name '*.jsonl' -o -name '*.jsonl.zst' \) -print0 > "$WORK/found0" || scan_incomplete=1 ;;
+    antigravity) find -P "$SRC" -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print0 > "$WORK/found0" || scan_incomplete=1 ;;
+esac
 sort -z "$WORK/found0" > "$WORK/sorted0" || die "cannot sort the transcript list"
 while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"
-    case "$rel" in
-        */*) ;;
-        *) continue ;;
-    esac
+    if [ "$KIND" = claude ]; then
+        case "$rel" in
+            */*) ;;
+            *) continue ;;
+        esac
+    fi
     case "$rel" in
         *$'\t'*|*$'\n'*) skipped_name=$((skipped_name + 1)); continue ;;
     esac
     fields="$(stat_fields "$f")" || continue
-    printf '%s\t%s\t%s\n' "$rel" "${fields% *}" "${fields#* }" >> "$WORK/all.tsv" || die "cannot write the scratch list; free space in $ROOT"
+    mt="${fields#* }"
+    if [ "$KIND" = antigravity ] && [ -f "$f-wal" ] && wal="$(stat_fields "$f-wal")" && [ "${wal#* }" -gt "$mt" ]; then mt="${wal#* }"; fi
+    isz=0
+    case "$rel" in *.zst) isz=1 ;; esac
+    printf '%s\t%s\t%s\t%s\t%s\n' "${rel%.zst}" "${fields% *}" "$mt" "$rel" "$isz" >> "$WORK/all.tsv" || die "cannot write the scratch list; free space in $ROOT"
     n_scanned=$((n_scanned + 1))
     [ $((n_scanned % 2000)) -ne 0 ] || echo "scanning: $n_scanned transcripts so far"
 done < "$WORK/sorted0"
@@ -105,7 +120,7 @@ CUT=$((NOW - DAYS * 86400))
 awk -F'\t' -v cut="$CUT" -v dest="$DEST/" '
     FILENAME == ARGV[1] { done[$1] = $2 "\t" $3; next }
     FILENAME == ARGV[2] { have[substr($0, length(dest) + 1)] = 1; next }
-    $3 <= cut && !(done[$1] == $2 "\t" $3 && ($1 ".zst") in have) { print }
+    $3 <= cut && !(($1 ".zst") in have && ($1 in done) && ($5 == 1 || done[$1] == $2 "\t" $3)) && !seen[$1]++ { print }
 ' "$WORK/done.tsv" "$WORK/have.txt" "$WORK/all.tsv" > "$WORK/cand.tsv" || die "cannot build the list of transcripts to copy; free space in $ROOT"
 TOTAL="$(wc -l < "$WORK/cand.tsv" | tr -d ' ')"
 
@@ -119,8 +134,8 @@ if [ "$DRY" -eq 1 ]; then
         step=$(((TOTAL + 19) / 20))
         raw_s=0
         zst_s=0
-        while IFS=$'\t' read -r rel size _; do
-            c="$(zstd -3 -q -c -- "$SRC/$rel" 2>/dev/null | wc -c | tr -d ' ')" || continue
+        while IFS=$'\t' read -r _ size _ srel zflag; do
+            if [ "$zflag" = 1 ]; then c="$size"; else c="$(zstd -3 -q -c -- "$SRC/$srel" 2>/dev/null | wc -c | tr -d ' ')" || continue; fi
             raw_s=$((raw_s + size))
             zst_s=$((zst_s + c))
         done < <(awk -v s="$step" 'NR % s == 1 || s == 1' "$WORK/cand.tsv")
@@ -166,37 +181,62 @@ zst_done=0
 partial=0
 changed=0
 SECONDS=0
-while IFS=$'\t' read -r rel size mtime; do
+while IFS=$'\t' read -r rel size mtime srel zflag; do
     if [ "$SECONDS" -ge "$BUDGET" ]; then
         partial=1
         break
     fi
     i=$((i + 1))
-    src="$SRC/$rel"
+    src="$SRC/$srel"
     out="$DEST/$rel.zst"
     tmp="$out.partial"
-    mkdir -p "$(dirname "$out")" || { echo "[$i/$TOTAL] FAILED $rel: cannot create folder"; failed=$((failed + 1)); continue; }
+    mkdir -p "$(dirname "$out")" || { echo "[$i/$TOTAL] FAILED $srel: cannot create folder"; failed=$((failed + 1)); continue; }
     rm -f "$tmp"
-    if ! zstd -3 -q -c -- "$src" > "$tmp" 2>/dev/null; then
-        echo "[$i/$TOTAL] FAILED $rel: compression error"
+    if [ "$KIND" = antigravity ]; then
+        bak="$WORK/backup.db"
+        rm -f "$bak"
+        if ! sqlite3 -readonly -cmd '.timeout 5000' "$src" ".backup '$bak'" >/dev/null 2>&1; then
+            echo "[$i/$TOTAL] FAILED $srel: the database backup failed"
+            rm -f "$bak"; failed=$((failed + 1)); continue
+        fi
+        if [ "$(sqlite3 -readonly "$bak" 'PRAGMA integrity_check' 2>/dev/null)" != ok ]; then
+            echo "[$i/$TOTAL] FAILED $srel: the backup did not open cleanly, not recorded"
+            rm -f "$bak"; failed=$((failed + 1)); continue
+        fi
+        if ! zstd -3 -q -c -- "$bak" > "$tmp" 2>/dev/null; then
+            echo "[$i/$TOTAL] FAILED $srel: compression error"
+            rm -f "$bak" "$tmp"; failed=$((failed + 1)); continue
+        fi
+        rm -f "$bak"
+    elif [ "$zflag" = 1 ]; then
+        if ! zstd -t -q -- "$src" 2>/dev/null; then
+            echo "[$i/$TOTAL] REFUSED $srel: not a valid zstd file, not copied"
+            failed=$((failed + 1)); continue
+        fi
+        if ! cp -- "$src" "$tmp" 2>/dev/null; then
+            echo "[$i/$TOTAL] FAILED $srel: cannot copy"
+            rm -f "$tmp"; failed=$((failed + 1)); continue
+        fi
+    elif ! zstd -3 -q -c -- "$src" > "$tmp" 2>/dev/null; then
+        echo "[$i/$TOTAL] FAILED $srel: compression error"
         rm -f "$tmp"; failed=$((failed + 1)); continue
     fi
     if ! zstd -t -q -- "$tmp" 2>/dev/null; then
-        echo "[$i/$TOTAL] FAILED $rel: the copy did not pass zstd -t, not recorded"
+        echo "[$i/$TOTAL] FAILED $srel: the copy did not pass zstd -t, not recorded"
         rm -f "$tmp"; failed=$((failed + 1)); continue
     fi
     now_fields="$(stat_fields "$src" 2>/dev/null)" || now_fields=""
-    if [ "$now_fields" != "$size $mtime" ]; then
-        echo "[$i/$TOTAL] CHANGED $rel while copying, left for the next run"
+    if [ "$KIND" != antigravity ] && [ "$now_fields" != "$size $mtime" ]; then
+        echo "[$i/$TOTAL] CHANGED $srel while copying, left for the next run"
         rm -f "$tmp"; changed=$((changed + 1)); continue
     fi
     csize="$(wc -c < "$tmp" | tr -d ' ')"
-    mv -f -- "$tmp" "$out" || { echo "[$i/$TOTAL] FAILED $rel: cannot place the copy"; rm -f "$tmp"; failed=$((failed + 1)); continue; }
+    mv -f -- "$tmp" "$out" || { echo "[$i/$TOTAL] FAILED $srel: cannot place the copy"; rm -f "$tmp"; failed=$((failed + 1)); continue; }
     printf '%s\t%s\t%s\t%s\n' "$rel" "$size" "$mtime" "$csize" >> "$LEDGER" || { echo "FAILED: cannot write $LEDGER"; exit 1; }
     copied=$((copied + 1))
     raw_done=$((raw_done + size))
     zst_done=$((zst_done + csize))
-    echo "[$i/$TOTAL] copied $rel ($(human "$size") -> $(human "$csize"))"
+    echo "[$i/$TOTAL] copied $srel ($(human "$size") -> $(human "$csize"))"
 done < "$WORK/cand.tsv"
 
 echo "copied $copied this run: $(human "$raw_done") raw -> $(human "$zst_done") compressed, $failed failed, $changed changed while copying"
