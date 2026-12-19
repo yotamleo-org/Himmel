@@ -29,9 +29,9 @@
 #     --input); or the Jira CLI (a word ending in "jira" or naming
 #     scripts/jira/) with a write op (create, comment, transition, update,
 #     edit, assign, link, delete, worklog, attach); or a package fetch (below).
-#   Package fetch, ALSO with the marker unset when the payload's agent_type is
-#     judge or judge-ro (bare or plugin-namespaced: an in-process judge
-#     subagent) — Bash only, and only this check: the word bunx, npx or uvx;
+#   Package fetch, with the marker unset a judge or judge-ro subagent (agent_type,
+#     bare or plugin-namespaced) runs EVERY Bash check above plus this one; Bash only:
+#     the word bunx, npx or uvx;
 #     an "npm" or "bun" word whose next word (past -v, --version, -h, --help)
 #     is off its read-only list in first_off_list's callers; "uv" with tool,
 #     or with run and a --with flag or a single-dash flag group holding w;
