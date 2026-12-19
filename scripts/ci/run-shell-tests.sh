@@ -569,6 +569,7 @@ scripts/hooks/test-block-destructive-commands-b.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-c.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-d.sh  $_sandbox_tool
 scripts/telegram/test-phi-egress-guard-parity.sh  bun
+scripts/telegram/test-control-foundation.sh  bun
 scripts/test-template-nostash-hooks.sh  pre-commit
 scripts/hooks/test-check-cr-before-push-precommit.sh  pre-commit
 scripts/hooks/test-check-commit-msg-precommit.sh  pre-commit
