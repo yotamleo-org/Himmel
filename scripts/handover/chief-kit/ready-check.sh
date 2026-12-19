@@ -468,18 +468,24 @@ usage() {
     local rc_primary
     rc_primary=$(git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || rc_primary=""
     case "$rc_primary" in */.git) rc_primary="${rc_primary%/.git}" ;; *) rc_primary="<primary-checkout>" ;; esac
-    echo "usage: ready-check.sh [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
+    echo "usage: ready-check.sh [--target <dir>] [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       ready-check.sh --only 7 <pr-number>   (ticket-coverage lint plus checks 14, 20, 21 and 24, for a worker before READY)" >&2
-    echo "       ready-check.sh --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
+    echo "       ready-check.sh [--target <dir>] --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
     echo "       ready-check.sh --owner-review [--deadline <s>] <pr-number>...  (prints owner-review: required|not-required|unknown (...), one line per PR; exit 2 when any is unknown)" >&2
+    echo "--target <dir> gates the top level of the repository <dir> sits in (its gh repo and its CR ledger) in place of HIMMEL_REPO" >&2
     echo "it gates HIMMEL_REPO, else the primary checkout of this script's own tree (check 12 reads the primary checkout as its anchor, pulled to origin's tip), from any directory: bash '$rc_primary/scripts/handover/chief-kit/ready-check.sh' <pr-number> <full-40-hex-head-sha>" >&2
 }
 
 CONTRACT=""
 REQUIRE_CONTRACT=1
 OBSERVE=0
+TARGET=""
 while :; do
     case "${1:-}" in
+        --target)
+            [ -n "${2:-}" ] || { usage; echo "ready-check: --target takes a directory" >&2; exit 2; }
+            [ -z "$TARGET" ] || { usage; echo "ready-check: --target is given once" >&2; exit 2; }
+            TARGET="$2"; shift 2 ;;
         --contract)
             case "${2:-}" in
                 yes|no) ;;
@@ -492,6 +498,12 @@ while :; do
         *) break ;;
     esac
 done
+
+if [ -n "$TARGET" ] && { [ "${1:-}" = --only ] || [ "${1:-}" = --owner-review ]; }; then
+    usage
+    echo "ready-check: --target cannot be combined with $1" >&2
+    exit 2
+fi
 
 ONLY7=0
 PR_TITLE_READ=""
@@ -580,7 +592,15 @@ enter_gated_checkout() {
     local gate_dir
     git_env_scrub
     unset GH_REPO
-    gate_dir=$(gate_repo_dir ready-check "; nothing was judged" "; nothing was judged") || exit 2
+    if [ -n "$TARGET" ]; then
+        # swallow-ok: a target outside a work tree is refused on the same line (exit 2)
+        if ! gate_dir=$(cd -- "$TARGET" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$gate_dir" ]; then
+            echo "ready-check: the target ($TARGET) is not inside a git work tree; nothing was judged" >&2
+            exit 2
+        fi
+    else
+        gate_dir=$(gate_repo_dir ready-check "; nothing was judged" "; nothing was judged") || exit 2
+    fi
     if ! cd "$gate_dir"; then
         echo "ready-check: the gated checkout HIMMEL_REPO ($gate_dir) is not a directory; nothing was judged" >&2
         exit 2
@@ -599,6 +619,11 @@ fi
 owner="${nwo%%/*}"
 repo="${nwo#*/}"
 export GH_REPO="$nwo"
+# shellcheck source=../../lib/outside-contributors.sh
+. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
+if [ -n "$TARGET" ]; then
+    outside_origin_matches "$GH_REPO" || exit 2
+fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
@@ -632,9 +657,6 @@ refresh_snapshot_or_keep_last() {
 if [ "$ONLY7" -eq 0 ] && [ "$OWNER_MODE" -eq 0 ]; then
     refresh_snapshot_or_keep_last
 fi
-
-# shellcheck source=../../lib/outside-contributors.sh
-. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
 
 if [ "$OUTSIDE_MODE" -eq 1 ]; then
     if ! op=$(outside_pr_of "$snapshot"); then
@@ -716,6 +738,10 @@ EOF
     rm -f "$rs_err"
     if ! printf '%s\n' "$rset" | awk -F'\t' -v g="$OR_GATE_CHECK" '$1 == g { f = 1 } END { exit !f }'; then
         echo "not-required (no-rule: $base_ref does not require $OR_GATE_CHECK)"; return 0
+    fi
+    if [ -n "$TARGET" ]; then
+        echo "unknown (gate: not run for a --target repository)"
+        return 0
     fi
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -1156,7 +1182,7 @@ else
         n_plain=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
             select((.kind == "avail" and (.model | type) == "string" and .model != ""
-                    and .model != "claude" and .model != "claude-floor" and .model != "codex-adv")
+                    and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
                 or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
                     and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
@@ -1278,7 +1304,7 @@ else
                 | [$rows[] | select(.kind == "avail" and .head == $h and .status == "ok" and .branch == $b and .model == "claude")
                     | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                 | [$rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
-                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
+                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
         fi
         floor_pass=0
         if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
@@ -1288,7 +1314,25 @@ else
                 cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
             fi
         fi
-        if [ "$floor_pass" -eq 1 ]; then
+        sf_floor=""
+        if [ "$floor_pass" -eq 0 ] && [ "${n:-0}" -lt 1 ]; then
+            sf_line=$(bash "$SELF_DIR/../../cr/single-family.sh" 2>/dev/null) || sf_line=""  # swallow-ok: an unreadable resolver means no family is declared, so check 4 stays failed
+            sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_fam="${sf_line##*family=}"
+            if [ "$sf_mode" = declared ] && bash "$SELF_DIR/../../cr/floor-provenance.sh" --git-dir "$common_dir" --head "$SHA" --family "$sf_fam" >/dev/null 2>&1; then
+                sf_live=$(jq -R -n -r --arg h "$SHA" --arg m "${sf_fam}-floor" '
+                    reduce (inputs | fromjson? | select(type == "object")
+                        | select(.kind == "avail" and .model == $m and (.head | type) == "string" and (.head | length) >= 7 and (.head as $x | $h | startswith($x)))) as $r
+                        (false; if $r.status == "ok" then true
+                            elif $r.status == "unavailable" and (($r.reason // "") | tostring | ascii_downcase) == "record-failed" then false
+                            else . end)' < "$ledger" 2>/dev/null) || sf_live=""  # swallow-ok: an unreadable ledger leaves the floor unproven, so check 4 stays failed
+                if [ "$sf_live" = true ]; then
+                    n=1; sf_floor="$sf_fam"
+                fi
+            fi
+        fi
+        if [ -n "$sf_floor" ]; then
+            echo "[PASS] 4. CR ledger: signed $sf_floor floor review for $SHA ON THE DECLARED SINGLE-FAMILY FLOOR (same-model, NOT cross-model)"
+        elif [ "$floor_pass" -eq 1 ]; then
             echo "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: $item4_floor_note)"
         elif [ "${n:-0}" -ge 1 ]; then
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
@@ -1426,7 +1470,7 @@ cov_ledger_keys() {
         | (reduce range(10) as $_ ([$h]; . as $c | . + [$desc[] | select(. as $d | any($c[]; hm($d.head; .))) | .rev | select(. as $r | any($c[]; hm($r; .)) | not)] | unique)) as $chain
         | def inchain($x): any($chain[]; hm($x; .));
         [$rows[] | select(.kind == "avail" and $pb != "" and .branch == $pb and .status == "ok" and (.head | type == "string") and inchain(.head)
-            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not)
+            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)
             and ((.detail // "") | tostring | startswith("trivial-descendant") | not)) | {ln: ._ln, head}] as $cleanrows
         | ($cleanrows | map(.ln)) as $clean
         | (reduce ($rows[] | select(.kind == "amend" and (.set | type == "object") and (.target_head | type == "string") and (.target_head | length >= 7))) as $a ({}; .[ak($a; $a.target_head)] += [$a])) as $amends

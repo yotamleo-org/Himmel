@@ -71,8 +71,9 @@ test('print_accepts_a_record_written_by_writeRecord_and_every_rollback_ends_in_c
   const r = ctl(h, ['print', '--stage', '1a']);
   assert.equal(r.code, 0, r.all);
   assert.match(r.out, /^himmelctl cgroup capture --stage 1a --step OP-1$/m);
-  assert.match(r.out, / && sudo systemctl set-property user\.slice MemoryLow=14G( |$)/m);
+  assert.match(r.out, / && sudo systemctl set-property user\.slice MemoryLow=15G( |$)/m);
   assert.match(r.out, / && systemctl --user set-property app\.slice MemoryLow=13G( |$)/m);
+  assert.match(r.out, / && systemctl --user set-property session\.slice MemoryLow=2G CPUWeight=500( |$)/m);
   assert.match(r.out, /^himmelctl cgroup check --stage 1a --step OP-1$/m);
   const blocks = r.out.split(/^# rollback /m).slice(1);
   assert.ok(blocks.length >= 2, 'one rollback block per step');
@@ -209,7 +210,7 @@ test('stage_2_template_records_the_cronie_settings_the_harness_must_find', () =>
 test('every_forward_block_starts_with_a_guard_that_no_override_file_exists_yet', () => {
   const p = cgroup.plan('1a', {});
   assert.equal(p.steps[0].forward.length, 1, 'guard and every set-property are one && chain, so a pasted block stops at a failed guard');
-  assert.equal(p.steps[0].forward[0], 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf && sudo systemctl set-property user.slice MemoryLow=14G && sudo systemctl set-property user-1000.slice MemoryLow=14G && sudo systemctl set-property user@1000.service MemoryLow=14G');
+  assert.equal(p.steps[0].forward[0], 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf && sudo systemctl set-property user.slice MemoryLow=15G && sudo systemctl set-property user-1000.slice MemoryLow=15G && sudo systemctl set-property user@1000.service MemoryLow=15G');
   assert.equal(p.steps[0].guard, 'test ! -e /etc/systemd/system.control/user.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user-1000.slice.d/50-MemoryLow.conf && test ! -e /etc/systemd/system.control/user@1000.service.d/50-MemoryLow.conf');
   const two = cgroup.plan('2', {});
   const dropin = two.steps.find((s) => s.kind === 'dropin');

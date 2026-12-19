@@ -18,6 +18,7 @@ PROFILE_ROOT="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
 BASE_HOME="${CODEX_HOME:-$HOME/.codex}"
 T3_HOME="${T3CODE_HOME:-$HOME/.t3}"
 BASE_LINKS="config.toml hooks.json plugins rules AGENTS.md"
+SKILL_DIFF_SKIP=(-x .in_use)
 die() { echo "codex-profiles: $2" >&2; exit "$1"; }
 
 MODE=""
@@ -237,7 +238,7 @@ why_not() {
     while IFS= read -r n; do
         [ -n "$n" ] || continue
         if [ ! -d "$home/skills/$n" ] || [ -L "$home/skills/$n" ]; then why="$why; skill $n missing"
-        elif ! diff -rq "$out/skills/$n" "$home/skills/$n" >/dev/null 2>&1; then why="$why; skill $n differs from what apply would write"; fi
+        elif ! diff -rq "${SKILL_DIFF_SKIP[@]}" "$out/skills/$n" "$home/skills/$n" >/dev/null 2>&1; then why="$why; skill $n differs from what apply would write"; fi
     done < "$out/names"  # read-sink-ok: scratch names file under $WORK
     for e in "$home"/skills/*; do
         [ -e "$e" ] || [ -L "$e" ] || continue
@@ -274,7 +275,7 @@ apply_profile() {
     chmod 700 "$home" || die 2 "cannot chmod $home"
     while IFS= read -r n; do
         [ -n "$n" ] || continue
-        if [ -d "$home/skills/$n" ] && [ ! -L "$home/skills/$n" ] && diff -rq "$out/skills/$n" "$home/skills/$n" >/dev/null 2>&1; then
+        if [ -d "$home/skills/$n" ] && [ ! -L "$home/skills/$n" ] && diff -rq "${SKILL_DIFF_SKIP[@]}" "$out/skills/$n" "$home/skills/$n" >/dev/null 2>&1; then
             echo "UNCHANGED $home/skills/$n"
             continue
         fi
