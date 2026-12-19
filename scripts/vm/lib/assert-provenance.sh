@@ -12,10 +12,17 @@ ST="$D/seed-state"
 PURGE="${RT_PURGE:-0}"
 PROFILE="${RT_PROFILE:-core}"
 QMD="${RT_QMD:-0}"
+UPDATE="${RT_UPDATE:-0}"
+SYS="${RT_SYS:-0}"
 INV="${INV_BASE:-/tmp}"
 for f in "$INV"/inv-{A,B,C}/home.{meta,sha} "$D/seeded.list" "$D/state.list" "$ST/settings.json"; do
     [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
 done
+if [ "$SYS" = 1 ]; then
+    for f in "$INV"/inv-{A,C}/{sys.meta,etc.sha,pkgs.txt} "${RT_SYS_CHURN_FILE:-RT_SYS_CHURN_FILE}"; do
+        [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
+    done
+fi
 
 check() {
     printf 'CHECK %s %s %s %s — %s\n' "$1" "$2" "$3" "$4" "$5"
@@ -81,6 +88,11 @@ while IFS= read -r p; do
         fi ;;
     esac
     ma=$(meta_of A "$p") mc=$(meta_of C "$p")
+    if [ "$PURGE" = 1 ] && [ "$p" = "$H/.himmel/config.json" ]; then
+        if [ -z "$mc" ]; then check state too-little PASS "state-purged:${p#"$H"/}" "gone (manifest row himmel-config-json: removed with --purge-state)"
+        else check state too-little FAIL "state-purged:${p#"$H"/}" "still present after --purge-state"; fi
+        continue
+    fi
     if [ -z "$mc" ]; then
         check identity too-much FAIL "seeded:$(rel "$p")" "removed (present at A)"
     elif [ "$(sha_of A "$p")" != "$(sha_of C "$p")" ]; then
@@ -145,8 +157,12 @@ ok semantic too-much trust-entry-other-project 'the trusted ~/other-project entr
     jq -e --arg o "$H/other-project" '.projects[$o].hasTrustDialogAccepted == true' "$H/.claude.json"
 ok semantic too-much proj-settings-key 'the seeded permission is gone from ~/proj/.claude/settings.json' \
     jq -e '.permissions.allow | index("Bash(make test)") != null' "$H/proj/.claude/settings.json"
-ok semantic too-much himmel-config-user-value 'the user choice luna.cadence.models.harvest="opus" is gone from ~/.himmel/config.json' \
-    jq -e '.luna.cadence.models.harvest == "opus"' "$H/.himmel/config.json"
+if [ "$PURGE" = 1 ] && [ ! -e "$H/.himmel/config.json" ]; then
+    check semantic too-much PASS himmel-config-user-value "not compared: config.json removed by --purge-state"
+else
+    ok semantic too-much himmel-config-user-value 'the user choice luna.cadence.models.harvest="opus" is gone from ~/.himmel/config.json' \
+        jq -e '.luna.cadence.models.harvest == "opus"' "$H/.himmel/config.json"
+fi
 
 extra_keys() {
     [ -f "$S" ] || return 0
@@ -258,6 +274,7 @@ allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-chec
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
+[ "$PURGE" = 1 ] || [ "$UPDATE" != 1 ] || allow="$allow|^($H/\\.himmel/logs|$H/\\.himmel/logs/himmel-update-([0-9]{8}-[0-9]{6}(-[0-9]+)?|latest)\\.log)\$"
 paths() {
     case "$3" in
         new|gone)
@@ -282,6 +299,40 @@ report_groups() {
 paths A C new | report_groups too-little left "left behind (not at A)"
 paths A C gone | report_groups too-much gone "gone (present at A)"
 paths A C changed | report_groups too-little changed "changed since A and not restored"
+if [ "$SYS" = 1 ]; then
+    churn=$(sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' "$RT_SYS_CHURN_FILE")
+    churned() {
+        local k="$1" e
+        while IFS= read -r e; do
+            [ -n "$e" ] || continue
+            case "$e" in
+                */) case "$k" in "$e"*) return 0 ;; esac ;;
+                *) [ "$k" = "$e" ] && return 0 ;;
+            esac
+        done <<<"$churn"
+        return 1
+    }
+    sec() { awk -v s="$2" '/^## / { on = ($0 == "## " s); next } on && $0 != ""' "$INV/inv-$1/pkgs.txt"; }
+    sys_keys() {
+        {
+            awk -F'\t' '{ print $4 "\t" $0 }' "$INV/inv-$1/sys.meta"
+            awk '{ print substr($0, 67) "\t" $0 }' "$INV/inv-$1/etc.sha"
+            sec "$1" dpkg | awk -v u=" ${RT_SYS_UPDATER_PKGS:-} " 'index(u, " " $1 " ") == 0 { print "pkg:" $1 "\t" $0 }'
+            sec "$1" "global node_modules" | awk '{ print $0 "\t" $0 }'
+            sec "$1" "PATH lookups" | awk '{ print $0 "\t" $0 }'
+        } | sort -t$'\t' -k1,1 -u
+    }
+    sys_keys A >"$D/sys-A.tsv"
+    sys_keys C >"$D/sys-C.tsv"
+    sys_any=0
+    while IFS=$'\t' read -r k dir; do
+        churned "$k" && continue
+        sys_any=1
+        check system "$dir" FAIL "sys:${k#pkg:}" "differs between A and C"
+    done < <(awk -F'\t' 'NR == FNR { a[$1] = $0; next } { if (!($1 in a) || a[$1] != $0) print $1 "\ttoo-little"; delete a[$1] } END { for (k in a) print k "\ttoo-much" }' \
+        "$D/sys-A.tsv" "$D/sys-C.tsv" | sort)
+    [ "$sys_any" = 1 ] || check system too-little PASS system "no difference between A and C beyond the churn list"
+fi
 reg_left=""
 while IFS=$'\t' read -r m pre; do
     [ "$pre" = false ] && jq -e --arg m "$m" 'has($m)' "$PL/known_marketplaces.json" >/dev/null 2>&1 && reg_left="$reg_left$m "
