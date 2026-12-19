@@ -31,8 +31,8 @@ SA="${GCP_RUNNERS_SA:-himmel-ci-runner@himmel-ci.iam.gserviceaccount.com}"
 ZONE="${GCP_RUNNERS_ZONE:-us-central1-a}"
 MACHINE="${GCP_RUNNERS_MACHINE:-e2-standard-4}"
 MAX_RUN="75m"
-IMAGE_FAMILY="${GCP_RUNNERS_IMAGE_FAMILY:-ubuntu-2404-lts-amd64}"
-IMAGE_PROJECT="${GCP_RUNNERS_IMAGE_PROJECT:-ubuntu-os-cloud}"
+IMAGE_FAMILY="${GCP_RUNNERS_IMAGE_FAMILY:-himmel-ci-runner}"
+IMAGE_PROJECT="${GCP_RUNNERS_IMAGE_PROJECT:-$PROJECT}"
 ONLINE_WAIT="${GCP_RUNNERS_ONLINE_WAIT:-600}"
 ONLINE_POLL="${GCP_RUNNERS_ONLINE_POLL:-10}"
 POOL_LABEL="himmel-ci-runner=gcp"
@@ -162,7 +162,7 @@ cmd_up() {
             else
                 drop_runner "$vm"
             fi
-            up_fail "instances create failed for $vm"
+            up_fail "instances create failed for $vm (image family $IMAGE_FAMILY in $IMAGE_PROJECT; if it does not exist, bake it: scripts/ci/gcp-image.sh bake)"
         fi
         created+=("$vm")
     done

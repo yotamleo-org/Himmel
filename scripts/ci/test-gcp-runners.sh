@@ -96,6 +96,9 @@ if [ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ] && ! grep -q 'generate-jitconfig' "
 
 rc="$(run up 1)"; if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up 1 creates 1"; else bad "up 1: rc=$rc creates=$(creates)"; fi
 rc="$(run up)";   if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up defaults to 1"; else bad "up default: rc=$rc creates=$(creates)"; fi
+unset GCP_RUNNERS_IMAGE_FAMILY GCP_RUNNERS_IMAGE_PROJECT
+rc="$(run up)"
+if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- '--image-family=himmel-ci-runner --image-project=himmel-ci '; then ok "a default up boots the baked himmel-ci-runner image of the pool project"; else bad "default image: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
 
 rc="$(run up 1)"
 for f in '--provisioning-model=SPOT' '--max-run-duration=75m' '--instance-termination-action=DELETE' \
@@ -206,6 +209,7 @@ export STUB_FAIL=create
 rc="$(run up 1)"
 n="$(grep 'instances remove-metadata' "$STUB_LOG" | grep -c -- '--keys=jit-config')"
 if [ "$rc" -ne 0 ] && [ "$n" -eq 1 ]; then ok "a failed create drops jit-config from the VM attempted"; else bad "create fail: rc=$rc removals=$n of 1"; fi
+if grep -q 'gcp-image.sh bake' "$T/out"; then ok "a failed create names the image and how to bake it"; else bad "create failure gives no bake hint"; fi
 export STUB_FAIL=jit
 rc="$(run up 1)"
 n="$(grep 'instances remove-metadata' "$STUB_LOG" | grep -c -- '--keys=jit-config')"
