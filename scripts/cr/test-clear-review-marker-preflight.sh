@@ -167,6 +167,19 @@ no_log "red CI preflight"
 rm -rf "$tmp"
 
 make_repo || exit 1
+write_ledger "$tmp" "$(score_row "$sha")"
+stub_gh "$tmp"; stub_check_ci "$tmp" 0
+CR_REQUIRE_CROSS_MODEL=1 run_gate --preflight
+expect_rc 14 "two floor gaps: preflight exits 14"
+expect_out 'MISSING reason=no-responders' "preflight names the first floor gap"
+expect_out 'MISSING reason=no-cross-model' "preflight names the second floor gap"
+no_log "two floor gaps preflight"
+CR_REQUIRE_CROSS_MODEL=1 run_gate
+expect_rc 14 "two floor gaps: clear mode refuses with 14"
+expect_no_out 'no-cross-model' "clear mode stops at the first floor gap"
+rm -rf "$tmp"
+
+make_repo || exit 1
 write_ledger "$tmp" "$(avail_ok "$sha")"
 stub_gh "$tmp" "$sha"; stub_check_ci "$tmp" 1
 run_gate

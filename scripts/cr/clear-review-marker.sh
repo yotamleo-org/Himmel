@@ -1351,22 +1351,28 @@ if [ "${malformed:-0}" -gt 0 ]; then
     exit 14
 fi
 
+floor_missed=0
+floor_gap() {
+    [ "$preflight" -eq 1 ] || exit 14
+    floor_missed=1
+}
+
 review_floors() {
 if [ "$certify_refused" != "0" ] && [ "$certify_refused" != "1" ]; then
     echo "clear-cr-marker: could not read the panel certify-refused flag from the ledger verdict — refusing (an unknown refusal state is not a clean one). Inspect $ledger." >&2
     audit "REFUSED reason=certify-refused-unreadable branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
 if [ "$certify_refused" = "1" ]; then
     echo "clear-cr-marker: the critic panel recorded certify-refused at ${tip:0:8} (it could not certify the run and its rejected blocking evidence never reached the ledger) — another lane's 'avail ... ok' does not clear that. Fix the digest tooling (sha256sum/shasum) and re-run /pr-check on a new HEAD." >&2
     audit "REFUSED reason=panel-certify-refused branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
 
 if [ "${responders:-0}" -lt 1 ]; then
     echo "clear-cr-marker: no critic responded at ${tip:0:8} (ledger records 0 'avail ... ok') — that is a MISSING review signal, not a clean one. Run /pr-check on this HEAD." >&2
     audit "REFUSED reason=no-responders branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
 
 clear_basis=""
@@ -1375,44 +1381,52 @@ declared_single=0
 
 if [ "$sf_mode" = declared ]; then
     floor_provenance_why=""
+    sf_gap=0
     if ! floor_provenance_ok "$sf_family"; then
         echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
         audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
-        exit 14
+        floor_gap
+        sf_gap=1
     fi
     case " $floor_ok_models " in
         *" ${sf_family}-floor "*) ;;
         *)
             echo "clear-cr-marker: single review family '$sf_family' is declared, but the ledger has no 'avail ... ok' row for ${sf_family}-floor at ${tip:0:8} (missing, or invalidated by record-failed): its findings did not reach the ledger. Run the ${sf_family} floor review at this head." >&2
             audit "REFUSED reason=floor-ledger-missing family=$sf_family branch=$branch sha=$tip"
-            exit 14 ;;
+            floor_gap
+            sf_gap=1 ;;
     esac
-    echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
-    audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
-    cleared_via_floor=1
     declared_single=1
-    clear_basis=" via=${sf_family}-floor same_model=1"
+    if [ "$sf_gap" = 0 ]; then
+        echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+        audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
+        cleared_via_floor=1
+        clear_basis=" via=${sf_family}-floor same_model=1"
+    fi
 elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
    { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
     floor_provenance_why=""
+    family_gap=0
     if [ "$family_mode" = family ]; then
         if [ "$cr_floor_fallback" != claude-only ] || [ "${floor_fallback_eligible:-0}" != 1 ]; then
             echo "clear-cr-marker: reason=no-cross-model author=$family_author_families — run a slot reviewer from another family." >&2
             audit "REFUSED reason=no-cross-model author=$family_author_families branch=$branch sha=$tip"
-            exit 14
-        fi
-        if [ "$family_floor_eligible" != 1 ]; then
+            floor_gap
+            family_gap=1
+        elif [ "$family_floor_eligible" != 1 ]; then
             echo "clear-cr-marker: reason=no-cross-family author=$family_author_families — the Claude floor requires an all-Anthropic author set." >&2
             audit "REFUSED reason=no-cross-family author=$family_author_families branch=$branch sha=$tip"
-            exit 14
+            floor_gap
+            family_gap=1
         fi
     fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
+    if [ "$family_gap" = 1 ]; then
+        :
+    elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
-        exit 14
-    fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
+        floor_gap
+    elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${tip:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
         audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=${exhausted_lanes:-none} responders=$responders same_model=1 context_free=1"
         cleared_via_floor=1
@@ -1420,7 +1434,7 @@ elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
     else
         echo "clear-cr-marker: CR_REQUIRE_CROSS_MODEL is set but no non-Claude 'avail ... ok' responder exists at ${tip:0:8} (${responders:-0} total responders, ${non_claude_responders:-0} non-Claude). This setup requires cross-model coverage — a codex/glm/CodeRabbit lane must actually review this SHA. Configure/retry an external critic, or unset CR_REQUIRE_CROSS_MODEL. If the diff is TRIVIAL (a one-liner or docs-only), the panel used to strip its only paid tier and leave exactly this refusal with no explanation — it now keeps ONE critic instead when this variable is set, so re-run the panel; CR_TRIVIALITY_OVERRIDE=full forces the whole panel. CR_FLOOR_FALLBACK=claude-only accepts a Claude-only floor ONLY once every configured non-Claude lane is verified quota/rate-limit exhausted (not merely absent or misconfigured) AND the floor is a context-free review by scripts/cr/claude-floor-review.sh (a session-written 'claude' row does not count)." >&2
         audit "REFUSED reason=no-cross-model branch=$branch sha=$tip responders=$responders non_claude=${non_claude_responders:-0}"
-        exit 14
+        floor_gap
     fi
 fi
 
@@ -1428,7 +1442,7 @@ case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;;
 if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
-    exit 14
+    floor_gap
 fi
 
 if [ "$family_mode" = family ]; then
@@ -1503,6 +1517,7 @@ pair_check() {
     pair_advisory=1
 }
 [ "$family_mode" != family ] || pair_check
+[ "$floor_missed" -eq 0 ]
 }
 if [ "$preflight" -eq 1 ]; then
     ( review_floors ) || prereq_gap=1
