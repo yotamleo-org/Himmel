@@ -7,7 +7,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { withProfileLock } = require('./lib/profile-lock.js');
-const { himmelIdentity, cacheDir, profileForVault, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
+const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
 const launcherLib = require('./lib/launcher.js');
 const uninstallWrapperLib = require('./lib/uninstall-wrapper.js');
 const standaloneBundleLib = require('./lib/standalone-bundle.js');
@@ -2191,7 +2191,7 @@ function deriveCommand(answers) {
     argv.push('--luna-target', expandHome(answers.vault.path));
     argv.push('--handover-mode', (answers.handover && answers.handover.mode) || 'inline');
   }
-  if (answers.profile === 'operator') argv.push('--with-qmd', '--with-jira');
+  argv.push(...optInFlags(answers));
   if (answers.guardPlugin === true && (answers.scope || 'project') === 'project') argv.push('--with-guard-plugin');
   return { argv };
 }
@@ -3106,7 +3106,7 @@ function commitOnMainState(answers, dryRun) {
   const branch = b.status === 0 ? b.stdout.trim() : '';
   if (branch !== 'main' && branch !== 'master') return null;
   const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
-  const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} --commit-install`;
+  const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} ${optInFlags(answers, { repoRoot: repoRoot() }).map((f) => `${f} `).join('')}--commit-install`;
   if (dryRun) return { branch, command, committed: false };
   const st = spawnSync('git', ['status', '--porcelain', '--', '.claude/settings.json', '.gitignore', 'scripts'], { cwd: target, encoding: 'utf8' });
   return { branch, command, committed: st.status === 0 && st.stdout.trim() === '' };
@@ -4752,7 +4752,7 @@ async function cmdEnsure(args) {
   if (towardEnabled.length > 0 && !disableAborted) {
     const plan = installEngineLib.planInstall(towardEnabled, {
       repoRoot: repoRoot(), scope, profile: target.profile, targetPath: baseTargetPath, env: process.env,
-      vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path),
+      vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path), answers: cachedAnswers,
     });
     if (args.dryRun) {
       for (const p of plan) {
@@ -4992,7 +4992,7 @@ async function cmdScopeSet(args) {
   const wirePlan = wireItems.length > 0
     ? installEngineLib.planInstall(wireItems, {
         repoRoot: repoRoot(), scope: newScope, profile: targetProfile, targetPath: newBaseTargetPath, env: process.env,
-        vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path),
+        vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path), answers: cachedAnswers,
       })
     : [];
 

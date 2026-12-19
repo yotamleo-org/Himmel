@@ -27,6 +27,25 @@ function profileForVault(answers) {
   return mode === 'default-template' ? 'all' : 'core';
 }
 
+function optInFlags(answers, { repoRoot, env = process.env } = {}) {
+  const a = answers || {};
+  let qmd = a.profile === 'operator' || a.profile === 'luna';
+  let jira = a.profile === 'operator' || Boolean(a.commitRules && a.commitRules.tracker === 'jira');
+  if (repoRoot) {
+    const dir = env.QMD_CONFIG_DIR
+      || path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'qmd');
+    qmd = qmd || ['index.yml', 'index.yaml'].some((n) => {
+      try {
+        return /^ +himmel:\s*$/m.test(fs.readFileSync(path.join(dir, n), 'utf8'));
+      } catch (_e) {
+        return false;
+      }
+    });
+    jira = jira || fs.existsSync(path.join(repoRoot, 'scripts', 'jira', 'dist', 'index.js'));
+  }
+  return [...(qmd ? ['--with-qmd'] : []), ...(jira ? ['--with-jira'] : [])];
+}
+
 function displayPath(p) {
   return String(p).split(path.sep).join('/');
 }
@@ -76,4 +95,4 @@ function inClaudeSession(env = process.env) {
   return Object.keys(env).some((k) => (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) && env[k]);
 }
 
-module.exports = { himmelIdentity, cacheDir, profileForVault, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession };
+module.exports = { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession };

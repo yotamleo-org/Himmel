@@ -6,7 +6,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
-const { cacheDir, resolveBash, inClaudeSession, shellQuote } = require('./helpers.js');
+const { cacheDir, optInFlags, resolveBash, inClaudeSession, shellQuote } = require('./helpers.js');
 const stateLib = require('./state.js');
 const installEngine = require('./install-engine.js');
 const repoFacts = require('./repo-facts.js');
@@ -343,9 +343,10 @@ async function dryRun(ctx) {
   return 0;
 }
 
-function adopt(ctx, paths) {
+function adopt(ctx, paths, answers) {
+  const optIns = optInFlags(answers, { repoRoot: ctx.root });
   for (const p of paths) {
-    const r = spawnSync(resolveBash(), [path.join(ctx.root, 'scripts', 'adopt.sh'), '--scope', 'project', '--target', path.resolve(p)], { stdio: 'inherit' });
+    const r = spawnSync(resolveBash(), [path.join(ctx.root, 'scripts', 'adopt.sh'), '--scope', 'project', '--target', path.resolve(p), ...optIns], { stdio: 'inherit' });
     if (r.status !== 0) {
       console.error(`himmelctl: migrate-scopes: adopt failed for ${p} (exit ${r.status})`);
       return 1;
@@ -553,7 +554,7 @@ async function run(argv, { root, answers, session }) {
   if (args.mode === 'undo') return session(undo);
   const ctx = loadContext(root);
   if (args.mode === 'dry-run') return dryRun(ctx);
-  if (args.mode === 'adopt') return adopt(ctx, args.paths);
+  if (args.mode === 'adopt') return adopt(ctx, args.paths, answers());
   return session(() => remove(ctx, { yes: args.yes, answers: answers() }));
 }
 

@@ -132,6 +132,46 @@ grepq "$(run_wiz "$work/wh-st" 0 </dev/null)" -E -- '--with-(qmd|jira)' && fail 
 profile_json operator true project '' "$work/p-op.json"
 out=$(run_wiz "$work/wh-op" 0 --from-profile "$(winpath "$work/p-op.json")" </dev/null) || fail "operator profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-jira' || fail "operator profile: no --with-qmd --with-jira derived: $out"
-echo "ok: --with-qmd/--with-jira are derived for the operator profile only"
+echo "ok: the operator profile derives --with-qmd --with-jira"
+
+profile_json luna false project '' "$work/p-luna.json"
+out=$(run_wiz "$work/wh-luna" 0 --from-profile "$(winpath "$work/p-luna.json")" </dev/null) || fail "luna profile: exited non-zero: $out"
+grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd' || fail "luna profile: no --with-qmd derived: $out"
+grepq "$out" -F -- '--with-jira' && fail "luna profile: derived --with-jira without tracker=jira: $out"
+profile_json starter false project ',"commitRules":{"tracker":"jira","ticketIdRequired":true}' "$work/p-jira.json"
+out=$(run_wiz "$work/wh-jira" 0 --from-profile "$(winpath "$work/p-jira.json")" </dev/null) || fail "tracker=jira profile: exited non-zero: $out"
+grepq "$out" -E 'derived:.*adopt\.sh.* --with-jira' || fail "tracker=jira profile: no --with-jira derived: $out"
+grepq "$out" -F -- '--with-qmd' && fail "tracker=jira profile: derived --with-qmd: $out"
+echo "ok: luna derives --with-qmd and tracker=jira derives --with-jira"
+
+engine="$(winpath "$repo_root/scripts/himmelctl/lib/install-engine.js")"
+eroot="$work/engine-root"; ehome="$work/engine-home"; mkdir -p "$eroot/scripts" "$ehome"
+adopt_args() {
+  ANSWERS="$1" ITEM="${2:-adopt-a}" ENGINE="$engine" EROOT="$eroot" EHOME="$ehome" "$node_bin" -e '
+    const { planInstall } = require(process.env.ENGINE);
+    const plan = planInstall([{ id: process.env.ITEM, deps: [], install: { type: "adopt" } }], {
+      repoRoot: process.env.EROOT, scope: "project", profile: "core", targetPath: "/t",
+      env: { HOME: process.env.EHOME }, answers: JSON.parse(process.env.ANSWERS) });
+    console.log(plan[0].args.slice(1).join(" "));'
+}
+base='--profile core --scope project --target /t'
+want_args() {
+  local got; got=$(adopt_args "$2" "${4:-adopt-a}") || fail "engine $1: planInstall failed"
+  [ "$got" = "$base$3" ] || fail "engine $1: want '$base$3', got '$got'"
+}
+want_args "fresh starter" '{"profile":"starter"}' ''
+want_args operator '{"profile":"operator"}' ' --with-qmd --with-jira'
+want_args luna '{"profile":"luna"}' ' --with-qmd'
+want_args tracker '{"profile":"starter","commitRules":{"tracker":"jira"}}' ' --with-jira'
+want_args only-hooks '{"profile":"operator"}' ' --only-hooks' pre-commit-hooks
+mkdir -p "$ehome/.config/qmd"
+printf 'collections:\n  other:\n    path: /x\n' > "$ehome/.config/qmd/index.yml"
+want_args "unrelated qmd collection" '{"profile":"starter"}' ''
+printf 'collections:\n  himmel:\n    path: /x\n' > "$ehome/.config/qmd/index.yml"
+want_args "existing qmd opt-in" '{"profile":"starter"}' ' --with-qmd'
+rm -f "$ehome/.config/qmd/index.yml"
+mkdir -p "$eroot/scripts/jira/dist"; : > "$eroot/scripts/jira/dist/index.js"
+want_args "existing jira build" '{"profile":"starter"}' ' --with-jira'
+echo "ok: the reconciler's adopt call carries the configured or installed opt-ins, a fresh starter none"
 
 echo "PASS"
