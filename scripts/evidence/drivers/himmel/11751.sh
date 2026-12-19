@@ -32,7 +32,7 @@ calls="$(cat "$log")"
 printf '%s\n' "${calls//$home\/Library\/LaunchAgents\/himmel-flow-exporter.plist/<plist>}" | sed -e 's#gui/[0-9]*/himmel-flow-exporter#<agent>#' -e 's/^/   /'
 [ "$rc" -eq 0 ] || fail "the install did not succeed: $out"
 case "$calls" in *"plutil -lint $home/Library/LaunchAgents/"*) ;; *) fail "the plist was not linted" ;; esac
-case "$calls" in *"launchctl bootstrap gui/"*) ;; *) fail "the agent was not bootstrapped" ;; esac
+case "$calls" in *"launchctl bootstrap gui/"*) ;; *) fail "the agent was not bootstrapped" ;; esac # t13b-ok: assertion on a stub launchctl log
 case "$calls" in *"launchctl kickstart -k gui/"*"/himmel-flow-exporter"*) ;; *) fail "the agent was not kickstarted" ;; esac
 
 echo "2. a plist failing the lint stops the install before bootstrap"
@@ -41,5 +41,5 @@ printf '#!/bin/sh\nexit 1\n' > "$bin/plutil"
 run_install >/dev/null; rc=$?
 echo "   exit $rc"
 [ "$rc" -ne 0 ] || fail "a bad plist still installed"
-! grep -q 'launchctl bootstrap' "$log" || fail "launchctl ran after a failed lint"
+! grep -q 'launchctl bootstrap' "$log" || fail "launchctl ran after a failed lint" # t13b-ok: assertion on a stub launchctl log
 echo "EVIDENCE-CLAIM holds"

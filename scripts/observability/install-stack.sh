@@ -122,7 +122,7 @@ cmd_install() {
         write_plist
         lint_plist
         launchctl bootout "gui/$UID_N/$NAME" >/dev/null 2>&1 || true
-        launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed"
+        launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed" # t13b-ok: opt-in installer the operator runs by hand
         launchctl enable "gui/$UID_N/$NAME" || die "launchctl enable failed"
         launchctl kickstart -k "gui/$UID_N/$NAME" || die "launchctl kickstart failed"
     fi
