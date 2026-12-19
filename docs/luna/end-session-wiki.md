@@ -133,7 +133,15 @@ The log lives outside any repo (per-machine, keyed by project; see [Logs](#logs)
 
 ## How to opt out
 
-There are two equivalent controls; pick whichever matches your scope.
+`CLAUDE_END_SESSION_WIKI` has three modes:
+
+| Value | Capture |
+|-------|---------|
+| unset (default) | every session in every repo, unless that repo's config sets `"enabled": false` |
+| `0` or `false` | nothing, in any repo |
+| `opt-in` | only repos whose `.claude/end-session-wiki.json` sets `"enabled": true` |
+
+Pick whichever control matches your scope.
 
 **Env var (per-shell or per-session):**
 
@@ -142,7 +150,17 @@ There are two equivalent controls; pick whichever matches your scope.
 CLAUDE_END_SESSION_WIKI=0 claude
 ```
 
-Accepted off-values (case-insensitive): `0`, `false`. Anything else (including unset) leaves the hook enabled.
+Accepted off-values (case-insensitive): `0`, `false`. `opt-in` (case-insensitive) is the third mode, described next. Anything else (including unset) leaves the hook enabled.
+
+**Capture only chosen projects:**
+
+Set `CLAUDE_END_SESSION_WIKI=opt-in` once, in the `env` block of your user-scope Claude settings or in your shell profile. A session is then captured only when its repo's `.claude/end-session-wiki.json` sets `"enabled": true` explicitly:
+
+```json
+{ "enabled": true }
+```
+
+A missing file, an absent `enabled` key, `false`, a string `"true"` or a file that is not valid JSON means no capture, and the log says `skipped: opt-in mode, repo not opted in`. The vault targeting (`vault_path`, `vault`, the `~/.claude/luna-vaults.json` registry, `LUNA_VAULT_PATH`) is unchanged, so an opted-in repo is captured into its configured vault. `/end-session-wiki-setup` offers this mode and writes `"enabled": true` for you.
 
 **Repo config (persistent, per-repo):**
 
@@ -161,7 +179,7 @@ Fields:
 
 | Field | Type | Default | Effect |
 |-------|------|---------|--------|
-| `enabled` | bool | `true` | `false` → hook exits 0 after logging `skipped: config disabled` |
+| `enabled` | bool | `true` | `false` → hook exits 0 after logging `skipped: config disabled`. Under `CLAUDE_END_SESSION_WIKI=opt-in` the default flips: only a literal `true` captures. |
 | `dry_run` | bool | `false` | `true` → render note to log file instead of writing to vault |
 | `min_duration_seconds` | int | `60` | Sessions shorter than this are skipped (prevents capturing accidental opens) |
 | `write_order` | string | `"rest-first"` | `"rest-first"` → PUT through the Obsidian REST API first, the on-disk write as its fallback (a failed PUT leaves a `DEGRADED` marker). `"disk-first"` → write the note straight into the vault folder, make no REST call and leave no `DEGRADED` marker: for a vault committed by the sweeper (`scripts/luna/vault-sweep-cadence.sh`) with Obsidian closed, where the REST API is never up. An unknown value is logged (`unknown write_order '<v>' (using rest-first)`) and behaves as `rest-first`. himmel ships `"disk-first"`. |
@@ -265,4 +283,4 @@ One-shot disable for a single Claude run, no config edit needed:
 CLAUDE_END_SESSION_WIKI=0 claude
 ```
 
-The env var takes precedence over the config file. It is useful for throwaway exploration sessions or when you want to verify the hook's no-op path without editing repo state.
+The env var takes precedence over the config file: `0` wins over a repo's `"enabled": true`. It is useful for throwaway exploration sessions or when you want to verify the hook's no-op path without editing repo state.

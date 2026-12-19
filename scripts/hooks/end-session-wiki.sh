@@ -10,7 +10,7 @@
 # Luna Obsidian vault via the Local REST API.
 #
 # Operational controls (#27): see docs/luna/end-session-wiki.md
-#   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently.
+#   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently; =opt-in needs "enabled": true.
 #   - Repo config:  $CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json
 #                   { enabled, dry_run, min_duration_seconds, write_order }
 #   - Dry-run:      renders note to log file instead of vault HTTP PUT.
@@ -205,8 +205,11 @@ if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
         HOOK_OK=1
         exit 0
     fi
+    [ "$env_lower" = "opt-in" ] && OPT_IN_MODE=1
 fi
 
+OPT_IN_MODE="${OPT_IN_MODE:-0}"
+CFG_OPTED_IN="false"
 CFG_ENABLED="true"
 CFG_DRY_RUN="false"
 CFG_MIN_DUR=60
@@ -223,7 +226,8 @@ if [ -r "$CONFIG_PATH" ]; then
             (if has("crystallize") then .crystallize else true end | tostring),
             (if has("crystallize_model") then .crystallize_model else "" end | tostring),
             (if has("crystallize_rules") then .crystallize_rules else "" end | tostring),
-            (if has("write_order") then .write_order else "rest-first" end | tostring)
+            (if has("write_order") then .write_order else "rest-first" end | tostring),
+            ((.enabled == true) | tostring)
         ] | @tsv
     ' "$CONFIG_PATH" 2>/dev/null)"
     if [ -n "$parsed" ]; then
@@ -234,6 +238,7 @@ if [ -r "$CONFIG_PATH" ]; then
         CFG_CRYSTALLIZE_MODEL="$(printf '%s' "$parsed" | cut -f5)"
         CFG_CRYSTALLIZE_RULES="$(printf '%s' "$parsed" | cut -f6)"
         CFG_WRITE_ORDER="$(printf '%s' "$parsed" | cut -f7)"
+        CFG_OPTED_IN="$(printf '%s' "$parsed" | cut -f8)"
     else
         log_msg "config parse failed (using defaults): $CONFIG_PATH"
     fi
@@ -241,6 +246,12 @@ fi
 
 if [ "$CFG_ENABLED" = "false" ]; then
     log_msg "skipped: config disabled"
+    HOOK_OK=1
+    exit 0
+fi
+
+if [ "$OPT_IN_MODE" = "1" ] && [ "$CFG_OPTED_IN" != "true" ]; then
+    log_msg "skipped: opt-in mode, repo not opted in"
     HOOK_OK=1
     exit 0
 fi

@@ -1344,6 +1344,56 @@ else
     fail "Codex or Antigravity parser lost the final turn"
 fi
 
+mode_notes() { find "$1/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' '; }
+run_mode() {
+    local sb="$1" mode="$2" cfg="$3" payload
+    mkdir -p "$sb/proj/.claude"
+    if [ "$cfg" != "-" ]; then printf '%s\n' "$cfg" > "$sb/proj/.claude/end-session-wiki.json"; fi
+    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"SessionEnd"}' "$sb/transcript.jsonl" "$sb/proj")
+    if [ "$mode" = "-" ]; then
+        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI OSTYPE="linux-gnu" OS="" HOME="$sb/home" LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" bash "$HOOK"
+    else
+        printf '%s' "$payload" | env CLAUDE_END_SESSION_WIKI="$mode" OSTYPE="linux-gnu" OS="" HOME="$sb/home" LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" bash "$HOOK"
+    fi
+}
+check_mode() {
+    local label="$1" sb got
+    sb="$(make_sandbox)"
+    run_mode "$sb" "$2" "$3" >/dev/null
+    got="$(mode_notes "$sb")"
+    if [ "$got" = "$4" ]; then
+        if [ -n "${5:-}" ] && ! grep -Fq -- "$5" "$(log_path_for "$sb/home" "$sb/proj")" 2>/dev/null; then
+            fail "$label: log lacks '$5'"
+        else
+            pass "$label"
+        fi
+    else
+        fail "$label: expected $4 note(s), got $got"
+    fi
+    rm -rf "$sb"
+}
+check_mode "mode unset, no config: captured" - - 1
+check_mode "mode unset, enabled:false: not captured" - '{"enabled":false}' 0
+check_mode "mode 0, enabled:true: not captured everywhere" 0 '{"enabled":true}' 0 "env opt-out"
+check_mode "mode false, no config: not captured" false - 0 "env opt-out"
+check_mode "mode opt-in, no config file: not captured" opt-in - 0 "skipped: opt-in mode, repo not opted in"
+check_mode "mode opt-in, config without enabled key: not captured" opt-in '{"dry_run":false}' 0 "skipped: opt-in mode, repo not opted in"
+check_mode "mode opt-in, enabled:false: not captured" opt-in '{"enabled":false}' 0
+check_mode "mode opt-in, enabled as the string \"true\": not captured" opt-in '{"enabled":"true"}' 0 "skipped: opt-in mode, repo not opted in"
+check_mode "mode opt-in, invalid config JSON: not captured" opt-in '{not json' 0 "skipped: opt-in mode, repo not opted in"
+check_mode "mode opt-in, enabled:true: captured" opt-in '{"enabled":true}' 1
+check_mode "mode OPT-IN (any case), enabled:true: captured" OPT-IN '{"enabled":true}' 1
+
+SB="$(make_sandbox)"
+mkdir -p "$SB/other"
+run_mode "$SB" opt-in "{\"enabled\":true,\"vault_path\":\"$SB/other\"}" >/dev/null
+if [ -n "$(find "$SB/other/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ] && [ "$(mode_notes "$SB")" = "0" ]; then
+    pass "mode opt-in, enabled:true: captured into the repo's configured vault"
+else
+    fail "mode opt-in did not capture into the configured vault_path"
+fi
+rm -rf "$SB"
+
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"
     exit 0

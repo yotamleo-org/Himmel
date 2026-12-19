@@ -68,4 +68,9 @@ Run this from the **code repo** whose sessions you want captured. Be idempotent 
 
 4. **Report.** State exactly what you wrote (which file, which key), which precedence tier now wins for this repo, and the absolute vault path sessions will land in. For BY-NAME, show both the repo `vault` key and how the name resolved (registry entry or `~/Documents/<name>` convention). For GLOBAL, name `~/.claude/settings.json` → `env.LUNA_VAULT_PATH`, then read that file's `SessionEnd` entries: name the one for `end-session-wiki.sh` if it is there, otherwise say the hook is not wired (the helper only warns when wiring fails) and point to section 7 of `docs/setup/new-machine.md`. Repeat the **new sessions only** caveat.
 
+5. **Offer the capture mode** (optional, after the vault is set). Ask whether to capture every repo (the default: leave `CLAUDE_END_SESSION_WIKI` unset) or only chosen repos (`opt-in`).
+   - **Chosen repos only.** Persist `env.CLAUDE_END_SESSION_WIKI = "opt-in"` in the user-scope Claude settings file, the same file step 2c writes, with `jq '.env = ((.env // {}) + {CLAUDE_END_SESSION_WIKI: "opt-in"})'` (atomic temp + `mv`, preserving every other key; refuse a settings file that is not valid JSON). It applies to **new** sessions.
+   - **When the repo's config is written in opt-in mode** (whether the mode is already set or was just chosen), also merge `"enabled": true` into this repo's `.claude/end-session-wiki.json`, preserving existing keys: `jq '. + {enabled: true}'`. Without it the repo is not captured.
+   - To turn capture off everywhere instead, the value is `0`; to return to the default, remove the key.
+
 Keep it tight. Ask the targeting question, validate, write, confirm — nothing more.
