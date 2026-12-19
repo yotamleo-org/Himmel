@@ -2448,11 +2448,11 @@ test('local override: the CLI --t3-role-limits prints the effective per-role lim
   assert.equal(JSON.parse(out.stdout).chief, 450000);
 });
 
-test('every committed profile carries a purpose; uiProfile marks exactly the design* profiles', () => {
+test('every committed profile carries a purpose; uiProfile marks exactly the design* and creative profiles', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
     if (spec === null) continue;
     assert.ok(typeof spec.purpose === 'string' && spec.purpose.trim().length > 0, `${name} purpose`);
-    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-'), `${name} uiProfile`);
+    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-') || name === 'creative', `${name} uiProfile`);
   }
   assert.deepEqual(validateRegistry(REG), []);
 });
