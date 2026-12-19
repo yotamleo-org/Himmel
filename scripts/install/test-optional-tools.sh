@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a doubly owned or resurrected optional tool id is never accepted.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1

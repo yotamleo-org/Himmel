@@ -1,3 +1,4 @@
+// Promise: the registry lint, installer lock and scan root refuse unsafe input.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
