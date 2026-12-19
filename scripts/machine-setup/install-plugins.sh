@@ -617,7 +617,10 @@ case "${HIMMEL_RECONCILE_PLUGINS:-}" in
       echo "──── Reconciling enabledPlugins to lean floor (HIMMEL_RECONCILE_PLUGINS) ────"
       RECONCILE_TEMPLATE="$TEMPLATE"
       if [[ "$PLUGIN_SET" == starter ]]; then
-        if ! { RECONCILE_TEMPLATE=$(mktemp -t starter-floor.XXXXXX) && printf '%s\n' "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
+        if ! { RECONCILE_TEMPLATE=$(mktemp -t starter-floor.XXXXXX) \
+            && jq --argjson pre "$PRE_INSTALL_ENABLED_JSON" --slurpfile full "$TEMPLATE" \
+                 '.enabledPlugins |= with_entries(.key as $k | .value = (.value or ($pre[$k] == true and $full[0].enabledPlugins[$k] == true)))' \
+                 <<< "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
           echo "  ERROR: cannot write the starter floor for the reconcile" >&2; exit 1
         fi
       fi

@@ -176,5 +176,15 @@ P2="$work/operator"; new_repo "$P2"
 got=$(enabled "$P2/.claude/settings.json")
 [ "$got" = "$floor" ] && pass "operator: the shared settings keep the template's floor" || fail "operator: the shared settings keep the template's floor" "got $got, want $floor"
 
+P3="$work/existing"; new_repo "$P3"
+mkdir -p "$P3/.claude" || die "mkdir $P3/.claude"
+printf '{"enabledPlugins":{"lean-skills@himmel":true,"qmd@himmel":true,"himmel-guard@himmel":true}}\n' > "$P3/.claude/settings.json"
+( cd "$P3" && "${noclaude[@]}" bash "$W/scripts/machine-setup/install-plugins.sh" --scope project --strip-user-enable --plugin-set starter ) > "$work/existing.log" 2>&1 \
+  || { cat "$work/existing.log" >&2; die "starter reconcile of $P3 failed"; }
+grep -q 'Reconciling enabledPlugins' "$work/existing.log" && pass "existing: the floor reconcile ran" || fail "existing: the floor reconcile ran"
+kept='["himmel-ops@himmel","lean-skills@himmel","qmd@himmel"]'
+got=$(enabled "$P3/.claude/settings.json")
+[ "$got" = "$kept" ] && pass "existing: the reconcile keeps enabled floor plugins and clears the rest" || fail "existing: the reconcile keeps enabled floor plugins and clears the rest" "got $got, want $kept"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
 echo "PASS test-starter-plugin-set"
