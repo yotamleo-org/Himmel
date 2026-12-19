@@ -298,6 +298,9 @@ has 'FAIL evidence: mirror unreadable'
 mv "$tmp/mirror" "$mirror"
 DECIDE='unreadable input' check 1
 has 'FAIL evidence: unreadable input'
+DECIDE='not required (opt-out: test)' check 0
+has 'SKIP evidence'
+[[ "$out" != *'FAIL evidence'* ]] || fail "an opt-out Proof failed evidence: $out"
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/uname"
 cp "$tmp/bin/uname" "$tmp/bin/bwrap"

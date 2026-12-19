@@ -290,12 +290,12 @@ evidence_key() {
         fail evidence "mirror unreadable" "sync the jira mirror"; return
     fi
     cat "$tmp/proof" >> "$tmp/proofs" || die "cannot save Proof"
-    out=$(python3 -I "$HIMMEL_REPO/scripts/evidence/verify.py" --decide --head "$tip" --base "$mb" --keys "$key") || rc=$?
+    out=$(python3 -I "$HIMMEL_REPO/scripts/evidence/verify.py" --decide --head "$tip" --base "$mb" --keys "$key" --proof-dir "${mirror%/*}") || rc=$?
     d=$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {print $3; exit}')
-    if [ "$rc" != 0 ] || { [ "$d" != required ] && [ "$d" != not-required ]; }; then
+    if [ "$rc" != 0 ] || { [ "$d" != required ] && [ "$d" != not-required ] && [ "$d" != opt-out ]; }; then
         fail evidence "unreadable input" "check $key Proof"; return
     fi
-    if [ "$d" = not-required ]; then
+    if [ "$d" != required ]; then
         skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
     fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"

@@ -198,6 +198,16 @@ has "deletions-only-refactor: passes with no mutate line" "$OUT" "pass"
 check "deletions-only-refactor: before, after1, after2 ran, no mutant" "$(calls)/$(side_called mutant)" "3/0"
 TITLE="fix: [TEST-1] thing"
 clear_stub
+pr_begin; git rm -q scripts/x/old.sh; drv fix ""; pr_end
+side before '{"opened": ["scripts/x/old.sh"]}'
+side after1 '{"opened": []}'
+side after2 '{"opened": []}'
+vrun --profile prepublish
+has "deletions-only-fix: passes with no mutate line" "$OUT" "pass"
+check "deletions-only-fix: no mutant side ran" "$(side_called mutant)" "0"
+check "explain-policy-deletions-only-fix: passes" "$(python3 -I "$R/scripts/evidence/verify.py" --explain-policy --class fix --touched yes --headers verify --deletions-only)" "pass"
+TITLE="fix: [TEST-1] thing"
+clear_stub
 pr_begin; put scripts/x/run.sh "echo changed"; mkdir -p scripts/evidence/drivers/test; printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n: x\n' > scripts/evidence/drivers/test/1.sh; git add -A; git commit -q -m "chore: driver"; CB=$(git rev-parse HEAD); git update-ref refs/remotes/origin/main "$CB"
 pr_begin "$CB"; put scripts/x/run.sh "echo changed again"; pr_end
 vrun --profile prepublish

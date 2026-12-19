@@ -33,6 +33,7 @@ import time
 LABEL = 'himmel-evidence-receipt-v1'
 KEY_RE = re.compile(r'\b[A-Z][A-Z0-9]+-[1-9][0-9]*\b')
 SIDE_TIMEOUT = 300
+READY_SIDE_TIMEOUT = 60
 SCHEMA = 1
 DRIVER_CLASSES = ('fix', 'feature', 'refactor', 'data')
 
@@ -124,8 +125,8 @@ def policy_verdict(cls, touched, headers, deletions_only=False):
         return None
     if 'verify' not in headers:
         return 'touched driver has no # verify:'
-    if cls == 'refactor' and deletions_only:
-        return 'touched refactor driver has a # mutate: on a deletions-only change' if 'mutate' in headers else None
+    if cls in ('fix', 'feature', 'refactor') and deletions_only:
+        return 'touched %s driver has a # mutate: on a deletions-only change' % cls if 'mutate' in headers else None
     if cls in ('fix', 'feature', 'refactor') and 'mutate' not in headers: return 'touched %s driver has no # mutate:' % cls
     return None
 
@@ -493,7 +494,7 @@ class Verifier(object):
         return rec
 
     def side_timeout(self):
-        t = SIDE_TIMEOUT
+        t = READY_SIDE_TIMEOUT if self.profile == 'ready' else SIDE_TIMEOUT
         if self.a.deadline_at is not None:
             t = min(t, self.a.deadline_at - int(time.time()) - 50)
         return t
@@ -513,7 +514,7 @@ class Verifier(object):
                 p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=so, stderr=se, env=env, start_new_session=True)
                 self.pgids.add(p.pid)
                 try:
-                    rc = p.wait(timeout=timeout + 60)
+                    rc = p.wait(timeout=timeout + 20)
                 except subprocess.TimeoutExpired:
                     try:
                         os.killpg(p.pid, signal.SIGKILL)
@@ -711,7 +712,7 @@ class Verifier(object):
         res['driver'] = blob
         self.driver_blob[key] = blob
         mbtree = ctx['mbtree']
-        rid = sha256('%s\0%s\0%s' % (head, blob, mbtree))
+        rid = sha256('%s\0%s\0%s\0%s' % (head, blob, mbtree, key))
         keyf = dict(head_sha=head, driver_blob=blob, merge_base_tree=mbtree)
         tool = self.toolchain()
         old = None
@@ -805,7 +806,7 @@ class Verifier(object):
                 res.update(verdict='fail', reasons=['data needs data files only'], category='claim')
                 return res
         res['cls'] = cls
-        need_mutant = bool(mut) and cls in ('fix', 'feature', 'refactor') and not (cls == 'refactor' and all_deleted)
+        need_mutant = bool(mut) and cls in ('fix', 'feature', 'refactor') and not all_deleted
         if need_mutant:
             m = re.fullmatch(r'(.+):([1-9][0-9]*)', mut)
             if not m:
