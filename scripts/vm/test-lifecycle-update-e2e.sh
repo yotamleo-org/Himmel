@@ -83,6 +83,7 @@ g2_world() {
     H="$G2/home"; SRC="$G2/src"; WK="$G2/wk"
     cp "$REPO_ROOT/scripts/vm/upgrade-path-guest.sh" "$REPO_ROOT/scripts/vm/over-install-guest.sh" "$SRC/scripts/vm/"
     echo 'process.exit(0)' >"$SRC/scripts/jira/dist/index.js"
+    mkdir -p "$G2/bin"; printf '#!/usr/bin/env bash\necho "rtk 1.3.0"\n' >"$G2/bin/rtk"; chmod +x "$G2/bin/rtk"
     echo '{}' >"$H/proj/.claude/settings.json"
     echo '{}' >"$H/.claude/settings.json"
     ( HOME="$H" bash -c '. "$1"; wire_pretooluse_hooks "$2" "$3"' _ "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$H/proj/.claude/settings.json" "$REPO_ROOT" ) >"$G2/wire.log" 2>&1
@@ -99,7 +100,7 @@ g2_world() {
     sed -i '1i red  qmd-binary  not installed\nred  qmd-daemon  not answering' "$WK/status-base.txt"  # gnu-ok: linux-only suite (uname guard at the top)
     sed -i 's/^7 red/9 red/' "$WK/status-base.txt"  # gnu-ok: linux-only suite (uname guard at the top)
 }
-sanity() { OUT=$(HOME="$H" LC_GUEST_PATH="$PATH" bash "$GUEST" sanity "$SRC" "$WK" 2>&1); RC=$?; }
+sanity() { OUT=$(HOME="$H" LC_GUEST_PATH="$G2/bin:$PATH" bash "$GUEST" sanity "$SRC" "$WK" 2>&1); RC=$?; }
 six_pass() {
     local id
     for id in S1 S2a S2b S3 S4 S5; do has "$1: SANITY $id PASS" "^SANITY $id PASS"; done
