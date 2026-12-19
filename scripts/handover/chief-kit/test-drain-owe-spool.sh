@@ -51,5 +51,16 @@ out="$(bash "$DRAIN" --bucket "$BUCKET" --chief chief-a --spool "$W/dir-spool" -
 check "6 an unopenable spool exits 4" "$rc" 4
 check "6 it reports file" "$out" '{"spool_bad": ["file"]}'
 
+out="$(bash "$DRAIN" --bucket "$BUCKET" --chief chief-a --spool "$SPOOL" --project ACME --handover-root "$W/no-such-root" 2>"$W/err")"; rc=$?
+check "7 an unresolved handover root fails closed" "$rc" 2
+check "7 it prints no success json" "$out" ""
+check "7 it says why" "$(grep -c 'no handover root' "$W/err")" 1
+
+mkdir -p "$W/elsewhere"
+out="$(bash "$DRAIN" --bucket "$W/elsewhere" --chief chief-a --spool "$SPOOL" --project ACME --handover-root "$ROOT" 2>"$W/err")"; rc=$?
+check "8 a bucket outside the root fails closed" "$rc" 2
+check "8 it prints no success json" "$out" ""
+check "8 it says why" "$(grep -c 'outside the handover root' "$W/err")" 1
+
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

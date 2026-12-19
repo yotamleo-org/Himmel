@@ -328,6 +328,13 @@ def drain_main(argv):
     for name in ('bucket', 'spool', 'project', 'chief', 'handover_root'):
         parser.add_argument('--' + name.replace('_', '-'), required=name != 'chief')
     opt = parser.parse_args(argv)
+    real_root = os.path.realpath(opt.handover_root)
+    if not os.path.isdir(real_root):
+        print('owed-events drain: no handover root: ' + opt.handover_root, file=sys.stderr)
+        return 2
+    if os.path.commonpath([os.path.realpath(opt.bucket), real_root]) != real_root:
+        print('owed-events drain: bucket ' + opt.bucket + ' is outside the handover root ' + opt.handover_root, file=sys.stderr)
+        return 2
     try:
         bad = drain(owe_runner(opt.bucket), opt.bucket, opt.spool, opt.project, opt.chief, opt.handover_root)
     except (ValueError, KeyError, TypeError, OSError) as exc:
