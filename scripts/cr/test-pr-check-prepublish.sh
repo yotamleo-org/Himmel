@@ -387,7 +387,9 @@ PREPUBLISH_NONSHELL_JOBS=4 PAR="p1 p2 p1" PAR_PEERS=2 par 0
 [ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs 0\n' 1 2)" ] || fail "a suite listed twice ran twice: $(par_log)"
 echo par >> scripts/sample/code
 commit "par signal"
-for sig in TERM INT; do
+sigs="TERM HUP"
+[ -n "$("$BASH" -c 'kill -INT $$; echo ignored' 2>/dev/null)" ] || sigs="$sigs INT"
+for sig in $sigs; do
     for jobs in 1 4; do
         rm -rf "$PAR_DIR" "$PAR_DIR.pid" && mkdir "$PAR_DIR"
         set -m
