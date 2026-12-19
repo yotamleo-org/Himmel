@@ -90,6 +90,12 @@ build_repo_template() {
         || { echo "FAIL: cp timeout-bin.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/../lib/merge-block-alert.sh" "$REPO_TEMPLATE/scripts/lib/merge-block-alert.sh" \
         || { echo "FAIL: cp merge-block-alert.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/single-family.sh" "$REPO_TEMPLATE/scripts/cr/single-family.sh" \
+        || { echo "FAIL: cp single-family.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/../lib/git-clean.sh" "$REPO_TEMPLATE/scripts/lib/git-clean.sh" \
+        || { echo "FAIL: cp git-clean.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$(dirname "$CLEAR")/floor-provenance.sh" "$REPO_TEMPLATE/scripts/cr/floor-provenance.sh" \
+        || { echo "FAIL: cp floor-provenance.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$FLOOR_MJS" "$REPO_TEMPLATE/scripts/cr/claude-floor.mjs" \
         || { echo "FAIL: cp claude-floor.mjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     mkdir -p "$REPO_TEMPLATE/scripts/lint" \
@@ -150,7 +156,7 @@ write_floor_artifact() {
     [ -n "$hash" ] || hash=$(git -C "$tmp" diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
     mkdir -p "$tmp/.git/cr-floor"
     art="$tmp/.git/cr-floor/$head.json"
-    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","same_model":true,"context_free":true,"findings":[]}\n' \
+    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
         "$head" "$base" "$hash" > "$art"
     [ "$unsigned" = unsigned ] && return 0
     printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$tmp/floor-row.json"
@@ -981,125 +987,47 @@ cm_finish() {
     write_ledger "$tmp" "$(_pf_row 2026-09-01T09:00:00Z "$sha")" "$(_pf_score 2026-11-01T10:00:00Z "$sha")" "$(avail_ok "${sha:0:8}")" "$@"
     stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 }
-cm_reason() { if grepq "$LAST_CLEAR_OUT" -F "reason=$1"; then pass; else fail "$2: must refuse with reason=$1: $LAST_CLEAR_OUT"; fi; }
 CM_ANCHOR_SELF=1
 
+cm_noaudit() {
+    local log; log=$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)
+    if grepq "$log" -F 'comments=retired' && ! grepq "$log" -E 'comments=(ok|off)'; then pass; else fail "$1: the audit line must carry comments=retired and no row basis"; fi
+}
+
 cm_start; cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "diff adds a code comment, no comments row → exit 14"
-cm_reason missing-comment-review "no comments row"
-if marker_exists "$tmp"; then pass; else fail "no comments row: marker must REMAIN"; fi
-if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh comments --head'; then pass; else fail "the refusal must name the comments row command: $LAST_CLEAR_OUT"; fi
+run_clear "$tmp" 0 "diff adds a code comment, no comments row → exit 0 (the comment-review gate is retired)"
+cm_noaudit "no comments row"
 rm -rf "$tmp"
 
 cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok 2)"
-run_clear "$tmp" 0 "comments row at the clearing head → exit 0"
-if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'comments=ok'; then pass; else fail "a row-backed clear must audit comments=ok"; fi
+run_clear "$tmp" 0 "a legacy comments row at the clearing head still parses → exit 0"
+cm_noaudit "legacy ok row"
 rm -rf "$tmp"
 
 cm_start; cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
 cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_c1" ok 1)"
-run_clear "$tmp" 14 "row at an earlier head, a later commit adds a comment → exit 14"
-cm_reason missing-comment-review "earlier row, later comment"
-rm -rf "$tmp"
-
-cm_start; cm_commit "$tmp" notes.txt 'plain prose\n' || fail "cm_commit notes.txt"
-cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_c1" ok 1)"
-run_clear "$tmp" 0 "row at an earlier head, a later commit adds no comment → exit 0"
+run_clear "$tmp" 0 "a later commit adds a comment, row at an earlier head → exit 0"
 rm -rf "$tmp"
 
 cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" off '' codex-lane)"
-run_clear "$tmp" 0 "off row with reason codex-lane → exit 0"
-if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'comments=off reason=codex-lane'; then pass; else fail "an off-row clear must audit comments=off and its reason"; fi
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/other "$sha" ok 1)"
-run_clear "$tmp" 14 "only another branch's comments row → exit 14"
-rm -rf "$tmp"
-
-make_repo || exit 1
-cm_commit "$tmp" src/n.sh 'echo hi\n' || fail "cm_commit src/n.sh"
-cm_finish "$_cm_ts"
-run_clear "$tmp" 0 "diff adds code but no comment line, no row → exit 0"
+run_clear "$tmp" 0 "legacy off row with reason codex-lane → exit 0"
+cm_noaudit "legacy off row"
 rm -rf "$tmp"
 
 make_repo || exit 1
 cm_commit "$tmp" src/j.js '/**\n * Does the thing.\n */\nmodule.exports = 1;\n' || fail "cm_commit src/j.js"
 cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "diff adds only a JSDoc block, no row → exit 14"
-cm_reason missing-comment-review "JSDoc block"
+run_clear "$tmp" 0 "diff adds only a JSDoc block, no row → exit 0"
 rm -rf "$tmp"
 
-cm_start; rm -f "$tmp/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "the comment counter cannot run (ticket-refs.awk missing), no row → exit 14"
-cm_reason comment-review-unreadable "counter without its classifier"
-rm -rf "$tmp"
-
-cm_start; rm -f "$tmp/scripts/lint/check-history-comments.sh"; cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "the comment counter is missing, no row → exit 14"
-cm_reason comment-review-unreadable "counter missing"
+cm_start; rm -f "$tmp/scripts/lint/check-history-comments.sh" "$tmp/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
+run_clear "$tmp" 0 "the comment counter is absent, no row → exit 0 (the gate no longer reads it)"
 rm -rf "$tmp"
 
 cm_start; cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
 cm_finish "$_cm_ts" "$(_cm_row feat/x "$_CM_GONE" ok 1)"
-run_clear "$tmp" 14 "the only row sits at an earlier head that does not resolve → exit 14"
-cm_reason comment-review-unreadable "unresolvable earlier row"
-if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh comments --head'; then pass; else fail "the unreadable refusal must name the comments row command: $LAST_CLEAR_OUT"; fi
+run_clear "$tmp" 0 "an unresolvable legacy row is ignored → exit 0"
 rm -rf "$tmp"
-
-cm_start
-if ! { git -C "$tmp" checkout -q -b side main && echo s > "$tmp/side.txt" && git -C "$tmp" add side.txt \
-    && git -C "$tmp" commit -q -m side -- side.txt && _cm_side=$(git -C "$tmp" rev-parse --verify HEAD) \
-    && git -C "$tmp" checkout -q feat/x; }; then fail "side branch fixture"; fi
-cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
-cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_side" ok 1)"
-run_clear "$tmp" 14 "the only row sits at a head that is not an ancestor of the tip → exit 14"
-cm_reason comment-review-unreadable "non-ancestor earlier row"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$_CM_GONE" ok 1)" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 0 "an unresolvable old row plus a row at the clearing head → exit 0"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok)"
-run_clear "$tmp" 14 "an ok row with no count does not count → exit 14"
-cm_reason missing-comment-review "ok row without a count"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" off '' because)"
-run_clear "$tmp" 14 "an off row whose reason is not codex-lane or agent-not-loaded does not count → exit 14"
-cm_reason missing-comment-review "off row with another reason"
-rm -rf "$tmp"
-
-cm_start; cm_finish 2026-10-01T10:00:00+00:00
-run_clear "$tmp" 0 "marker minted before the comments gate, no row → exit 0"
-rm -rf "$tmp"
-
-cm_run_anchored() {
-    local rc=0 out
-    out=$(cd "$1" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$2" PATH="$1/bin:$PATH" bash scripts/cr/clear-review-marker.sh 2>&1) || rc=$?
-    LAST_CLEAR_OUT="$out"
-    if [ "$rc" -eq "$3" ]; then pass; else fail "$4 (expected rc=$3, got $rc)"; echo "    out: $out" >&2; fi
-}
-cm_anchor_case() {
-    make_repo || exit 1; _cm_anchor="$tmp"; stub_check_ci "$_cm_anchor" 0
-    cm_start
-    printf '#!/usr/bin/env bash\necho 0\n' > "$tmp/scripts/lint/check-history-comments.sh"
-    if ! { git -C "$tmp" add -- scripts/lint/check-history-comments.sh && git -C "$tmp" commit -q -m "gate prints 0" -- scripts/lint/check-history-comments.sh \
-        && git -C "$tmp" push -q origin feat/x >/dev/null 2>&1 && sha=$(git -C "$tmp" rev-parse --verify HEAD); }; then fail "anchor fixture gate edit"; fi
-}
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_anchored "$tmp" "$_cm_anchor" 14 "a branch gate that prints 0 does not hide a code comment from the anchor's gate"
-cm_reason missing-comment-review "anchored gate"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok 1)"
-cm_run_anchored "$tmp" "$_cm_anchor" 0 "the same anchored run with a row at the clearing head → exit 0"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; rm -f "$_cm_anchor/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
-cm_run_anchored "$tmp" "$_cm_anchor" 14 "an anchor without ticket-refs.awk, no row → exit 14"
-cm_reason comment-review-unreadable "anchor without its classifier"
-rm -rf "$tmp" "$_cm_anchor"
 
 cm_run_abs() {
     local rc=0 out _e=(HIMMEL_REPO="$2")
@@ -1108,20 +1036,9 @@ cm_run_abs() {
     LAST_CLEAR_OUT="$out"
     if [ "$rc" -eq "$3" ]; then pass; else fail "$4 (expected rc=$3, got $rc)"; echo "    out: $out" >&2; fi
 }
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_abs "$tmp" "$_cm_anchor" 14 "absolute-path clear: a branch lint that prints 0 does not hide a code comment from the anchor's counter"
-cm_reason missing-comment-review "absolute path, branch lint prints 0"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_abs "$tmp" UNSET 14 "absolute-path clear with HIMMEL_REPO unset refuses closed"
-cm_reason comment-review-unreadable "HIMMEL_REPO unset"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_abs "$tmp" . 14 "absolute-path clear with HIMMEL_REPO=. (cwd's own lint prints 0) refuses closed"
-cm_reason comment-review-unreadable "HIMMEL_REPO relative"
-rm -rf "$tmp" "$_cm_anchor"
+cm_start; cm_finish "$_cm_ts"
+cm_run_abs "$tmp" UNSET 0 "absolute-path clear with HIMMEL_REPO unset, code comment, no row → exit 0"
+rm -rf "$tmp"
 CM_ANCHOR_SELF=
 
 make_repo || exit 1
@@ -3746,8 +3663,7 @@ rm -rf "$tmp"
 
 mf_case '# a branch reason\necho b\n'
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 14 "14c a branch-authored comment beside a merge-forward still needs its review -> exit 14"
-cm_reason missing-comment-review "branch comment after a merge-forward"
+run_clear "$tmp" 0 "14c a branch-authored comment beside a merge-forward needs no comments row -> exit 0"
 rm -rf "$tmp"
 
 mf_case 'echo b\n'
@@ -3902,13 +3818,13 @@ golden_check() {
     if [ "$got" = "$want" ]; then pass; else fail "$name differs from the base text"; printf 'want:\n%s\ngot:\n%s\n' "$want" "$got" >&2; fi
 }
 golden_for() {
-    local cleared='<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1
+    local cleared='<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1 comments=retired
 clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.'
     case "$1" in
         codex|coderabbit) printf '%s' "$cleared" ;;
         hermes-refused) printf '%s' "clear-cr-marker: implementer family 'hermes' is recorded for feat/x but no 'avail ... ok' responder of another family exists at <SHA8> — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run.
 <TS> clear-cr-marker REFUSED reason=no-cross-family branch=feat/x sha=<SHA> impl_family=hermes responders=1" ;;
-        hermes-codex) printf '%s' '<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1
+        hermes-codex) printf '%s' '<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1 comments=retired
 clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.' ;;
     esac
 }
@@ -4611,6 +4527,7 @@ ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl";
 same_ledger() { local now; if now=$(ledger_hash) && [ -n "$_h" ] && [ "$now" = "$_h" ]; then pass; else fail "$1: the ledger changed or could not be hashed"; fi; }
 out_has() { if grepq "$LAST_CLEAR_OUT" -F -- "$2"; then pass; else fail "$1: missing [$2]: $LAST_CLEAR_OUT"; fi; }
 out_count() { if [ "$(grep -cF -- "$2" <<< "$LAST_CLEAR_OUT")" -eq "$3" ]; then pass; else fail "$1: [$2] must appear $3 time(s): $LAST_CLEAR_OUT"; fi; }
+out_has_not() { if grepq "$LAST_CLEAR_OUT" -F -- "$2"; then fail "$1: unexpected [$2]: $LAST_CLEAR_OUT"; else pass; fi; }
 gap_fixture() {
     make_repo || exit 1
     _r1="${sha:0:8}"
@@ -4631,8 +4548,8 @@ _h=$(ledger_hash)
 run_clear "$tmp" 14 "14-all sweep, verdict and comments row missing -> exit 14"
 out_has "14-all sweep" "REFUSED reason=missing-variant-sweep"
 out_has "14-all verdict" "REFUSED reason=unadjudicated-findings"
-out_has "14-all comments" "REFUSED reason=missing-comment-review"
-out_count "14-all one remedy per gap" "REFUSED reason=" 3
+out_has_not "14-all comments" "reason=missing-comment-review"
+out_count "14-all one remedy per gap" "REFUSED reason=" 2
 same_ledger "14-all"
 write_ledger "$tmp" "$_f_old" "${_f_tip/disproved/}" "$(avail_ok "$sha")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"blk-1","severity":"crit","file":"a.sh","line":1,"verdict":"agreed"}' "$sha")"
@@ -4641,7 +4558,7 @@ run_clear "$tmp" 15 "15-all a blocker wins over the other gaps -> exit 15"
 out_has "15-all blocker" "REFUSED reason=blocking-findings"
 out_has "15-all sweep" "REFUSED reason=missing-variant-sweep"
 out_has "15-all verdict" "REFUSED reason=unadjudicated-findings"
-out_has "15-all comments" "REFUSED reason=missing-comment-review"
+out_has_not "15-all comments" "reason=missing-comment-review"
 same_ledger "15-all"
 if marker_exists "$tmp"; then pass; else fail "15-all: marker must REMAIN"; fi
 rm -rf "$tmp"
@@ -4690,6 +4607,186 @@ run_clear "$tmp" 0 "ro-ok the same ledger clears once every check passes -> exit
 if grep -qF 'Promoted from agreed' "$tmp/.git/cr-critic-scores.jsonl"; then pass; else fail "ro-ok: the clear must write the promotion"; fi
 rm -rf "$tmp"
 CM_ANCHOR_SELF=
+
+unset CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK CR_SINGLE_FAMILY
+single_repo() {
+    make_repo || return 1
+    mkdir -p "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
+    cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/" || return 1
+    printf '%s\n' "$1" > "$tmp/home/.himmel/config.json"
+    write_marker "$tmp" "$sha"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+single_artifact() {
+    local t="$1" head="$2" model="$3" fam="$4" base hash art
+    git -C "$t" push -q origin main >/dev/null 2>&1
+    base=$(git -C "$t" rev-parse --verify refs/heads/main)
+    hash=$(git -C "$t" diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
+    mkdir -p "$t/.git/cr-floor"
+    art="$t/.git/cr-floor/$head.json"
+    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"%s","family":"%s","same_model":true,"context_free":true,"findings":[]}\n' \
+        "$head" "$base" "$hash" "$model" "$fam" > "$art"
+    printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$t/floor-row.json"
+    node "$FLOOR_MJS" sign "$art" "$t/floor-row.json" > "$art.signed" && mv "$art.signed" "$art"
+}
+single_row() { printf '{"kind":"avail","head":"%s","model":"%s","status":"ok"}' "${sha:0:8}" "$1"; }
+single_clear() { local t="$1"; shift; HOME="$t/home" run_clear "$t" "$@"; }
+single_log() { cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null; }
+
+for _sf in gemini codex; do
+    single_repo "{\"policy\":{\"CR_SINGLE_FAMILY\":\"$_sf\"}}" || exit 1
+    single_artifact "$tmp" "$sha" "$_sf-floor" "$_sf"
+    write_ledger "$tmp" "$(single_row "$_sf-floor")"
+    single_clear "$tmp" 14 "sf-nodispatcher-$_sf a $_sf-labelled artifact signed with the shared floor key is refused -> exit 14"
+    if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "no isolated headless $_sf floor dispatcher"; then pass; else fail "sf-nodispatcher-$_sf: must refuse naming the missing dispatcher: $LAST_CLEAR_OUT"; fi
+    rm -rf "$tmp"
+done
+
+# shellcheck disable=SC2043
+for _sf in claude; do
+    single_repo "{\"policy\":{\"CR_SINGLE_FAMILY\":\"$_sf\"}}" || exit 1
+    single_artifact "$tmp" "$sha" "$_sf-floor" "$_sf"
+    write_ledger "$tmp" "$(single_row "$_sf-floor")"
+    single_clear "$tmp" 0 "sf-$_sf CR_SINGLE_FAMILY=$_sf with an exact-HEAD signed $_sf-floor artifact -> exit 0"
+    if marker_exists "$tmp"; then fail "sf-$_sf: marker should be GONE"; else pass; fi
+    if grepq "$(single_log)" -F "via=$_sf-floor same_model=1"; then pass; else fail "sf-$_sf: audit line must carry via=$_sf-floor same_model=1"; fi
+    if grepq "$LAST_CLEAR_OUT" -F "DECLARED SINGLE-FAMILY FLOOR ($_sf)"; then pass; else fail "sf-$_sf: output must name the declared floor: $LAST_CLEAR_OUT"; fi
+    rm -rf "$tmp"
+done
+
+single_repo '{"policy":{"CR_FLOOR_FALLBACK":"gemini-only"}}' || exit 1
+single_artifact "$tmp" "$sha" gemini-floor gemini
+write_ledger "$tmp" "$(single_row gemini-floor)"
+single_clear "$tmp" 14 "sf-fb-gemini CR_FLOOR_FALLBACK=gemini-only is a declared gemini family, and no gemini dispatcher exists -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}' || exit 1
+single_artifact "$tmp" "$sha" gemini-floor gemini
+write_ledger "$tmp" "$(single_row gemini-floor)"
+single_clear "$tmp" 14 "sf-fb-codex declared codex but the artifact is gemini-floor -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "labelled"; then pass; else fail "sf-fb-codex: marker must remain, naming the label: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 14 "sf-mismatch declared gemini with a claude-floor artifact -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "labelled"; then pass; else fail "sf-mismatch: must refuse on the label: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+jq -c '.model = "gemini-floor" | .family = "gemini"' "$tmp/.git/cr-floor/$sha.json" > "$tmp/relabel.json" && mv "$tmp/relabel.json" "$tmp/.git/cr-floor/$sha.json"
+write_ledger "$tmp" "$(single_row gemini-floor)"
+single_clear "$tmp" 14 "sf-relabel a claude artifact relabelled gemini after signing -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "signature does not verify"; then pass; else fail "sf-relabel: the stamp must fail: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"codex"}}' || exit 1
+single_artifact "$tmp" "$sha" codex-floor codex
+mv "$tmp/.git/cr-floor/$sha.json" "$tmp/.git/cr-floor/0000000000000000000000000000000000000000.json"
+write_ledger "$tmp" "$(single_row codex-floor)"
+single_clear "$tmp" 14 "sf-stale the only artifact is for another head -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "no floor artifact"; then pass; else fail "sf-stale: must name the missing artifact: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"codex"}}' || exit 1
+single_artifact "$tmp" "$sha" codex-floor codex
+jq -c '.head = "0000000000000000000000000000000000000000"' "$tmp/.git/cr-floor/$sha.json" > "$tmp/stale.json" && mv "$tmp/stale.json" "$tmp/.git/cr-floor/$sha.json"
+write_ledger "$tmp" "$(single_row codex-floor)"
+single_clear "$tmp" 14 "sf-stale-head an artifact whose head field is stale -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "names head"; then pass; else fail "sf-stale-head: must name the stale head: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 14 "sf-none nothing declared, cross-model required, a floor artifact present -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"gpt","CR_REQUIRE_CROSS_MODEL":"1"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 14 "sf-invalid an unrecognised CR_SINGLE_FAMILY never relaxes the gate -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "sf-invalid: marker must remain"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" codex unavailable quota)"
+CR_SINGLE_FAMILY=claude CR_FLOOR_FALLBACK=claude-only single_clear "$tmp" 14 "sf-env process env cannot declare a family or a fallback -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" codex unavailable quota)"
+single_clear "$tmp" 0 "sf-fallback claude-only keeps the exhaustion-unlocked floor -> exit 0"
+if grepq "$LAST_CLEAR_OUT" -F "FLOOR-FALLBACK" || grepq "$(single_log)" -F "claude-only-floor-accepted"; then pass; else fail "sf-fallback: must take the legacy fallback branch: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F "DECLARED SINGLE-FAMILY"; then fail "sf-fallback: must not be reported as a declared family"; else pass; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)" "$(avail_ok "${sha:0:8}")"
+single_clear "$tmp" 0 "sf-fallback-codex claude-only fallback with a live codex responder still clears cross-model -> exit 0"
+if grepq "$(single_log)" -F "via=cross-model"; then pass; else fail "sf-fallback-codex: must clear via the cross-model responder"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 14 "sf-fallback-silent claude-only fallback with no exhausted lane still refuses -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}' || exit 1
+write_ledger "$tmp" "$(single_row gemini-floor)" "$(single_row codex-floor)"
+single_clear "$tmp" 14 "sf-bare-row a bare gemini-floor / codex-floor ok row is no cross-model responder -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "sf-bare-row: marker must remain"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}}' || exit 1
+single_artifact "$tmp" "$sha" gemini-floor gemini
+write_ledger "$tmp" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" codex unavailable quota)"
+single_clear "$tmp" 14 "sf-fallback-label the claude-only fallback refuses a gemini-labelled artifact -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "labelled"; then pass; else fail "sf-fallback-label: must refuse on the label: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+mkdir -p "$tmp/.git/cr-impl-family/feat"
+printf 'claude\n' > "$tmp/.git/cr-impl-family/feat/x"
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 0 "sf-impl declared claude with an implementer family of claude -> exit 0"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"0"}}' || exit 1
+mkdir -p "$tmp/.git/cr-impl-family/feat"
+printf 'claude\n' > "$tmp/.git/cr-impl-family/feat/x"
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 14 "sf-impl-control nothing declared with an implementer family of claude and no other family -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_REQUIRE_CROSS_MODEL":"0"}}' || exit 1
+mkdir -p "$tmp/.git/cr-impl-family/feat"
+printf 'claude\n' > "$tmp/.git/cr-impl-family/feat/x"
+single_artifact "$tmp" "$sha" gemini-floor gemini
+write_ledger "$tmp" "$(single_row gemini-floor)"
+single_clear "$tmp" 14 "sf-impl-floor-row a gemini-floor ok row is no other-family responder for the legacy gate on a claude branch -> exit 14"
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row codex)"
+single_clear "$tmp" 14 "sf-floor-no-ledger declared claude, signed artifact but no claude-floor avail ok row in the ledger -> exit 14"
+if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "no 'avail ... ok' row for claude-floor"; then pass; else fail "sf-floor-no-ledger: must name the missing ledger row: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row codex)" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" claude-floor unavailable record-failed)"
+single_clear "$tmp" 14 "sf-floor-record-failed declared claude, claude-floor ok row invalidated by record-failed -> exit 14"
+rm -rf "$tmp"
 
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"

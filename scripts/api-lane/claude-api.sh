@@ -673,16 +673,17 @@ CALL_TIMEOUT_S="${HIMMEL_API_CALL_TIMEOUT_S:-3600}"
 [[ "$CALL_TIMEOUT_S" =~ ^[1-9][0-9]{0,8}$ ]] || CALL_TIMEOUT_S=3600
 if [ "$HAS_PROMPT" != 1 ]; then
   [ ! -t 0 ] || { NO_FB="there is no prompt to keep"; refuse "the prompt must be an argument or piped on stdin; stdin is a terminal"; }
+  trap 'kill "${READ_PID:-}" "${READ_WD:-}" 2>/dev/null; exit 143' TERM INT HUP
   PROMPT_FILE="$(mktemp "${TMPDIR:-/tmp}/claude-api-prompt.XXXXXX")" || { PROMPT_FILE=""; refuse "no scratch file"; }
   chmod 600 "$PROMPT_FILE"
   # shellcheck disable=SC2094 # the write and read handles on one file are the point
   exec 4>"$PROMPT_FILE" 5<"$PROMPT_FILE" 3<"$PROMPT_FILE" 6<"$PROMPT_FILE" || { NO_FB="the prompt could not be kept"; refuse "could not open the stdin prompt scratch file"; }
   head -c 8388609 <&0 >&4 3<&- 4<&- 5<&- 6<&- &
   READ_PID=$!
-  ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
-    sleep "$CALL_TIMEOUT_S" & wait $!; kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
+  ( end=$((SECONDS + CALL_TIMEOUT_S + 1))
+    while kill -0 "$READ_PID" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
+    [ "$SECONDS" -lt "$end" ] || kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
   READ_WD=$!
-  trap 'kill "$READ_PID" "$READ_WD" 2>/dev/null; exit 143' TERM INT HUP
   wait "$READ_PID" || { kill "$READ_WD" 2>/dev/null; NO_FB="the prompt could not be kept"
     refuse "could not buffer the stdin prompt (read failed or stdin stayed open for ${CALL_TIMEOUT_S}s)"; }
   kill "$READ_WD" 2>/dev/null
@@ -775,8 +776,9 @@ fi
   "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
   "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
-( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
-  sleep "$WATCHDOG_S" & wait $!; : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
+( end=$((SECONDS + WATCHDOG_S + 1))
+  while [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
+  : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
 WATCHDOG_PID=$!
 wait "$CALL_PID"
 RC=$?
