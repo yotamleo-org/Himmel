@@ -52,7 +52,7 @@ NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
 FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-* cgroup-sampler-* cgroup-order-* cgroup-host-* cgroup-reset-* telegram-bus-* legacy-conf-* session-status-* ts-d5d.* status-drift-state.*"
 DISK_AGE_MIN=120
-DISK_SESSION_IDLE_MIN=20160
+DISK_SESSION_IDLE_MIN=1440
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
 HERE_REAP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="${TMP_REAP_REPO:-$HERE_REAP/..}"
@@ -199,7 +199,7 @@ census() {
                 elif detached "${p##*/}"; then echo '@@unread detached'
                 else echo '@@unread same'; fi
             fi
-            for fd in "$p"/fd/*; do [ -e "$fd" ] && readlink "$fd" 2>/dev/null; done
+            printf '%s\0' "$p"/fd/* | xargs -0 readlink 2>/dev/null
         done
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n'
         cat "$proc"/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | sed 's/^/@@ps /'
@@ -215,7 +215,7 @@ census_finish() {
     other="$(printf '%s\n' "$raw" | grep -c '^@@unread other$')"
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
     OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
-    PS_TEXT="$(printf '%s\n' "$raw" | sed -n 's/^@@ps //p')"
+    PS_TEXT="$(printf '%s\n' "$raw" | sed -n 's/^@@ps //p' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"})"
     ENV_ROOTS="$(printf '%s\n' "$raw" | sed -n 's/^@@env //p' | sed 's#/*$##' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
@@ -234,27 +234,35 @@ census_finish() {
 }
 census
 env_named() {
-    local r
+    local a="$1"
     [ -n "$ENV_ROOTS" ] || return 1
-    while IFS= read -r r; do
-        case "$r" in "$TMP_ROOT"|"$DISK_ROOT"|"$DISK_ALIAS"|"$CLAUDE_ROOT") continue ;; esac
-        case "$r" in "$1"|"$1"/*) return 0 ;; esac
-        case "$1" in "$r"/*) return 0 ;; esac
-    done <<EOF
+    case "
 $ENV_ROOTS
-EOF
+" in *"
+$1
+"*|*"
+$1/"*) return 0 ;; esac
+    while [ -n "$a" ] && [ "$a" != "${a%/*}" ]; do
+        a="${a%/*}"
+        case "$a" in "$TMP_ROOT"|"$DISK_ROOT"|"$DISK_ALIAS"|"$CLAUDE_ROOT") continue ;; esac
+        case "
+$ENV_ROOTS
+" in *"
+$a
+"*) return 0 ;; esac
+    done
     return 1
 }
 in_use() {
-    local p
     env_named "$1" && return 0
     [ -z "$PS_TEXT" ] || case "$PS_TEXT" in *"$1"*) return 0 ;; esac
     [ -n "$OPEN_PATHS" ] || return 1
-    while IFS= read -r p; do
-        case "$p" in "$1"|"$1"/*) return 0 ;; esac
-    done <<EOF
+    case "
 $OPEN_PATHS
-EOF
+" in *"
+$1
+"*|*"
+$1/"*) return 0 ;; esac
     return 1
 }
 
@@ -421,24 +429,20 @@ done
 fix_total=0; fix_reaped=0; fix_failed=0
 set -f
 for fam in $FAMILIES; do
-    list=""; n=0; all=0
+    list=""; n=0; all=0; over=0
     while IFS= read -r -d '' d; do
         case "$d" in *$'\n'*) continue ;; esac
         all=$((all + 1))
+        if [ -n "$MAX_REAP" ] && [ "$n" -ge $((MAX_REAP - USED)) ]; then over=$((over + 1)); continue; fi
         [ $((NOW - $(mtime "$d"))) -ge "$FIXTURE_AGE" ] || continue
         in_use "$d" && continue
         young "$d" $((FIXTURE_AGE / 60)) && continue
         list="$list$d
 "
         n=$((n+1))
-    done < <(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -un)" -print0 2>/dev/null)
-    kept=$((all - n))
-    if [ -n "$MAX_REAP" ] && [ "$n" -gt $((MAX_REAP - USED)) ]; then
-        room=$((MAX_REAP - USED)); REMAINING=$((REMAINING + n - room))
-        list="$(printf '%s' "$list" | head -n "$room")"; [ "$room" -eq 0 ] || list="$list
-"
-        n=$room
-    fi
+    done < <(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 \( -type d -o -type f \) -name "$fam" -user "$(id -u)" -print0 2>/dev/null)
+    kept=$((all - n - over))
+    REMAINING=$((REMAINING + over))
     KEPT=$((KEPT + kept))
     if [ "$n" -eq 0 ]; then
         [ "$kept" -eq 0 ] || printf 'KEEP fixture  %s: %d kept (young or in use)\n' "$fam" "$kept"
@@ -474,6 +478,7 @@ disk_refs_read() {
         else case "$out" in *"no crontab"*) ;; *) DISK_REFS_UNKNOWN=1 ;; esac
         fi
     fi
+    disk_unit_files_read
     command -v "$aq" >/dev/null 2>&1 || return 0
     jobs="$("$aq" 2>/dev/null)" || { DISK_REFS_UNKNOWN=1; return 0; }
     for j in $(printf '%s\n' "$jobs" | awk '{print $1}'); do
@@ -481,14 +486,42 @@ disk_refs_read() {
 $("$at" -c "$j" 2>/dev/null)" || DISK_REFS_UNKNOWN=1
     done
 }
+disk_unit_files_read() {
+    local h="${TMP_REAP_HOME:-$HOME}" f files=""
+    local x="${XDG_CONFIG_HOME:-$h/.config}"
+    for f in "$h"/.config/systemd/user/*.service "$h"/.config/systemd/user/*.d/*.conf "$x"/systemd/user/*.service "$x"/systemd/user/*.d/*.conf "$h"/.local/share/systemd/user/*.service "$h"/.local/share/systemd/user/*.d/*.conf "$h"/.claude/pipeline-cadence/*.sh "$h"/Library/LaunchAgents/*.plist; do
+        [ -f "$f" ] && files="$files$f
+"
+    done
+    [ -n "$files" ] || return 0
+    local body
+    body="$(printf '%s' "$files" | tr '\n' '\0' | xargs -0 cat -- 2>/dev/null)" || DISK_REFS_UNKNOWN=1
+    body=${body//'%h'/"$h"}; body=${body//"\${HOME}"/"$h"}; body=${body//"\$HOME"/"$h"}
+    DISK_REFS="$DISK_REFS
+$body"
+}
 disk_named() {
     [ "$DISK_REFS_READ" = 1 ] || disk_refs_read
     [ "$DISK_REFS_UNKNOWN" = 0 ] || return 0
-    case "$DISK_REFS" in *"$1"*|*"$(disk_alias "$1")"*) return 0 ;; esac
+    case "$DISK_REFS" in *"$1"*|*"$DISK_ALIAS${1#"$DISK_ROOT"}"*) return 0 ;; esac
     return 1
 }
-disk_alias() { printf '%s\n' "$DISK_ALIAS${1#"$DISK_ROOT"}"; }
-disk_in_use() { in_use "$1" || in_use "$(disk_alias "$1")"; }
+disk_named_known() {
+    [ "$DISK_REFS_READ" = 1 ] || disk_refs_read
+    case "$DISK_REFS" in *"$1"*|*"$DISK_ALIAS${1#"$DISK_ROOT"}"*) return 0 ;; esac
+    return 1
+}
+disk_named_dir() {
+    local p
+    [ "$DISK_REFS_READ" = 1 ] || disk_refs_read
+    for p in "$1" "$DISK_ALIAS${1#"$DISK_ROOT"}"; do
+        case "$DISK_REFS" in
+            *"$p"|*"$p/"|*"$p/."|*"$p"[!A-Za-z0-9._@+/-]*|*"$p/"[!A-Za-z0-9._@+-]*|*"$p/."[!A-Za-z0-9._@+-]*) return 0 ;;
+        esac
+    done
+    return 1
+}
+disk_in_use() { in_use "$1" || in_use "$DISK_ALIAS${1#"$DISK_ROOT"}"; }
 disk_reap() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     USED=$((USED+1))
@@ -502,32 +535,39 @@ disk_reap() {
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
 }
 disk_entry() {
+    if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
+    if disk_named_known "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$1"; return 0; fi
     if young "$1" "$DISK_AGE_MIN"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
     disk_reap "$1" "unused ${DISK_AGE_MIN} min"
 }
 disk_family_entry() {
+    if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     if wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
     disk_entry "$1"
 }
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
-    me_uid="$(id -u)"
-    for e in "$DISK_ROOT"/run.* "$DISK_ROOT"/quiet-run-*.log "$DISK_ROOT"/session.* \
-             "$DISK_ROOT"/chief-route.* "$DISK_ROOT"/chief-route-* "$DISK_ROOT"/poller.* "$DISK_ROOT"/poller-* \
-             "$DISK_ROOT"/codex-shim.* "$DISK_ROOT"/trace-lint.* "$DISK_ROOT"/HIMMEL-*; do
+    while IFS= read -r -d '' e; do
+        if ! budget; then REMAINING=$((REMAINING+1)); continue; fi
+        case "$e" in *$'\n'*) continue ;; esac
         [ -e "$e" ] || [ -L "$e" ] || continue
-        [ "$(owner "$e")" = "$me_uid" ] || continue
         case "${e##*/}" in
             session.*)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
                 idle="$DISK_SESSION_IDLE_MIN"; how=""
-                if held="$(ls -A "$e" 2>/dev/null)" && [ -z "$held" ]; then idle="$DISK_AGE_MIN"; how=empty; fi
+                kids=("$e"/* "$e"/.[!.]* "$e"/..?*)
+                held=0
+                for k in "${kids[@]}"; do
+                    if [ -e "$k" ] || [ -L "$k" ]; then held=1; break; fi
+                done
+                if [ "$held" = 0 ]; then idle="$DISK_AGE_MIN"; how=empty; fi
                 case "${e##*/}" in session.t3-*) idle="" ;; esac
-                if [ -n "$idle" ] && ! young "$e" "$idle" && ! disk_in_use "$e" && ! disk_named "$e"; then
+                if [ -n "$idle" ] && ! disk_in_use "$e" && ! disk_named "$e" && ! young "$e" "$idle"; then
                     disk_reap "$e" "idle $idle min" "$how"; continue
                 fi
-                for k in "$e"/* "$e"/.[!.]* "$e"/..?*; do
+                if disk_named_dir "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$e"; continue; fi
+                for k in "${kids[@]}"; do
                     [ -e "$k" ] || [ -L "$k" ] || continue
                     disk_entry "$k"
                 done
@@ -535,7 +575,9 @@ disk_sweep() {
             run.*|quiet-run-*) disk_entry "$e" ;;
             *) disk_family_entry "$e" ;;
         esac
-    done
+    done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
+             -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
+             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do
