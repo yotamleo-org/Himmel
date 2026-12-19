@@ -149,7 +149,7 @@ if (cmd === 'list') {
         if (w !== 1920 || h !== 1080) emit('media-shape', shown);
     }
 } else if (cmd === 'mp4') {
-    const [src, shown] = a;
+    const [src, shown, wide] = a;
     let j = null;
     try { j = JSON.parse(readFileSync(src, 'utf8')); } catch { j = null; }
     if (!j || !Array.isArray(j.streams) || j.streams.length === 0 || !String((j.format && j.format.format_name) || '').split(',').includes('mp4')) emit('media-shape', shown);
@@ -157,7 +157,8 @@ if (cmd === 'list') {
         if (Object.keys((j.format && j.format.tags) || {}).some((k) => !MP4_FMT.has(k))) emit('media-tag', shown);
         for (const s of j.streams) {
             if (Object.entries(s.tags || {}).some(([k, v]) => MP4_STREAM[k] === undefined || MP4_STREAM[k] !== v)) emit('media-tag', shown);
-            if (s.codec_type !== 'video' || s.codec_name !== 'h264' || s.width !== 1920 || s.height !== 1080) emit('media-shape', shown);
+            const sized = wide === 'wide' ? s.width > 0 && s.height > 0 && s.width % 2 === 0 && s.height % 2 === 0 : s.width === 1920 && s.height === 1080;
+            if (s.codec_type !== 'video' || s.codec_name !== 'h264' || !sized) emit('media-shape', shown);
         }
     }
 } else if (cmd === 'redact') {
@@ -203,6 +204,8 @@ if (cmd === 'list') {
                 if ((f[n] ?? null) !== got || (as[`${side}-${n}`] ?? null) !== got) emit('hash-mismatch', `${side}/${n}`);
             }
         }
+        const ba = rd(`${dir}/before-after.mp4`);
+        if (((m.assets || {})['before-after.mp4'] ?? null) !== (ba ? sha(ba) : null)) emit('hash-mismatch', 'before-after.mp4');
         const d = rd(`${dir}/driver.sh`);
         const dblob = d ? blob(d) : null;
         const drv = m.driver || {};
@@ -269,7 +272,7 @@ run_scan() {
 
 allowed_file() {
     case "$1" in
-        driver.sh|manifest.json|release-notes.md|EVIDENCE.md|EVIDENCE.final.md|gate.json|published.json) return 0 ;;
+        driver.sh|manifest.json|release-notes.md|EVIDENCE.md|EVIDENCE.final.md|gate.json|published.json|before-after.mp4) return 0 ;;
         before/screenshot.png|before/recording.mp4|before/transcript.txt|before/final.txt) return 0 ;;
         after/screenshot.png|after/recording.mp4|after/transcript.txt|after/final.txt) return 0 ;;
         before/frames/[0-9][0-9][0-9][0-9][0-9].txt|after/frames/[0-9][0-9][0-9][0-9][0-9].txt) return 0 ;;
@@ -318,6 +321,16 @@ for side in before after; do
         printf 'b/%s/recording.mp4\n' "$side" >> "$TEXTS" || refuse "scratch-unavailable"
     fi
 done
+if [ -f "$bundle/before-after.mp4" ] && [ ! -L "$bundle/before-after.mp4" ]; then
+    mkdir -p "$tree/b"
+    if (cd "$bundle" && ffprobe -v error -show_format -show_streams -of json before-after.mp4 > "$tree/b/before-after.mp4" 2>/dev/null); then
+        helper_ingest mp4 "$tree/b/before-after.mp4" "before-after.mp4" wide
+    else
+        : > "$tree/b/before-after.mp4"
+        add_finding media-shape "before-after.mp4"
+    fi
+    printf 'b/before-after.mp4\n' >> "$TEXTS" || refuse "scratch-unavailable"
+fi
 
 ALL=()
 while IFS= read -r l; do ALL+=("$l"); done < "$TEXTS"

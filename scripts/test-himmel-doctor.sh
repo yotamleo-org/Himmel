@@ -1955,6 +1955,11 @@ if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F 'last resta
 else
     fail "C77 fix line (no stamp) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+if grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
+    pass "C77 fix line points at restart-telegram-bridge.sh, not a raw systemctl restart"
+else
+    fail "C77 fix line (restart helper) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 printf '1792000000\n' > "$t/home/.himmel/state/bridge-restart.ts"
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F "last restart: $(date -d @1792000000 '+%F %H:%M' 2>/dev/null || date -r 1792000000 '+%F %H:%M')"; then  # gnu-ok: BSD date -r follows on this same line
@@ -2632,6 +2637,11 @@ mkdir -p "$t/mem-model"
 printf -- '---\nname: model\n---\n\nUse claude-fable-5-1 for this.\n' > "$t/mem-model/model.md"
 out="$(c105_run "$t/mem-model")"
 if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && ! grepq "$out" -F 'WARN C105-memory-truth: 0 '; then pass "C105 a stale model name -> WARN counting 1, never 0"; else fail "C105 stale model -> $out"; fi
+mkdir -p "$t/mem-kw" "$t/ledger"
+printf -- '---\nname: kw\n---\n\nThe merge queue runs on the Mac mini only\n' > "$t/mem-kw/kw.md"
+printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\nkw.md\t1\twrong\tapplied\tThe merge queue runs on the Mac mini only\tev\tThe merge queue runs on the station\n' > "$t/ledger/c.tsv"
+out="$(MEMORY_TRUTH_LEDGER="$t/ledger" c105_run "$t/mem-kw")"
+if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)'; then pass "C105 a returned corrected line (known-wrong) -> WARN counting 1, never 0"; else fail "C105 known-wrong -> $out"; fi
 out="$(c105_run "$t/no-store")"
 if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
 rm -rf "$t"
@@ -3182,5 +3192,22 @@ if [ -n "${_TIMEOUT_BIN:-}" ]; then
 else
     echo "  SKIP: heavy timeout — no timeout binary"
 fi
+
+echo "== C140: the doctor reports a profile whose declared skill is gone =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C140: tmpdir failed"; exit 1; }
+mkdir -p "$t/home" "$t/home2/.claude/plugins"
+printf '#!/usr/bin/env bash\necho "profile-e2e: 3 passed, 0 failed"\n' > "$t/ok.sh"
+printf '#!/usr/bin/env bash\necho "FAIL antigravity_creative: rc=2 skillAllow names with no skill on disk: cook"\necho "profile-e2e: 2 passed, 1 failed"\nexit 1\n' > "$t/bad.sh"
+printf '#!/usr/bin/env bash\necho "boom" >&2\nexit 2\n' > "$t/crash.sh"
+c140_run() { HIMMEL_DOCTOR_PROFILE_E2E="$1" HOME="${2:-$t/home2}" bash "$DOC" --root "$REPO_ROOT" --only C140 --no-color 2>&1; }
+out="$(c140_run "$t/bad.sh" "$t/home")"
+if grepq "$out" 'INFO C140-profile-e2e: no Claude plugin cache' && ! grepq "$out" 'WARN C140'; then pass "C140 no plugin cache -> INFO, not a WARN per profile"; else fail "C140 no cache -> $out"; fi
+out="$(c140_run "$t/ok.sh")"
+if grepq "$out" 'OK   C140-profile-e2e' && ! grepq "$out" 'WARN C140'; then pass "C140 clean profiles -> OK"; else fail "C140 clean -> $out"; fi
+out="$(c140_run "$t/bad.sh")"
+if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
+out="$(c140_run "$t/crash.sh")"
+if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
+rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

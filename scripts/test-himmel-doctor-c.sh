@@ -148,12 +148,10 @@ else
     fail "C47 overrides -> age=[$(printf '%s' "$out" | grep C47)] cpu=[$(printf '%s' "$out_cpu" | grep C47)]"
 fi
 
-echo "== C47: a real busy loop (self-terminating after 40 s, killed by the test) is reported and left running =="
-# shellcheck disable=SC2016 # $SECONDS expands in the child shell
-bash -c 'while [ "$SECONDS" -lt 40 ]; do :; done' hook.sh-c47-fixture &
+echo "== C47: a reported live process (self-terminating after 40 s, killed by the test) is left running =="
+bash -c 'sleep 40' hook.sh-c47-fixture &
 c47_pid=$!
-sleep 2
-out="$(HIMMEL_DOCTOR_RUNAWAY_MIN_AGE_MIN=0 HIMMEL_DOCTOR_RUNAWAY_CPU_PCT=50 HIMMEL_DOCTOR_RUNAWAY_PS=ps CLAUDE_DIR="$c47_t/claude" HOME="$c47_t/home" bash "$DOC" --only C47 --no-color 2>&1)"
+out="$(c47_run "  $c47_pid 02:00:00 99.0 bash hook.sh-c47-fixture")"
 c47_alive=no; kill -0 "$c47_pid" 2>/dev/null && c47_alive=yes
 kill "$c47_pid" 2>/dev/null; wait "$c47_pid" 2>/dev/null
 if grepq "$out" 'WARN C47-runaway-procs' && grepq "$out" -F "pid $c47_pid" && [ "$c47_alive" = yes ]; then

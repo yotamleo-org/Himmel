@@ -239,7 +239,11 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     const open = unsettled.filter((o) => !fixedBelow(o));
     const fixedOnly = unsettled.filter(fixedBelow);
     const ids = (a) => a.map((o) => o.finding_id || "?").join(",");
-    const okRows = rows.filter((o) => o.status === "ok");
+    const okRows = [];
+    for (const o of rows) {
+        if (o.status === "ok") okRows.push(o);
+        else if (o.status === "unavailable" && o.reason === "record-failed") okRows.length = 0;
+    }
     const inSlot = authorFamilies !== null && slotSlugs.includes(slug);
     const acceptedRows = inSlot ? okRows.filter(isCrossFamilyAnswer) : okRows;
     if (open.length) {
@@ -255,7 +259,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     } else {
         const absent = rows.map((o) => String(o.reason || "").startsWith("critic-skipped")
             ? String(o.detail || "").match(ABSENT) : null).find(Boolean);
-        const other = rows.find((o) => !SKIPPED.includes(o.reason));
+        const other = [...rows].reverse().find((o) => !SKIPPED.includes(o.reason));
         if (absent) { state = "absent"; detail = absent[0]; }
         else if (other) { state = "unavailable"; detail = String(other.reason || other.status || "unknown"); }
         else { state = "not-selected"; detail = String(rows[0].reason); }
@@ -466,6 +470,17 @@ _crg_family() {
     return 0
 }
 
+_crg_single_floor() {
+    local line mode fam common
+    _CRG_SF_FAMILY=""
+    line=$(bash "$_cmg_dir/../cr/single-family.sh" 2>/dev/null) || return 1
+    mode="${line#mode=}"; mode="${mode%% *}"; fam="${line##*family=}"
+    [ "$mode" = declared ] || return 1
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$1" --family "$fam" >/dev/null 2>&1 || return 1
+    _CRG_SF_FAMILY="$fam"
+}
+
 _crg_family_hold() {
     echo "HOLD: review-family mode cannot clear head $2 of PR #$1: $_CRG_FAM_HOLD — stamp the branch (set-impl-family.sh --model <id> --actor chief, --author none, or --void), or repair the read, then re-run."
 }
@@ -522,14 +537,14 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
+    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then cr_row=1; else crit="$crit $slug"; fi
     done <<<"$rows"
-    local stby="" fam_pass=0 fam_hold=""
+    local stby="" fam_pass=0 fam_hold="" floor_open=""
     if [ -n "${_CRG_FAM:-}" ]; then
         for slug in $_CRG_FAM_SLOT; do
             case " $crit " in *" $slug "*) ;; *) stby="$stby $slug"; crit="$crit $slug" ;; esac
@@ -564,7 +579,31 @@ _crg_eval() {
             printf '%s\n' "$states" | awk -F'\t' -v s="$slug" '$1 == "@accepted" && $2 == s { f = 1 } END { exit !f }' || continue
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
-        [ "$fam_pass" = 1 ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
+    fi
+    if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ -z "${_CRG_FAM_HOLD:-}" ] && _crg_single_floor "$head"; then
+        local fl_states fl_rc=0 fl_row
+        fl_states=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor") || fl_rc=$?
+        if [ "$fl_rc" -ne 0 ]; then
+            floor_open="ledger reader failed (rc=$fl_rc)"
+        else
+            fl_row=$(printf '%s\n' "$fl_states" | awk -F'\t' -v s="$_CRG_SF_FAMILY-floor" '$1 == "degraded" { print "ledger " $2; exit } $1 == s { print $2 "\t" $3; exit }')
+            case "$fl_row" in
+                pass$'\t'*) floor_open="" ;;
+                "") floor_open="no ledger state for $_CRG_SF_FAMILY-floor" ;;
+                "ledger "*) floor_open="$fl_row" ;;
+                *) floor_open="floor ledger state ${fl_row%%$'\t'*}: ${fl_row#*$'\t'}" ;;
+            esac
+        fi
+        if [ -n "$floor_open" ]; then
+            fam_hold="HOLD: the declared single-family floor review at head $head of PR #$num did not pass in the ledger ($floor_open) - fix or settle any findings, then re-run the floor review."
+        else
+            fam_pass=1; floor_hard=1
+            [ -n "${_CRG_FAM:-}" ] || sf_uncut=1
+            note="${note}NOTE: ON THE DECLARED SINGLE-FAMILY FLOOR ($_CRG_SF_FAMILY): a signed context-free ${_CRG_SF_FAMILY} floor review covers head $head of PR #$num — NOT cross-model review; the shared-model blind spot is uncovered."$'\n'
+        fi
+    fi
+    if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
+        [ "$fam_pass" = 1 ] || [ -n "$fam_hold" ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
 
     while IFS=$'\t' read -r slug mode req prov; do
@@ -610,6 +649,7 @@ _crg_eval() {
         if [ "$fam_pass" = 1 ] && [ "$prov" != github-app ]; then
             case " $_CRG_FAM_SLOT " in
                 *" $slug "*) case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
+                *) [ "$sf_uncut" = 1 ] && [ "$mode" = hard ] && case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
             esac
         fi
         case "$state" in absent|not-selected|failed-over) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
@@ -617,7 +657,7 @@ _crg_eval() {
     done <<<"$fam_rows"
     [ -n "$crit_deg" ] && deg="critic ledger: $crit_deg"
 
-    if [ "$hard_left" -eq 0 ] && [ -z "$fam_hold" ]; then
+    if [ "$hard_left" -eq 0 ] && [ "$floor_hard" -eq 0 ] && [ -z "$fam_hold" ]; then
         files=$(printf '%s' "$cfg" | jq -r '[.files.base, .files.local] | map(select(. != null)) | join(", ")' 2>/dev/null || true)
         echo "cr-reviewer-gate: config error: $files: no hard reviewer in the effective set for head $head of PR #$num (absent and not-selected rows leave it) — make one row \"mode\": \"hard\", or set \"review\": \"no_code_review\" to merge on CI alone (docs/configuration.md)."
         return 2

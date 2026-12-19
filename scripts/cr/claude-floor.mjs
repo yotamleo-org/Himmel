@@ -51,7 +51,7 @@ const git = (args, opts = {}) => spawnSync("git", args, { maxBuffer: 1 << 30, ..
 
 function payload(a) {
     const findings = crypto.createHash("sha256").update(JSON.stringify(a.findings ?? null)).digest("hex");
-    return Buffer.from(JSON.stringify(["cr-floor-stamp/v1", a.schema, a.head, a.base, a.diff_hash, a.session_id, a.dispatch_id, findings]));
+    return Buffer.from(JSON.stringify(["cr-floor-stamp/v2", a.schema, a.head, a.base, a.diff_hash, a.session_id, a.dispatch_id, a.model ?? null, a.family ?? null, findings]));
 }
 const SCHEMA = 2;
 const keyId = (pub) => crypto.createHash("sha256").update(pub.export({ type: "spki", format: "der" })).digest("hex").slice(0, 16);

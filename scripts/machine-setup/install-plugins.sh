@@ -612,17 +612,6 @@ case "${HIMMEL_RECONCILE_PLUGINS:-}" in
     echo "  (install is additive-only; set HIMMEL_RECONCILE_PLUGINS=1 to also disable drifted plugins down to the lean floor)" ;;
 esac
 
-if [[ $DRY_RUN -eq 0 && -f "$SCRIPT_DIR/enable-i-have-adhd-always.sh" ]]; then
-  ADHD_FLAG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.i-have-adhd-always"
-  ADHD_FLAG_ABSENT=true
-  [[ -e "$ADHD_FLAG" || -L "$ADHD_FLAG" ]] && ADHD_FLAG_ABSENT=false
-  bash "$SCRIPT_DIR/enable-i-have-adhd-always.sh" || true
-  if [[ "$ADHD_FLAG_ABSENT" == true && -f "$ADHD_FLAG" && ! -L "$ADHD_FLAG" ]]; then
-    prov_note create file "$ADHD_FLAG" --pre-absent --post-file "$ADHD_FLAG" \
-      --scope user --class code --row plugin-flags --writer install-plugins.sh
-  fi
-fi
-
 ONDEMAND_SUMMARY=$(echo "$EXPANDED" | jq -r '
   (.onDemandPlugins // {}) | to_entries[] | "  " + .key + " — " + .value.neededBy
 ')
