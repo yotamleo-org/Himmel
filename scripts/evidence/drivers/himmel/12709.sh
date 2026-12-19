@@ -40,7 +40,7 @@ grep -v '^provider-instances: applied' "$work/err"
 
 e2e="$tree/scripts/t3/profile-e2e.sh"
 [ -f "$e2e" ] || fail "no profile E2E gate: a declared skill that vanished from a profile passes silently"
-mkdir -p "$work/home/.claude/plugins" || fail "no scratch plugin cache"
+mkdir -p "$work/h/.claude/plugins" || fail "no scratch plugin cache"
 cat >"$work/agy2.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
@@ -67,7 +67,7 @@ printf '%s\n' "$out" | grep -E '^(FAIL|profile-e2e)'
 [ "$rc" = 1 ] || fail "the E2E gate exited $rc with cook gone"
 case "$out" in *"FAIL antigravity_creative"*"no skill on disk: cook"*) ;; *) fail "the E2E gate did not name cook" ;; esac
 case "$out" in *"PASS antigravity_design"*) ;; *) fail "the E2E gate failed the healthy profile too" ;; esac
-doc="$(HIMMEL_DOCTOR_PROFILE_E2E="$work/e2e-wrap.sh" HOME="$work/home" bash "$tree/scripts/himmel-doctor.sh" --root "$tree" --only C140 --no-color 2>&1)"
+doc="$(HIMMEL_DOCTOR_PROFILE_E2E="$work/e2e-wrap.sh" HOME="$work/h" bash "$tree/scripts/himmel-doctor.sh" --root "$tree" --only C140 --no-color 2>&1)"
 printf '%s\n' "$doc" | grep 'C140'
 case "$doc" in *"WARN C140-profile-e2e: antigravity_creative"*"cook"*) ;; *) fail "himmel doctor did not report the missing cook skill" ;; esac
 echo "EVIDENCE-CLAIM holds"
