@@ -3167,6 +3167,34 @@ for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/
     g -C "$WT" checkout -q -- "$t13"
 done
 
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 echo prose with \$ and > names a script -> allow" 0 \
+    "$(payload 'echo "see scripts/cr/impacted-suites.sh for $HOME > x"' "$WT")" "$HR"
+run "12991 echo prose with an arrow names a script -> allow" 0 \
+    "$(payload 'echo "scripts/cr/ledger-append.sh -> done"' "$WT")" "$HR"
+run "12991 pgrep pattern names a script -> allow" 0 \
+    "$(payload "pgrep -f 'cr/impacted-suites.sh'" "$WT")" "$HR"
+run "12991 echo redirected to a file still names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" > out.txt' "$WT")" "$HR"
+run "12991 real run with a redirect -> deny" 2 \
+    "$(payload 'bash scripts/cr/impacted-suites.sh > out.txt' "$WT")" "$HR"
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 real run through a glob loop -> deny" 2 \
+    "$(payload 'for f in scripts/cr/*.sh; do bash $f; done' "$WT")" "$HR"
+run "12991 real run through a glob operand -> deny" 2 \
+    "$(payload 'bash scripts/cr/impacted-*.sh' "$WT")" "$HR"
+run "12991 echo piped into a shell that runs a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" | bash' "$WT")" "$HR"
+run "12991 echo appended to a file names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" >> out.txt' "$WT")" "$HR"
+run "12991 here-string names a script -> deny" 2 \
+    "$(payload 'cat <<< "scripts/cr/impacted-suites.sh"' "$WT")" "$HR"
+run "12991 echo piped into tee names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" | tee out.txt' "$WT")" "$HR"
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 git with an unsafe option expansion naming a script -> deny" 2 \
+    "$(payload 'git log --word-diff-regex=$x scripts/cr/impacted-suites.sh' "$WT")" "$HR"
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "all guard-pr-check-literal cases passed"
