@@ -289,7 +289,9 @@ elif command -v node >/dev/null 2>&1; then
       exit 0
     fi
   fi
-  fetched=$(probe_usage 2>/dev/null)
+  probe_out=$(probe_usage 2>&1)
+  fetched=$(printf '%s\n' "$probe_out" | grep '^{' | tail -1)
+  probe_reason=$(printf '%s\n' "$probe_out" | grep '^claude-usage-probe:' | tail -1 | cut -c1-160)
   if [ -n "$fetched" ]; then
     rm -f "$PROBE_BACKOFF_FILE" 2>/dev/null
   else
@@ -298,7 +300,7 @@ elif command -v node >/dev/null 2>&1; then
 fi
 
 if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/null 2>&1; then
-  echo "WARN usage-cache-producer: usage fetch failed; keeping previous cache" >&2
+  echo "WARN usage-cache-producer: usage fetch failed${probe_reason:+ ($probe_reason)}; keeping previous cache" >&2
   exit 0
 fi
 
@@ -347,6 +349,10 @@ new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$n
 if [ -z "$new_cache" ]; then
   echo "WARN usage-cache-producer: failed to merge fetched usage; keeping previous cache" >&2
   exit 0
+fi
+
+if ! printf '%s' "$new_cache" | jq -e --argjson ts "$now_epoch" '.primaries_refreshed_at == $ts' >/dev/null 2>&1; then
+  echo "WARN usage-cache-producer: fetched usage carried no readable five_hour/seven_day pair; primaries_refreshed_at not advanced" >&2
 fi
 
 hud=$(build_hud "$new_cache")

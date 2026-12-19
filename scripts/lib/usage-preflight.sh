@@ -999,8 +999,9 @@ is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX
 is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
 
 if [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ]; then
-  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+  _refresh_err="$(CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
+    bash "$PRODUCER" </dev/null 2>&1 >/dev/null)" || true
+  [ -z "$_refresh_err" ] || printf '%s\n' "$_refresh_err" | head -5 | cut -c1-300 | sed 's/^/bank-preflight: usage refresh: /' >&2
 fi
 
 command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit BANK-UNKNOWN; }

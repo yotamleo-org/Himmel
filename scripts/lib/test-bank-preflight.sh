@@ -1273,4 +1273,35 @@ check "spare: a stale cache is refreshed once and not again within 5 minutes" 1 
 STAMP=$real spare_cache 40 $((real+72*H)) 0 $((real+72*H)); rm -f "$W/oauth-calls"; refresh_run
 check "spare: a fresh cache is not refreshed" no "$([ -e "$W/oauth-calls" ] && echo yes || echo no)"
 
+stale_fx() { printf '{"account":"%s","five_hour":{},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}' "$ACCT" "$1" > "$W/rc.json"; }
+refresh_verdict() {
+  CADENCE_USAGE_CACHE="$W/rc.json" CADENCE_USAGE_LEDGER="$W/rc-ledger.jsonl" HUD_USAGE_SNAPSHOT="$W/rc-hud.json" \
+  FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/rc-err.log"
+}
+rc_stamp() { jq -r '.primaries_refreshed_at // "none"' "$W/rc.json"; }
+OLD=$((NOW-86400))
+
+stale_fx "$OLD"; printf '#!/usr/bin/env bash\ncat >/dev/null\necho "WARN usage-cache-producer: usage fetch failed (claude-usage-probe: spawn failed: ENOENT); keeping previous cache" >&2\n' > "$W/prod-warns.sh"; chmod +x "$W/prod-warns.sh"
+check "refresh: a producer that cannot refresh -> BANK-STALE" BANK-STALE "$(CADENCE_USAGE_PRODUCER="$W/prod-warns.sh" refresh_verdict)"
+check "refresh: the producer's reason reaches the preflight's stderr" "bank-preflight: usage refresh: WARN usage-cache-producer: usage fetch failed (claude-usage-probe: spawn failed: ENOENT); keeping previous cache" \
+  "$(grep 'usage refresh:' "$W/rc-err.log")"
+
+stale_fx "$OLD"
+check "refresh: the real producer with an unspawnable claude -> BANK-STALE, cache kept" "BANK-STALE $OLD" \
+  "$(CLAUDE_USAGE_PROBE_BIN="$W/no-such-claude" refresh_verdict) $(rc_stamp)"
+check "refresh: the real producer names why the probe failed" yes \
+  "$(grep -q 'usage refresh: .*spawn failed' "$W/rc-err.log" && echo yes || echo no)"
+
+printf '#!/usr/bin/env bash\necho "{\\"five_hour\\":{\\"utilization\\":10}}"\n' > "$W/oauth-partial.sh"; chmod +x "$W/oauth-partial.sh"
+stale_fx "$OLD"
+check "refresh: a fetch without a readable seven_day cannot stamp -> BANK-STALE" BANK-STALE "$(USAGE_OAUTH_CMD="$W/oauth-partial.sh" refresh_verdict)"
+check "refresh: the preflight says the stamp was not advanced" yes \
+  "$(grep -q 'usage refresh: .*primaries_refreshed_at not advanced' "$W/rc-err.log" && echo yes || echo no)"
+
+printf '#!/usr/bin/env bash\necho "{\\"five_hour\\":{\\"utilization\\":12},\\"seven_day\\":{\\"utilization\\":30}}"\n' > "$W/oauth-good.sh"; chmod +x "$W/oauth-good.sh"
+stale_fx "$OLD"
+check "refresh: a stale fixture cache is refreshed by the preflight itself -> PROCEED" "PROCEED yes" \
+  "$(USAGE_OAUTH_CMD="$W/oauth-good.sh" refresh_verdict) $([ "$(rc_stamp)" -ge "$NOW" ] 2>/dev/null && echo yes || echo no)"
+check "refresh: a refresh that works prints no refresh line" 0 "$(grep -c 'usage refresh:' "$W/rc-err.log")"
+
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]
