@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # parity.sh -- diff Check 25 verify output recorded on two hosts; exit 0 only when both agree.
-# parity.sh --local-dir <dir> --remote-dir <dir>
+# standalone-cli: operator — after recording the same evidence recording run locally and on a GCP runner
 # parity.sh --run-local --ticket <K> --base <sha> --head <sha> --mutate <path:line> --local-dir <dir> --remote-dir <dir>
 set -uo pipefail
 
