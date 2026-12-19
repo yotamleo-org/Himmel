@@ -99,12 +99,12 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Tests
 
-Failing-first, pasted, only for a bug fix, a guard row or a scan. **Impacted suites = every suite that references a
-file you touched**: `bash scripts/cr/impacted-suites.sh`, each run as one literal
-`bash scripts/quiet-run.sh suite -- bash <test-*.sh>` (nothing appended), named
-with counts; local or `= CI`: `scripts/cr/pr-check-ref/33-step3-impacted.md`.
-Test method (one promise, one layer), restore-to-HEAD, sandbox and corpus-replay rules (destructive or load
-commands: VM only): `worker-sections/shell-and-tests.md`.
+A new unit suite is one of four kept kinds: a failing-first regression for a bug fix, a guard or
+security table row, a static or registry scan, or a table test on a pure decision or parse function.
+Any other promise goes to the layer `worker-sections/shell-and-tests.md` names for it.
+Failing-first, pasted, only for a bug fix, a guard row or a scan. Run each
+`bash scripts/cr/impacted-suites.sh` suite as one literal `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`.
+Local or CI, restore-to-HEAD, sandbox, VM: there.
 
 ## Shipping
 

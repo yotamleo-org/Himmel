@@ -193,7 +193,11 @@ template_version: 3
 >    `FINDING` to the chief, not a build.
 > 2. <the deliverables, one numbered item each, named by path>
 > 3. **Tests:** <the suite to write and the specific RED assertion to show
->    first; the impacted suites you already know about, by name.> Which
+>    first; the impacted suites you already know about, by name.> A new unit
+>    suite is one of four kept kinds: a failing-first regression for a bug fix,
+>    a guard or security table row, a static or registry scan, or a table test
+>    on a pure decision or parse function. Any other promise goes to the layer
+>    `worker-sections/shell-and-tests.md` names for it. Which
 >    impacted suites run locally and which go to CI as `SUITE <p> = CI`:
 >    `bash scripts/cr/impacted-suites.sh --plan <base>..<head>` prints the split (a worker
 >    runs locally the suite its PR changed with its failing-first proof, plus a suite CI
