@@ -34,19 +34,21 @@
 #   --fill-env          Interactively fill the himmel clone's .env (creates it
 #                       from .env.example if absent). Enter to skip a var.
 #   --with-user-rules   Install generic working principles (core/all, user scope).
-#   --with-graphify     Opt in to installing the graphify knowledge-graph CLI
-#                       (himmel fork) during a `core`/`all` adopt. Off by
-#                       default — the adoption verdict stays open;
-#                       this flag only installs the CLI (never over an
-#                       existing foreign install — see scripts/lib/graphify-bin.sh).
-#   --skip-hooks        Opt out of placing the git gate hooks (pre-commit,
-#                       commit-msg, pre-push) in --target. On by default
-#                       so a fresh adopt is gated from its first
-#                       commit; mirrors uninstall.sh's own --skip-hooks. A
-#                       target with its own .pre-commit-config.yaml gets the
-#                       pre-commit framework hooks (config untouched); one
-#                       without gets himmel's native gates directly, since the
-#                       framework's hooks would skip without a config.
+#   --with-qmd          Set up qmd search (core/all; needs bun). Off by default.
+#   --with-jira         Build the Jira CLI (core/all). Off by default.
+#   --with-guard-plugin Enable himmel-guard in the target's
+#                       .claude/settings.local.json. Off by default; needs
+#                       --scope project and a full core/all install. A "false"
+#                       the user set there is left alone.
+#   --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
+#                       Off by default — the adoption verdict stays open; installs
+#                       the CLI only, never over a foreign one (graphify-bin.sh).
+#   --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
+#                       pre-push) in --target. On by default so a fresh adopt is
+#                       gated from its first commit; mirrors uninstall.sh. A target
+#                       with its own .pre-commit-config.yaml gets the framework
+#                       hooks (config untouched); one without gets himmel's native
+#                       gates, since framework hooks would skip without a config.
 #   --only-hooks        Place the git gate hooks and nothing else:
 #                       no settings wiring, plugins, marketplaces, CLAUDE.md,
 #                       statusline or bundle. What `himmelctl ensure --items
@@ -63,13 +65,11 @@
 #                       cover every tool it guards; nothing else is installed
 #                       and adopter entries are left as they are.
 #   --handover-mode <inline|external>
-#                       Gate for wire_handover_dir_luna's env.HANDOVER_DIR
-#                       write. external (the default, today's
-#                       behaviour) wires it when a vault is scaffolded; inline
-#                       leaves settings.json untouched — handover state stays
-#                       the repo-local handovers/ stub. The wizard passes this
-#                       through from answers.handover.mode; a direct CLI/manual
-#                       adopt.sh run defaults to external unchanged.
+#                       Gate for wire_handover_dir_luna's env.HANDOVER_DIR write.
+#                       external (default) wires it when a vault is scaffolded;
+#                       inline leaves settings.json untouched, handover state stays
+#                       in the repo-local handovers/ stub. The wizard passes
+#                       answers.handover.mode; a direct run defaults to external.
 #
 # Idempotent: re-running adds nothing already present.
 set -euo pipefail

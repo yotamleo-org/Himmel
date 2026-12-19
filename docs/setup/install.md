@@ -382,8 +382,9 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   trailers, the doc-freshness warn-only hook, and the backend-routing guard
   (`block-backend-tier.sh`) if you have no Jira.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
-  friends from reaching the model as tool results) and
-  `block-destructive-commands.sh`. These are the two that fail *closed* around
+  friends from reaching the model as tool results). To block destructive commands
+  too, turn on the `himmel-guard` plugin (next bullet): its
+  `block-destructive-commands.sh` is off by default. Both fail *closed* around
   irreversible harm, and they cost nothing when nothing dangerous is happening.
 - **The `himmel-guard` plugin is optional.** It is installed but disabled; it
   carries five safety guards for projects outside himmel. To turn it on for one
