@@ -3305,7 +3305,7 @@ class KeyHeld(unittest.TestCase):
                                 ('N3-worker.md', '> **Ticket:** AB2-15')):
             self.fixture(self.OWNER, doc_name=doc_name, title=title)
             with mock.patch.object(self.fr, 'process_state', return_value='live'):
-                self.assertIsNotNone(self.fr.key_held(self.bucket, 'AB2-15'), (doc_name, title))
+                self.assertTrue(self.fr.key_held(self.bucket, 'AB2-15'), (doc_name, title))
 
     def test_live_owner_of_another_key_does_not_hold_this_one(self):
         self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)
@@ -3313,7 +3313,48 @@ class KeyHeld(unittest.TestCase):
     def test_a_doc_titled_for_the_key_holds_it(self):
         self.fixture(self.OWNER, doc_name='N2-worker.md', title='# TEST-7 worker')
         with mock.patch.object(self.fr, 'process_state', return_value='live'):
-            self.assertEqual(self.fr.key_held(self.bucket, self.KEY)['holder'], 'owner')
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY)[0]['holder'], 'owner')
+
+    def add_row(self, doc_name, attempt_owner=None):
+        doc = self.bucket / doc_name
+        doc.write_text('# worker\n')
+        manifest = self.bucket / 'chief.fleet.json'
+        data = json.loads(manifest.read_text())
+        data['workers'].append({'doc': str(doc.resolve()), 'label': doc.stem})
+        manifest.write_text(json.dumps(data))
+        if attempt_owner:
+            anchor = self.bucket / 'fleet-control.json'
+            control = json.loads(anchor.read_text())
+            control['attempts'][doc.stem] = {'attempt_id': doc.stem, 'doc': str(doc.resolve()), 'name': doc.stem, 'owner': attempt_owner}
+            anchor.write_text(json.dumps(control))
+
+    def test_a_row_with_no_attempt_record_is_never_free_unless_ended(self):
+        self.fixture(self.OWNER, doc_name='TEST-8-N1-other.md')
+        self.add_row('TEST-7-N2-worker.md')
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('worker state is unknown', p.stderr)
+        with mock.patch.object(self.fr, 'worker_state', return_value='live'):
+            self.assertEqual([h['holder'] for h in self.fr.key_held(self.bucket, self.KEY)], ['worker'])
+        for ended in ('wrapped', 'abandoned'):
+            with mock.patch.object(self.fr, 'worker_state', return_value=ended):
+                self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
+
+    def test_every_live_holder_is_printed_one_per_line_sorted(self):
+        self.fixture(self.OWNER, doc_name='TEST-7-N2-worker.md')
+        self.add_row('TEST-7-N1-worker.md', attempt_owner=self.OWNER)
+        with mock.patch.object(self.fr, 'process_state', return_value='live'), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', self.KEY, '--bucket', str(self.bucket)]), \
+                mock.patch('sys.stdout') as out:
+            self.assertEqual(self.fr.main(), 0)
+        lines = ''.join(c.args[0] for c in out.write.call_args_list).splitlines()
+        self.assertEqual([Path(json.loads(line)['doc']).name for line in lines], ['TEST-7-N1-worker.md', 'TEST-7-N2-worker.md'])
+
+    def test_an_unknown_row_beside_a_live_holder_refuses(self):
+        self.fixture(self.OWNER)
+        self.add_row('TEST-7-N2-worker.md')
+        with mock.patch.object(self.fr, 'process_state', return_value='live'), self.assertRaises(self.fr.Refused):
+            self.fr.key_held(self.bucket, self.KEY)
 
     def test_a_bucket_with_no_manifest_is_not_held(self):
         self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)

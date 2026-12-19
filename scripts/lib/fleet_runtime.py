@@ -1060,13 +1060,15 @@ def ack_read_only(manifest):
 
 
 def key_held(bucket, key):
-    """The first live owner of a worker doc for KEY among the bucket's manifests, as a dict, or None.
-    Refused on unverified ownership or an unknown owner or session state: neither proves the key free."""
+    """Every live holder of a worker doc for KEY among the bucket's manifests, one dict per doc, sorted by doc.
+    A row with no attempt record is read by worker_state. Refused on unverified ownership or any unknown row,
+    even beside a live one: neither proves the key free."""
     if not key or not re.fullmatch(KEY_PATTERN, key):
         raise Refused('key-held needs a ticket key such as TEST-1')
     root = Path(bucket)
     if not bucket or not root.is_dir():
         raise Refused('key-held: no bucket directory %s' % bucket)
+    holders = {}
     for path in sorted(root.glob('*.fleet.json')):
         for row in owned_rows(path):
             doc = row.get('doc')
@@ -1078,6 +1080,11 @@ def key_held(bucket, key):
                 continue
             record = row.get('attempt')
             if not record:
+                state = worker_state(doc, 5, ownership=True)
+                if state == 'live':
+                    holders.setdefault(doc, {'key': key, 'doc': doc, 'manifest': str(path), 'holder': 'worker'})
+                elif state not in ('wrapped', 'abandoned'):
+                    raise Refused('key-held: cannot prove the worker of %s in %s has ended; its worker state is %s' % (doc, path, state))
                 continue
             unknown = []
             for who in ('owner', 'session'):
@@ -1085,12 +1092,14 @@ def key_held(bucket, key):
                     continue
                 state = process_state(record.get(who))
                 if state == 'live':
-                    return {'key': key, 'doc': doc, 'manifest': str(path), 'holder': who, 'pid': record[who]['pid']}
+                    holders.setdefault(doc, {'key': key, 'doc': doc, 'manifest': str(path), 'holder': who, 'pid': record[who]['pid']})
+                    break
                 if state == 'unknown':
                     unknown.append(who)
-            if unknown:
-                raise Refused('key-held: cannot prove the %s of %s in %s is dead' % (' and '.join(unknown), doc, path))
-    return None
+            else:
+                if unknown:
+                    raise Refused('key-held: cannot prove the %s of %s in %s is dead' % (' and '.join(unknown), doc, path))
+    return [holders[doc] for doc in sorted(holders)]
 
 
 def run(args):
@@ -1331,10 +1340,11 @@ def main():
     try:
         if args.op == 'key-held':
             held = key_held(args.bucket, args.key)
-            if held is None:
+            if not held:
                 print('fleet-runtime: no live worker holds %s' % args.key, file=sys.stderr)
                 return 1
-            print(json.dumps(held))
+            for holder in held:
+                print(json.dumps(holder))
             return 0
         if args.op == 'run':
             if not command:
