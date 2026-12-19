@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# vm-maintain.sh - keep one himmel test VM current, snapshot it, and report a dead login (run <vm> [--no-secret-scan] | probe <vm>).
+# vm-maintain.sh - keep one himmel test VM current, snapshot it, report a dead login, put its codex on an OpenRouter key (run <vm> [--no-secret-scan] | probe <vm> | openrouter <vm> [--model ID] [--key-name NAME]).
 # Exit: 0 ok / all live; 1 FAILED step or an expired login; 2 usage or lock refused. HIMMEL_VM_LOCK_WAIT=<seconds> waits behind other workers.
 # Platform guard (linux-only): VirtualBox on the Linux station.
 # shellcheck disable=SC2016  # the guest commands are single-quoted on purpose: $HOME expands in the guest
@@ -17,7 +17,7 @@ STATE_DIR="${VM_MAINTAIN_STATE_DIR:-${HOME:-}/.himmel/state/vm-maintain}"
 NEWEST="$STATE_DIR/newest-good.tsv"
 GUEST_PATH='export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"'
 
-usage() { echo "usage: vm-maintain.sh run <vm> [--no-secret-scan] | probe <vm>" >&2; exit 2; }
+usage() { echo "usage: vm-maintain.sh run <vm> [--no-secret-scan] | probe <vm> | openrouter <vm> [--model ID] [--key-name NAME]" >&2; exit 2; }
 say() { echo "vm-maintain: $*"; }
 
 sdk() {
@@ -31,12 +31,24 @@ guest() { bash "$GUEST_EXEC" "$VM" "$@"; }
 MODE="$1"; VM="$2"; shift 2
 case "$VM" in *[!A-Za-z0-9_-]*|'') echo "vm-maintain.sh: invalid vm name '$VM'" >&2; usage ;; esac
 NO_SCAN=0
+OR_MODEL=openai/gpt-6.2-sol
+OR_KEY_NAME=OPENROUTER_API_KEY
 case "$MODE" in
     run) while [ $# -gt 0 ]; do
             case "$1" in --no-secret-scan) NO_SCAN=1 ;; *) usage ;; esac
             shift
          done ;;
     probe) [ $# -eq 0 ] || usage ;;
+    openrouter) while [ $# -gt 0 ]; do
+            case "$1" in
+                --model) [ $# -ge 2 ] || usage; OR_MODEL="$2"; shift ;;
+                --key-name) [ $# -ge 2 ] || usage; OR_KEY_NAME="$2"; shift ;;
+                *) usage ;;
+            esac
+            shift
+         done
+         case "$OR_MODEL" in -*|*[!A-Za-z0-9._:/-]*|'') echo "vm-maintain.sh: invalid model id '$OR_MODEL'" >&2; usage ;; esac
+         case "$OR_KEY_NAME" in [0-9]*|*[!A-Za-z0-9_]*|'') echo "vm-maintain.sh: invalid key name '$OR_KEY_NAME'" >&2; usage ;; esac ;;
     *) usage ;;
 esac
 
@@ -149,7 +161,7 @@ prune() {
 }
 
 PROBE_PY='
-import glob, json, os, time
+import glob, json, os, time, tomllib
 now = time.time()
 def load(p):
     try:
@@ -168,24 +180,37 @@ def claude():
         return "expired", "access token expired and no refresh token"
     return "live", ""
 def codex():
-    t = (load("~/.codex/auth.json") or {}).get("tokens") or {}
+    auth = load("~/.codex/auth.json") or {}
+    try:
+        with open(os.path.expanduser("~/.codex/config.toml"), "rb") as f:
+            cfg = tomllib.load(f)
+    except Exception:
+        cfg = {}
+    if cfg.get("model_provider") == "openrouter":
+        p = (cfg.get("model_providers") or {}).get("openrouter") or {}
+        if p.get("base_url") != "https://openrouter.ai/api/v1":
+            return "expired", "the openrouter provider does not point at https://openrouter.ai/api/v1"
+        if p.get("requires_openai_auth") is not True:
+            return "expired", "the openrouter provider lacks requires_openai_auth, so codex sends no key"
+        if auth.get("auth_mode") == "apikey" and auth.get("OPENAI_API_KEY"):
+            return "live", ""
+        return "expired", "codex is set to OpenRouter but holds no API key"
+    t = auth.get("tokens") or {}
     return ("live", "") if t.get("refresh_token") else ("expired", "no Codex login")
 for name, fn in (("claude", claude), ("codex", codex)):
     s, why = fn()
     print("PROBE", name, s, why)
 '
 
-login_cmd() {
+remedy() {
     case "$1" in
-        claude) echo "claude auth login" ;;
-        codex) echo "codex login --device-auth" ;;
+        claude) echo "on $VM run: claude auth login" ;;
+        codex) echo "on the station run: bash scripts/vm/vm-maintain.sh openrouter $VM" ;;
     esac
 }
 
-cmd_probe() {
+probe_guest() {
     local b64 out rc n line cli state why bad=0 worker logf
-    acquire
-    boot
     b64="$(printf '%s' "$PROBE_PY" | base64 -w0)"
     out="$(guest --timeout 60 -- "echo $b64 | base64 -d | python3 -I - # PROBE-CREDS" 2>&1)"; rc=$?
     [ "$rc" -eq 0 ] || fail probe "guest command rc=$rc: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
@@ -199,13 +224,91 @@ cmd_probe() {
         worker="vm-maintain-login-$VM-$cli"
         if [ "$state" = live ]; then bash "$ALERT" clear "$worker"; continue; fi
         bad=1
-        say "$VM $cli login EXPIRED ($why) - operator: on $VM run: $(login_cmd "$cli")  (then re-run vm-maintain.sh run $VM)"
-        bash "$ALERT" fail "$worker" "$cli login on $VM expired" "$logf" "$why" "on $VM run: $(login_cmd "$cli")"
+        say "$VM $cli login EXPIRED ($why) - operator: $(remedy "$cli")  (then re-run vm-maintain.sh run $VM)"
+        bash "$ALERT" fail "$worker" "$cli login on $VM expired" "$logf" "$why" "$(remedy "$cli")"
     done <<<"$out"
+    PROBE_OUT="$out"
     [ "$bad" -eq 0 ]
+}
+
+cmd_probe() {
+    acquire
+    boot
+    probe_guest
+}
+
+OR_CONFIG_PY='
+import os, re, sys, tomllib
+model = sys.argv[1]
+path = os.path.expanduser("~/.codex/config.toml")
+begin, end = "# >>> himmel-openrouter (vm-maintain.sh openrouter)", "# <<< himmel-openrouter"
+try:
+    with open(path) as f:
+        old = f.read()
+except FileNotFoundError:
+    old = ""
+kept, inside = [], False
+for line in old.splitlines():
+    if line == begin:
+        inside = True
+    elif line == end:
+        inside = False
+    elif not inside:
+        kept.append(line)
+try:
+    own = tomllib.loads("\n".join(kept))
+except tomllib.TOMLDecodeError as e:
+    sys.exit(f"OR-CONFIG {path} does not parse: {e}")
+if "openrouter" in (own.get("model_providers") or {}):
+    sys.exit(f"OR-CONFIG {path} already has its own [model_providers.openrouter]: remove it, then re-run")
+first_table = next((i for i, l in enumerate(kept) if l.lstrip().startswith("[")), len(kept))
+ours = re.compile(r"\s*(model|model_provider)\s*=")
+rest = [l for l in kept[:first_table] if not ours.match(l)] + kept[first_table:]
+while rest and not rest[-1].strip():
+    rest.pop()
+new = "\n".join([begin, "model_provider = \"openrouter\"", f"model = \"{model}\"", end, *rest, "",
+    begin, "[model_providers.openrouter]", "name = \"OpenRouter\"", "base_url = \"https://openrouter.ai/api/v1\"",
+    "wire_api = \"responses\"", "requires_openai_auth = true", end]) + "\n"
+cfg = tomllib.loads(new)
+if cfg.get("model_provider") != "openrouter" or cfg.get("model") != model:
+    sys.exit(f"OR-CONFIG {path} still sets model or model_provider after the rewrite: fix it by hand")
+if new != old:
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = path + ".vm-maintain.tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(new)
+    os.replace(tmp, path)
+print("OR-CONFIG ok")
+'
+
+ssh_target() {
+    local reg="$ROOT/scripts/lib/vms.json" port user
+    if [ -n "${VM_MAINTAIN_SSH:-}" ]; then SSH=("$VM_MAINTAIN_SSH"); return 0; fi
+    port="$(jq -r --arg v "$VM" '.[$v].ssh_port // empty' "$reg" 2>/dev/null)"
+    user="$(jq -r --arg v "$VM" '.[$v].user // empty' "$reg" 2>/dev/null)"
+    [ -n "$port" ] && [ -n "$user" ] \
+        || { echo "vm-maintain.sh: no ssh port and user for '$VM' in scripts/lib/vms.json" >&2; exit 2; }
+    SSH=(ssh -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=no
+        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 "$user@127.0.0.1")
+}
+
+cmd_openrouter() {
+    local b64 out rc
+    ssh_target
+    acquire
+    boot
+    b64="$(printf '%s' "$OR_CONFIG_PY" | base64 -w0)"
+    guest_out openrouter-config "echo $b64 | base64 -d | python3 -I - '$OR_MODEL' # OR-CONFIG"
+    out="$("${VM_MAINTAIN_SECRETS:-$ROOT/scripts/lib/himmel-secrets}" exec --require --keys "$OR_KEY_NAME" --root "$ROOT" -- \
+        bash -c 'set -o pipefail; printenv "$1" | "${@:2}"' _ "$OR_KEY_NAME" "${SSH[@]}" "$GUEST_PATH; codex login --with-api-key" 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] || fail openrouter-key "codex login --with-api-key over ssh rc=$rc: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
+    probe_guest
+    grep -q '^PROBE codex live' <<<"$PROBE_OUT" || fail openrouter-probe "codex still reads as signed out after the switch"
+    say "OK $VM codex runs on OpenRouter ($OR_MODEL, key $OR_KEY_NAME); the next vm-maintain.sh run $VM snapshots it"
 }
 
 case "$MODE" in
     run) cmd_run ;;
     probe) cmd_probe ;;
+    openrouter) cmd_openrouter ;;
 esac
