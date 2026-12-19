@@ -67,7 +67,7 @@ CRITIC_PROMPT_CAP_BYTES (default 204800) caps diff + context; over it the
 context is cut, never the diff.
 
 Reads a unified diff on stdin, runs the first-pass review via the row's launch path
-(openai-codex: the confined codex CLI; otherwise claude or gemini; an unknown provider exits 2), prints
+(openai-codex: the confined codex CLI; otherwise claude or gemini; an unknown provider exits 5, a clean skip), prints
 findings in the /pr-check heading contract (stable [<slug>-N] IDs). The review
 prompt is adapted to the model FAMILY: gpt/codex, open, claude.
 --print-prompt builds + prints the family-adapted prompt and exits WITHOUT
@@ -80,7 +80,7 @@ ledger: reserve-floor prints pair-reserve and exits 12.
 and writes no score or finding row. Exit 0 answered, 1 failed, 2 usage, 5 skipped, 12 reserve refusal.
 --print-launch prints one JSON line, {"path","provider","profile","effort"}:
 the launch this --model / --provider / --slug would get (profile is always null). It makes no call and
-reads no stdin; exit 5 for a Claude model with no provider, 2 for a registry
+reads no stdin; exit 5 for a Claude model with no provider or any unknown provider, 2 for a registry
 row with no usable effort.
 CRITIC_LAUNCH_RECEIPTS=<dir>: every launch attempt leaves <slug>.<pid>.<n>.begin,
 .launch.json and .json there (what was asked, what was put on the command
@@ -268,8 +268,9 @@ _cfp_launch_path() {
         openai-codex) _cfp_path="codex-cli" ;;
         '') _cfp_path="" ;;
         *)
-            echo "critic-first-pass.sh: unknown provider '$provider' - no launcher for it; refusing to run (fail-closed, exit 2)" >&2
-            exit 2 ;;
+            [ "$print_launch" -eq 1 ] || cat >/dev/null
+            echo "critic-first-pass.sh: unknown provider '$provider' - no launcher for it; critic SKIPPED (exit 5)" >&2
+            exit 5 ;;
     esac
 }
 

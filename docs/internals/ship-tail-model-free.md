@@ -18,9 +18,9 @@ an immediately-after-`claude` match so a flag appearing after other flags on
 the same invocation also trips it — see "Regression guard" below) against
 main at `92ee89588` (2026-09-26): zero matches.
 
-## Scope: hermes-critic.sh is excluded, not missed
+## Scope: the review critic is excluded, not missed
 
-`run_claude_review()` in `scripts/cr/hermes-critic.sh` calls `claude -p --output-format json
+The retired `run_claude_review()` in `scripts/cr/hermes-critic.sh` (removed; historical) called `claude -p --output-format json
 --permission-mode plan ...`. This is the nearest headless call to the ship
 tail, but it IS the automated review itself — the step where a model judges the
 diff. "Model-free" describes the mechanical tail that acts on a review's

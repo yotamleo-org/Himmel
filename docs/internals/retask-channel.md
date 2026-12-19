@@ -125,8 +125,8 @@ the codex/hermes lane must pass `--provider openai-codex` alongside whatever
 model id newer than its own internal catalog to its DEFAULT provider instead
 of erroring on the id, so the omission does not surface as "unknown model" —
 it surfaces as `No LLM provider configured` from a lane that is in fact live
-and reachable. `scripts/cr/hermes-critic.sh` already
-does this for codex-family models; the trap is a new call site that copies
+and reachable. The retired `scripts/cr/hermes-critic.sh` (removed) did
+this for codex-family models, and `critic-first-pass.sh` now passes the provider with the model; the trap is a new call site that copies
 only the `--model` half.
 
 **Long-output note at `xhigh`/`max`:** when a dispatch's effort is

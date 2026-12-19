@@ -947,7 +947,7 @@ check "print-launch: a codex row prints path codex-cli with the row's effort, pr
     "$pl_rc:$(printf '%s\n' "$pl_out" | grep -c .):$(jl "$pl_out" '[Object.keys(d),d.path,d.provider,d.profile,d.effort]')" \
     '0:1:[["path","provider","profile","effort"],"codex-cli","openai-codex",null,"high"]'
 pl "$EFF_REG" --model gpt-6.2-sol --slug codex --provider openrouter
-check "print-launch: an unknown provider exits 2 and prints no answer" "$pl_rc:$pl_out" "2:"
+check "print-launch: an unknown provider exits 5 and prints no answer" "$pl_rc:$pl_out" "5:"
 
 pl "$EFF_REG" --model claude-opus-5-5 --slug claude
 closed="$pl_rc:$pl_out:$(grep -c 'claude critic SKIPPED' "$tmp/pl.err")"
@@ -1457,11 +1457,11 @@ CX_DIFF=""
 unk_tmpl() { printf '%s' "$DIFF" | HERMES_PY="$tmp/hermes-default" bash "$CFP_REAL" "$@"; }
 rm -f "$tmp/hermes-called"
 unk_rc=0; unk_err="$(unk_tmpl --model x/y --slug s --provider openrouter 2>&1 >/dev/null)" || unk_rc=$?
-check "an unknown provider fails closed with exit 2" "$unk_rc" "2"
-check "the unknown-provider refusal names the provider" "$(grepq "$unk_err" -F "unknown provider 'openrouter'" && echo yes || echo no)" "yes"
+check "an unknown provider is a clean skip with exit 5" "$unk_rc" "5"
+check "the unknown-provider skip names the provider and says there is no launcher" "$(grepq "$unk_err" -F "unknown provider 'openrouter'" && grepq "$unk_err" -F "no launcher" && echo yes || echo no)" "yes"
 check "an unknown provider never invokes hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 unk2_rc=0; unk_tmpl --model x/y --slug s --provider hermes >/dev/null 2>&1 || unk2_rc=$?
-check "the provider name hermes is unknown too (exit 2, hermes not run)" "$unk2_rc:$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "2:never"
+check "the provider name hermes is unknown too (exit 5, hermes not run)" "$unk2_rc:$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "5:never"
 unk3_rc=0; unk3_err="$(unk_tmpl --model x/y --slug s 2>&1 >/dev/null)" || unk3_rc=$?
 check "no provider at all fails closed with exit 2 and runs no launcher" "$unk3_rc:$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "2:never"
 check "the no-provider refusal says there is no launcher" "$(grepq "$unk3_err" -F 'no provider' && echo yes || echo no)" "yes"

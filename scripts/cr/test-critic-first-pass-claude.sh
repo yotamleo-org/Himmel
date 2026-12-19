@@ -326,7 +326,7 @@ check "10j a subscription bank verdict of SKIPPED-BANK is a decision: exits 5" 5
 
 fresh_rec 11a; mk_tree 11a
 RC=0; printf '%s\n' "$DIFF" | bash "$CFP_RUN" --model qwen/qwen3-coder-480b-a35b-instruct --provider openrouter >"$W/out" 2>"$W/err" || RC=$?
-check "11a an unknown provider has no launcher: exits 2, not a skip and not hermes" 2 "$RC"
+check "11a an unknown provider has no launcher: a clean skip, exit 5, not hermes" 5 "$RC"
 has "11a stderr names the unknown provider" "unknown provider 'openrouter'" "$W/err"
 fresh_rec 11b; bank 10; mk_tree 11b
 mkdir -p "$W/shim11b"

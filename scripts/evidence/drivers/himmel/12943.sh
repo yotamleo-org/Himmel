@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the CR critic launcher refuses an unknown provider with exit 2 naming it instead of routing it to hermes, and the panel --check never runs the hermes seam
+# evidence: the CR critic launcher skips an unknown provider with exit 5 naming it instead of routing it to hermes, and the panel --check never runs the hermes seam
 # verify: fix
-# mutate: scripts/cr/critic-first-pass.sh:272
+# mutate: scripts/cr/critic-first-pass.sh:273
 set -u
 # not-shown: a live codex, claude or gemini launch and the floor-alert label (suites in https://github.com/yotamleo-org/Himmel scripts/cr cover them)
 
@@ -29,7 +29,7 @@ err="$(printf '%s\n' "$diff_in" | HERMES_PY="$work/trip.sh" CRITIC_INVOKE="$work
     bash scripts/cr/critic-first-pass.sh --model vendor/some-model --slug evrow --provider openrouter 2>&1 >/dev/null)" || rc=$?
 echo "   exit $rc"
 printf '%s\n' "$err" | sed 's/^/   /'
-[ "$rc" = 2 ] || fail "an unknown provider did not exit 2 (got $rc)"
+[ "$rc" = 5 ] || fail "an unknown provider did not skip with exit 5 (got $rc)"
 case "$err" in *"unknown provider 'openrouter'"*) ;; *) fail "the refusal does not name the provider" ;; esac
 [ ! -e "$trip" ] || fail "an unknown provider ran a launcher"
 
