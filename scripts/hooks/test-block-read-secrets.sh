@@ -1787,6 +1787,39 @@ assert_rc "peer-bridge Bash cat hmac.key (basename rule)" 2 "$(run_case "$(j_bas
 assert_rc "peer-bridge an unrelated file stays readable" 0 "$(run_case "$(j_bash "cat $pb_home/work/notes.txt")" "HOME=$pb_home")"
 rm -rf "$pb_home"
 
+fk_home="$(mktemp -d -t fk-home.XXXXXX)" || { echo "FAIL: fk_home setup"; exit 1; }
+{ mkdir -p "$fk_home/.himmel/cr-floor-key" "$fk_home/work" \
+    && : > "$fk_home/.himmel/cr-floor-key/signing.key" \
+    && : > "$fk_home/.himmel/cr-floor-key/signing.pub" \
+    && : > "$fk_home/work/notes.txt" \
+    && ln -s "$fk_home/.himmel/cr-floor-key/signing.key" "$fk_home/work/alias.key"; } || { echo "FAIL: fk_home setup"; exit 1; }
+assert_rc "cr-floor-key Bash cat signing.key"        2 "$(run_case "$(j_bash "cat $fk_home/.himmel/cr-floor-key/signing.key")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Bash cat signing.pub (dir rule)" 2 "$(run_case "$(j_bash "cat $fk_home/.himmel/cr-floor-key/signing.pub")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Read signing.key"            2 "$(run_case "$(j_read "$fk_home/.himmel/cr-floor-key/signing.key")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Grep over the key dir"       2 "$(run_case "$(j_grep "$fk_home/.himmel/cr-floor-key/")" "HOME=$fk_home")"
+assert_rc "cr-floor-key Bash cat a symlink alias to signing.key" 2 "$(run_case "$(j_bash "cat $fk_home/work/alias.key")" "HOME=$fk_home")"
+assert_rc "cr-floor-key an unrelated file stays readable" 0 "$(run_case "$(j_bash "cat $fk_home/work/notes.txt")" "HOME=$fk_home")"
+fk_cust="$fk_home/custom-keys"
+fk_real="$fk_home/real-keys"
+{ mkdir -p "$fk_real" && : > "$fk_real/signing.key" && ln -s "$fk_real" "$fk_cust"; } || { echo "FAIL: fk_cust setup"; exit 1; }
+assert_rc "CR_FLOOR_KEY_DIR custom Bash grep -r over the dir (raw)"    2 "$(run_case "$(j_bash "grep -r x $fk_cust")" "CR_FLOOR_KEY_DIR=$fk_cust")"
+assert_rc "CR_FLOOR_KEY_DIR custom Bash cat a file in it (raw)"        2 "$(run_case "$(j_bash "cat $fk_cust/signing.key")" "CR_FLOOR_KEY_DIR=$fk_cust")"
+assert_rc "CR_FLOOR_KEY_DIR custom Grep over the dir (raw)"            2 "$(run_case "$(j_grep "$fk_cust/")" "CR_FLOOR_KEY_DIR=$fk_cust")"
+assert_rc "CR_FLOOR_KEY_DIR custom Bash grep -r the canonical dir"     2 "$(run_case "$(j_bash "grep -r x $fk_real")" "CR_FLOOR_KEY_DIR=$fk_cust")"
+assert_rc "CR_FLOOR_KEY_DIR custom Read a file via the canonical path" 2 "$(run_case "$(j_read "$fk_real/signing.key")" "CR_FLOOR_KEY_DIR=$fk_cust")"
+assert_rc "CR_FLOOR_KEY_DIR unset leaves the custom dir readable"      0 "$(run_case "$(j_bash "grep -r x $fk_cust")")"
+assert_rc "CR_FLOOR_KEY_DIR set: an unrelated file stays readable"     0 "$(run_case "$(j_bash "cat $fk_home/work/notes.txt")" "CR_FLOOR_KEY_DIR=$fk_cust")"
+fk_none="$fk_home/not-yet-created"
+assert_rc "CR_FLOOR_KEY_DIR nonexistent: an unrelated Bash cat is allowed" 0 "$(run_case "$(j_bash "cat $fk_home/work/notes.txt")" "CR_FLOOR_KEY_DIR=$fk_none")"
+assert_rc "CR_FLOOR_KEY_DIR nonexistent: an unrelated Read is allowed"     0 "$(run_case "$(j_read "$fk_home/work/notes.txt")" "CR_FLOOR_KEY_DIR=$fk_none")"
+assert_rc "CR_FLOOR_KEY_DIR nonexistent: a file under it is denied"        2 "$(run_case "$(j_read "$fk_none/ed25519.pem")" "CR_FLOOR_KEY_DIR=$fk_none")"
+assert_rc "CR_FLOOR_KEY_DIR nonexistent: Bash cat a file under it is denied" 2 "$(run_case "$(j_bash "cat $fk_none/ed25519.pem")" "CR_FLOOR_KEY_DIR=$fk_none")"
+: > "$fk_real/key.txt"
+assert_rc "CR_FLOOR_KEY_DIR set: a plain-named file under it is denied (Read)" 2 "$(run_case "$(j_read "$fk_real/key.txt")" "CR_FLOOR_KEY_DIR=$fk_real")"
+assert_rc "CR_FLOOR_KEY_DIR set: a plain-named file under it is denied (Bash cat)" 2 "$(run_case "$(j_bash "cat $fk_real/key.txt")" "CR_FLOOR_KEY_DIR=$fk_real")"
+assert_rc "CR_FLOOR_KEY_DIR unset: the same plain-named file stays readable" 0 "$(run_case "$(j_read "$fk_real/key.txt")")"
+rm -rf "$fk_home"
+
 run_text() { { printf '%s' "$1" | bash "$HOOK" >/dev/null; } 2>&1; }
 assert_text() {
     local label="$1" want="$2" needle="$3" text="$4" has=0
