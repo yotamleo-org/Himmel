@@ -315,6 +315,10 @@ cat > "$WORK/sess.txt" <<EOF
 566|565|565|bash|2400|20261201001900|/usr/bin/bash $HIM_ROOT/scripts/merge-on-green.sh --pr 888
 660|400|660|zsh|2400|20261201002200|/usr/bin/zsh -c source $SNAP/snapshot-zsh-ytltxjgburvw.sh 2>/dev/null || true && eval 'sleep 88'
 670|400|670|bash|2400|20261201002300|/usr/bin/bash -c source $SNAP/snapshot-bash-ytltxjgburvw.shx && eval 'sleep 87'
+680|681|680|bash|2400|20261201002400|/usr/bin/bash -c source $SNAP/snapshot-bash-1700-bun.sh && eval 'sleep 86'
+681|1|681|bun|360000|20261201002500|bun /opt/t3/node_modules/@anthropic-ai/claude-code/cli.js
+690|691|690|bash|2400|20261201002600|/usr/bin/bash -c source $SNAP/snapshot-bash-1700-electron.sh && eval 'sleep 85'
+691|1|691|electron|360000|20261201002700|/opt/app/electron /opt/app/node_modules/@anthropic-ai/claude-agent-sdk/cli.js
 EOF
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 10 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "SESSION fixture rc=0"; else fail "SESSION fixture rc=$rc"; fi
@@ -340,7 +344,9 @@ if grepq "$out" -E '^ +565 .* SESSION '; then fail "565 claimed as SESSION thoug
 if grepq "$out" -E '^ +630 '; then fail "630 listed — a claude-agent-sdk node parent owns it: $out"; else pass "630 excluded — parent is node running @anthropic-ai/claude-agent-sdk"; fi
 if grepq "$out" -E '^ +650 '; then fail "650 listed — a native-version claude parent owns it: $out"; else pass "650 excluded — parent is a native claude binary under .local/share/claude/versions"; fi
 if grepq "$out" -E '^ +640 '; then fail "640 listed — a wrapper under a live claude owns it: $out"; else pass "640 excluded — grandparent is claude, parent is a wrapper"; fi
-if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=4 young-skipped=1 scanned=26'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
+if grepq "$out" -E '^ +680 '; then fail "680 listed — a bun-hosted claude parent owns it: $out"; else pass "680 excluded — parent is bun running claude-code"; fi
+if grepq "$out" -E '^ +690 '; then fail "690 listed — an electron-hosted claude parent owns it: $out"; else pass "690 excluded — parent is electron running claude-agent-sdk"; fi
+if grepq "$out" -F 'SUMMARY orphans=0 watchers=3 sessions=4 young-skipped=1 scanned=30'; then pass "SESSION summary counts match"; else fail "SESSION summary wrong: $out"; fi
 out=$(ORPHAN_CENSUS_INPUT="$WORK/sess.txt" bash "$CENSUS" --min-age 1 2>&1)
 if grepq "$out" -E '^ +530 +400 +120s +SESSION'; then pass "530 becomes SESSION at --min-age 1"; else fail "530 still excluded at --min-age 1: $out"; fi
 
@@ -351,9 +357,11 @@ else
     REAL_PS=$(command -v ps)
     ln -s "$(command -v bash)" "$WORK/claude" || exit 1
     ln -s "$(command -v bash)" "$WORK/node" || exit 1
+    ln -s "$(command -v bash)" "$WORK/bun" || exit 1
     mkdir -p "$WORK/bin2" "$WORK/cg/app.slice/t3code-claude-dead.scope" "$WORK/cg/app.slice/himmel-fleet-live.scope" \
-        "$WORK/cg/app.slice/himmel-fleet-nodelive.scope" "$WORK/cg/app.slice/himmel-fleet-sdklive.scope" || exit 1
-    trap '[ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+        "$WORK/cg/app.slice/himmel-fleet-nodelive.scope" "$WORK/cg/app.slice/himmel-fleet-sdklive.scope" \
+        "$WORK/cg/app.slice/himmel-fleet-bunlive.scope" || exit 1
+    trap '[ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${uparent:-}" ] && { pkill -P "$uparent" 2>/dev/null; kill "$uparent" 2>/dev/null; }; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
     cat > "$WORK/bin2/ps" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -376,6 +384,7 @@ EOF
     "$WORK/claude" -c 'setsid bash -c "echo \$\$ > \"\$1\"; sleep 300" _ "$1" & wait' _ "$WORK/c.pid" & cparent=$!
     "$WORK/node" -c 'sleep 300 & wait' _ /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js & nparent=$!
     "$WORK/node" -c 'sleep 300 & wait' _ /opt/t3/node_modules/@anthropic-ai/claude-agent-sdk/cli.js & sparent=$!
+    "$WORK/bun" -c 'sleep 300 & wait' _ /opt/t3/node_modules/@anthropic-ai/claude-code/cli.js & uparent=$!
     cat > "$WORK/wrap.sh" <<'EOS'
 setsid bash -c 'echo $$ > "$1"; sleep 300' _ "$1" & wait
 EOS
@@ -406,6 +415,7 @@ EOS
     echo "$vchild" > "$WORK/cg/app.slice/t3code-claude-dead.scope/cgroup.procs"
     echo "$cparent" > "$WORK/cg/app.slice/himmel-fleet-live.scope/cgroup.procs"
     echo "$nparent" > "$WORK/cg/app.slice/himmel-fleet-nodelive.scope/cgroup.procs"
+    echo "$uparent" > "$WORK/cg/app.slice/himmel-fleet-bunlive.scope/cgroup.procs"
     live_census() {
         PATH="$WORK/bin2:$PATH" STUB_COMMS="$WORK/stub.comms" STUB_OWN="$WORK/stub.own" STUB_TABLE="$WORK/stub.table" \
             ORPHAN_CENSUS_CGROUP_ROOT="$WORK/cg" bash "$CENSUS" "$@" 2>&1
@@ -421,6 +431,7 @@ EOS
     if grepq "$out" -F "himmel-fleet-live.scope"; then fail "a scope holding claude was listed as dead-owner: $out"; else pass "scope holding a claude process is not listed"; fi
     if grepq "$out" -F "himmel-fleet-nodelive.scope"; then fail "a scope holding a node-hosted claude was listed as dead-owner: $out"; else pass "scope holding node running claude-code is not listed"; fi
     if grepq "$out" -F "himmel-fleet-sdklive.scope"; then fail "a scope holding a claude-agent-sdk node was listed as dead-owner: $out"; else pass "scope holding node running claude-agent-sdk is not listed"; fi
+    if grepq "$out" -F "himmel-fleet-bunlive.scope"; then fail "a scope holding a bun-hosted claude was listed as dead-owner: $out"; else pass "scope holding bun running claude-code is not listed"; fi
     if alive "$vpid" && alive "$vchild" && alive "$bpid" && alive "$fpid" && alive "$cpid" && alive "$wpid" && alive "$gpid" && alive "$xpid"; then pass "default run signalled nothing"; else fail "default run killed a process"; fi
 
     out=$(live_census --min-age 10 --reap --run-dir "$WORK/run-f")
@@ -436,7 +447,7 @@ EOS
 
     echo "== Case G: --reap meets the REAP contract =="
     leaders=""; l=""
-    trap 'for l in $leaders; do kill -CONT -- "-$l" 2>/dev/null; kill -KILL -- "-$l" 2>/dev/null; done; [ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" "${orph:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
+    trap 'for l in $leaders; do kill -CONT -- "-$l" 2>/dev/null; kill -KILL -- "-$l" 2>/dev/null; done; [ -n "${nparent:-}" ] && pkill -P "$nparent" 2>/dev/null; [ -n "${sparent:-}" ] && pkill -P "$sparent" 2>/dev/null; [ -n "${uparent:-}" ] && { pkill -P "$uparent" 2>/dev/null; kill "$uparent" 2>/dev/null; }; [ -n "${gpid:-}" ] && pkill -P "$gpid" 2>/dev/null; kill "${vpid:-}" "${vchild:-}" "${bpid:-}" "${fpid:-}" "${cpid:-}" "${cparent:-}" "${nparent:-}" "${sparent:-}" "${wparent:-}" "${wpid:-}" "${gpid:-}" "${xpid:-}" "${orph:-}" 2>/dev/null; rm -rf "$WORK"' EXIT
     export STUB_VANISH_PID=none
     REAL_READLINK=$(command -v readlink); export REAL_READLINK
     cat > "$WORK/bin2/readlink" <<'EOF'

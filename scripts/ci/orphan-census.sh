@@ -72,8 +72,8 @@ exe or com.apple job) is printed as FLOOR; --reap then, or over a cap, exits 2.
 
 SESSION rows are leaked Claude session shells: argv names
 /shell-snapshots/snapshot-(bash|zsh|sh)-[<n>-]<id>.sh, argv[0] is a shell, pid == pgid,
-no ancestor within 8 hops is a live Claude (comm claude, or node running a
-@anthropic-ai/claude-* package), older than --min-age, owned by you. A snapshot
+no ancestor within 8 hops is a live Claude (comm claude, a native claude binary,
+or args naming @anthropic-ai/claude-*), older than --min-age, owned by you. A snapshot
 shell running a check-ci / merge-on-green watcher is listed WATCHER instead.
 --reap re-checks start time, owner uid, pgid == pid and the ancestors, requires
 every group member to descend from the leader, stops them, re-checks, then
@@ -122,7 +122,7 @@ is_claude() {
     case "$1" in
         claude) return 0 ;;
         node|nodejs) [[ $2 =~ $CLAUDE_ARGS_RE ]] ;;
-        *) [[ $2 =~ $CLAUDE_NATIVE_RE ]] ;;
+        *) [[ $2 =~ $CLAUDE_NATIVE_RE || $2 == *@anthropic-ai/claude-* ]] ;;
     esac
 }
 
@@ -171,7 +171,7 @@ fi
 
 awk -F'|' -v min_age="$MIN_AGE" -v root1="$HIM_ROOT" -v ownfile="$WORK/own" -v claude_re="$CLAUDE_ARGS_RE" -v native_re="$CLAUDE_NATIVE_RE" '
   function isclaude(q) {
-    if (comm[q] == "claude" || args[q] ~ native_re) return 1
+    if (comm[q] == "claude" || args[q] ~ native_re || index(args[q], "@anthropic-ai/claude-")) return 1
     return ((comm[q] == "node" || comm[q] == "nodejs") && args[q] ~ claude_re)
   }
   function ancestor_claude(q,   hop) {
