@@ -12,8 +12,9 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 # shellcheck disable=SC2034  # read by the sourced testlib-go.sh
 KP=HIMMEL
+export HIMMEL_TMP_ROOT="${TMPDIR:-/tmp}/himmel_tmp"
 # shellcheck disable=SC1091
-. scripts/handover/chief-kit/testlib-go.sh >/dev/null 2>&1 || fail "cannot load the go.sh test fixture"
+. scripts/handover/chief-kit/testlib-go.sh >/dev/null || fail "cannot load the go.sh test fixture"
 set +e
 
 mverdict() {
