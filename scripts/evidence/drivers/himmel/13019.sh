@@ -11,5 +11,5 @@ cd "${EVIDENCE_REPO:-.}/core" || fail "no core module"
 [ -f internal/pathfence/path.go ] || fail "no native path fence"
 command -v go >/dev/null || { echo "setup: Go is required" >&2; exit 2; }
 export GOTOOLCHAIN=local GOPROXY=off
-go test -gcflags=runtime=-dwarf=false -count=1 -v -run '^TestResolve$' ./internal/pathfence || fail "path resolution fixtures"
+go test -gcflags=runtime=-dwarf=false -count=1 -run '^TestResolve$' ./internal/pathfence || fail "path resolution fixtures"
 echo "EVIDENCE-CLAIM holds"
