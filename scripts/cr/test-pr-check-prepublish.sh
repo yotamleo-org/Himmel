@@ -146,7 +146,12 @@ case "$1" in
         i=${i%.test.mjs}
         echo "start $i"
         : > "$PAR_DIR/$i"
-        for ((t = 0; t < 100; t++)); do
+        if [ -n "${PAR_HANG:-}" ]; then
+            sleep 30 &
+            echo "$!" > "$PAR_DIR.pid"
+            wait
+        fi
+        for ((t = 0; t < ${PAR_TRIES:-100}; t++)); do
             set -- "$PAR_DIR"/*
             [ "$#" -lt "${PAR_PEERS:-1}" ] || break
             sleep 0.1
@@ -307,10 +312,15 @@ has 'FAIL evidence: mutate differs'
 DECIDE=required MUTANT=1 check 1
 has 'FAIL evidence: mutant'
 printf '#!/usr/bin/env bash\necho Darwin\n' > "$tmp/bin/uname"
-DECIDE=required check 0 --mutate scripts/sample/code:1
-has 'SKIP evidence no-sandbox'
-[[ "$out" != *'PASS evidence'* ]] || fail "a skipped evidence step printed PASS: $out"
-[ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "a skipped evidence step was certified: $(sed -n '10p' "$cert")"
+: > "$LOG"
+DECIDE=required check 1 --mutate scripts/sample/code:1
+has 'FAIL evidence: no sandbox'
+[[ "$out" != *'PASS evidence'* && "$out" != *'SKIP evidence'* ]] || fail "unrecorded required evidence was passed over: $out"
+[ ! -e "$cert" ] || fail "unrecorded required evidence was certified"
+if grep -Eq '^(runner|ran|cgroup|review|record) ' "$LOG"; then fail "unrecordable evidence still ran suites: $(cat "$LOG")"; fi
+check 0
+has 'SKIP evidence evidence: not required'
+[ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "not-required evidence: $(sed -n '10p' "$cert")"
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
 DECIDE=required MUTANT=1 check 1 --mutate scripts/sample/code:1
 has 'FAIL evidence: mutant'
@@ -371,8 +381,31 @@ has 'FAIL suites:'
 has $'start p2\ndiagnostic from p2\nsuite failed: scripts/par/p2.test.mjs (rc=3)\nstart p3\nend p3\nstart p4\ndiagnostic from p4\nsuite failed: scripts/par/p4.test.mjs (rc=3)'
 [ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs %s\n' 1 0 2 3 3 0 4 3)" ] || fail "parallel failure ledger: $(par_log)"
 if grep -q 'par/p[24]\.' "$LOG.verdicts"; then fail "a failed parallel suite got a verdict"; fi
-PREPUBLISH_NONSHELL_JOBS=1 PAR="p1 p2" PAR_PEERS=2 par 1
+PREPUBLISH_NONSHELL_JOBS=1 PAR="p1 p2" PAR_PEERS=2 PAR_TRIES=5 par 1
 has 'no peers for p1'
+PREPUBLISH_NONSHELL_JOBS=4 PAR="p1 p2 p1" PAR_PEERS=2 par 0
+[ "$(par_log)" = "$(printf 'scripts/par/p%s.test.mjs 0\n' 1 2)" ] || fail "a suite listed twice ran twice: $(par_log)"
+echo par >> scripts/sample/code
+commit "par signal"
+for sig in TERM INT; do
+    for jobs in 1 4; do
+        rm -rf "$PAR_DIR" "$PAR_DIR.pid" && mkdir "$PAR_DIR"
+        set -m
+        PAR=h1 PAR_HANG=1 PREPUBLISH_NONSHELL_JOBS=$jobs "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/sig.out" 2>&1 &
+        pid=$!
+        set +m
+        for ((i = 0; i < 300; i++)); do
+            [ ! -s "$PAR_DIR.pid" ] || break
+            sleep 0.1
+        done
+        [ -s "$PAR_DIR.pid" ] || fail "$sig: the hanging suite never started: $(cat "$tmp/sig.out")"
+        kill -s "$sig" "$pid"
+        rc=0
+        wait "$pid" || rc=$?
+        [ "$rc" != 0 ] || fail "$sig: an interrupted check passed"
+        if kill -0 "$(cat "$PAR_DIR.pid")" 2>/dev/null; then fail "$sig jobs=$jobs: a non-shell worker outlived the check"; fi
+    done
+done
 unset PAR PAR_DIR
 
 run 3 active

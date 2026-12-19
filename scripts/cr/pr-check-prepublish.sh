@@ -42,8 +42,24 @@ case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
+ns_pids=()
+# shellcheck disable=SC2329
+stop_workers() {
+    local pid n=0 alive
+    for pid in ${ns_pids[@]+"${ns_pids[@]}"}; do kill -TERM -- "-$pid" 2>/dev/null; done
+    while [ "$n" -lt 30 ]; do
+        alive=0
+        for pid in ${ns_pids[@]+"${ns_pids[@]}"}; do if kill -0 -- "-$pid" 2>/dev/null; then alive=1; fi; done
+        [ "$alive" = 1 ] || break
+        sleep 0.1
+        n=$((n + 1))
+    done
+    for pid in ${ns_pids[@]+"${ns_pids[@]}"}; do kill -KILL -- "-$pid" 2>/dev/null; done
+    ns_pids=()
+}
 # shellcheck disable=SC2329
 cleanup() {
+    stop_workers
     rm -rf "$tmp"
     if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
@@ -263,7 +279,7 @@ nonshell_worker() {
 nonshell_batch() {
     local suite jobs dir key wave i=0 w rc bad=0
     rm -rf "$tmp/ns" && mkdir "$tmp/ns" && : > "$tmp/ns/installing" || return 1
-    awk 'FILENAME==ARGV[1] {seen[$0];next} !/\.sh$/ && !($0 in seen)' "$tmp/passed" "$1" > "$tmp/ns/list" || return 1
+    awk 'FILENAME==ARGV[1] {seen[$0];next} !/\.sh$/ && !($0 in seen) {print; seen[$0]}' "$tmp/passed" "$1" > "$tmp/ns/list" || return 1
     jobs=$(nonshell_jobs)
     while IFS= read -r suite; do
         i=$((i + 1)) wave=b key=$i dir=${suite%/*}
@@ -279,11 +295,20 @@ nonshell_batch() {
         fi
         printf '%s\n' "$i" >> "$tmp/ns/$wave-$key" || return 1
     done < "$tmp/ns/list"
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
     for wave in a b; do
-        if [ "$jobs" = 1 ]; then nonshell_worker "$wave"; continue; fi
-        for ((w = 0; w < jobs; w++)); do nonshell_worker "$wave" & done
+        set -m
+        for ((w = 0; w < jobs; w++)); do
+            nonshell_worker "$wave" &
+            ns_pids+=("$!")
+        done
+        set +m
         wait
+        ns_pids=()
     done
+    trap - INT TERM HUP
     i=0
     while IFS= read -r suite; do
         i=$((i + 1))
@@ -302,7 +327,7 @@ nonshell_batch() {
 }
 
 suites() {
-    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv suite rc bad=0 fast_bad
+    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv bad=0 fast_bad
     [ ! -L "$log" ] || return 1
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
@@ -370,10 +395,12 @@ evidence_header() {
     if ! git cat-file -e "$tip:${header%:*}" 2>/dev/null; then fail evidence "mutate path missing" "$drv names ${header%:*}, absent at this head"; return; fi
     if [ -n "$mutate" ] && [ "$mutate" != "$header" ]; then fail evidence "mutate differs" "--mutate $mutate must equal the driver header $header"; fi
     printf '%s\n' "$header" > "$tmp/ev-mutate-$key" || die "cannot save evidence mutate header"
+    if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then
+        fail evidence "no sandbox" "run check for $key on a Linux host with bwrap"
+    fi
 }
 evidence_run() {
     local key=$1 side ref expect m
-    if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
     m=$mutate; [ -n "$m" ] || m=$(cat "$tmp/ev-mutate-$key") || m=""; if [ -z "$m" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
     evidence_status=0
     for side in before after mutant; do

@@ -2338,9 +2338,46 @@ fi
 
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
+_suite_slot_default() {
+  if [ "$1" -ge 20 ] && [ "$2" -ge 20971520 ]; then echo 3
+  elif [ "$1" -ge 16 ]; then echo 2
+  else echo 1
+  fi
+}
+_host_lock_ok=0
+! flock -E 75 -n -s /dev/null true 2>/dev/null || _host_lock_ok=1  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
 suite_slots=1
-[ "$sandbox_active" -eq 0 ] || [ "$_ncpu" -lt 16 ] || suite_slots=2
+if [ "$sandbox_active" -eq 1 ] && [ "$_host_lock_ok" -eq 1 ]; then
+  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns the third slot
+  case "$_mem_kib" in ''|*[!0-9]*) _mem_kib=0 ;; esac
+  suite_slots=$(_suite_slot_default "$_ncpu" "$_mem_kib")
+fi
 [ -z "${SUITE_SLOTS:-}" ] || suite_slots=$(_suite_num SUITE_SLOTS "$SUITE_SLOTS" 1)
+_host_lock="" host_lock_waited=0
+_host_lock_take() {
+  host_lock_waited=0
+  [ -n "$_host_lock" ] || return 0
+  exec 7>>"$_host_lock.gate" 8>>"$_host_lock.rw" || { echo "run-shell-tests.sh: cannot open the host suite lock $_host_lock — refusing" >&2; exit 2; }
+  _host_lock_flock -x 7
+  _host_lock_flock "$1" 8
+  exec 7>&-
+}
+_host_lock_flock() {
+  local _rc
+  while :; do
+    _rc=0
+    flock -E 75 -w 1 "$1" "$2" || _rc=$?  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
+    case "$_rc" in
+      0) return 0 ;;
+      75) host_lock_waited=$((host_lock_waited + 1))
+          [ $((host_lock_waited % 60)) -ne 1 ] || printf 'WAITING: host suite lock %s (run-alone exclusion across slots)\n' "$_host_lock" >&2 ;;
+      *) echo "run-shell-tests.sh: flock failed (rc=$_rc) on the host suite lock $_host_lock — refusing" >&2; exit 2 ;;  # prim-ok: error message naming the tool
+    esac
+  done
+}
+_host_lock_drop() {
+  [ -z "$_host_lock" ] || exec 8>&-
+}
 
 # shellcheck disable=SC2016  # expands inside the sandbox
 _SBX_REAP='"$@" 9>&-; rc=$?
@@ -2816,8 +2853,10 @@ elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
 else
   suite_jobs=1
 fi
-if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
-  if ! _parallel_deny_load; then
+_deny_unknown=0
+if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
+  _deny_unknown=1
+  if [ "$suite_jobs" -gt 1 ]; then
     printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
     suite_jobs=1
   fi
@@ -2895,6 +2934,8 @@ _suite_attempts() {
   first_rc=""
   first_log=""
   _prior_secs=0
+  if [ "${suite_alone:-0}" -eq 1 ]; then _host_lock_take -x; else _host_lock_take -s; fi
+  run_start=$((run_start + host_lock_waited))
   while :; do
   suite_tmp='' log='' survfile=''
   if [ -n "${_lane_live:-}" ]; then
@@ -2940,7 +2981,9 @@ _suite_attempts() {
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
-    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
+    # shellcheck disable=SC2030
+    [ -z "$_host_lock" ] || export HIMMEL_SUITE_HOST_LOCK_HELD="$_host_lock"
+    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null 8>&-; printf '%s\n' "$?" > "$rcfile"; } &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -2950,7 +2993,7 @@ _suite_attempts() {
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) 9>&- &
+    fi ) 8>&- 9>&- &
   watch_pid=$!
   set +m
   exec 9>&-
@@ -3078,6 +3121,7 @@ WITNESSMSGS
   fi
   break
   done
+  _host_lock_drop
   suite_end=$SECONDS
 }
 
@@ -3394,6 +3438,14 @@ if [ "$list_only" -eq 0 ]; then
   lock_rc=$?
   [ "$lock_rc" -eq 0 ] || exit "$lock_rc"
   run_start=$((run_start + SECONDS - _lock_from))
+  if [ "$SUITE_LOCK" != 0 ] && [ "$_host_lock_ok" -eq 1 ]; then
+    case "$suite_lock_base" in
+      */*) _host_lock="${suite_lock_base%/*}/himmel-shell-suite-host" ;;
+      *) _host_lock="$PWD/himmel-shell-suite-host" ;;
+    esac
+    # shellcheck disable=SC2031
+    [ "${HIMMEL_SUITE_HOST_LOCK_HELD:-}" != "$_host_lock" ] || _host_lock=""
+  fi
   scan_root_abort_if_vanished
   if [ "$sandbox_active" -eq 1 ]; then
     _sandbox_setup
@@ -3459,13 +3511,11 @@ while IFS= read -r suite <&3; do
   fi
 
   suite_alone=0
+  if [ "$_deny_unknown" -eq 1 ] || _suite_parallel_denied "$suite_key"; then
+    suite_alone=1
+  fi
   if [ "$suite_jobs" -gt 1 ]; then
-    if _suite_parallel_denied "$suite_key"; then
-      suite_alone=1
-      _lanes_drain
-    else
-      _lane_free
-    fi
+    if [ "$suite_alone" -eq 1 ]; then _lanes_drain; else _lane_free; fi
   fi
 
   if [ "$stopped" -eq 1 ]; then

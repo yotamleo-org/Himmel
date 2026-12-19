@@ -2457,4 +2457,59 @@ if [ -n "$sb37" ]; then
   rm -rf "$sb37"
 fi
 
+echo "== Case 40: a run-alone suite never overlaps a suite of another slot =="
+sb40=$(tmpdir) || { fail "40: mktemp failed"; sb40=""; }
+if [ -n "$sb40" ] && flock -E 75 -n -s /dev/null true 2>/dev/null; then
+  mkdir -p "$sb40/normal" "$sb40/alone" "$sb40/locks"
+  cat > "$sb40/normal/test-normal.sh" <<SHEOF
+#!/usr/bin/env bash
+[ ! -e "$sb40/alone.running" ] || exit 1
+: > "$sb40/normal.running"
+sleep 3
+rm "$sb40/normal.running"
+SHEOF
+  cat > "$sb40/alone/test-alone.sh" <<SHEOF
+#!/usr/bin/env bash
+[ ! -e "$sb40/normal.running" ] || exit 1
+: > "$sb40/alone.running"
+sleep 3
+rm "$sb40/alone.running"
+SHEOF
+  printf '*/test-alone.sh fixed port\n' > "$sb40/deny.txt"
+  run40() {
+    SUITE_SANDBOX=off SUITE_JOBS=1 SUITE_PARALLEL_DENY="$sb40/deny.txt" SUITE_LOCK_DIR="$sb40/locks/$1.lock" \
+      bash "$RUNNER" "$sb40/$1" > "$sb40/$1.out" 2>&1
+  }
+  for first40 in normal alone; do
+    second40=alone
+    [ "$first40" = normal ] || second40=normal
+    run40 "$first40" &
+    pid40=$!
+    for ((i40 = 0; i40 < 200; i40++)); do
+      [ ! -e "$sb40/$first40.running" ] || break
+      sleep 0.1
+    done
+    run40 "$second40"; rc40b=$?
+    wait "$pid40"; rc40a=$?
+    if [ "$rc40a" -eq 0 ] && [ "$rc40b" -eq 0 ]; then
+      pass "40: a $second40 suite waits for the $first40 suite of another slot"
+    else
+      fail "40: $first40-first rc=$rc40a/$rc40b: $(cat "$sb40/$first40.out" "$sb40/$second40.out")"
+    fi
+  done
+  rm -rf "$sb40"
+fi
+
+echo "== Case 41: the third sandboxed slot needs 20 CPUs and 20 GiB available =="
+fn41=$(sed -n '/^_suite_slot_default() {/,/^}/p' "$RUNNER")
+got41=$(eval "$fn41"; for a41 in "24 20971520" "20 20971520" "24 20971519" "19 41943040" "16 0" "15 41943040"; do
+  # shellcheck disable=SC2086
+  _suite_slot_default $a41
+done 2>&1 | tr '\n' ' ')
+if [ "$got41" = "3 3 2 2 2 1 " ]; then
+  pass "41: slot default follows CPUs and available RAM"
+else
+  fail "41: expected '3 3 2 2 2 1 ' got '$got41'"
+fi
+
 rst_tally
