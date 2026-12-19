@@ -714,6 +714,7 @@ install_plugins() {
   if [[ "$SCOPE" == "project" ]]; then
     args+=(--strip-user-enable)
     [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
+    [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
   else
     bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}"

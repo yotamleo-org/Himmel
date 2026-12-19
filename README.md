@@ -11,6 +11,10 @@ review, and stops unfinished pull requests from merging. You can run agents in
 parallel or walk away while they work, and step in only when a real decision
 needs your call.
 
+himmel is the control plane for your AI workflows, not another harness: it
+governs, inventories, controls and observes the agents you already run, for
+cost, safety and quality, and every part of it turns on or off on its own.
+
 [Quickstart](#quickstart) ·
 [Safety layers](#how-himmel-keeps-code-safe) ·
 [How a change ships](#how-a-change-clears-himmel) ·
@@ -224,8 +228,16 @@ variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 
 himmel uses a two-part layout (plus an optional vault): your cloned `~/himmel`
 folder holds the shared orchestration and tooling on your machine, each
-repository you adopt gets lightweight local guards and worktree scripts, and an
-optional `luna` vault stores cross-session notes if you turn it on.
+repository you adopt gets local guards and copies of himmel's helper scripts in
+its `scripts/` folder, and an optional `luna` vault stores cross-session notes
+if you turn it on.
+
+`--scope project` keeps the adopted repository's own settings in that
+repository, but not every write: even a project install puts the plugin cache
+and marketplace list, the status-line config, a trust entry, the `himmelctl`
+launchers, the installer's cache and the install record in your home folder.
+[What changes on your machine](docs/setup/footprint.md) lists every path and
+what `uninstall` does with it.
 
 <p align="center">
   <img src="docs/assets/what-runs-where.svg" alt="What runs where in himmel: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit and push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine including the local web UI, /pr-check review engine, chief and worker fleet, /afk-shift, and install/upgrade/uninstall; the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, local qmd search, graphify maps, and Telegram mobile alerts." width="960">

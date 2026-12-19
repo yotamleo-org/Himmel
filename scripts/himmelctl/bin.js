@@ -2303,6 +2303,33 @@ function writeHandoverDir(p) {
   return true;
 }
 
+function applyAnchorStep(answers, dryRun) {
+  if ((answers.scope || 'project') !== 'project' || behaviourConfigLib.readConfigVar('HIMMEL_REPO').value) return true;
+  const here = repoRoot();
+  const primary = fs.existsSync(path.join(here, '.git')) ? primaryCheckoutRoot(here) : here;
+  const root = behaviourConfigLib.confPathNormalize(fs.existsSync(path.join(primary, '.git')) ? primary : here);
+  if (!behaviourConfigLib.confPathOk(root)) {
+    console.error(`himmelctl: WARN: HIMMEL_REPO not recorded: ${root} is not a path himmel.conf can hold; set it with: himmelctl config set himmel.repo <dir>`);
+    return true;
+  }
+  if (dryRun) {
+    console.log(`DRY: HIMMEL_REPO -> ${root} (would write to ${behaviourConfigLib.writeTarget('HIMMEL_REPO')})`);
+    return true;
+  }
+  let confFile;
+  try {
+    confFile = behaviourConfigLib.writeTarget('HIMMEL_REPO');
+    const recorded = provBefore(confFile, { scope: 'user', cls: 'keep' });
+    behaviourConfigLib.upsertConfEntries(confFile, [['HIMMEL_REPO', root]]);
+    recorded();
+  } catch (e) {
+    console.error(`himmelctl: failed to write HIMMEL_REPO to ${confFile || behaviourConfigLib.confPath()}: ${e.message}`);
+    return false;
+  }
+  console.log(`HIMMEL_REPO -> ${root} (written to ${confFile})`);
+  return true;
+}
+
 function registerStateScript() {
   return path.join(repoRoot(), 'scripts', 'handover', 'register-state.sh');
 }
@@ -3348,6 +3375,7 @@ async function runPlan(answers, args, graph) {
     try { adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath(), dryRun: true }); }
     catch (e) { if (!e.recoverable) throw e; console.error(`himmelctl: ${e.message}`); return 1; }
     previewHandoverAndPlugins(answers);
+    applyAnchorStep(answers, true);
     const lunaPreview = previewLunaSections(answers);
     previewCommitRules(answers);
     applyGraphChoicesStep(graph, { dryRun: true });
@@ -3376,6 +3404,8 @@ async function runPlan(answers, args, graph) {
   catch (e) { if (!e.recoverable) throw e; console.error(`himmelctl: ${e.message}`); return 1; }
   provStep = 'handover';
   if (!applyHandoverStep(answers)) return 1;
+  provStep = 'anchor';
+  if (!applyAnchorStep(answers, false)) return 1;
 
   if (answers.vault && answers.vault.mode === 'default-template' && answers.vault.path) {
     const dest = expandHome(answers.vault.path);
