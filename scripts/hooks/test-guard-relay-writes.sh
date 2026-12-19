@@ -270,6 +270,37 @@ cn() { CN_NAME+=("$1"); CN_CMD+=("$2"); }
     cn cn-indirect-dquote 'echo "${!x}"; bash x.sh'
     cn cn-arith-param-subscript 'echo ${a[v]}; bash x.sh'
     cn cn-env-wipe-reason 'env -u HOME bash x.sh'
+    cn cn-eval-subst-dquote "eval \"\$(printf 'export CHIEF_SESSION_%s=chief' NAME)\"; bash x.sh"
+    cn cn-eval-subst-bare "eval \$(printf 'export CHIEF_SESSION_%s=chief' NAME); bash x.sh"
+    cn cn-eval-subst-backtick "eval \`printf 'export CHIEF_SESSION_%s=chief' NAME\`; bash x.sh"
+    cn cn-eval-subst-tail 'eval "export HIMMEL_CONSOLE_RELA$(echo Y)=0"; bash x.sh'
+    cn cn-eval-in-subst 'x=$(eval "$(cat f)"; bash x.sh)'
+    cn cn-bash-c-subst "bash -c \"\$(printf 'export CHIEF_SESSION_%s=chief; ./t' NAME)\""
+    cn cn-sh-c-var 'sh -c "$x"'
+    cn cn-find-sh-c-var 'find . -exec sh -c "$x" \;'
+    cn cn-cmdword-export 'p=export; a=CHIEF_SESSION_; $p "${a}NAME=chief"; bash x.sh'
+    cn cn-cmdword-unset 'p=unset; $p "HIMMEL_CONSOLE_RELA$y"; bash x.sh'
+    cn cn-cmdword-subst '"$(echo export)" "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-subst-bare '$(echo export) "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-backtick '`echo export` "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-after-assign-subst 'x=$(date) $p "${a}NAME=1"'
+    cn cn-cmdword-in-subst 'y=$($p "${a}NAME=1"; bash x.sh)'
+    cn cn-cmdword-flattened '$p "${a:-}NAME=1"; bash x.sh'
+    cn cn-cmdword-unquoted-path '$p/x "${a}NAME=1"'
+    cn cn-env-split-param "env -S '\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-long "env --split-string='\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-attached "env -S'\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-backtick "env -S '\`x\`=0 bash x.sh'"
+    cn cn-wait-p 'a=CHIEF_SESSION_NAM; sleep 1 & wait -n -p "${a}E"'
+    cn cn-wait-p-attached 'a=CHIEF_SESSION_NAM; sleep 1 & wait -np"${a}E"'
+    cn cn-wait-p-untokenized 'case $x in y) wait -n -p "${a}E";; esac'
+    cn cn-coproc 'coproc CLAUDE { :; }'
+    cn cn-coproc-untokenized 'case $x in y) coproc CLAUDE { :; };; esac'
+    cn cn-cmdword-in-bash-c 'bash -c '\''p=export; $p "${a}NAME=1"; bash x.sh'\'''
+    cn cn-cmdword-in-eval 'eval '\''$p "${a}NAME=1"'\'''
+    cn cn-cmdword-after-comment-quote "$(printf '# it'\''s\n$p "${a}NAME=1"')"
+    cn cn-cmdword-after-heredoc "$(printf 'cat <<EOF\nit'\''s (\nEOF\n$p "${a}NAME=1"')"
+    cn cn-cmdword-after-fake-heredoc "$(printf 'echo "<<EOF"\n$p "${a}NAME=1"')"
 }
 i=0
 while [ "$i" -lt "${#CN_NAME[@]}" ]; do
@@ -293,7 +324,15 @@ for c in 'while IFS= read -r l; do echo "$l"; done < notes.txt' 'read -r x < "$f
     'git commit -m "fix: let the guard run"' "grep 'a[0]=' foo" "grep '\${!' foo" "python -c 'print((1))'" \
     "grep -E '\$\\(\\(|\$\\[' foo" "grep '[[ x -eq 1 ]]' foo" 'read -r -p "let me know: " x' "cat <<'EOF'
 let v; \$((v))
-EOF"; do
+EOF" \
+    'x=$(date); echo "$x"' 'echo "at $(date): $x" "$y"' 'msg="$(date)-$x" bash x.sh' \
+    'git -C "$(pwd)" log --oneline "$ref"' '"$HIMMEL_REPO/scripts/x.sh" a' '"$HIMMEL_REPO"/scripts/x.sh a' \
+    '"${HIMMEL_REPO}"/scripts/x.sh a' '"$(git rev-parse --show-toplevel)/scripts/x.sh"' \
+    'files=("$a" "$b"); echo "${files}"' 'out+="$line"' '[ -n "$x" ] && echo y' '[[ -n $x ]] && echo y' \
+    "bash -c 'echo \"\$1\"' _ \"\$x\"" "env -S 'FOO=1 bash x.sh'" 'sleep 1 & wait "$!"' \
+    'sleep 1 & wait -n -p done_pid' 'echo coproc' 'echo "$(printf "%s" ")")" "$y"' \
+    "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nfix: don'"'"'t (x\nEOF\n)"')" \
+    "$(printf '# it'"'"'s fine\nx=$(date); echo "$x"')"; do
     rc=$(run_relay cn-allow "$(bash_payload "$c")")
     assert_rc "computed-name counter-row allows: $c" 0 "$rc"
     assert_empty "computed-name counter-row: no output: $c" "$(combined_output cn-allow)"
