@@ -406,7 +406,10 @@ EOS
     out=$(live_census --min-age 10)
     if grepq "$out" -E "^ +$vpid +[0-9]+ +2400s +SESSION"; then pass "live victim classified SESSION"; else fail "live victim not SESSION: $out"; fi
     if grepq "$out" -E "^ +$fpid "; then fail "foreign-uid pid $fpid claimed: $out"; else pass "pid outside the current uid is not claimed"; fi
-    if grepq "$out" -E "INFO session $vpid cgroup=.+"; then pass "SESSION row prints its cgroup scope"; else fail "no cgroup scope for $vpid: $out"; fi
+    vscope=$(sed -n 's#^0::.*/##p' "/proc/$vpid/cgroup" 2>/dev/null | head -n 1)
+    if [ -z "$vscope" ]; then
+        pass "runner cgroup has no scope segment; cgroup INFO line skipped (matches census)"
+    elif grepq "$out" -E "INFO session $vpid cgroup=.+"; then pass "SESSION row prints its cgroup scope"; else fail "no cgroup scope for $vpid: $out"; fi
     if grepq "$out" -F "INFO dead-owner scope t3code-claude-dead.scope"; then pass "scope with no claude process listed as dead-owner INFO"; else fail "dead-owner scope missing: $out"; fi
     if grepq "$out" -F "himmel-fleet-live.scope"; then fail "a scope holding claude was listed as dead-owner: $out"; else pass "scope holding a claude process is not listed"; fi
     if grepq "$out" -F "himmel-fleet-nodelive.scope"; then fail "a scope holding a node-hosted claude was listed as dead-owner: $out"; else pass "scope holding node running claude-code is not listed"; fi
