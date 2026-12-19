@@ -2192,7 +2192,6 @@ function deriveCommand(answers) {
     argv.push('--handover-mode', (answers.handover && answers.handover.mode) || 'inline');
   }
   argv.push(...optInFlags(answers));
-  if (answers.guardPlugin === true && (answers.scope || 'project') === 'project') argv.push('--with-guard-plugin');
   return { argv };
 }
 
@@ -3133,7 +3132,7 @@ function commitOnMainState(answers, dryRun) {
   const branch = b.status === 0 ? b.stdout.trim() : '';
   if (branch !== 'main' && branch !== 'master') return null;
   const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
-  const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} ${optInFlags(answers, { repoRoot: repoRoot() }).map((f) => `${f} `).join('')}--commit-install`;
+  const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} ${optInFlags(answers, { repoRoot: repoRoot(), scope: 'project' }).map((f) => `${f} `).join('')}--commit-install`;
   if (dryRun) return { branch, command, committed: false };
   const st = spawnSync('git', ['status', '--porcelain', '--', '.claude/settings.json', '.gitignore', 'scripts'], { cwd: target, encoding: 'utf8' });
   return { branch, command, committed: st.status === 0 && st.stdout.trim() === '' };

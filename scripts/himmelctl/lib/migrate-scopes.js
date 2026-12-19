@@ -344,7 +344,7 @@ async function dryRun(ctx) {
 }
 
 function adopt(ctx, paths, answers) {
-  const optIns = optInFlags(answers, { repoRoot: ctx.root });
+  const optIns = optInFlags(answers, { repoRoot: ctx.root, scope: 'project' });
   for (const p of paths) {
     const r = spawnSync(resolveBash(), [path.join(ctx.root, 'scripts', 'adopt.sh'), '--scope', 'project', '--target', path.resolve(p), ...optIns], { stdio: 'inherit' });
     if (r.status !== 0) {

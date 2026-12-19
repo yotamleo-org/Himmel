@@ -221,7 +221,7 @@ function planInstall(items, ctx) {
     if (install.type === 'adopt' && built.args) {
       built.args = groupItems.every((it) => ADOPT_ONLY_HOOKS_ITEMS.has(it.id))
         ? [...built.args, '--only-hooks']
-        : [...built.args, ...optInFlags(ctx.answers, { repoRoot: ctx.repoRoot, env: ctx.env })];
+        : [...built.args, ...optInFlags(ctx.answers, { repoRoot: ctx.repoRoot, env: ctx.env, scope: ctx.scope })];
     }
     const entry = { id: representative.id, type: install.type, deps: depIds, ...built };
     if (COALESCE_TYPES.has(install.type)) entry.coalesceKey = install.type;

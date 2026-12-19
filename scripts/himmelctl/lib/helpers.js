@@ -27,8 +27,9 @@ function profileForVault(answers) {
   return mode === 'default-template' ? 'all' : 'core';
 }
 
-function optInFlags(answers, { repoRoot, env = process.env } = {}) {
+function optInFlags(answers, { repoRoot, env = process.env, scope } = {}) {
   const a = answers || {};
+  const guard = a.guardPlugin === true && (scope || a.scope || 'project') === 'project';
   let qmd = a.profile === 'operator' || a.profile === 'luna';
   let jira = a.profile === 'operator' || Boolean(a.commitRules && a.commitRules.tracker === 'jira');
   if (repoRoot) {
@@ -43,7 +44,7 @@ function optInFlags(answers, { repoRoot, env = process.env } = {}) {
     });
     jira = jira || fs.existsSync(path.join(repoRoot, 'scripts', 'jira', 'dist', 'index.js'));
   }
-  return [...(qmd ? ['--with-qmd'] : []), ...(jira ? ['--with-jira'] : [])];
+  return [...(qmd ? ['--with-qmd'] : []), ...(jira ? ['--with-jira'] : []), ...(guard ? ['--with-guard-plugin'] : [])];
 }
 
 function displayPath(p) {

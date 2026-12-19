@@ -150,7 +150,7 @@ adopt_args() {
   ANSWERS="$1" ITEM="${2:-adopt-a}" ENGINE="$engine" EROOT="$eroot" EHOME="$ehome" "$node_bin" -e '
     const { planInstall } = require(process.env.ENGINE);
     const plan = planInstall([{ id: process.env.ITEM, deps: [], install: { type: "adopt" } }], {
-      repoRoot: process.env.EROOT, scope: "project", profile: "core", targetPath: "/t",
+      repoRoot: process.env.EROOT, scope: process.env.ESCOPE || "project", profile: "core", targetPath: "/t",
       env: { HOME: process.env.EHOME }, answers: JSON.parse(process.env.ANSWERS) });
     console.log(plan[0].args.slice(1).join(" "));'
 }
@@ -173,5 +173,35 @@ rm -f "$ehome/.config/qmd/index.yml"
 mkdir -p "$eroot/scripts/jira/dist"; : > "$eroot/scripts/jira/dist/index.js"
 want_args "existing jira build" '{"profile":"starter"}' ' --with-jira'
 echo "ok: the reconciler's adopt call carries the configured or installed opt-ins, a fresh starter none"
+rm -f "$eroot/scripts/jira/dist/index.js"
+
+lost=""
+guard_on='{"profile":"starter","scope":"project","guardPlugin":true}'
+engine_guard() {
+  local got; got=$(ESCOPE="$1" adopt_args "$2" "${4:-adopt-a}") || fail "engine guard: planInstall failed"
+  [ "$got" = "--profile core --scope $1 --target /t$3" ] || lost="$lost [$5: $got]"
+}
+engine_guard project "$guard_on" ' --with-guard-plugin' adopt-a ensure
+engine_guard project '{"profile":"starter","scope":"user","guardPlugin":true}' ' --with-guard-plugin' adopt-a "scope set project"
+engine_guard user "$guard_on" '' adopt-a "scope set user"
+engine_guard project "$guard_on" ' --only-hooks' pre-commit-hooks only-hooks
+
+mroot="$work/migrate-root"; mkdir -p "$mroot/scripts/install" "$mroot/docs/setup"
+cp "$repo_root/scripts/install/manifest.json" "$mroot/scripts/install/"
+cp -R "$repo_root/scripts/lib" "$mroot/scripts/lib"
+cp "$repo_root/docs/setup/settings-template.json" "$mroot/docs/setup/"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" > "%s/args"\n' "$mroot" > "$mroot/scripts/adopt.sh"
+ANSWERS="$guard_on" MROOT="$(winpath "$mroot")" MIGRATE="$(winpath "$repo_root/scripts/himmelctl/lib/migrate-scopes.js")" "$node_bin" -e '
+  require(process.env.MIGRATE).run(["--adopt", "/t"], { root: process.env.MROOT, answers: () => JSON.parse(process.env.ANSWERS) })
+    .then((rc) => process.exit(rc));' || fail "migrate-scopes --adopt: exited non-zero"
+grepq "$(cat "$mroot/args")" -F -- '--with-guard-plugin' || lost="$lost [migrate-scopes --adopt: $(cat "$mroot/args")]"
+
+wcwd="$work/wiz-main"; mkdir -p "$wcwd"; git -C "$wcwd" init -q -b main
+out=$(run_wiz "$work/wh-main" 0 --from-profile "$(winpath "$work/p-guard.json")" </dev/null) || fail "guard on main: wizard failed: $out"
+cmd=$(grep -E -- '--commit-install' <<< "$out") || fail "guard on main: no --commit-install command: $out"
+grepq "$cmd" -F -- '--with-guard-plugin' || lost="$lost [commit on main: $cmd]"
+
+[ -z "$lost" ] || fail "a ticked himmel-guard is wrong on a re-adopt path:$lost"
+echo "ok: every re-adopt path keeps a ticked himmel-guard at project scope only"
 
 echo "PASS"
