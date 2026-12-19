@@ -128,7 +128,7 @@
         { "name": "the overlay cannot set the merge procedure", "scope": "project-shared", "key": "chief.mergeProcedure", "engine": "merge-on-green", "overlay": "direct-push", "effective": "merge-on-green", "applied": false, "reported": true },
         { "name": "the overlay cannot set the target", "scope": "project-shared", "key": "chief.target", "engine": "main", "overlay": "release", "effective": "main", "applied": false, "reported": true },
         { "name": "the overlay cannot set the GO key path", "scope": "project-shared", "key": "chief.goKeyPath", "engine": "~/.himmel/keys/go.key", "overlay": "./go.key", "effective": "~/.himmel/keys/go.key", "applied": false, "reported": true },
-        { "name": "the overlay cannot set the state root", "scope": "project-shared", "key": "chief.stateRoot", "engine": null, "overlay": "/tmp/state", "effective": null, "applied": false, "reported": true },
+        { "name": "the overlay cannot set the state root", "scope": "project-shared", "key": "chief.stateRoot", "engine": null, "overlay": "/var/example/state", "effective": null, "applied": false, "reported": true },
         { "name": "the overlay cannot set the notify channel", "scope": "project-shared", "key": "chief.notify", "engine": "none", "overlay": "telegram", "effective": "none", "applied": false, "reported": true },
         { "name": "the overlay cannot set the Chief tracker", "scope": "project-shared", "key": "chief.tracker", "engine": "github", "overlay": "none", "effective": "github", "applied": false, "reported": true }
       ]
