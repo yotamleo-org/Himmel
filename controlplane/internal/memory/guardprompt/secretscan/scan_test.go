@@ -1,0 +1,52 @@
+package secretscan
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBoundaries(t *testing.T) {
+	fixture := "ghp_HIMMELFIXTURE" + strings.Repeat("x", 23)
+	for _, text := range []string{fixture, "ghp_" + strings.Repeat("z", 35), "sk-" + strings.Repeat("z", 19),
+		"AKIA" + strings.Repeat("Z", 15), "SECRET=" + strings.Repeat("x", 15),
+		strings.Repeat("0123456789abcdef", 4), "Never print a dotenv file"} {
+		if r := Check(text); r != nil {
+			t.Errorf("false positive: %+v", *r)
+		}
+	}
+	for _, kind := range "opusr" {
+		if r := Check(fixture + " gh" + string(kind) + "_" + strings.Repeat("x", 36)); r == nil || r.Pattern != "github" {
+			t.Errorf("missed gh%c after placeholder", kind)
+		}
+	}
+	for _, name := range []string{"TOKEN", "key", "db_password", "APP_SECRET", "AccessToken"} {
+		if r := Check(name + "=" + strings.Repeat("a", 16)); r == nil || r.Pattern != "assignment" {
+			t.Errorf("missed %s", name)
+		}
+	}
+	for _, kind := range []string{"", "EC ", "OPENSSH ", "ENCRYPTED "} {
+		if r := Check("-----BEGIN " + kind + "PRIVATE KEY-----"); r == nil || r.Pattern != "private_key" {
+			t.Errorf("missed %s key", kind)
+		}
+	}
+}
+
+func TestBrokenPatternTable(t *testing.T) {
+	for _, data := range []string{"bad", "[]", strings.Replace(string(patterns), "AKIA", "(", 1)} {
+		r := scan("safe", compile([]byte(data)))
+		if r == nil || *r != (Refusal{Code: "scanner_failed"}) {
+			t.Fatal("broken scanner failed open")
+		}
+	}
+}
+
+func FuzzSecretSuffix(f *testing.F) {
+	f.Add("line one\n")
+	f.Add("ghp_HIMMELFIXTURE")
+	f.Add(strings.Repeat("x", 65537))
+	f.Fuzz(func(t *testing.T, prefix string) {
+		if Check(prefix+"\nSERVICE_TOKEN="+strings.Repeat("a", 16)) == nil {
+			t.Fatal("missed appended secret")
+		}
+	})
+}
