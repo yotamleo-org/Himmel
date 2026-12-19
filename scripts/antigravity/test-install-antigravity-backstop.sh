@@ -249,5 +249,27 @@ else
     bad "the profile home lost its backstop"
 fi
 
+echo "== 11. --disable-global fails closed on a bad profile registry =="
+printf '{"himmel-antigravity-backstop":{}}\n' > "$V/home/.gemini/config/hooks.json"
+: > "$MARKER"
+printf 'not json' > "$TMP/corrupt-registry.json"
+printf '{"profiles":{}}\n' > "$TMP/empty-registry.json"
+before_g="$(cat "$V/home/.gemini/config/hooks.json")"
+before_p="$(cat "$VP/prof222/config/hooks.json")"
+before_x="$(cat "$VP/$PROF_HEX/config/hooks.json")"
+for reg in "$TMP/missing-registry.json" "$TMP/corrupt-registry.json" "$TMP/empty-registry.json"; do
+    out_f="$(HOME="$V/home" T3CODE_HOME="$V/t3" T3_AP_REGISTRY="$reg" bash "$INSTALLER" --disable-global 2>&1)"; rc_f=$?
+    if [ "$rc_f" -ne 0 ] && [ -e "$MARKER" ] \
+        && [ "$(cat "$V/home/.gemini/config/hooks.json")" = "$before_g" ] \
+        && [ "$(cat "$VP/prof222/config/hooks.json")" = "$before_p" ] \
+        && [ "$(cat "$VP/$PROF_HEX/config/hooks.json")" = "$before_x" ] \
+        && printf '%s' "$out_f" | grep -q 'refuses'; then
+        ok "--disable-global refuses and touches nothing with registry ${reg##*/}"
+    else
+        bad "--disable-global did not fail closed with registry ${reg##*/} (rc=$rc_f out=$out_f)"
+    fi
+done
+rm -f "$MARKER"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

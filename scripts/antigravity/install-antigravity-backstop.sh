@@ -200,9 +200,11 @@ if [ "$DISABLE" -eq 1 ]; then
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/sha256-bin.sh" 2>/dev/null
     [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; exit 1; }
-    registry="$SCRIPT_DIR/../t3/antigravity-profiles.json"
+    registry="${T3_AP_REGISTRY:-$SCRIPT_DIR/../t3/antigravity-profiles.json}"
+    profile_names="$(jq -r '.profiles | keys_unsorted[]' "$registry" 2>/dev/null)" || profile_names=""
+    [ -n "$profile_names" ] || { printf 'install-antigravity-backstop: --disable-global refuses: profile registry %s is missing, unreadable or lists no profiles; nothing was touched\n' "$registry" >&2; exit 1; }
     profile_hexes=" "
-    for pname in $(jq -r '.profiles | keys_unsorted[]' "$registry"); do
+    for pname in $profile_names; do
         phex="$(printf '%s' "antigravity_$pname" | sha256_hex)" || exit 1
         profile_hexes="$profile_hexes$phex "
     done
@@ -217,7 +219,12 @@ if [ "$DISABLE" -eq 1 ]; then
         shopt -u nullglob
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
-        [ ! -e "$MARKER" ] || printf 'WOULD REMOVE: %s\n' "$MARKER"
+        if [ -L "$MARKER" ]; then
+            printf 'install-antigravity-backstop: refusing symlink marker at %s\n' "$MARKER" >&2
+            rc=1
+        elif [ -e "$MARKER" ]; then
+            printf 'WOULD REMOVE: %s\n' "$MARKER"
+        fi
     elif [ -L "$MARKER" ]; then
         printf 'install-antigravity-backstop: refusing symlink marker at %s\n' "$MARKER" >&2
         rc=1
@@ -227,7 +234,7 @@ if [ "$DISABLE" -eq 1 ]; then
     exit "$rc"
 fi
 
-[ ! -e "$MARKER" ] || GLOBAL=1
+if [ -f "$MARKER" ] && [ ! -L "$MARKER" ]; then GLOBAL=1; fi
 
 for hdir in ${HOMES[@]+"${HOMES[@]}"}; do
     install_target "$hdir/config/hooks.json" || rc=1
@@ -254,7 +261,8 @@ if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$rc" -eq 0 ]; then
         printf 'install-antigravity-backstop: refusing symlink marker or config dir at %s\n' "$MARKER" >&2
         exit 1
     fi
-    mkdir -p "$CONF_DIR" && : > "$MARKER" || exit 1
+    # shellcheck disable=SC2174 # only the leaf config dir needs 0700
+    mkdir -p -m 700 "$CONF_DIR" && : > "$MARKER" || exit 1
     printf 'CHANGED     : %s\n' "$MARKER"
 fi
 exit "$rc"
