@@ -198,9 +198,11 @@ set -uo pipefail
 usage() {
     cat >&2 <<'EOF'
 usage: check-ci.sh [<pr-number|branch|url>] [--grace <sec>] [--settle <sec>] [--max-wait <sec>] [--threads-only]
-                   [--except-context codeowner-review-gate] [--coderabbit-advisory]
+                   [--except-context <name>] [--coderabbit-advisory]
        check-ci.sh --run <run-id> [--job <name>] [--max-wait <sec>]
---except-context codeowner-review-gate: that literal only (any other value is exit 64). The context is dropped
+--except-context <name>: maintainer-only. Honoured only when this checkout holds
+          scripts/ci/fixtures/maintainer-except-contexts.txt and it lists <name>; anywhere else the flag is ignored
+          with one note line and the exit status is unchanged (no env, machine or git config adds a name). The context is dropped
           from the required set and from every verdict, the watch is not fail-fast (the gate is red from the PR's open),
           and the exit is decided once every other check has settled. A BLOCKED mergeStateStatus passes only while
           that context is not green (BLOCKED with it green, and every other refusing state, is still exit 6). GitHub reports
@@ -269,6 +271,7 @@ EOF
 
 THREADS_ONLY=0
 EXCEPT_CTX=""
+EXCEPT_ARG=""
 GRACE=180
 SETTLE="${CHECK_CI_SETTLE:-5}"
 CODERABBIT_ADVISORY="${CHECK_CI_CODERABBIT_ADVISORY:-0}"
@@ -379,9 +382,8 @@ while [ $# -gt 0 ]; do
         --coderabbit-advisory)
             CODERABBIT_ADVISORY=1; shift ;;
         --except-context)
-            if [ $# -lt 2 ]; then echo "check-ci: --except-context needs a value" >&2; usage; exit 64; fi
-            if [ "$2" != codeowner-review-gate ]; then echo "check-ci: --except-context accepts only codeowner-review-gate, got '$2' (it cannot hide a CI job)" >&2; usage; exit 64; fi
-            EXCEPT_CTX="$2"; shift 2 ;;
+            if [ $# -lt 2 ] || [ -z "$2" ]; then echo "check-ci: --except-context needs a value" >&2; usage; exit 64; fi
+            EXCEPT_ARG="$2"; shift 2 ;;
         -h|--help) trap - EXIT; usage; exit 0 ;;
         -*) echo "check-ci: unknown option: $1" >&2; usage; exit 64 ;;
         *)
@@ -401,12 +403,21 @@ case "$MAX_WAIT" in
 esac
 MAX_WAIT=$((10#$MAX_WAIT))
 if [ -n "$RUN_ID" ]; then
-    if [ -n "$selector" ] || [ "$THREADS_ONLY" = 1 ] || [ -n "$EXCEPT_CTX" ]; then
+    if [ -n "$selector" ] || [ "$THREADS_ONLY" = 1 ] || [ -n "$EXCEPT_ARG" ]; then
         echo "check-ci: --run cannot be combined with a PR selector, --threads-only or --except-context" >&2
         exit 64
     fi
     bash "$(cd "$(dirname "$0")" && pwd)/lib/check-ci-watch.sh" --run "$RUN_ID" "$JOB_NAME" "$MAX_WAIT"
     exit $?
+fi
+if [ -n "$EXCEPT_ARG" ]; then
+    # shellcheck source=lib/maintainer-except-contexts.sh
+    . "$(cd "$(dirname "$0")" && pwd)/lib/maintainer-except-contexts.sh" 2>/dev/null || :
+    if declare -F maintainer_except_listed >/dev/null && maintainer_except_listed "$(cd "$(dirname "$0")/.." && pwd)" "$EXCEPT_ARG"; then
+        EXCEPT_CTX="$EXCEPT_ARG"
+    else
+        echo "check-ci: note: --except-context '$EXCEPT_ARG' ignored: this checkout's scripts/ci/fixtures/maintainer-except-contexts.txt does not list it (maintainer-only)" >&2
+    fi
 fi
 if [ -n "$JOB_NAME" ]; then echo "check-ci: --job requires --run" >&2; exit 64; fi
 if [ "$MAX_WAIT" -gt 0 ] && [ "$MAX_WAIT" -lt "$SETTLE" ]; then

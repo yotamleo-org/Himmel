@@ -46,6 +46,8 @@ git_env_scrub
 . "$lib/outside-contributors.sh" 2>/dev/null || die 2 "cannot load scripts/lib/outside-contributors.sh"
 # shellcheck source=../lib/prim.sh
 . "$lib/prim.sh" 2>/dev/null || die 2 "cannot load scripts/lib/prim.sh"
+# shellcheck source=../lib/maintainer-except-contexts.sh
+. "$lib/maintainer-except-contexts.sh" 2>/dev/null || die 2 "cannot load scripts/lib/maintainer-except-contexts.sh"
 gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 2 "not inside a git repository" # swallow-ok: a failed read refuses on this line (exit 2)
 ledger="$gcd/cr-critic-scores.jsonl"
 persp="$anchor/scripts/cr/perspectives/outside-security.md"
@@ -100,9 +102,10 @@ audit_locked() {
         *) echo "outside-security-audit: note: CodeRabbit at ${H:0:7} is ${crs:-unreadable} (best effort, not gating)" >&2 ;;
     esac
     ci_rc=0
+    ex=$(maintainer_except_contexts "$anchor" | sed -n 1p)
     env -u CR_APP -u CR_PROFILE -u CR_BOT_USER_ID -u CHECK_CI_DISTINCT_DEADLINE "$_TIMEOUT_BIN" -k 5 300 \
-        bash "$anchor/scripts/check-ci.sh" "$PR" --max-wait 120 --except-context codeowner-review-gate >&2 </dev/null || ci_rc=$?
-    [ "$ci_rc" -eq 0 ] || die 6 "stage 1 is incomplete: check-ci.sh $PR --max-wait 120 --except-context codeowner-review-gate exited $ci_rc (every required context but the code-owner gate must be green at ${H:0:7})"
+        bash "$anchor/scripts/check-ci.sh" "$PR" --max-wait 120 ${ex:+--except-context "$ex"} >&2 </dev/null || ci_rc=$?
+    [ "$ci_rc" -eq 0 ] || die 6 "stage 1 is incomplete: check-ci.sh $PR --max-wait 120${ex:+ --except-context $ex} exited $ci_rc (every required context${ex:+ but $ex} must be green at ${H:0:7})"
 
     pco=$(bash "$anchor/scripts/cr/pr-check-outside.sh" --pr "$PR" --head "$H" --fetch-only </dev/null) \
         || die 2 "pr-check-outside.sh --pr $PR --head $H --fetch-only refused (see above)"

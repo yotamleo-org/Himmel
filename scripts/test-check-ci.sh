@@ -2985,10 +2985,25 @@ RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'fail:codeowner-review-gate\nfail
 run except-ctx --grace 0 --except-context "$_gate"
 assert_rc 1 "T3.18-c gate red and another required context red: exit 1 with the flag"
 assert_err_has "unit-tests" "T3.18-c the refusal names the other context"
-RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE="$_gate_red"
+check_eq "T3.18-a the excepted name is the maintainer fixture's" "$_gate" "$(grep -vE '^[[:space:]]*(#|$)' "$SCRIPT_DIR/ci/fixtures/maintainer-except-contexts.txt")"
+RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pass:codeowner-review-gate\nfail:unit-tests'; MERGE_STATE_OVERRIDE=BLOCKED
 run except-ctx --grace 0 --except-context unit-tests
-assert_rc 64 "T3.18-d any other value exits 64 (it cannot hide a CI job)"
-assert_verdict 64 "T3.18-d verdict line on the bad value"
+assert_rc 1 "T3.18-d a name the fixture does not list is not excepted: its red still exits 1 (it cannot hide a CI job)"
+assert_err_has "--except-context 'unit-tests' ignored" "T3.18-d the unlisted name is ignored with a note"
+_adopter="$STUBDIR/adopter-anchor"; mkdir -p "$_adopter/scripts"
+for _e in "$SCRIPT_DIR"/*; do
+    case "${_e##*/}" in ci|check-ci.sh) ;; *) ln -s "$_e" "$_adopter/scripts/${_e##*/}" ;; esac
+done
+cp "$SCRIPT" "$_adopter/scripts/check-ci.sh"
+_real_script="$SCRIPT"; SCRIPT="$_adopter/scripts/check-ci.sh"
+RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE="$_gate_red"; MERGE_STATE_OVERRIDE=BLOCKED
+run except-ctx --grace 0 --except-context "$_gate"
+assert_rc 1 "T3.18-i the maintainer fixture absent: the flag is ignored and the red gate exits 1, as with no flag"
+check_eq "T3.18-i the maintainer fixture absent: one note line names the ignored flag" 1 "$(printf '%s\n' "$ERR" | grep -cF -- "--except-context '$_gate' ignored")"
+RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pass:codeowner-review-gate\npass:unit-tests'
+run except-ctx --grace 0 --except-context "$_gate"
+assert_rc 0 "T3.18-i the maintainer fixture absent: every check green still exits 0 under the ignored flag"
+SCRIPT="$_real_script"
 run except-ctx --grace 0 --except-context
 assert_rc 64 "T3.18-e --except-context with no value exits 64"
 RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pass:codeowner-review-gate\npass:unit-tests'; MERGE_STATE_OVERRIDE=BLOCKED
@@ -3373,5 +3388,5 @@ assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then 
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 344 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 344"; exit 1; fi
+if [ "$COUNT" -ne 346 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 346"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
