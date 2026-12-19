@@ -2785,9 +2785,12 @@ function approveEnv(liveHead = H1) {
   writeFileSync(join(bin, "gh"), GH_STUB); chmodSync(join(bin, "gh"), 0o755);
   const access = join(home, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
   const repo = join(home, "repo");
-  expect(Bun.spawnSync(["git", "init", "-q", repo]).exitCode).toBe(0);
-  const ledger = join(repo, ".git", "cr-critic-scores.jsonl");
-  const anchor = join(home, "anchor"); mkdirSync(join(anchor, "scripts", "lib"), { recursive: true }); mkdirSync(join(anchor, "scripts", "cr", "perspectives"), { recursive: true });
+  const anchor = join(home, "anchor");
+  expect(Bun.spawnSync(["git", "init", "-q", anchor]).exitCode).toBe(0);
+  expect(Bun.spawnSync(["git", "-C", anchor, "-c", "user.email=t@t.test", "-c", "user.name=tester", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "anchor"]).exitCode).toBe(0);
+  expect(Bun.spawnSync(["git", "-C", anchor, "worktree", "add", "-q", "--detach", repo]).exitCode).toBe(0);
+  const ledger = join(anchor, ".git", "cr-critic-scores.jsonl");
+  mkdirSync(join(anchor, "scripts", "lib"), { recursive: true }); mkdirSync(join(anchor, "scripts", "cr", "perspectives"), { recursive: true });
   for (const f of ["outside-contributors.sh", "timeout-bin.sh"]) copyFileSync(join(LIB_DIR, f), join(anchor, "scripts", "lib", f));
   const persp = join(anchor, "scripts", "cr", "perspectives", "outside-security.md"); writeFileSync(persp, "# fixture outside-security perspective\n");
   const psha = createHash("sha256").update(readFileSync(persp)).digest("hex");
