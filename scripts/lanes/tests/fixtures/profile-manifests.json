@@ -126,6 +126,38 @@
     ],
     "contextBudget": 50000
   },
+  "creative": {
+    "enabled": [
+      "ai-image-prompts@himmel",
+      "animejs-skills@himmel",
+      "builder-visual@himmel",
+      "context7@claude-plugins-official",
+      "cook@himmel",
+      "diagram-design@himmel",
+      "domain-modeling@himmel",
+      "emilkowalski-skills@himmel",
+      "frontend-design@claude-plugins-official",
+      "frontend-slides@himmel",
+      "gsap-skills@himmel",
+      "handover@himmel",
+      "higgsfield-prompting@himmel",
+      "higgsfield-skills@himmel",
+      "himmel-ops@himmel",
+      "impeccable@himmel",
+      "lean-skills@himmel",
+      "lottie-motion-design@himmel",
+      "motion-lexicon@himmel",
+      "plannotator-effective-html@himmel",
+      "playground@claude-plugins-official",
+      "qmd@himmel",
+      "shadcn-mcp@himmel",
+      "taste-skill-core@himmel",
+      "threejs-skills@himmel",
+      "ui-ux-pro-max@himmel",
+      "unslop-ui@himmel"
+    ],
+    "contextBudget": 50000
+  },
   "lane-impl": {
     "enabled": [
       "handover@himmel",
@@ -226,7 +258,6 @@
       "handover@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",
-      "i-have-adhd@himmel",
       "obsidian-triage@himmel",
       "qmd@himmel"
     ],

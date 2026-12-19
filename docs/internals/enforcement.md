@@ -3282,14 +3282,15 @@ this hook, an accepted residual.
 
 ### `block-t3code-unwatch-open-pr.sh` — no unwatch while the PR is open
 
-Fires on `mcp__t3-code__unwatch_pull_request`. T3 Code's wake text
+Fires on direct and wrapped `unwatch_pull_request` calls. T3 Code's wake text
 pairs "all required checks passed" with "call unwatch_pull_request first"; an
 agent followed it on an OPEN, `mergeStateStatus=BLOCKED` PR with no review
 decision, nothing watched the PR afterwards, and the operator re-armed the watch
 by hand. The hook reads the live PR (`gh pr view <n> [--repo o/r] --json
-state,mergeStateStatus,reviewDecision`; repo and number come from a
-`github.com/o/r/pull/N` URL in `tool_input`, else a number field plus an optional
-repo field) and denies (exit 2) while `state=OPEN`; the reason prints the state,
+state,mergeStateStatus,reviewDecision`). It looks first for a GitHub PR URL in
+`url`, `pullRequest`, `pr` or `pullRequestUrl`, then for a number with an optional
+repository, then for a PR URL in free text. It ignores `toolSummary` and wrapper
+metadata. It denies (exit 2) while `state=OPEN` and prints the state,
 `mergeStateStatus`, `reviewDecision` and the override. MERGED and CLOSED allow
 silently. Fails OPEN with a loud stderr `WARNING` when the PR cannot be resolved
 or read (no `jq`, bad JSON, `gh` error or unparseable output): a workflow nudge,
@@ -3297,7 +3298,7 @@ never a trap the agent cannot leave. Override for an operator-directed stop:
 `T3CODE_UNWATCH_OK=1` (launching shell, session-sticky); the allow is printed to
 stderr only (no file ledger). Wired in
 `EXPECTED_SCRIPT_ORDER` (`wire-hook-bash.mjs`) and the `.claude/settings.json`
-PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
+PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
 
 ### `guard-t3-thread-tools.sh` — T3 instances and chief titles stay operator choices
 
@@ -3314,7 +3315,7 @@ rules, each a deny (exit 2): instances (with its own-settings, harness-registry
 and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
 and `bad-tool-call`:
 
-- **Antigravity `tool_call` wrapper (`bad-tool-call`).** Antigravity calls a
+- **`tool_call` wrapper, every harness (`bad-tool-call`).** An agent can call a
   deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
   "arguments": {...}}`. The guard reads the real tool from `tool_input.name` and
   judges it with `tool_input.arguments` exactly as a direct call to that tool, so
@@ -3325,6 +3326,17 @@ and `bad-tool-call`:
   known T3 tool (the list in the hook; `tool_call` itself is not in it) or not
   made of `[a-z0-9_]`, or whose `arguments` is present (an absent or `null` one counts as `{}`) and not a plain object (one holding a `_wrapper` key included), denies
   under `bad-tool-call`. Denies, never allows, on anything it cannot read.
+  The wrapper is read by `scripts/hooks/lib/t3-tool-call.sh`, which the guards
+  source only on a wrapped call. The same rule holds in Claude, Codex and
+  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Four guards read the wrapped
+  name: `guard-t3-thread-tools.sh`, `guard-t3-route.sh`,
+  `block-t3code-unwatch-open-pr.sh` and `mcp-policy.sh`. An unreadable wrapper
+  or a missing lib denies in thread-tools and the route guard (`ROUTE_GUARD_OK`
+  does not lift that deny); the unwatch guard and `mcp-policy.sh` defer to
+  thread-tools. Direct and non-T3 calls never load the lib. A launch sent through
+  the wrapper may carry only `name`, `arguments` and a string `toolSummary`
+  (Antigravity's note on every call); any other wrapper-level key denies. Put
+  every launch field inside `arguments`.
 
 - **Instances.** Every value under a key named `instanceId` or
   `providerInstanceId` (case and `_` ignored) anywhere in `tool_input` is judged,
@@ -6303,7 +6315,7 @@ command/skill without a catalog entry is the primary gap this closes.
 top of each run the hook calls the `is_himmel_dev_repo` predicate in
 `scripts/guardrails/lib.sh`, which returns true iff a `.himmel-dev` marker
 file exists at the repo root. When the marker is absent the hook exits 0
-immediately — downstream adopters who only run himmel as a harness are never
+immediately — downstream adopters who only use himmel and never develop it are never
 gated. `.himmel-dev` is gitignored (never committed to the repo), so a fresh
 clone has no marker and the gate is inert by default. The
 `scripts/himmel-update.sh --plugins-check` run emits a non-fatal
@@ -6702,7 +6714,7 @@ It also exits 17 (`policy-refused phase=chief-go`) when `HIMMEL_CONSOLE_LEG` is 
 
 **Solo mode.** An adopted project with one person and no chief selects it with `git config himmel.mergeMode solo` in the anchor's local config; `adopt.sh` ships `merge-on-green.sh` and the files it needs (`check-pr-title.sh`, `ticket-id-internal.sh`, `ticket-id-internal-authors.txt`, `chokepoints.json`). Solo mode relaxes no gate an adopted project can run: green checks with every review thread resolved (check-ci), the trust-path, main-red and privacy gates, and `ARMAUTOMERGE` all still apply, and a PR touching a trust path still needs a trust-reviewed GO. Only a himmel chief signs that GO for an adopted project (`go.sh --repo <owner/name> --trust-reviewed <qid>`), and only for a repo listed with `merge_allowed` true in `scripts/guardrails/himmel-adopted.json` on the harness repo's default branch (shipped empty), on a judge record written with `write-verdict.sh --repo <owner/name>`. Without that GO `merge-on-green.sh` refuses such a PR for every caller; the operator merges it in the forge web UI or with a raw `gh pr merge`, both of which bypass the script and so nothing enforces the list there. The optional forge branch rules are the way to enforce it on those paths. The one skip is in the static re-check: an adopted project carries none of the harness's registries, so a check whose script is absent from the merge result is skipped and audited per check (`STATIC-RECHECK skipped check=<name> reason=solo-absent`), while a script that is present still runs and still fails closed (exit 24); outside solo mode a missing script is still exit 24. No GO file is asked for because only a worker or a caller that passes a GO file is ever bound to one. What it adds is a refusal (exit 17, `phase=solo-chief-worker` / `solo-himmel-clone`) wherever a GO is the rule, a chief-spawned worker or an anchor carrying `chief-kit/go.sh`, and any value other than `solo` fails closed (`phase=solo-invalid-mode`). A solo merge's MERGING and MERGED audit lines end in `mode=solo`; without the config nothing changes.
 
-**Judge write guard** (`scripts/hooks/guard-judge-writes.sh`, plugin copy `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh`). With `HIMMEL_CONSOLE_JUDGE=1` (exported by `headed-arm-worker.sh --judge`) it denies a judge every push, PR write, merge, GO, inbox send, Jira write and non-qmd MCP call, and any Write/Edit outside: `~/.cache/himmel/verdicts/`, `claude-<uid>/` under the disk temp root or the legacy scratch root, `<handover root>/**/verdicts/<qid>/` and the judge's own doc. The doc and qid come from `HIMMEL_CONSOLE_JUDGE_DOC` / `HIMMEL_CONSOLE_JUDGE_QID`, both set by the launcher (the qid is the `<qid>` of the judge's `resume_cwd` `~/.cache/himmel/verdicts/<qid>/scratch`); a missing or malformed value allows nothing under the handover root, so a judge cannot forge a sibling judge's verdict or doc. A symlink that does not resolve is denied. Bash file writes are not screened (residual). With the marker unset it is a silent no-op.
+**Judge write guard** (`scripts/hooks/guard-judge-writes.sh`, plugin copy `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh`). With `HIMMEL_CONSOLE_JUDGE=1` (exported by `headed-arm-worker.sh --judge`) it denies a judge every push, PR write, merge, GO, inbox send, Jira write and non-qmd MCP call, and any Write/Edit outside: `~/.cache/himmel/verdicts/`, `claude-<uid>/` under the disk temp root or the legacy scratch root, `<handover root>/**/verdicts/<qid>/` and the judge's own doc. The doc and qid come from `HIMMEL_CONSOLE_JUDGE_DOC` / `HIMMEL_CONSOLE_JUDGE_QID`, both set by the launcher (the qid is the `<qid>` of the judge's `resume_cwd` `~/.cache/himmel/verdicts/<qid>/scratch`); a missing or malformed value allows nothing under the handover root, so a judge cannot forge a sibling judge's verdict or doc. A symlink that does not resolve is denied. Bash file writes are not screened (residual). With the marker unset it is a silent no-op, except for an in-process judge subagent (`agent_type` `judge` or `judge-ro`, bare or plugin-namespaced): its Bash calls get every Bash check above plus the package-fetch check, and its non-Bash tools are allowed.
 It exits 21 (`REFUSED reason=trust-path`) for EVERY caller, worker or not, when the PR's diff touches a CI trust path and the GO does not carry a valid trust-reviewed mac. The pattern list (`scripts/ci/ci-trust-paths.txt`, one ERE per line) is read from the repo's default branch via the contents API, never the PR head or a worktree file, so a PR editing the list cannot shrink its own gate; the PR's files come from REST `pulls/<n>/files` (paginated, renames match on both names), the listed count must equal `changed_files`, and the head sha is re-read around the listing so a push mid-check refuses. A missing list, an empty one, an invalid ERE or any unreadable step refuses; the one exception is a 404 when the anchor checkout's `origin` URL positively names a different github.com repo, which is audited `TRUST not-adopted` and merges as before (an unreadable origin or an SSH host alias cannot prove that, so it refuses). In an adopted repo (its default branch's `.claude/settings.json` sets `env.HIMMEL_REPO`) a missing list refuses instead of `not-adopted`, and the list may add to the anchor's core list `scripts/ci/ci-trust-paths-core.txt` but never shrink it: a changed file matching a core line the list lacks refuses `list core-missing <pattern>`. A trust-path PR additionally refuses while the anchor checkout is behind `origin` (`git ls-remote origin HEAD` not an ancestor of the anchor's HEAD), so the gate code that runs is current. The GO passes only when `go_trust_gate` (`scripts/lib/go-gate.sh`) verifies the ordinary GO and a `trust-reviewed=<id>` line inside its mac — `go.sh --trust-reviewed <id>` signs `himmel-go-trust-v1|nwo|pr|sha|id`, a separate domain from the ordinary `himmel-go-v2` mac, so an ordinary GO cannot be relabelled and the id cannot be edited after signing; success is audited `TRUST reviewed … trust=<id>`. Residual risk: the key (`~/.config/himmel/go-hmac.key`) is readable by the same uid every worker runs as, so the mac proves the file came through `go.sh`, not that a human or judge ran it; and a raw `gh pr merge` bypasses merge-on-green entirely — binding the trust review to required CI on the base is the CI optimizer's spec hole H1.
 That is why merge-on-green deliberately does NOT
 reuse this script's `CR_PUBLIC_REPO`: an env-overridable constant costs nothing

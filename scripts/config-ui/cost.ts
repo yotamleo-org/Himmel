@@ -437,7 +437,8 @@ export type FableLogin = {
   fable_usd: number | null; fable_calls: number; mixed_usd: number | null; mixed_calls: number;
   spare_runs: number; routed_runs: number; unrouted_runs: number; spare_usd: number | null; reading?: SpareReading;
 };
-export type FableSection = { state: "ok" | "nodata" | "nostore"; reading: SpareReading | null; rows: FableLogin[]; basis: string; reason?: string };
+export type LoginWeek = { account: string; reset_at: string; weekly_used: number | null; fable_used: number | null; fable_reset_at: string | null; seen_at: string };
+export type FableSection = { state: "ok" | "nodata" | "nostore"; reading: SpareReading | null; rows: FableLogin[]; logins: LoginWeek[]; basis: string; reason?: string };
 
 const DAY_S = 86_400;
 const epoch = (iso: unknown): number | null => {
@@ -450,6 +451,21 @@ const fableKind = (r: PhaseCostRow): "fable" | "mixed" | null => {
   return ms.length && ms.every(isFable) ? "fable" : ms.some(isFable) ? "mixed" : null;
 };
 const num = (v: unknown) => (typeof v === "string" && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+
+const isoOf = (s: number) => new Date(s * 1000).toISOString().replace(".000Z", "Z");
+
+export function buildLoginWeeks(verdictLedger: VerdictRow[], nowS: number): LoginWeek[] {
+  const latest = new Map<string, { t: number; v: VerdictRow; reset: number }>();
+  for (const v of verdictLedger) {
+    const t = epoch(v.ts), reset = epoch(v.seven_day_reset);
+    if (t === null || reset === null || reset <= nowS || !v.account || !/^[0-9a-f]{16}$/.test(v.account)) continue;
+    if (t >= (latest.get(v.account)?.t ?? -Infinity)) latest.set(v.account, { t, v, reset });
+  }
+  return [...latest].sort((a, b) => a[1].reset - b[1].reset || a[0].localeCompare(b[0])).map(([account, { t, v, reset }]) => {
+    const fableReset = epoch(v.fable_reset);
+    return { account, reset_at: isoOf(reset), weekly_used: num(v.seven_day), fable_used: num(v.fable_used), fable_reset_at: fableReset === null ? null : isoOf(fableReset), seen_at: isoOf(t) };
+  });
+}
 
 export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: VerdictRow[], routeRows: RouteJoin, reading: SpareReading | null): FableSection {
   const resets = new Map<string, number[]>();
@@ -538,7 +554,7 @@ export function buildFableByLogin(phaseRows: PhaseCostRow[], verdictLedger: Verd
     if (reading && reading.account === g.account) g.reading = reading;
   }
   const rows = [...groups.values()].sort((a, b) => (b.week ?? "").localeCompare(a.week ?? "") || a.account.localeCompare(b.account));
-  return { state: rows.length ? "ok" : "nodata", reading, rows, basis: FABLE_BASIS };
+  return { state: rows.length ? "ok" : "nodata", reading, rows, logins: [], basis: FABLE_BASIS };
 }
 
 type StoreRows = { phase: PhaseCostRow[]; calls: RouteCallRow[] };
@@ -644,8 +660,8 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
   const phaseSessions = new Set(rows.phase.filter((r) => r.day === base.day && r.usd != null).map((r) => r.session));
   const fable: FableSection = stored
-    ? buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null)
-    : { state: "nostore", reading: null, rows: [], basis: FABLE_BASIS };
+    ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
+    : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
   return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route, fable };
 }
 
@@ -741,7 +757,7 @@ function costFromTelemetry(env: Env, day: string | undefined, now: number | unde
     ...base, coverageNote: telemetryNote(telemetry), telemetry,
     t3: { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` },
     route: { state: "nostore", day: base.day, ...ROUTE_EMPTY, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
-    fable: { state: "nostore", reading: null, rows: [], basis: FABLE_BASIS, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
+    fable: { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
   };
 }
 

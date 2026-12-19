@@ -388,6 +388,9 @@ scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
 scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-append-results.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -467,6 +470,9 @@ scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (ser
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
 scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-station-sync.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-status-drift-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-status-drift-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift.sh	pr	trust-path
 scripts/handover/chief-kit/test-stuck-scan.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-model-check-report.sh	local	behaviour suite, new optional prerequisites
@@ -1012,7 +1018,6 @@ scripts/luna/test-synth-input-check.sh	local	behaviour suite, 0 catches in the 4
 scripts/luna/test-vault-stall-alert.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-vault-stall-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-bootstrap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/machine-setup/test-enable-i-have-adhd-always.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-install-code-kit-clis.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-install-plugins-autoupdate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-install-plugins-diagnostics.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1289,3 +1294,43 @@ scripts/remote-setup/test-remote-setup.sh	daily	timing suite, runs in the timing
 scripts/handover/chief-kit/test-file-slices.sh	local	new, behaviour suite for the slice filer, stub Jira, no gate role
 scripts/test-fixture-root-guard.sh	pr	trust-path
 scripts/eval/deps/test-deps.sh	pr	trust-path
+scripts/handover/chief-kit/test-chief-wait-ask-drift.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-budget.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-cp-events.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-duty-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-duty.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-heal.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-intake.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-lease.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-owed-stale.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-owed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-page-kind.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-quota.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-renudge.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-resume-stale.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-rules.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-stream.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-t3-ctx.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-t3-fail-wave.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-t3-waiting.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-chief-wait-unclosed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-cpu-caches.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-faults.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-fields-late-holds.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-fields-late-pool.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-fields-late.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-fields-slack.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-forks.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-mon.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-parked.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-queue.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-state-db.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-untracked.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-vmorphan.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)

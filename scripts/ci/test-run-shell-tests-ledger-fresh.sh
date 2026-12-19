@@ -98,7 +98,10 @@ scripts/guardrails/test-graphify-fence.sh	53
 scripts/guardrails/test-hook-probe.sh	10
 scripts/guardrails/test-lesson-write-fence.sh	191
 scripts/handover/chief-kit/test-append-results.sh	52
-scripts/handover/chief-kit/test-auto-go.sh	546
+scripts/handover/chief-kit/test-auto-go-b.sh	152
+scripts/handover/chief-kit/test-auto-go-c.sh	52
+scripts/handover/chief-kit/test-auto-go-d.sh	109
+scripts/handover/chief-kit/test-auto-go.sh	108
 scripts/handover/chief-kit/test-board.sh	90
 scripts/handover/chief-kit/test-brief-lint.sh	52
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	45
@@ -126,7 +129,10 @@ scripts/handover/chief-kit/test-ready-go.sh	11
 scripts/handover/chief-kit/test-relay-batch.sh	33
 scripts/handover/chief-kit/test-series-next.sh	24
 scripts/handover/chief-kit/test-series-publish.sh	22
-scripts/handover/chief-kit/test-status-drift.sh	94
+scripts/handover/chief-kit/test-status-drift-b.sh	23
+scripts/handover/chief-kit/test-status-drift-c.sh	17
+scripts/handover/chief-kit/test-status-drift-d.sh	41
+scripts/handover/chief-kit/test-status-drift.sh	27
 scripts/handover/chief-kit/test-tick-busedge.sh	11
 scripts/handover/chief-kit/test-tick-deadwin.sh	10
 scripts/handover/chief-kit/test-tick-fields.sh	289

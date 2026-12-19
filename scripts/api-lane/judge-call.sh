@@ -134,7 +134,7 @@ prior_nogos() (
     go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "${qdir##*/}" "${name%.md}" || continue
     printf '%s\n' "$found" | sed 's/^/F /' | cut -c1-200
     printf '%s\n' "$found" | sed -nE -e 's/^[^:]*finding:[^A-Za-z0-9_.]*([A-Za-z0-9_.\/-]*[A-Za-z0-9_-]):[0-9].*/file:\1/p;t' -e 's/^[^:]*finding:[^A-Za-z0-9_.]*([A-Za-z0-9_.\/-]*[A-Za-z0-9_-]\.[A-Za-z0-9]+).*/file:\1/p' | sed -E 's#//+#/#g; s#/(\./)+#/#g; s#^file:(\./)+#file:#' | sed "s/^/K $head /"
-    printf '%s\n' "$snap" | sed -n 's/^class: *//p' | tr ',' '\n' | tr -d ' \t' | grep -vxE 'other|' | sed "s/^/K $head class:/"
+    printf '%s\n' "$snap" | sed -n 's/^class: *//p' | tr ',' '\n' | tr -d ' \t' | grep -vxF -e other -e '' | sed "s/^/K $head class:/"
   done
   exit 0
 )
