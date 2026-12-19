@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exit: 0 ok, 2 invalid arguments, missing Python or unreadable inputs/cache, 3 no SQLite or database,
-# 4 chief document outside the T3 project bucket.
+# 4 chief document outside the T3 project bucket, 5 --thread names no visible thread.
 # --counts prints {"total","byProvider","byRole","byProviderRole"} over the live (unsettled) threads of the
 # project as one JSON line; with no T3 database it prints zero counts and exits 0.
 # --failed --doc prints one row per failed run of an unsettled fleet thread:
@@ -115,6 +115,26 @@ LEFT JOIN totals ON totals.provider_thread_id = t.active_provider_thread_id
 LEFT JOIN {TURNS} last ON last.provider_thread_id = totals.provider_thread_id AND last.ordinal = totals.last_ordinal
 ORDER BY t.updated_at DESC, t.thread_id
 """)
+
+
+def thread_row(thread):
+    found = details(f"t.thread_id = {literal(thread)}", extras=True)
+    if not found:
+        return None
+    row = found[0]
+    known = 1 if row.pop("x_known") else 0
+    first = None
+    if known and row["provider_thread_id"]:
+        first = query(f"""SELECT payload_json ->> '$.tokenUsage.usedTokens' AS used FROM {TURNS}
+                          WHERE provider_thread_id = {literal(row["provider_thread_id"])}
+                            AND payload_json ->> '$.tokenUsage.usedTokens' IS NOT NULL
+                          ORDER BY ordinal LIMIT 1""")
+        first = first[0]["used"] if first else None
+    for key in ("title", "x_instance", "x_compactions", "x_runs"):
+        row.pop(key, None)
+    row.update(used_tokens=row["used_tokens"] if known else None, first_used_tokens=first,
+               context_known=known, settled=bool(row["settled"]))
+    return row
 
 
 def fleet_ids(doc, manifest):
@@ -1018,7 +1038,19 @@ def main():
     parser.add_argument("--key-parity", choices=("even", "odd"))
     parser.add_argument("--proof-strata", action="store_true")
     parser.add_argument("--per-thread", action="store_true")
+    parser.add_argument("--thread")
     args = parser.parse_args(sys.argv[3:])
+    if args.thread is not None:
+        others = [a for a in sys.argv[3:] if a.startswith("--") and a not in ("--thread", "--json")]
+        if not args.json or others or not ID.fullmatch(args.thread):
+            parser.error("--thread takes an id and --json only")
+        if not shutil.which(sqlite) or not db.is_file():
+            return 3
+        row = thread_row(args.thread)
+        if row is None:
+            return 5
+        print(json.dumps(row))
+        return 0
     mode = new_mode(args)
     if mode == "roster":
         return run_roster(args)

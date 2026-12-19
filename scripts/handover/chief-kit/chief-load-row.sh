@@ -6,7 +6,7 @@
 #                     --workers-end <n> --rulings <n> --spans-unknown <n>
 #                     [--reason <text>] [--fill-percent <p>] [--window <tokens>]
 #   chief-load-row.sh --bucket <dir> --backfill --transcript <path>
-#   chief-load-row.sh --bucket <dir> --live-checkpoint [--t3-db <path>] [--active-minutes <n>]
+#   chief-load-row.sh --bucket <dir> --live-checkpoint [--t3-db <path>] [--active-minutes <n>] [--thread <id> --gen <g> --gen-start <epoch> --role chief|subchief --slots <k> --workers <n> [--close]]
 # The files are append-only JSON lines, one flat object per shift with a fixed key order, so they
 # import as a table. The row is at schema 2; a schema 1 row (the keys up to transcript below, none of
 # the schema 2 keys) is still valid, and a reader takes a missing schema 2 key as null.
@@ -71,7 +71,7 @@
 # already in the backfill file appends nothing. A reader keys both files by shift; for a shift in both
 # it takes the live row and fills only its null fields from the backfill row (chief-load-report.py).
 #
-# Exit: 0 row appended, or the shift already has its row (nothing appended; --live-checkpoint: the live file written, every close row in); 1 the row was not written whole (--live-checkpoint: a T3 close row failed, a refusal 3 included, and its session stays listed, or the live file could not be written); 2 usage; 3 the record is not a regular
+# Exit: 0 row appended, or the shift already has its row (nothing appended; --live-checkpoint: the live file written, every close row in; --thread: its live file written, with --close its row in); 1 the row was not written whole (--live-checkpoint: a T3 close row failed, a refusal 3 included, and its session stays listed, or the live file could not be written); 2 usage; 3 the record is not a regular
 # file (a symlink, FIFO or other), refused.
 set -uo pipefail
 
@@ -79,9 +79,11 @@ usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 bucket="" shift_name="" next_shift="" workers_end="" rulings="" spans_unknown="" reason="" fill_percent=45 window=1000000
 backfill=0 backfill_transcript="" live=0 t3_db="${HOME:-/nonexistent}/.t3/userdata/statev2.sqlite" active_minutes=360
+thread="" gen="" gen_start="" role="" slots="" workers="" close=0
 while [ "$#" -gt 0 ]; do
     if [ "$1" = "--backfill" ]; then backfill=1; shift; continue; fi
     if [ "$1" = "--live-checkpoint" ]; then live=1; shift; continue; fi
+    if [ "$1" = "--close" ]; then close=1; shift; continue; fi
     [ "$#" -ge 2 ] || usage
     case "$1" in
         --bucket) bucket="$2" ;;
@@ -96,11 +98,25 @@ while [ "$#" -gt 0 ]; do
         --transcript) backfill_transcript="$2" ;;
         --t3-db) t3_db="$2" ;;
         --active-minutes) active_minutes="$2" ;;
+        --thread) thread="$2" ;;
+        --gen) gen="$2" ;;
+        --gen-start) gen_start="$2" ;;
+        --role) role="$2" ;;
+        --slots) slots="$2" ;;
+        --workers) workers="$2" ;;
         *) usage ;;
     esac
     shift 2
 done
 [ -n "$bucket" ] || usage
+if [ -n "$thread$gen$gen_start$role$slots$workers" ] || [ "$close" -eq 1 ]; then
+    [ "$live" -eq 1 ] && [ -n "$thread" ] && [ -n "$gen" ] && [ -n "$gen_start" ] && [ -n "$slots" ] && [ -n "$workers" ] || usage
+    [[ "$thread" =~ ^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$ ]] || usage
+    case "$role" in chief|subchief) ;; *) usage ;; esac
+    for n in "$gen" "$gen_start" "$slots" "$workers"; do
+        case "$n" in *[!0-9]*) usage ;; esac
+    done
+fi
 if [ "$live" -eq 1 ]; then
     [ "$backfill" -eq 0 ] && [ -z "$backfill_transcript$shift_name$next_shift$workers_end$rulings$spans_unknown$reason" ] || usage
     workers_end=0 rulings=0 spans_unknown=0
@@ -136,14 +152,20 @@ fi
 
 exec python3 -I - "$record" "$transcript" "$shift_name" "$next_shift" \
     "$workers_end" "$rulings" "$spans_unknown" "$reason" "$fill_percent" "$window" "$backfill" \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$live" "$t3_db" "$active_minutes" "$bucket" <<'PY'
-import collections, datetime, errno, fcntl, glob, json, os, re, shlex, sqlite3, stat, statistics, sys, urllib.parse
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$live" "$t3_db" "$active_minutes" "$bucket" \
+    "$thread" "${gen:-0}" "${gen_start:-0}" "$role" "${slots:-0}" "${workers:-0}" "$close" \
+    "$(cd "$(dirname "$0")/../../t3" && pwd)/thread-context-table.sh" <<'PY'
+import collections, datetime, errno, fcntl, glob, json, os, re, shlex, sqlite3, stat, statistics, subprocess, sys, time, urllib.parse
 
 path, transcript, shift, next_shift = sys.argv[1:5]
 workers_end, rulings, spans_unknown = (int(x) for x in sys.argv[5:8])
 reason, fill_percent, window = sys.argv[8], int(sys.argv[9]), int(sys.argv[10])
 backfill, config_dir = sys.argv[11] == "1", sys.argv[12]
 live, t3_db, active_minutes, bucket = sys.argv[13] == "1", sys.argv[14], int(sys.argv[15]), sys.argv[16]
+thread, role = sys.argv[17], sys.argv[20]
+gen, gen_start, slots, workers = (int(x) for x in (sys.argv[18], sys.argv[19], sys.argv[21], sys.argv[22]))
+close, context_reader = sys.argv[23] == "1", sys.argv[24]
+STALE_LIVE_SECONDS = 2 * 3600
 SEPARATOR_CHARS = ";&|(){}"
 MILESTONES = ("LIVE", "FINDING", "RESOLVED", "READY", "BLOCKED", "HALTED", "WRAPPED", "PARKED-USAGE",
               "RESUMED", "CHECKPOINT", "MAIN-RED", "ORPHAN", "CONSULT")
@@ -608,6 +630,106 @@ def t3_sessions(cutoff):
         con.close()
 
 
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def read_context(tid):
+    try:
+        done = subprocess.run(["env", "T3_CTX_DB=" + t3_db, "bash", context_reader, "--thread", tid, "--json"],
+                              capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, type(e).__name__
+    if done.returncode != 0:
+        return None, "exit %d" % done.returncode
+    try:
+        row = json.loads(done.stdout)
+    except ValueError:
+        return None, "unreadable output"
+    return (row, "") if isinstance(row, dict) else (None, "unreadable output")
+
+
+def close_generation(state, closed_by):
+    key = state["key"]
+    span = state["last_call"] - state["gen_start"]
+    mean = state["worker_seconds"] / span if span > 0 else state["workers_end"]
+    at = lambda t: iso(datetime.datetime.fromtimestamp(t, datetime.timezone.utc))
+    mm = dict(started_at=at(state["gen_start"]), ended_at=at(state["last_call"]), hours=round(span / 3600, 3),
+              ctx_start=state["ctx_start"], ctx_end=state["ctx_end"])
+
+    def build(previous):
+        row = build_row(previous, key, mm, True, "unavailable")
+        row.update(schema=3, workers_start=state["workers_start"], workers_end=state["workers_end"],
+                   workers_mean=round(mean, 3), workers_peak=state["workers_peak"])
+        row.update(role=state["role"], slots=state["slots"], gen=state["gen"], runs=state["turns"],
+                   ctx_peak=state["ctx_peak"], context_known=state["context_known"], provider=state["provider"],
+                   closed_by=closed_by)
+        return row
+    return append_row(os.path.join(bucket, "chief-load.jsonl"), key, build)
+
+
+def thread_turn():
+    now = int(time.time())
+    live_path = os.path.join(bucket, "chief-load-live.%s.json" % thread)
+    key = "t3:%s#gen%d" % (thread, gen)
+    try:
+        with open(live_path, errors="replace") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError):
+        state = None
+    if isinstance(state, dict) and state.get("key") != key and close_generation(state, "superseded") != 0:
+        return 1
+    if not isinstance(state, dict) or state.get("key") != key:
+        state = dict(key=key, thread=thread, gen=gen, gen_start=gen_start, role=role, slots=slots, provider=None,
+                     ctx_start=None, ctx_peak=None, ctx_end=None, turns=None, context_known=0,
+                     workers_start=workers, workers_peak=workers, workers_end=workers, worker_seconds=0,
+                     last_call=gen_start)
+    state["worker_seconds"] += state["workers_end"] * max(0, now - state["last_call"])
+    state.update(role=role, slots=slots, workers_end=workers, workers_peak=max(state["workers_peak"], workers),
+                 last_call=max(now, state["last_call"]))
+    row, why = read_context(thread)
+    known, used = 0, None
+    if row is None:
+        print("chief-load-row: no context read for %s (%s)" % (thread, why), file=sys.stderr)
+    else:
+        known, used = (1 if row.get("context_known") else 0), row.get("used_tokens")
+        state.update(provider=row.get("driver"), turns=row.get("turns"), context_known=known)
+        if known and is_num(used):
+            first = row.get("first_used_tokens")
+            if state["ctx_start"] is None:
+                state["ctx_start"] = first if is_num(first) else used
+            state["ctx_end"] = used
+            state["ctx_peak"] = max(used, state["ctx_peak"] or 0)
+    write_atomic(live_path, state)
+    print("ctx=%s known=%d turns=%d" % (used if known and is_num(used) else "-", known,
+                                        state["turns"] if is_num(state["turns"]) else 0))
+    if not close:
+        return 0
+    rc = close_generation(state, "close")
+    if rc == 0:
+        os.unlink(live_path)
+    return rc
+
+
+def close_stale_generations(now):
+    failed = 0
+    for f in sorted(glob.glob(os.path.join(bucket, "chief-load-live.*.json"))):
+        try:
+            with open(f, errors="replace") as fh:
+                state = json.load(fh)
+            if not is_num(state["last_call"]) or now - state["last_call"] < STALE_LIVE_SECONDS:
+                continue
+            rc = close_generation(state, "pulse")
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print("chief-load-row: closing %s failed: %s" % (f, type(e).__name__), file=sys.stderr)
+            rc = 1
+        if rc == 0:
+            os.unlink(f)
+        else:
+            failed += 1
+    return failed
+
+
 def live_checkpoint():
     now = datetime.datetime.now(datetime.timezone.utc)
     cutoff = now.timestamp() - active_minutes * 60
@@ -628,7 +750,7 @@ def live_checkpoint():
         sources["t3"] = {"available": False, "error": type(e).__name__}
         sessions += [s for s in before if s.get("source") == "t3"]
     now_keys = {(s["source"], s["id"]) for s in sessions}
-    failed = 0
+    failed = close_stale_generations(now.timestamp())
     for s in before:
         if s.get("source") != "t3" or (s["source"], s.get("id")) in now_keys or not sources["t3"]["available"]:
             continue
@@ -648,6 +770,8 @@ def live_checkpoint():
     return 1 if failed else 0
 
 
+if live and thread:
+    sys.exit(thread_turn())
 if live:
     sys.exit(live_checkpoint())
 

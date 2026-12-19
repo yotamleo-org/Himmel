@@ -518,7 +518,7 @@ check "a per-turn call rewrites only that thread's live file: no record row, no 
 check "the live file holds the generation key, its start figure and its peak, never another chief thread's figure" "$(jq -c '[.key, .ctx_start, .ctx_peak, .ctx_end]' "$sclive")" '["t3:sc-a#gen1",40000,70000,70000]'
 rc=0; turn sc-a 1 "$gs" 10 --close >/dev/null 2>&1 || rc=$?
 check "--close appends one row and deletes the live file (exit 0)" "$rc $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ') $(test -e "$sclive" && echo kept || echo gone)" "0 1 gone"
-check "the close row is schema 3, keyed t3:<id>#gen<g>, with every Design 8 field" "$(jq -c '[.schema, .shift, .role, .slots, .gen, .runs, .ctx_start, .ctx_end, .ctx_peak, .context_known, .workers_end, .workers_mean, .provider, .closed_by]' "$TB/chief-load.jsonl")" '[3,"t3:sc-a#gen1","subchief",10,1,3,40000,70000,70000,1,10,10,"claudeAgent","close"]'
+check "the close row is schema 3, keyed t3:<id>#gen<g>, with every Design 8 field" "$(jq -c '[.schema, .shift, .role, .slots, .gen, .runs, .ctx_start, .ctx_end, .ctx_peak, .context_known, .workers_end, (.workers_mean == 10), .provider, .closed_by]' "$TB/chief-load.jsonl")" '[3,"t3:sc-a#gen1","subchief",10,1,3,40000,70000,70000,1,10,true,"claudeAgent","close"]'
 check "hours run from --gen-start, not the thread's creation 9 hours back" "$(jq -r '.hours >= 0.99 and .hours <= 1.05' "$TB/chief-load.jsonl")" "true"
 check "the started_at of the row is --gen-start" "$(jq -r '.started_at' "$TB/chief-load.jsonl")" "$(date -u -d "@$gs" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$gs")"
 check "the schema 3 keys come after every schema 2 key" "$(jq -r 'keys_unsorted | (index("refused_milestone_msgs") < index("role")) and (index("role") < index("closed_by"))' "$TB/chief-load.jsonl")" "true"
@@ -533,7 +533,7 @@ check "generation 2 of the same thread gets its own row (exit 0, two rows)" "$rc
 check "workers_mean is time-weighted: 2 for 20 minutes, then 8 for 40, is 6, not the mean of the ends" "$(jq -r 'select(.gen == 2) | (.workers_mean >= 5.95 and .workers_mean <= 6.05) and .workers_start == 2 and .workers_peak == 8 and .workers_end == 8' "$TB/chief-load.jsonl")" "true"
 check "a provider with no figure prints ctx=- known=0" "$(turn sc-n 1 "$gs" 3 2>/dev/null)" "ctx=- known=0 turns=1"
 turn sc-n 1 "$gs" 3 --close >/dev/null 2>&1
-check "its close row has null context, never 0, and real hours, runs and workers" "$(jq -c 'select(.shift == "t3:sc-n#gen1") | [.context_known, .ctx_start, .ctx_end, .ctx_peak, .runs, .workers_mean, (.hours > 0.9)]' "$TB/chief-load.jsonl")" '[0,null,null,null,1,3,true]'
+check "its close row has null context, never 0, and real hours, runs and workers" "$(jq -c 'select(.shift == "t3:sc-n#gen1") | [.context_known, .ctx_start, .ctx_end, .ctx_peak, .runs, (.workers_mean == 3), (.hours > 0.9)]' "$TB/chief-load.jsonl")" '[0,null,null,null,1,true,true]'
 gs3=$(( $(date +%s) - 10800 ))
 turn sc-a 3 "$gs3" 4 >/dev/null 2>&1
 rows_before="$(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')"
