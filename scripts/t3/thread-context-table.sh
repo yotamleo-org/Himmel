@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Exit: 0 ok, 2 invalid arguments, missing Python or unreadable inputs/cache, 3 no SQLite or database,
-# 4 chief document outside the T3 project bucket, 5 --thread names no visible thread.
+# Exit: 0 ok, 2 invalid arguments, missing Python, unreadable inputs/cache or failed --thread query,
+# 3 no SQLite or database, 4 chief document outside the T3 project bucket, 5 --thread names no visible thread.
 # --counts prints {"total","byProvider","byRole","byProviderRole"} over the live (unsettled) threads of the
 # project as one JSON line; with no T3 database it prints zero counts and exits 0.
 # --failed --doc prints one row per failed run of an unsettled fleet thread:
@@ -1049,7 +1049,11 @@ def main():
             parser.error("--thread takes an id and --json only")
         if not shutil.which(sqlite) or not db.is_file():
             return 3
-        row = thread_row(args.thread)
+        try:
+            row = thread_row(args.thread)
+        except subprocess.CalledProcessError:
+            print("thread-context-table: SQLite query failed for --thread", file=sys.stderr)
+            return 2
         if row is None:
             return 5
         print(json.dumps(row))

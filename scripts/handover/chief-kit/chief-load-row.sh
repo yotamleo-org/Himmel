@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # chief-load-row.sh - the one writer of <bucket>/chief-load.jsonl and <bucket>/chief-load-backfill.jsonl,
-# one row per chief shift in each.
+# one effective row per shift. A resumed generation supersedes its provisional pulse row.
 #
 #   chief-load-row.sh --bucket <dir> --shift <session> --next-shift <session>
 #                     --workers-end <n> --rulings <n> --spans-unknown <n>
@@ -155,6 +155,7 @@ exec python3 -I - "$record" "$transcript" "$shift_name" "$next_shift" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$live" "$t3_db" "$active_minutes" "$bucket" \
     "$thread" "${gen:-0}" "${gen_start:-0}" "$role" "${slots:-0}" "${workers:-0}" "$close" \
     "$(cd "$(dirname "$0")/../../t3" && pwd)/thread-context-table.sh" <<'PY'
+from contextlib import contextmanager
 import collections, datetime, errno, fcntl, glob, json, os, re, shlex, sqlite3, stat, statistics, subprocess, sys, time, urllib.parse
 
 path, transcript, shift, next_shift = sys.argv[1:5]
@@ -444,6 +445,16 @@ def refuse(rec_path):
     return 3
 
 
+def record_rows(content):
+    for line in content.decode("utf-8", "replace").splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            yield r
+
+
 def append_row(rec_path, row_shift, build):
     try:
         fd = os.open(rec_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
@@ -457,14 +468,7 @@ def append_row(rec_path, row_shift, build):
         fcntl.flock(fd, fcntl.LOCK_EX)
         with os.fdopen(os.dup(fd), "rb") as reader:
             content = reader.read()
-        previous = []
-        for line in content.decode("utf-8", "replace").splitlines():
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(r, dict):
-                previous.append(r)
+        previous = list(record_rows(content))
         if any(r.get("shift") == row_shift for r in previous):
             print("chief-load-row: %s already has its row in %s, nothing appended" % (row_shift, rec_path), file=sys.stderr)
             return 0
@@ -649,9 +653,47 @@ def read_context(tid):
     return (row, "") if isinstance(row, dict) else (None, "unreadable output")
 
 
-def close_generation(state, closed_by):
+@contextmanager
+def generation_lock():
+    fd = os.open(bucket, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def resume_pulse(state):
     key = state["key"]
-    span = state["last_call"] - state["gen_start"]
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return
+        latest = None
+        for row in record_rows(fh.read()):
+            shift = row.get("shift")
+            if shift == key or (isinstance(shift, str) and shift.startswith(key + "#resume")):
+                latest = row
+    if not latest or latest.get("closed_by") != "pulse":
+        return
+    last = int(ts(latest["ended_at"]).timestamp())
+    start = int(ts(latest["started_at"]).timestamp())
+    for field in ("workers_start", "workers_peak", "workers_end", "ctx_start", "ctx_peak", "ctx_end",
+                  "context_known", "provider"):
+        state[field] = latest[field]
+    state.update(gen_start=start, last_call=last, turns=latest["runs"], supersedes=latest["shift"],
+                 resume_key="%s#resume%d" % (key, last),
+                 worker_seconds=latest.get("worker_seconds", latest["workers_mean"] * (last - start)))
+
+
+def close_generation(state, closed_by):
+    key = state.get("resume_key", state["key"])
+    span = max(0, state["last_call"] - state["gen_start"])
     mean = state["worker_seconds"] / span if span > 0 else state["workers_end"]
     at = lambda t: iso(datetime.datetime.fromtimestamp(t, datetime.timezone.utc))
     mm = dict(started_at=at(state["gen_start"]), ended_at=at(state["last_call"]), hours=round(span / 3600, 3),
@@ -664,12 +706,25 @@ def close_generation(state, closed_by):
         row.update(role=state["role"], slots=state["slots"], gen=state["gen"], runs=state["turns"],
                    ctx_peak=state["ctx_peak"], context_known=state["context_known"], provider=state["provider"],
                    closed_by=closed_by)
+        if closed_by == "pulse":
+            row["worker_seconds"] = state["worker_seconds"]
+        if "supersedes" in state:
+            row["supersedes"] = state["supersedes"]
         return row
     return append_row(os.path.join(bucket, "chief-load.jsonl"), key, build)
 
 
 def thread_turn():
     now = int(time.time())
+    if gen_start > now:
+        print("chief-load-row: --gen-start is in the future", file=sys.stderr)
+        return 2
+    row, why = read_context(thread)
+    with generation_lock():
+        return checkpoint_turn(now, row, why)
+
+
+def checkpoint_turn(now, row, why):
     live_path = os.path.join(bucket, "chief-load-live.%s.json" % thread)
     key = "t3:%s#gen%d" % (thread, gen)
     try:
@@ -684,10 +739,10 @@ def thread_turn():
                      ctx_start=None, ctx_peak=None, ctx_end=None, turns=None, context_known=0,
                      workers_start=workers, workers_peak=workers, workers_end=workers, worker_seconds=0,
                      last_call=gen_start)
+        resume_pulse(state)
     state["worker_seconds"] += state["workers_end"] * max(0, now - state["last_call"])
     state.update(role=role, slots=slots, workers_end=workers, workers_peak=max(state["workers_peak"], workers),
                  last_call=max(now, state["last_call"]))
-    row, why = read_context(thread)
     known, used = 0, None
     if row is None:
         print("chief-load-row: no context read for %s (%s)" % (thread, why), file=sys.stderr)
@@ -724,7 +779,10 @@ def close_stale_generations(now):
             print("chief-load-row: closing %s failed: %s" % (f, type(e).__name__), file=sys.stderr)
             rc = 1
         if rc == 0:
-            os.unlink(f)
+            try:
+                os.unlink(f)
+            except FileNotFoundError:
+                pass
         else:
             failed += 1
     return failed
@@ -750,7 +808,8 @@ def live_checkpoint():
         sources["t3"] = {"available": False, "error": type(e).__name__}
         sessions += [s for s in before if s.get("source") == "t3"]
     now_keys = {(s["source"], s["id"]) for s in sessions}
-    failed = close_stale_generations(now.timestamp())
+    with generation_lock():
+        failed = close_stale_generations(now.timestamp())
     for s in before:
         if s.get("source") != "t3" or (s["source"], s.get("id")) in now_keys or not sources["t3"]["available"]:
             continue

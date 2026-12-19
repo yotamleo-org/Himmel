@@ -126,4 +126,10 @@ check "a row shaped like main's T3 row reads (exit 0)" "$rc" "0"
 check "a row shaped like main's T3 row is counted as no figure, never dropped" "$(printf '%s\n' "$out" | grep -c '^no figure: 1 row (t3 1)$')" "1"
 check "a schema 2 row with no role is a chief row, and the Chief's growth per hour is printed against its workers" "$(printf '%s\n' "$out" | grep -c '^chief growth per hour 200,000 at workers 20\.0$')" "1"
 
+echo '{"schema":3,"shift":"t3:ch#gen1","role":"chief","workers_mean":5,"hours":1,"ctx_start":40000,"ctx_end":70000,"runs":3}' >> "$RB/chief-load.jsonl"
+out="$(python3 "$R" "$RB" --by-role)"
+check "mixed schemas count both chief rows but only the row with runs contributes to per-wake and gap-min" \
+    "$(printf '%s\n' "$out" | grep '^role chief ')" "role chief rows 2 hours 3.00 workers 15.0 r 9,556 s 70,000 per-wake 10,000 successions/h 0.67 startup/h 46,667 cap 15 gap-min 20.0"
+check "--by-role ignores a negative --last" "$(python3 "$R" "$RB" --by-role --last -1)" "$out"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

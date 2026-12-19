@@ -1007,5 +1007,9 @@ on one --thread sa > /dev/null 2>&1
 same TC16-needs-json "$?" 2
 on one --thread sa --json --counts > /dev/null 2>&1
 same TC16-not-with-counts "$?" 2
+: > "$work/empty.db"
+on empty --thread sa --json > "$work/one.json" 2> "$work/one.err"
+same TC16-query-failed "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-query-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
 
 exit "$fails"

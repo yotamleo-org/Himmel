@@ -8,7 +8,8 @@ chief-load-backfill.jsonl beside the record; writes nothing. A schema 1 row, a s
 backfill row (backfill: true, null for what a transcript cannot give) all read; a key a row lacks is
 null. The two files are keyed by shift: for a shift in both, the live row is taken and only its null
 fields are filled from the backfill row, so no shift counts twice. A shift only the backfill file
-holds comes first, in file order, then the live rows.
+holds comes first, in file order, then the live rows. A resumed generation supersedes its provisional
+pulse row before selecting the last N shifts.
 
 Prints one line per shift of the last N (default 7): workers mean, hours, start-up context (at the
 first waiter arm), end context, the shift's tokens per live worker-hour and the handover reason.
@@ -57,7 +58,9 @@ def read_rows(path):
                     continue
                 seen.add(s)
             rows.append(r)
-    return rows
+    superseded = {r["supersedes"] for r in rows if isinstance(r.get("supersedes"), str)}
+    return [r for r in rows if not (r.get("closed_by") == "pulse" and isinstance(r.get("shift"), str)
+                                    and r["shift"] in superseded)]
 
 
 def join(live, backfill):
@@ -102,16 +105,19 @@ def by_role(rows):
         growth = sum(r["ctx_end"] - r["ctx_start"] for r in full)
         r_rate = growth / worker_hours
         s = statistics.median(r["ctx_start"] for r in full)
-        runs = sum(r["runs"] for r in full if num(r.get("runs")) and r["runs"] > 0)
+        with_runs = [r for r in full if num(r.get("runs")) and r["runs"] > 0]
+        runs = sum(r["runs"] for r in with_runs)
+        run_growth = sum(r["ctx_end"] - r["ctx_start"] for r in with_runs)
+        run_hours = sum(r["hours"] for r in with_runs)
         timed = sum(r["hours"] for r in rs if num(r.get("hours")) and r["hours"] > 0)
         per_hour = len([r for r in rs if num(r.get("hours")) and r["hours"] > 0]) / timed if timed else None
         cap = min(15, max(8, math.floor(6 * (100000 - s) / r_rate))) if r_rate > 0 else None
         f = lambda v, spec: format(v, spec) if v is not None else "-"
         print("role %s rows %d hours %.2f workers %.1f r %s s %s per-wake %s successions/h %s startup/h %s cap %s gap-min %s" % (
             role, len(full), hours, worker_hours / hours, format(round(r_rate), ","), format(round(s), ","),
-            f(round(growth / runs) if runs else None, ","), f(per_hour, ".2f"),
+            f(round(run_growth / runs) if runs else None, ","), f(per_hour, ".2f"),
             f(round(per_hour * s) if per_hour is not None else None, ","), f(cap, "d"),
-            f(hours * 60 / runs if runs else None, ".1f")))
+            f(run_hours * 60 / runs if runs else None, ".1f")))
         if role == "chief":
             print("chief growth per hour %s at workers %.1f" % (format(round(growth / hours), ","), worker_hours / hours))
     total = sum(no_figure.values())
@@ -148,7 +154,7 @@ def main(argv=None):
         live = []
     rows = join(live, backfill)
     if a.by_role:
-        return by_role(rows[-a.last:] if a.last else rows)
+        return by_role(rows[-a.last:] if a.last and a.last > 0 else rows)
     last = 7 if a.last is None else a.last
     rows = rows[-last:] if last > 0 else rows
     full = [r for r in rows if full_row(r)]

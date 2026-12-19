@@ -540,10 +540,25 @@ rows_before="$(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')"
 rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
 check "the bucket-wide checkpoint leaves a fresh per-thread live file alone (exit 0, no row)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')" "0 kept $rows_before"
 stale=$(( $(date +%s) - 7300 ))
-jq --argjson t "$stale" '.last_call = $t' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
+jq --argjson t "$stale" '.last_call = $t | .worker_seconds = ($t - .gen_start) * .workers_end' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
 rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
 check "the bucket-wide checkpoint closes a per-thread live file 2 hours stale, closed_by pulse, ended at its last call (exit 0)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(jq -c 'select(.shift == "t3:sc-a#gen3") | [.closed_by, (.hours > 0.9 and .hours < 1.0)]' "$TB/chief-load.jsonl")" '0 gone ["pulse",true]'
 check "the bucket-wide checkpoint still writes its own live file" "$(test -f "$TB/chief-load-live.json" && echo file || echo none)" "file"
+addturn pa 4 60000
+check "a turn resumes the pulse-closed generation" "$(turn sc-a 3 "$gs3" 2 2>/dev/null)" "ctx=60000 known=1 turns=4"
+rc=0
+turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
+turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
+check "the resumed close and retry succeed and leave no live file" "$rc $(test -e "$sclive" && echo kept || echo gone)" "0 gone"
+check "a resumed close and retry preserve the earlier peak and all turns exactly once" \
+    "$(jq -sc '[.[] | select(.gen == 3) | [.closed_by, .runs, .ctx_end, .ctx_peak, .workers_start, .workers_end]]' "$TB/chief-load.jsonl")" \
+    '[["pulse",3,70000,70000,4,4],["close",4,60000,70000,4,2]]'
+check "the last worker count carries through the idle interval" \
+    "$(jq -r 'select(.gen == 3 and .closed_by == "close") | .workers_mean > 3.99 and .workers_mean <= 4' "$TB/chief-load.jsonl")" "true"
+check "the report counts only the resumed close for generation 3" \
+    "$(python3 "$HERE/chief-load-report.py" "$TB" | grep '^shift t3:sc-a#gen3' | awk '{print $10}')" "60000"
+rc=0; turn sc-a 4 "$(( $(date +%s) + 3600 ))" 2 >/dev/null 2>&1 || rc=$?
+check "a future generation start is rejected without creating live state" "$rc $(test -e "$sclive" && echo kept || echo gone)" "2 gone"
 for bad in "--workers 3" "--close" "--thread sc-a --gen 1 --gen-start $gs --role boss --slots 1 --workers 1" \
            "--thread sc-a --gen-start $gs --role chief --slots 1 --workers 1" "--thread a/b --gen 1 --gen-start $gs --role chief --slots 1 --workers 1" \
            "--thread sc-a --gen 1 --gen-start $gs --role chief --slots 1 --workers 1 --workers-end 2"; do
