@@ -623,8 +623,8 @@
 # --bucket (the chief doc's directory), --doc and --workers-from. A proof-wake line never wakes the chief.
 # CHIEF_WAIT_INTERVAL tick interval in seconds (default 180);
 # CHIEF_WAIT_POLL_SEC inbox poll (default 1); CHIEF_WAIT_IDLE_PASSES (default 10) and
-# CHIEF_WAIT_IDLE_POLL_SEC (default 1, never below the poll; a value that is not a plain decimal number is the
-# default): in stream mode the loop sleeps the idle poll
+# CHIEF_WAIT_IDLE_POLL_SEC (default 5 with inotifywait, else 1; never below the poll; a non-decimal value is the default; CHIEF_WAIT_INOTIFY=0 ignores inotifywait; a nap on it, outside the stream
+# service, lasts at most CHIEF_WAIT_INOTIFY_MAX_SEC (default 15) and CHIEF_WAIT_LIVENESS_SEC (default 5)): in stream mode the loop sleeps the idle poll
 # instead of the poll after that many passes in a row that offered nothing, attempted nothing and ran no tick,
 # and the first pass with an event or work puts the poll back; CHIEF_WAIT_TICK_TIMEOUT
 # seconds a tick may run before it counts as failed (default 120), so a hung

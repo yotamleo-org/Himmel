@@ -19,6 +19,10 @@ case "$1 $2" in
   "thread list") cat "$STUB_LIST" ;;
   "thread show") [ -z "${STUB_SHOWLOG:-}" ] || echo "$3" >> "$STUB_SHOWLOG"
                  [ ! -f "$STUB_DIR/hang-$3" ] || exec sleep 30
+                 if [ -n "${STUB_BUSY:-}" ]; then
+                     : > "$STUB_BUSY/$3"; set -- "$1" "$2" "$3" "$STUB_BUSY"/*
+                     echo $(($# - 3)) >> "$STUB_BUSY.peak"; sleep 0.3; rm -f "$STUB_BUSY/$3"
+                 fi
                  cat "$STUB_DIR/show-$3.json" ;;
 esac
 STUB
@@ -128,6 +132,11 @@ else
     ok "H1 skipped: no GNU timeout on this host"
 fi
 rm -f "$T/hang-t-hang"
+
+mkdir -p "$T/busy"
+STUB_BUSY="$T/busy" THREAD_LIST_SHOW_JOBS=2 expect_rc "J1 capped thread shows still list" 0 bash "$LIST"
+got="$(sort -n "$T/busy.peak" | tail -n 1)"
+if [ "$got" = 2 ]; then ok "J1 at most THREAD_LIST_SHOW_JOBS shows run at once"; else bad "J1 peak concurrent shows: $got"; fi
 
 mkproc 220 claude 100 /elsewhere
 mkproc 221 "bash -c (x)" 220 /elsewhere
