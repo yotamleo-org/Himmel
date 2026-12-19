@@ -160,7 +160,16 @@ resolve_missing_leaf() {
 }
 
 ARITH_RE='\(\(|\$\[|(^|[^[:alnum:]_./-])let[[:space:]]|\[\[[^]]*[[:space:]]-(eq|ne|lt|le|gt|ge)[[:space:]]|[[:alpha:]_][[:alnum:]_]*\[[^]]*\]\+?=|\$\{[[:alpha:]_][[:alnum:]_]*(\[|:[^-=?+])'
+SUBSCRIPT_RE='^[[:alpha:]_][[:alnum:]_]*\[[^]]*\]\+?='
 NAME_VERB_RE='(^|[^[:alnum:]_./-])(unset|export|declare|typeset|readonly|local|read|mapfile|readarray|getopts|printf|env|exec|eval|source|let)([^[:alnum:]_./-]|$)|(^|[;&|(`[:space:]])\.[[:space:]]'
+
+check_arith_text() {
+    case "$1" in
+        *"\${!"*) deny "computed-name" "an indirect \${!...} expansion names a variable at run time" ;;
+    esac
+    [[ $1 =~ $ARITH_RE ]] && deny "computed-name" "arithmetic evaluation reads a variable's value as a name: ${BASH_REMATCH[0]}"
+    return 0
+}
 
 computed_word() {
     [ "${ST_X[$1]}" = 1 ] || [ "${ST_G[$1]}" = 1 ]
@@ -198,9 +207,9 @@ check_computed_names() {
             case "$wrap" in
                 env)
                     case "$w" in
-                        - | --ignore-environment* | --unset*) deny "env-wipe" "env $w drops variables this relay's identity rests on" ;;
+                        - | --ignore-environment* | --unset*) deny "env-wipe" "env -u/-i is refused in relay sessions: env $w" ;;
                         --*) ;;
-                        -*[iu]*) deny "env-wipe" "env $w drops variables this relay's identity rests on" ;;
+                        -*[iu]*) deny "env-wipe" "env -u/-i is refused in relay sessions: env $w" ;;
                     esac
                     computed_name "$k" && deny "computed-name" "env operand built at run time: $w"
                     ;;
@@ -228,15 +237,26 @@ check_computed_names() {
                 k=${idx[p]}
                 w=${ST_W[k]}
                 case "$b" in
+                    '[[')
+                        case "$w" in
+                            -eq | -ne | -lt | -le | -gt | -ge) deny "computed-name" "[[ $w ]] evaluates its operands as arithmetic" ;;
+                        esac
+                        ;;
+                    trap | bind | complete | compgen) check_arith_text "$w" ;;
                     eval)
                         computed_word "$k" && deny "computed-name" "eval of a string built at run time: $w" ;;
                     unset | read | mapfile | readarray | getopts)
+                        case "$b" in
+                            unset | read | getopts) ;;
+                            *) check_arith_text "$w" ;;
+                        esac
                         computed_word "$k" && deny "computed-name" "$b operand built at run time: $w" ;;
                     export | declare | typeset | readonly | local)
                         case "$w" in
                             -*=*) ;;
                             -*i*) deny "computed-name" "$b $w makes later assignments evaluate arithmetic" ;;
                         esac
+                        [[ $w =~ $SUBSCRIPT_RE ]] && deny "computed-name" "$b operand subscript evaluates arithmetic: $w"
                         computed_name "$k" && deny "computed-name" "$b operand built at run time: $w"
                         ;;
                     printf)
@@ -254,6 +274,35 @@ check_computed_names() {
                 p=$((p + 1))
             done
         fi
+        s=$((s + 1))
+    done
+}
+
+check_arith_words() {
+    local i s w
+    i=0
+    while [ "$i" -lt "$ST_N" ]; do
+        w=${ST_W[i]}
+        if [ "${ST_X[i]}" = 1 ]; then
+            case "$w" in
+                *"\${!"*) deny "computed-name" "an indirect \${!...} expansion names a variable at run time: $w" ;;
+                *'$['*) deny "computed-name" "\$[...] evaluates arithmetic: $w" ;;
+            esac
+        fi
+        if [ "${ST_G[i]}" = 1 ] && [[ $w =~ $SUBSCRIPT_RE ]]; then
+            deny "computed-name" "an array subscript evaluates arithmetic: $w"
+        fi
+        i=$((i + 1))
+    done
+    s=0
+    while [ "$((s + 1))" -lt "$ST_NSEG" ]; do
+        case "${ST_SEP[s]}" in
+            '(' | "\$(")
+                if [ "${ST_SEP[s + 1]}" = '(' ] && [ -z "${GU_SW[s + 1]:-}" ]; then
+                    deny "computed-name" "a (( )) or \$(( )) arithmetic context reads a variable's value as a name"
+                fi
+                ;;
+        esac
         s=$((s + 1))
     done
 }
@@ -353,11 +402,6 @@ case "$tool" in
             || deny "unparseable-payload" "cannot read command"
         [ -n "$cmd" ] || exit 0
 
-        case "$cmd" in
-            *"\${!"*) deny "computed-name" "an indirect \${!...} expansion names a variable at run time" ;;
-        esac
-        [[ $cmd =~ $ARITH_RE ]] && deny "computed-name" "arithmetic evaluation reads a variable's value as a name: ${BASH_REMATCH[0]}"
-
         # shellcheck source=lib/guard-unwrap.sh
         { [ -r "$HERE/lib/guard-unwrap.sh" ] && . "$HERE/lib/guard-unwrap.sh"; } 2>/dev/null \
             || deny "unparseable-payload" "cannot load lib/guard-unwrap.sh"
@@ -368,8 +412,15 @@ case "$tool" in
         if [ "$GU_TOKENIZED" = 1 ] && [ "$GU_FLATTENED" = 0 ]; then
             words="$cmd ${ST_W[*]-}"
             check_computed_names
-        elif [[ $cmd =~ $NAME_VERB_RE ]]; then
-            deny "computed-name" "this guard cannot tokenize a command that runs a name-taking builtin: ${BASH_REMATCH[0]}"
+            check_arith_words
+            if [ "$ST_HEREDOC" = 1 ] && [ "$ST_SUBST" = 1 ]; then
+                check_arith_text "$cmd"
+            fi
+        else
+            check_arith_text "$cmd"
+            if [[ $cmd =~ $NAME_VERB_RE ]]; then
+                deny "computed-name" "this guard cannot tokenize a command that runs a name-taking builtin: ${BASH_REMATCH[0]}"
+            fi
         fi
 
         for needle in HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG SESSION_NAME_CMDLINE_FILE CLAUDE_PID CHIEF_SESSION_NAME; do

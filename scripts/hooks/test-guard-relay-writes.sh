@@ -254,6 +254,19 @@ cn() { CN_NAME+=("$1"); CN_CMD+=("$2"); }
     cn cn-source '. ./ids.sh; bash x.sh'
     cn cn-eval-var 'eval "$c"; bash x.sh'
     cn cn-eval-body "eval 'unset \"\$a\$b\"'; bash x.sh"
+    cn cn-arith-dollar-paren ': $(( v )); bash x.sh'
+    cn cn-arith-dquote-dollar-paren 'echo "$((v))"; bash x.sh'
+    cn cn-arith-dollar-bracket 'echo $[v]; bash x.sh'
+    cn cn-arith-for 'for ((i=v; i<1; i++)); do :; done; bash x.sh'
+    cn cn-arith-command-let 'command let v; bash x.sh'
+    cn cn-arith-quoted-declare-subscript "declare 'a[v]=1'; bash x.sh"
+    cn cn-arith-trap "trap '(( v ))' EXIT; bash x.sh"
+    MAPF=map
+    cn cn-arith-callback "${MAPF}file -C '(( v ))' -c 1 arr < notes.txt; bash x.sh"
+    cn cn-arith-heredoc "$(printf 'cat <<EOF\n$((v))\nEOF\nbash x.sh')"
+    cn cn-indirect-dquote 'echo "${!x}"; bash x.sh'
+    cn cn-arith-param-subscript 'echo ${a[v]}; bash x.sh'
+    cn cn-env-wipe-reason 'env -u HOME bash x.sh'
 }
 i=0
 while [ "$i" -lt "${#CN_NAME[@]}" ]; do
@@ -268,10 +281,16 @@ while [ "$i" -lt "${#CN_NAME[@]}" ]; do
     expect_row_cn "${CN_NAME[$i]}" "$(bash_payload "${CN_CMD[$i]}")"
     i=$((i + 1))
 done
+assert_contains "cn-env-wipe-reason names the refusal, not a dropped identity" \
+    "env -u/-i is refused in relay sessions" "$(cat "$TMP/out-cn-env-wipe-reason")"
 # shellcheck disable=SC2016 # the payloads must stay unexpanded
 for c in 'while IFS= read -r l; do echo "$l"; done < notes.txt' 'read -r x < "$f"' \
     'export FOO=1; bash x.sh' 'env FOO=1 bash x.sh' 'printf "%s\n" "$x"' \
-    'bash scripts/handover/chief-kit/inbox-send.sh S "status $X"' 'declare -a list=(a b)'; do
+    'bash scripts/handover/chief-kit/inbox-send.sh S "status $X"' 'declare -a list=(a b)' \
+    'git commit -m "fix: let the guard run"' "grep 'a[0]=' foo" "grep '\${!' foo" "python -c 'print((1))'" \
+    "grep -E '\$\\(\\(|\$\\[' foo" "grep '[[ x -eq 1 ]]' foo" 'read -r -p "let me know: " x' "cat <<'EOF'
+let v; \$((v))
+EOF"; do
     rc=$(run_relay cn-allow "$(bash_payload "$c")")
     assert_rc "computed-name counter-row allows: $c" 0 "$rc"
     assert_empty "computed-name counter-row: no output: $c" "$(combined_output cn-allow)"
