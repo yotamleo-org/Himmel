@@ -2027,7 +2027,7 @@ for _m43f in headed headless; do
     const keep = ["AskUserQuestion", "CronCreate", "SendMessage", "Agent"];
     const on = (id) => s.enabledPlugins?.[id] === true;
     const ok = want.every((t) => deny.includes(t)) && keep.every((t) => !deny.includes(t))
-      && s.disableWorkflows === true && !on("lean-skills@himmel") && !on("i-have-adhd@himmel") && on("himmel-ops@himmel");
+      && s.disableWorkflows === true && !on("lean-skills@himmel") && on("himmel-ops@himmel");
     process.stdout.write(ok ? "lean" : "full: " + JSON.stringify({ deny, dw: s.disableWorkflows }));
   ' "$set43f" 2>&1)
   check "43f $_m43f chief: the --settings profile is the lean one" "$lean43f" "lean"

@@ -1955,6 +1955,11 @@ if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F 'last resta
 else
     fail "C77 fix line (no stamp) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+if grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
+    pass "C77 fix line points at restart-telegram-bridge.sh, not a raw systemctl restart"
+else
+    fail "C77 fix line (restart helper) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 printf '1792000000\n' > "$t/home/.himmel/state/bridge-restart.ts"
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F "last restart: $(date -d @1792000000 '+%F %H:%M' 2>/dev/null || date -r 1792000000 '+%F %H:%M')"; then  # gnu-ok: BSD date -r follows on this same line
@@ -2632,6 +2637,11 @@ mkdir -p "$t/mem-model"
 printf -- '---\nname: model\n---\n\nUse claude-fable-5-1 for this.\n' > "$t/mem-model/model.md"
 out="$(c105_run "$t/mem-model")"
 if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && ! grepq "$out" -F 'WARN C105-memory-truth: 0 '; then pass "C105 a stale model name -> WARN counting 1, never 0"; else fail "C105 stale model -> $out"; fi
+mkdir -p "$t/mem-kw" "$t/ledger"
+printf -- '---\nname: kw\n---\n\nThe merge queue runs on the Mac mini only\n' > "$t/mem-kw/kw.md"
+printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\nkw.md\t1\twrong\tapplied\tThe merge queue runs on the Mac mini only\tev\tThe merge queue runs on the station\n' > "$t/ledger/c.tsv"
+out="$(MEMORY_TRUTH_LEDGER="$t/ledger" c105_run "$t/mem-kw")"
+if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)'; then pass "C105 a returned corrected line (known-wrong) -> WARN counting 1, never 0"; else fail "C105 known-wrong -> $out"; fi
 out="$(c105_run "$t/no-store")"
 if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
 rm -rf "$t"
