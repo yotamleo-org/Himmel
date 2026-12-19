@@ -110,6 +110,22 @@ describe("mode selector", () => {
     });
   });
 
+  test("an omitted highWaterPath still enforces the grants.hw in the state dir", async () => {
+    const s = station({ highWater: "6" });
+    const previous = process.env.TELEGRAM_STATE_DIR;
+    process.env.TELEGRAM_STATE_DIR = s.dir;
+    try {
+      const ctx = await loadGrants("7000000001", { path: join(s.dir, "approval.pub"), checkOwner: false }, {
+        stationId: "st_test",
+        sudoConfigPath: join(s.dir, "afk-sudo.json"),
+      });
+      expect(ctx).toMatchObject({ mode: "locked", reason: "seq-rollback" });
+    } finally {
+      if (previous === undefined) delete process.env.TELEGRAM_STATE_DIR;
+      else process.env.TELEGRAM_STATE_DIR = previous;
+    }
+  });
+
   test("accepts a document signed by an archived pin key", async () => {
     const s = station({ pin: stranger.pinLine + current.pinLine });
     expect((await s.load()).mode).toBe("managed");
@@ -201,6 +217,12 @@ describe("grant expiry", () => {
     expect(liveGrant(ctx, "222", "user:222", new Date("2027-01-31T00:00:00Z"))).toBeNull();
     expect(liveGrant(ctx, "-1001", "members", new Date("2030-01-01T00:00:00Z"))?.tier).toBe("observe");
     expect(liveGrant({ ...ctx, mode: "locked" }, "-1001", "members", new Date())).toBeNull();
+  });
+
+  test("an inherited property name is never a grant", async () => {
+    const ctx = await station().load();
+    expect(liveGrant(ctx, "222", "constructor", new Date())).toBeNull();
+    expect(liveGrant(ctx, "__proto__", "user:222", new Date())).toBeNull();
   });
 
   test("parsePin reads every line", () => {

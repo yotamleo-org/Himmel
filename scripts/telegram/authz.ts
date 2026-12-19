@@ -322,7 +322,8 @@ export function verifyGrants(envelopeText: string, keys: Map<string, KeyObject>,
 
 export function liveGrant(ctx: Ctx, chatId: string, subject: string, now: Date): Grant | null {
   if (ctx.mode !== "managed" || !ctx.doc) return null;
-  const grant = ctx.doc.bots[ctx.botId]?.chats[chatId]?.grants[subject];
+  const grants = ctx.doc.bots[ctx.botId]?.chats[chatId]?.grants;
+  const grant = grants && Object.hasOwn(grants, subject) ? grants[subject] : undefined;
   if (!grant) return null;
   if (grant.expires_at && !(now.getTime() < Date.parse(grant.expires_at))) return null;
   return grant;
@@ -382,7 +383,7 @@ export async function loadGrants(botId: string, pin?: PinSource, sources: Grants
       parsePin(readFileSync(source.path, "utf8")),
       {
         stationId: sources.stationId,
-        highWater: readHighWater(sources.highWaterPath),
+        highWater: readHighWater(sources.highWaterPath ?? join(stateDir(), "grants.hw")),
         sudoOperatorId: readSudoOperator(sources.sudoConfigPath ?? "/etc/himmel/afk-sudo.json"),
       },
     );
