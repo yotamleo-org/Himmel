@@ -155,6 +155,17 @@ function v1Groups(table, text) {
   }));
 }
 
+const DROPPED = new RegExp(readFileSync(join(ROOT, 'scripts/handover/chief-kit/platform-dropped.re'), 'utf8')
+  .split('\n').find((l) => l && !l.startsWith('#')).replace('(?-i:', '(?:'), 'i');
+
+function supported(groups) {
+  return groups.flatMap((g) => {
+    if (!g.matcher) return [g];
+    const matcher = g.matcher.split('|').filter((tool) => !DROPPED.test(tool)).join('|');
+    return matcher ? [{ ...g, matcher }] : [];
+  });
+}
+
 export function extract(root = ROOT) {
   const out = [];
   for (const table of TABLES) {
@@ -167,7 +178,7 @@ export function extract(root = ROOT) {
       out.push(...settingsGroups(table, JSON.parse(text).hooks, table.id === 'codex' ? codexEntry : claudeEntry));
     }
   }
-  return out;
+  return supported(out);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
