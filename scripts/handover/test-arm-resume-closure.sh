@@ -168,6 +168,20 @@ out=$(run_arm --time "$(future_time)" --handover "$D1" --dry-run 2>&1); rc=$?
 assert_rc "c1: a design-leg doc at next=closure is refused" 27 "$rc"
 assert_contains "c1: the refusal names the key and next=closure" "$KEY is at next=closure" "$out"
 
+BUN_REAL="$(command -v bun)"
+for st in edited signed; do
+    mkdir -p "$TMP/bun-$st"
+    cat > "$TMP/bun-$st/bun" <<EOF
+#!/usr/bin/env bash
+[ "\$2" = round-status ] && { printf '%s' '{"key":"x","next":"$st"}'; exit 0; }
+exec "$BUN_REAL" "\$@"
+EOF
+    chmod +x "$TMP/bun-$st/bun"
+    out=$(PATH="$TMP/bun-$st:$PATH" run_arm --time "$(future_time)" --handover "$D1" --dry-run 2>&1); rc=$?
+    assert_rc "c1$st: a design-leg doc at next=$st is refused" 27 "$rc"
+    assert_contains "c1$st: the refusal names next=$st" "$KEY is at next=$st" "$out"
+done
+
 B1=$(doc build.md build "scripts/x/ $SPECS/designs/$KEY-a.md")
 out=$(run_arm --time "$(future_time)" --handover "$B1" --dry-run 2>&1); rc=$?
 assert_rc "c2: a build-leg doc over the same key resumes" 0 "$rc"

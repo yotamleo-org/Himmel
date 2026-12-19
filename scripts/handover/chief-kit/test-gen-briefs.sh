@@ -1926,6 +1926,16 @@ cg_workers r14closuredesign "$KP"-9437 "$WS/designs/$KP-9437-x.md" ''
 cgo="$(cgrun r14closuredesign)"; rc=$?
 [ "$rc" = 1 ] && has "S4: a design row at next=closure is refused" "$cgo" "$KP-9437 is at next=closure, and a closure round is a runner check, never a worker session" || fail "S4 design closure rc=$rc: $cgo"
 [ -z "$(cg_brief r14closuredesign)" ] && [ ! -e "$CG/b-r14closuredesign/launch-N941.sh" ] && pass "S4: the refused design row gets no brief and no launcher" || fail "S4: a brief was written for a design row at next=closure"
+for st in signed edited; do
+    printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"'"$st"'","why":"fixture"}\n' > "$ROUTE_STUB/$KP-9437.json"
+    for kind in design build; do
+        w="$WS/designs/$KP-9437-x.md"; [ "$kind" = build ] && w="scripts/x/ $w"
+        cg_workers "r14$st$kind" "$KP"-9437 "$w" ''
+        cgo="$(cgrun "r14$st$kind")"; rc=$?
+        [ "$rc" = 1 ] && has "S5: a $kind row at next=$st is refused" "$cgo" "gave next='$st'" || fail "S5 $kind $st rc=$rc: $cgo"
+    done
+done
+printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: closure; plan round 6: '"$KP"'-9437 plan round 6 needs a blocking finding in round 5 of either kind"}\n' > "$ROUTE_STUB/$KP-9437.json"
 cg_workers r14closure "$KP"-9437 "scripts/x/ $WS/designs/$KP-9437-x.md" ''
 cgo="$(cgrun r14closure)"; rc=$?
 [ "$rc" = 0 ] && has "R14: next=closure adds the Round line" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "> **Round:** ${KP}-9437 writer round 6 is a closure check: dispatch the critic with chief-route.ts closure-pack" || fail "R14 closure rc=$rc: $cgo"

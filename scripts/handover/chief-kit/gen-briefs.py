@@ -1412,8 +1412,8 @@ def writer_round_gate(l, ctx):
             if not m:
                 die('worker %s: chief-route.ts round-status %s says next=closure but names no closure round: %s' % (label, key, out.strip()[:300]))
             lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with a ROUTE: critic-%s first line and an EFFORT: line, never a judge agent' % (key, m.group(2), m.group(1)))
-        elif nxt not in ('full', 'signed', 'edited'):
-            die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
+        elif nxt != 'full':
+            die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none (signed and edited are refused too)' % (label, key, nxt))
         if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
             block = handoff_block(key, s)
             if block:
