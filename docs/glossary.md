@@ -33,7 +33,7 @@ In prose, say the plain name, and the old name once in brackets the first time.
 
 | Term | Meaning |
 |---|---|
-| **Agentic OS** | What himmel is: a harness on top of Claude Code's own harness that adds guarded sessions, handover and memory, a command layer (Jarvis) and its surface (the himmel UI and the other views of the fleet), so a fleet of sessions runs as one software factory. It is not an agent SDK. |
+| **Agentic OS** | What himmel is: the control plane for AI workflows. It governs, inventories, controls and observes the AI work in your repositories and helps you understand it, across the harnesses and models you already use, to hold cost, safety and quality standards. It adds guarded sessions, handover and memory, a command layer (Jarvis) and its surface (the himmel UI and the other views of the fleet). Every part is modular and can be turned on or off, and it is installed on top of an unopinionated T3 Code, never as a fork of it. It is not itself a harness: that word names Claude Code, Codex and the other agent programs it governs. It is not an agent SDK. |
 | **Jarvis** | The agentic OS's command layer: the chief, its workers, the judge, the GO and the unattended-run parts (arming, usage-cap auto-relaunch, shifts). See [jarvis-subsystems.md](jarvis-subsystems.md). In prose say "Jarvis" for the layer and "the chief" for the session that runs it. |
 | **himmel UI** [config UI] | The local web app that `himmelctl ui` serves on `127.0.0.1`, where you configure himmel and watch the fleet. Its Fleet page is the one fleet page: every live Claude session, a run view per session, and the chief's board. With the Telegram bridge, the statusline, the morning report and the metrics it is Jarvis's surface. It shows the fleet but gives it no orders; you steer by messaging the chief. See [ui.md](ui.md). |
 | **Automated review** [CR, code review] | The pre-PR review gate and everything named for it: the review-owed marker (CR marker), the CR ledger, the critic panel, `/pr-check`. A human read of the PR is "human review". CodeRabbit is one best-effort CI reviewer inside that gate and is always spelled out, never abbreviated CR. |
@@ -292,7 +292,6 @@ redefining it.
 | Progressive disclosure | Lean-invoke: a slash command run on demand instead of an always-loaded rule. |
 | Smart zone, attention degradation | Why a worker hands off before its context is full (`internals/worker-context-guard.md`). |
 | Primary source, secondary source | The code and tests are primary. A handover doc or a memory line is secondary. |
-| Software factory | What himmel is: sessions started by triggers, with a human in the loop rather than a fully automatic merge path. It is not a dark factory, which has no human step. |
 | AX | `internals/context-architecture.md`: what a session sees, what loads always and what loads on demand. |
 | Memory system | `MEMORY.md` plus its topic files. The index routes; it does not store. |
 | Supervisor (LangGraph) | The chief. LangGraph's `langgraph-supervisor` names the agent that routes work to worker agents; himmel uses `/chief`. |

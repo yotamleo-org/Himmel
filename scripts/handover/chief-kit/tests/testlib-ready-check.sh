@@ -28,7 +28,8 @@ git -C "$REPO" config user.name tester
 git -C "$REPO" commit -q --allow-empty -m "chore: init"
 LEDGER="$REPO/.git/cr-critic-scores.jsonl"
 git init -q --bare "$tmp/repo-origin.git"
-git -C "$REPO" remote add origin "$tmp/repo-origin.git"
+git -C "$REPO" config "url.$tmp/repo-origin.git.insteadOf" "https://github.com/$NWO.git"
+git -C "$REPO" remote add origin "https://github.com/$NWO.git"
 git -C "$REPO" push -q origin HEAD:refs/heads/main
 git -C "$REPO" commit -q --allow-empty -m "feat(x): [$KP-1] the PR head"
 SHA=$(git -C "$REPO" rev-parse HEAD)
@@ -458,7 +459,7 @@ run() {
     [ -n "$cache" ] || cache=$(mktemp -d "$tmp/cache.XXXXXX") || return 1  # prim-ok: the suite scratch dir, removed by its EXIT trap
     # shellcheck disable=SC2086  # RUN_FLAGS is a fixed word list the suite sets
     case "${RUN_MODE:-}" in
-        outside) set -- --outside "$PR" ;;
+        outside) set -- ${RUN_OUTSIDE_FLAGS:-} --outside "$PR" ;;
         owner) set -- --owner-review ${OR_ARGS:-$PR} ;;
         only7) set -- --only 7 "$PR" ;;
         wrapper) set -- "$PR" ;;

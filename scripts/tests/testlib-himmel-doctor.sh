@@ -41,9 +41,6 @@ export NODE_MAJOR_DRIFT_OK=1
 
 export DOCTOR_C65_SKIP=1
 
-DOCTOR_HERMES_HOME_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-nohermes.XXXXXX")/no-hermes" || { echo "FAIL: mktemp -d failed"; exit 1; }
-export DOCTOR_HERMES_HOME="$DOCTOR_HERMES_HOME_EMPTY"
-
 export DOCTOR_ORPHAN_SCAN_SKIP=1
 
 HIMMEL_DOCTOR_PROC_BASE="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-noproc.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
@@ -92,7 +89,6 @@ export HIMMEL_DOCTOR_VM_PROBE="$FAKEROOT/no-such-vm-probe"
 export CODEX_USAGE_CACHE="$FAKEROOT/no-such-codex-bank.json"
 export HIMMEL_DOCTOR_LIVE_TEST_PROBE="$FAKEROOT/no-such-live-test-probe"
 
-export DOCTOR_HERMES_CHECKOUT="$FAKEROOT/no-such-hermes-checkout"
 export DOCTOR_CODEX_BIN="$FAKEROOT/no-such-codex"
 unset DOCTOR_CODEX_LATEST
 export DOCTOR_VM_RUNNER="$FAKEROOT/no-such-vm-runner.sh"

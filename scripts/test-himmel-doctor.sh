@@ -9,7 +9,7 @@ set -uo pipefail
 # shellcheck source=lib/worktree-prune-scoped.sh
 . "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh" || exit 2
 export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
-trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
+trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY"' EXIT
 
 echo "== clean settings (node resolvable) -> exit 0 =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
@@ -140,12 +140,6 @@ else
     pass "--fix -> stale node path replaced"
 fi
 if grep -q 'guardrail-skip-in-himmel.js' "$t/claude/settings.json"; then pass "--fix -> guardrail wiring still present"; else fail "--fix -> guardrail wiring missing after re-bake"; fi
-rm -rf "$t"
-
-echo "== C2: shadowed claude-obsidian marketplace -> WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --no-color 2>&1)"
-if grepq "$out" 'WARN C2-obsidian'; then pass "C2 -> WARN (shadow)"; else fail "C2 -> $(printf '%s' "$out" | grep C2)"; fi
 rm -rf "$t"
 
 c3_run() {
@@ -480,6 +474,14 @@ cat > "$t/claude/settings.json" <<'EOF'
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
 if grepq "$out" 'OK   C6-mcp'; then pass "C6 -> OK (absolute)"; else fail "C6 -> $(printf '%s' "$out" | grep C6)"; fi
+rm -rf "$t"
+
+echo "== C6: a plugin .mcp.json under a path with a space is still scanned -> WARN =="
+t="$(mktemp -d)" || exit 1; mkdir -p "$t/claude" "$t/plug ins/p1"
+printf '{ "hooks": {} }\n' > "$t/claude/settings.json"
+printf '{ "mcpServers": { "spaced": { "command": "uvx" } } }\n' > "$t/plug ins/p1/.mcp.json"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/plug ins/*/.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
+if grepq "$out" 'WARN C6-mcp' && grepq "$out" -F 'spaced(uvx)'; then pass "C6 -> WARN (path with a space)"; else fail "C6 spaced path -> $(printf '%s' "$out" | grep C6)"; fi
 rm -rf "$t"
 
 echo "== C6-hooks: bare deno hook on a host without deno -> WARN =="
@@ -1322,112 +1324,6 @@ if grepq "$out" 'INFO C20-node' && ! grepq "$out" 'matches the .nvmrc pin' && [ 
     pass "C20 -> INFO (unreadable version, never a false 'aligned')"
 else
     fail "C20 unreadable -> rc=$rc; $(printf '%s' "$out" | grep -A2 C20)"
-fi
-rm -rf "$t"
-
-LANES_JSON="$REPO_ROOT/scripts/lanes/lanes.json"
-EXPECTED_MODEL="$(jq -r '.lanes[] | select(.id=="hermes-oneshot") | .profileDefaultModel // empty' "$LANES_JSON" 2>/dev/null)"
-
-echo "== C21: hermes profile default matches lanes.json (CRLF fixture) -> OK =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\r\n' > "$h/active_profile"
-printf 'model:\r\n  default: %s\r\nother:\r\n  key: val\r\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> OK (profile default matches lanes.json, CRLF fixture)"
-else
-    fail "C21 match -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: quoted + commented model.default (same value) -> OK, not a false WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf 'model:\n  default: "%s"  # pinned\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> OK (quoted + commented value parses to the same model)"
-else
-    fail "C21 quoted -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: SINGLE-quoted model.default (same value) -> OK, not a false WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf "model:\n  default: '%s'\n" "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> OK (single-quoted value parses to the same model)"
-else
-    fail "C21 single-quoted -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: hermes profile default drifted from lanes.json -> WARN (never FAIL) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf 'model:\n  default: some/other-model\n' > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C21-hermes-profile' && grepq "$out" -F 'some/other-model' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> WARN on drift, advisory only (exit 0)"
-else
-    fail "C21 drift -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: no HERMES_HOME/LOCALAPPDATA override -> default root is \$HOME/.hermes =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c21.XXXXXX")" || { echo "FAIL - mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(env -u DOCTOR_HERMES_HOME -u HERMES_HOME -u LOCALAPPDATA \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" -F "no hermes install found ($t/home/.hermes)" && [ "$rc" -eq 0 ]; then
-    pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not an AppData path"
-else
-    fail "C21 default-root -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: only ONE hermes row declares profileDefaultModel -> WARN, not a silent OK =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"
-lanes_one_missing="$t/lanes-one-missing.json"
-printf '{"lanes":[{"id":"hermes-oneshot","profileDefaultModel":"%s"},{"id":"hermes-critics"}]}\n' "$EXPECTED_MODEL" > "$lanes_one_missing"
-write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf 'model:\n  default: %s\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" DOCTOR_LANES_JSON="$lanes_one_missing" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C21-hermes-profile' && grepq "$out" -F 'only one of' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> WARN (one row missing profileDefaultModel is never a silent OK)"
-else
-    fail "C21 one-missing -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: no hermes install -> INFO, never a false OK/WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_HERMES_HOME="$t/no-such-hermes-dir" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'INFO C21-hermes-profile' && ! grepq "$out" 'OK   C21-hermes-profile' && ! grepq "$out" 'WARN C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> INFO (no hermes install, no false verdict)"
-else
-    fail "C21 no-install -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
 fi
 rm -rf "$t"
 

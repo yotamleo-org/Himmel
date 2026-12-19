@@ -368,6 +368,15 @@ expect_ok "13 and keeps the skill" test -f "$H/skills/taste-skill/SKILL.md"
 bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "13 check is OK" "$?" 0
 rm -rf "$T/plug/c/skills/taste-skill/.git"
 
+fresh
+bash "$CP" --apply --profile design >/dev/null 2>&1
+mkdir "$H/skills/a1/.in_use"
+out="$(bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "15 check ignores an empty .in_use dir Claude Code adds inside a skill" "$rc:$out" "0:OK codex_design"
+expect_ok "15 apply leaves a skill with only an .in_use dir UNCHANGED" grep -qxF "UNCHANGED $H/skills/a1" <<<"$(bash "$CP" --apply --profile design 2>&1)"
+printf 'edited\n' >> "$H/skills/a1/SKILL.md"
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "15 check still fails on a real difference beside the .in_use dir" "$?" 1
+
 expect_ok "14 every shipped profile has a purpose and is uiProfile" jq -e '.profiles | all(.[]; (.purpose | type == "string" and length > 0) and .uiProfile == true)' "$HERE/codex-profiles.json"
 out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; rc=$?
 expect_eq "14 --purposes exits 0" "$rc" 0

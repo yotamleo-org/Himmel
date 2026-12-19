@@ -117,7 +117,7 @@ for (const [field, value] of [['opusAutocompact', 850001], ['sonnetAutocompact',
 test('decision 751: every worker profile carries the Opus numbers; design profiles carry the bare ceilings', () => {
   const real = PP.loadRegistry();
   const all = Object.entries(real.profiles).filter(([, spec]) => spec?.opusAutocompact !== undefined).map(([name]) => name).sort();
-  const design = Object.keys(real.profiles).filter((name) => /^design(-|$)/.test(name));
+  const design = Object.keys(real.profiles).filter((name) => /^design(-|$)/.test(name) || name === 'creative');
   assert.ok(design.length > 1);
   for (const name of design) {
     assert.equal(real.profiles[name].opusAutocompact, 400000, name);

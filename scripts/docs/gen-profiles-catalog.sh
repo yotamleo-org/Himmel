@@ -215,11 +215,10 @@ if j is not None and jr is not None:
     only_ro, only_j = sorted(jr - j), sorted(j - jr)
     lines.append(f"- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: "
                  f"judge-ro adds {join(only_ro)}" + (f"; judge adds {join(only_j)}." if only_j else "."))
-both = [n for n in ("design", "chief") if by("launch", n) and by("antigravity", n)]
+both = [n for n in ("design", "creative", "chief") if by("launch", n) and by("antigravity", n)]
 lines.append(f"- {join('`' + n + '`' for n in both)} appear in both `{LAUNCH}` and `{AGY}`.")
 agy_only = sorted(e["name"] for e in entries if e["kind"] == "antigravity" and not by("launch", e["name"]))
-lines.append(f"- Antigravity-only (not in `{LAUNCH}`): {join('`' + n + '`' for n in agy_only)}"
-             + (" — `creative` exists only in `scripts/t3/antigravity-profiles.json`." if "creative" in agy_only else "."))
+lines.append(f"- Antigravity-only (not in `{LAUNCH}`): {join('`' + n + '`' for n in agy_only)}.")
 lines += ["", "## T3 provider instances and profile purposes", "",
           f"Built-in rows are literals in the generator; the rest read `purpose` and `uiProfile` from `{LAUNCH}`, `{AGY}` and `{CODEX}`.",
           "UI-only instances are for UI/UX and visual or creative work, not for Minerva specs, plans, critics or judges.", "",

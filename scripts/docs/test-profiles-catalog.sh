@@ -98,7 +98,7 @@ d=$(mkfix rel) && (cd "$TMP" && bash "$GEN" --check --root rel >/dev/null 2>&1);
 [ "$rc" = 0 ] && ok "--root accepts a relative directory" || bad "--root with a relative directory rc=$rc"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
-for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `chief`' '`creative` exists only in `scripts/t3/antigravity-profiles.json`'; do
+for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
     grep -qF -- "$needle" "$PAGE" && ok "near-duplicates: $needle" || bad "near-duplicates: missing $needle"
 done
 HEADER='| name | kind | model | effort | tools | MCP | permission mode | launch line |'
@@ -140,6 +140,7 @@ t3_row codex Codex - no "Built-in plain Codex default (code builds, Minerva spec
 t3_row antigravity Antigravity - no "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)"
 t3_row claudeAgent_worker-docs Claude worker-docs no "$(purpose_in $L worker-docs)"
 t3_row claudeAgent_design Claude design yes "$(purpose_in $L design)"
+t3_row claudeAgent_creative Claude creative yes "$(purpose_in $L creative)"
 t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"
 t3_row antigravity_design Antigravity design yes "$(purpose_in $A design)"
 t3_row codex_design Codex design yes "$(purpose_in $C design)"

@@ -361,6 +361,13 @@ out_reset; out_unlist; row_audit pass
 rc=0; out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)" || rc=$?
 contains "T1.50 a pass row passes 16i" "$out" "[PASS] 16i."
 check "T1.50 an unlisted author with 16b-16i at the head: exit 0" "$rc" "0"
+OUT_OTHER="$tmp/out-other"; git init -q "$OUT_OTHER"
+rc=0; out="$(STUB_CR_DESC="$OUT_CR_OK" RUN_HIMMEL_REPO="$OUT_OTHER" run_out)" || rc=$?
+contains "Q1 control: HIMMEL_REPO naming a repo without the audit row FAILs 16i" "$out" "[FAIL] 16i."
+rc=0; out="$(STUB_CR_DESC="$OUT_CR_OK" RUN_HIMMEL_REPO="$OUT_OTHER" RUN_FLAGS="--target $REPO --observe" run_out)" || rc=$?
+contains "Q1 --target <repo>: 16i reads the target's ledger, not HIMMEL_REPO's" "$out" "[PASS] 16i."
+check "Q1 --target <repo>: no item-16 sub-check fails on the target's records" "$(grep -F '[FAIL] 16' <<< "$out")" ""
+check "Q1 --target <repo>: the unlisted author's PR passes on the target's records (exit 0)" "$rc" "0"
 out_reset; out_unlist; row_audit flagged
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.50 a flagged row passes 16i" "$out" "[PASS] 16i."
 out_reset; out_unlist; row_audit pass "$H2"

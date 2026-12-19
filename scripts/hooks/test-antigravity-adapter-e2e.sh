@@ -700,6 +700,12 @@ assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-r
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-pro-orchestrator-argon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch with Hydrogen on build is refused by guard-t3-route" "excluded from kind build" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"high"}]}}')"
+assert_deny "A-W1: a tool_call wrapping an unrouted launch is refused by guard-t3-route" "has no route" \
+    "$(make_pre mcp_t3-code_tool_call '{"name":"t3_thread_launch","arguments":{"title":"Work","message":"go","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}},"toolSummary":"launch"}')"
+assert_pass "A-W2: a tool_call wrapping t3_thread_read passes the shared chain" \
+    "$(make_pre mcp_t3-code_tool_call '{"name":"t3_thread_read","arguments":{"threadId":"T1"},"toolSummary":"read"}')"
+assert_pass "A-W3: a tool_call wrapping a routed launch with toolSummary passes" \
+    "$(make_pre mcp_t3-code_tool_call '{"name":"t3_thread_launch","arguments":{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}},"toolSummary":"launch"}')"
 assert_pass "t3_thread_launch from a gemini-4-hydrogen-tiered-low caller passes" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' | jq -c '.modelName = "gemini-4-hydrogen-tiered-low"')"
 assert_pass "invoke_subagent from a gemini-4-hydrogen-low caller passes" \

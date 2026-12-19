@@ -468,18 +468,24 @@ usage() {
     local rc_primary
     rc_primary=$(git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || rc_primary=""
     case "$rc_primary" in */.git) rc_primary="${rc_primary%/.git}" ;; *) rc_primary="<primary-checkout>" ;; esac
-    echo "usage: ready-check.sh [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
+    echo "usage: ready-check.sh [--target <dir>] [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       ready-check.sh --only 7 <pr-number>   (ticket-coverage lint plus checks 14, 20, 21 and 24, for a worker before READY)" >&2
-    echo "       ready-check.sh --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
+    echo "       ready-check.sh [--target <dir>] --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
     echo "       ready-check.sh --owner-review [--deadline <s>] <pr-number>...  (prints owner-review: required|not-required|unknown (...), one line per PR; exit 2 when any is unknown)" >&2
+    echo "--target <dir> gates the top level of the repository <dir> sits in (its gh repo and its CR ledger) in place of HIMMEL_REPO" >&2
     echo "it gates HIMMEL_REPO, else the primary checkout of this script's own tree (check 12 reads the primary checkout as its anchor, pulled to origin's tip), from any directory: bash '$rc_primary/scripts/handover/chief-kit/ready-check.sh' <pr-number> <full-40-hex-head-sha>" >&2
 }
 
 CONTRACT=""
 REQUIRE_CONTRACT=1
 OBSERVE=0
+TARGET=""
 while :; do
     case "${1:-}" in
+        --target)
+            [ -n "${2:-}" ] || { usage; echo "ready-check: --target takes a directory" >&2; exit 2; }
+            [ -z "$TARGET" ] || { usage; echo "ready-check: --target is given once" >&2; exit 2; }
+            TARGET="$2"; shift 2 ;;
         --contract)
             case "${2:-}" in
                 yes|no) ;;
@@ -492,6 +498,12 @@ while :; do
         *) break ;;
     esac
 done
+
+if [ -n "$TARGET" ] && { [ "${1:-}" = --only ] || [ "${1:-}" = --owner-review ]; }; then
+    usage
+    echo "ready-check: --target cannot be combined with $1" >&2
+    exit 2
+fi
 
 ONLY7=0
 PR_TITLE_READ=""
@@ -580,7 +592,15 @@ enter_gated_checkout() {
     local gate_dir
     git_env_scrub
     unset GH_REPO
-    gate_dir=$(gate_repo_dir ready-check "; nothing was judged" "; nothing was judged") || exit 2
+    if [ -n "$TARGET" ]; then
+        # swallow-ok: a target outside a work tree is refused on the same line (exit 2)
+        if ! gate_dir=$(cd -- "$TARGET" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$gate_dir" ]; then
+            echo "ready-check: the target ($TARGET) is not inside a git work tree; nothing was judged" >&2
+            exit 2
+        fi
+    else
+        gate_dir=$(gate_repo_dir ready-check "; nothing was judged" "; nothing was judged") || exit 2
+    fi
     if ! cd "$gate_dir"; then
         echo "ready-check: the gated checkout HIMMEL_REPO ($gate_dir) is not a directory; nothing was judged" >&2
         exit 2
@@ -599,6 +619,11 @@ fi
 owner="${nwo%%/*}"
 repo="${nwo#*/}"
 export GH_REPO="$nwo"
+# shellcheck source=../../lib/outside-contributors.sh
+. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
+if [ -n "$TARGET" ]; then
+    outside_origin_matches "$GH_REPO" || exit 2
+fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
@@ -632,9 +657,6 @@ refresh_snapshot_or_keep_last() {
 if [ "$ONLY7" -eq 0 ] && [ "$OWNER_MODE" -eq 0 ]; then
     refresh_snapshot_or_keep_last
 fi
-
-# shellcheck source=../../lib/outside-contributors.sh
-. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
 
 if [ "$OUTSIDE_MODE" -eq 1 ]; then
     if ! op=$(outside_pr_of "$snapshot"); then
@@ -716,6 +738,10 @@ EOF
     rm -f "$rs_err"
     if ! printf '%s\n' "$rset" | awk -F'\t' -v g="$OR_GATE_CHECK" '$1 == g { f = 1 } END { exit !f }'; then
         echo "not-required (no-rule: $base_ref does not require $OR_GATE_CHECK)"; return 0
+    fi
+    if [ -n "$TARGET" ]; then
+        echo "unknown (gate: not run for a --target repository)"
+        return 0
     fi
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
