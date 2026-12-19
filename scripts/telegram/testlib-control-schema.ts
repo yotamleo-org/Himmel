@@ -1,3 +1,5 @@
+// Test helper: compiles control-schema.sql and checks a database against it. No live
+// bridge or plugin runtime opens control.db directly (Telegram spec r24 §5.1 rule 1).
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

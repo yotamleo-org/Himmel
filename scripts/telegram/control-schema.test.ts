@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkControlDb, openControlDb } from "./control-schema";
+import { checkControlDb, openControlDb } from "./testlib-control-schema";
 
 const scratch = mkdtempSync(join(tmpdir(), "control-schema-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
