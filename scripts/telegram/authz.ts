@@ -340,6 +340,7 @@ function readHighWater(path: string | undefined): number {
     return 0;
   }
   need(/^[0-9]+$/.test(text), "high-water-malformed");
+  need(Number.isSafeInteger(Number(text)), "high-water-malformed");
   return Number(text);
 }
 
@@ -347,7 +348,8 @@ function readSudoOperator(path: string): string | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-  } catch {
+  } catch (error) {
+    need(errorCode(error) === "ENOENT", "sudo-unreadable");
     return null;
   }
   const id = (JSON.parse(text) as { operator_id?: unknown }).operator_id;

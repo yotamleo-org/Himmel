@@ -142,6 +142,7 @@ describe("mode selector", () => {
     ["another station", { stationId: "st_other" }, "station"],
     ["rolled-back seq", { highWater: "6" }, "seq-rollback"],
     ["garbled high-water mark", { highWater: "x" }, "high-water-malformed"],
+    ["unsafe-integer high-water mark", { highWater: "9007199254740993" }, "high-water-malformed"],
     ["afk-sudo operator differs", { sudo: '{"operator_id": "555"}' }, "operator-mismatch"],
   ])("locked, never unmanaged: %s", async (_name, opts, reason) => {
     expect(await station(opts).load()).toEqual({ mode: "locked", botId: "7000000001", operator: null, doc: null, access: null, seq: 0, reason });
@@ -180,6 +181,12 @@ describe("mode selector", () => {
     const linked = station({ activated: false });
     symlinkSync(join(linked.dir, "absent"), join(linked.dir, "telegram.activated"));
     expect(await linked.load()).toMatchObject({ mode: "locked", reason: "activation-not-regular" });
+  });
+
+  test("an unreadable afk-sudo config locks", async () => {
+    const s = station();
+    mkdirSync(join(s.dir, "afk-sudo.json"));
+    expect(await s.load()).toMatchObject({ mode: "locked", reason: "sudo-unreadable" });
   });
 
   test("no station id locks", async () => {
