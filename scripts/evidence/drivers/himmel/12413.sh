@@ -14,7 +14,7 @@ repo=$(pwd -P)
 
 work=$(mktemp -d "${TMPDIR:?}/ev-12413.XXXXXX") || setup_error # prim-ok: isolated evidence sandbox
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bin" "$work/home/.himmel" "$work/t3home/userdata" || setup_error
+mkdir -p "$work/bin" "$work/home""$work/t3home/userdata" || setup_error
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$work/t3home/userdata/settings.json" || setup_error
 printf '#!/bin/sh\nprintf %s\n' "'{\"state\":\"OPEN\",\"mergeStateStatus\":\"BLOCKED\",\"reviewDecision\":\"\"}'" > "$work/bin/gh" || setup_error
 chmod +x "$work/bin/gh" || setup_error
