@@ -436,7 +436,7 @@ field never wakes a chief.
 The ranked queue is not the doc's queue: line: it is the pool snapshot's `# queue-head` and
 `# queue` lines (next-dispatchable.sh --queue: one number per open ticket of the earliest
 unreleased version, its Jira priority and incoming state), or one
-`# queue-head<TAB>unavailable<TAB><reason>` line, reason paused, snapshot-stale, no-snapshot,
+`# queue-head<TAB>unavailable<TAB><reason>` line, reason paused, timeout, snapshot-stale, no-snapshot,
 no-queue, no-doc or no-mirror. board_fp folds the head and each line's number, key, priority
 and state, never its title, so board= turns STALE when a ticket is filed into or closed from
 the version, a Jira priority or the priority: line changes, a ticket flips between incoming
@@ -654,7 +654,11 @@ or the active version is not frozen. Read-only, and not part of chief-wait's wak
 pool=<open>/<in-flight>/<dispositioned>/<undispositioned> counts every open ticket
 of the current version from a next-dispatchable.sh --dispositions snapshot the tick
 refreshes in the background (TICK_POOL_MIN_SECS, TICK_POOL_WAIT, TICK_POOL_TTL). In-flight is
-included in dispositioned. A listed row or unexplained drop is not a decision.
+included in dispositioned. The refresh runs under a 300 s cap and hands
+next-dispatchable.sh NEXT_DISPATCH_DEADLINE=270, so a slow pass cuts itself and writes its
+`# gh-stall` rows. A pass the cap still kills writes one `# pool-timeout POOL-TIMEOUT` row and a
+`timeout` fingerprint, so the next tick past TICK_POOL_MIN_SECS retries; the queue head reads
+unavailable timeout and pool= reads ?. A listed row or unexplained drop is not a decision.
 Live-state pool-disposition: KEY slice|close|question <named target> lines record
 explicit chief decisions. Malformed, duplicate or unknown decisions stay unresolved.
 --pool-dispositions reads a dispatcher snapshot on stdin and prints these counts
@@ -3879,7 +3883,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
-        pd_script='cc="${2%.rows}.closecand"; if timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; fi; rm -f "$2.$$"'
+        pd_script='cc="${2%.rows}.closecand"; NEXT_DISPATCH_DEADLINE=270 timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
         pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
         pd_wait="${TICK_POOL_WAIT:-10}"; case "$pd_wait" in '' | *[!0-9]*) pd_wait=10 ;; esac
         pd_wait="$(tick_bound "$pd_wait")"
@@ -3894,6 +3898,8 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         queue_lines=$'# queue-head\tunavailable\tno-snapshot'
     elif [ "$pd_age" -ge "$pd_ttl" ]; then
         queue_lines=$'# queue-head\tunavailable\tsnapshot-stale'
+    elif grep -q '^# pool-timeout ' "$pd_base.rows" 2>/dev/null; then
+        queue_lines=$'# queue-head\tunavailable\ttimeout'
     elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
         queue_lines=$'# queue-head\tunavailable\tpaused'
     else
