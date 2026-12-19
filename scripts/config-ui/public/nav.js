@@ -1,20 +1,26 @@
-// the one page list of the config chief (/) and the AG-UI pages (/agui/), so both documents draw
+// the one page list of the config UI (/) and the AG-UI pages (/agui/), so both documents draw
 // the same rail. app.js imports it as /nav.js; agui-web bundles it. The session token rides only the URL
 // fragment (#t=<token>), never a path or query, so it never reaches a request line.
-export const PAGES = [
-  { id: "shift", label: "Shift" },
-  { id: "report", label: "Morning report" },
-  { id: "fleet", label: "Chief board" },
-  { id: "health", label: "Health" },
-  { id: "toolhealth", label: "Tool health" },
-  { id: "agentsetup", label: "Agent setup" },
-  { id: "config", label: "Configure" },
-  { id: "board", label: "Board" },
-  { id: "workflow", label: "Workflow" },
-  { id: "cost", label: "Cost" },
-  { id: "soaks", label: "Soaks & Rollouts" },
+export const GROUPS = [
+  { id: "project", label: "Project" },
+  { id: "chief", label: "Chief" },
+  { id: "maintainer", label: "Maintainer" },
+  { id: "system", label: "System" },
 ];
-const CHIEF = ["shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
+export const PAGES = [
+  { id: "config", label: "Configure", group: "project" },
+  { id: "board", label: "Board", group: "project" },
+  { id: "shift", label: "Shift", group: "chief" },
+  { id: "report", label: "Morning report", group: "chief" },
+  { id: "fleet", label: "Fleet", group: "chief" },
+  { id: "toolhealth", label: "Tool health", group: "maintainer" },
+  { id: "workflow", label: "Workflow", group: "maintainer" },
+  { id: "cost", label: "Cost", group: "maintainer" },
+  { id: "health", label: "Health", group: "system" },
+  { id: "agentsetup", label: "Agent setup", group: "system" },
+];
+const LAYERED = ["chief", "maintainer"];
+const LANDS = ["shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
 
 export const TILES = ["secrets", "review", "tracker", "scope"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
@@ -33,20 +39,26 @@ export function pageHref({ here, token, id, run }) {
 
 const TRACKER_PAGES = ["board"];
 
-export function navLinks({ here, token, current, run, sources }) {
-  const shown = sources && sources.length === 0 ? PAGES.filter((p) => !TRACKER_PAGES.includes(p.id)) : PAGES;
-  const pages = run ? [...shown, { id: "run", label: "Run" }] : shown;
-  return [
-    ...pages.map((p) => ({ ...p, href: pageHref({ here, token, id: p.id, run }), current: p.id === current })),
-    { id: "docs", label: "Docs", href: docsHref("/"), current: false, external: true },
-  ];
+export const shownPage = (p, { sources, layers } = {}) =>
+  !(sources && sources.length === 0 && TRACKER_PAGES.includes(p.id)) && (!LAYERED.includes(p.group) || !!(layers && layers[p.id]));
+
+export function navLinks({ here, token, current, run, sources, layers }) {
+  const link = (p) => ({ ...p, href: pageHref({ here, token, id: p.id, run }), current: p.id === current });
+  const kept = current === "run" && !layers ? "fleet" : current;
+  const shown = PAGES.filter((p) => shownPage(p, { sources, layers }) || (p.id === kept && LAYERED.includes(p.group))).map(link);
+  if (run) shown.splice(shown.findLastIndex((p) => p.group === "chief" || p.group === "project") + 1, 0, link({ id: "run", label: "Run", group: "chief" }));
+  return [...shown, { id: "docs", label: "Docs", group: "system", href: docsHref("/"), current: false, external: true }];
 }
 
-export const railItems = (current, sources) => [...PAGES.filter((p) => !(sources && sources.length === 0 && TRACKER_PAGES.includes(p.id))).map((p) => p.id), ...(current === "run" ? ["run"] : []), "docs"];
+export const railItems = (current, sources, layers) =>
+  navLinks({ here: "console", token: "", current, run: current === "run" ? "run" : null, sources, layers }).map((l) => l.id);
 
-export function railMarkup({ here = "console", token, current, sources, run, dots = {}, waiting = 0 }) {
-  return navLinks({ here, token, current, run, sources }).map((l) =>
-    `<a href="${l.href}" data-page="${l.id}"${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${l.label}${dots[l.id] ? `<span class="st-dot ${dots[l.id].cls}" title="${dots[l.id].title}"></span>` : ""}${l.id === "shift" && waiting ? `<span class="sh-badge" title="${waiting} waiting on you">${waiting}</span>` : ""}</a>`).join("");
+export function railMarkup({ here = "console", token, current, sources, layers, run, dots = {}, waiting = 0, theme = "dark" }) {
+  const links = navLinks({ here, token, current, run, sources, layers });
+  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${l.label}${dots[l.id] ? `<span class="st-dot ${dots[l.id].cls}" title="${dots[l.id].title}"></span>` : ""}${l.id === "shift" && waiting ? `<span class="sh-badge" title="${waiting} waiting on you">${waiting}</span>` : ""}</a>`;
+  const groups = GROUPS.map((g) => [g, links.filter((l) => l.group === g.id)]).filter(([, ls]) => ls.length)
+    .map(([g, ls]) => `<div class="rail-group" role="group" aria-label="${g.label}" data-group="${g.id}"><span class="rail-group-label">${g.label}</span>${ls.map(a).join("")}</div>`);
+  return groups.join("") + `<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button>`;
 }
 
 export function parseLanding(hash) {
@@ -55,7 +67,30 @@ export function parseLanding(hash) {
   if (!token || !/^[0-9a-f]+$/.test(token)) return null;
   const old = OLD_PAGE[p.get("page")];
   if (old) return { token, page: old.id, ...(old.tile ? { tile: old.tile } : {}), ...(old.q ? { q: old.q } : {}) };
-  return { token, page: CHIEF.includes(p.get("page")) ? p.get("page") : "config" };
+  return { token, page: LANDS.includes(p.get("page")) ? p.get("page") : "config" };
+}
+
+export function landingPage(page, layers) {
+  const p = PAGES.find((x) => x.id === page);
+  return !layers || !p || shownPage(p, { layers }) ? page : "config";
+}
+
+export const THEME_KEY = "himmel-theme";
+export function themeStorage() {
+  try { return localStorage; } catch (_) { return null; }
+}
+export function storedTheme(storage) {
+  try { return storage && storage.getItem(THEME_KEY) === "light" ? "light" : "dark"; } catch (_) { return "dark"; }
+}
+export function applyTheme(root, theme) {
+  if (theme === "light") root.dataset.theme = "light";
+  else delete root.dataset.theme;
+  return theme === "light" ? "light" : "dark";
+}
+export function toggleTheme(root, storage) {
+  const next = root.dataset.theme === "light" ? "dark" : "light";
+  try { if (storage) storage.setItem(THEME_KEY, next); } catch (_) { }
+  return applyTheme(root, next);
 }
 
 export function healthDot(v) {
