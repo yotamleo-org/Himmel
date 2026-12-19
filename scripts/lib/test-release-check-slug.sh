@@ -19,7 +19,7 @@ page_slug="${HIMMEL_RELEASES_PAGE#https://github.com/}"; page_slug="${page_slug%
 check "the API URL's slug is the current upstream" "$api_slug" "$UPSTREAM_SLUG"
 check "the API URL is the fixed releases/latest endpoint" "$HIMMEL_RELEASES_API" "https://api.github.com/repos/$UPSTREAM_SLUG/releases/latest"
 check "the releases page's slug is the current upstream" "$page_slug" "$UPSTREAM_SLUG"
-check "no pre-move slug left in release-check.sh" "$(grep -c 'yotamleo/Himmel' "$LIB")" "0"
+check "no pre-move slug left in release-check.sh" "$(grep -ci 'yotamleo/Himmel' "$LIB")" "0"
 
 [ "$fails" -eq 0 ] && echo "PASS: test-release-check-slug" || echo "FAIL: test-release-check-slug ($fails)"
 [ "$fails" -eq 0 ]

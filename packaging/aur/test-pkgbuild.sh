@@ -60,7 +60,7 @@ finish() {
 
 check_print_only() {
   local f="$1" extra d fn out
-  extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'$' "$f")"
+  extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'([[:space:]]+# env-literal-ok: .*)?$' "$f")"
   [ -z "$extra" ] && ok "install hooks: every statement is an echo of a literal" || bad "install hooks carry a non-echo statement" "$extra"
   d="$(mktemp -d)" || { bad "install hooks: mktemp failed"; return 0; }
   for fn in post_install post_upgrade pre_remove; do
@@ -101,6 +101,7 @@ UPSTREAM_SLUG='yotamleo-org/Himmel'
 # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
 check_static() {
   local want got urls latest n root="$HERE/../.."
+  check_print_only "$HERE/himmel.install"
   want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
   got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
   latest="$(git -C "$root" -c versionsort.suffix=-pre tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)"; latest="${latest#v}"
@@ -179,7 +180,6 @@ PY
     || bad "install-kind marker missing or wrong" "$(cat "$x/opt/himmel/.himmel-install-kind" 2>&1)"
   [ -x "$x/usr/bin/himmelctl" ] && ok "wrapper is executable" || bad "wrapper is not executable"
   cmp -s "$x/.INSTALL" "$HERE/himmel.install" && ok "the package's .INSTALL is himmel.install" || bad "package .INSTALL differs from himmel.install"
-  check_print_only "$HERE/himmel.install"
 
   nc="${nc_cmd:-namcap}"
   if command -v "${nc%% *}" >/dev/null 2>&1; then
