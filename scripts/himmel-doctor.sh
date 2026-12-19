@@ -5513,6 +5513,23 @@ check_c107_codex_profiles() {
     done
 }
 
+check_c140_profile_e2e() {
+    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0
+    [ -f "$prog" ] || return 0
+    [ -d "$HOME/.claude/plugins" ] || { emit INFO C140-profile-e2e "no Claude plugin cache on this station: the profiles' declared skills were not checked"; return 0; }
+    out="$(bash "$prog" --quiet 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ]; then
+        emit OK C140-profile-e2e "every shipped Claude, Antigravity and Codex profile resolves its declared skills: ${out##*$'\n'}"
+        return 0
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            "FAIL "*) n=$((n+1)); emit WARN C140-profile-e2e "${line#FAIL }" "run: bash $prog" ;;
+        esac
+    done <<< "$out"
+    [ "$n" -gt 0 ] || emit WARN C140-profile-e2e "profile-e2e.sh exited rc=$rc: ${out%%$'\n'*}" "run: bash $prog"
+}
+
 check_c105_memory_truth() {
     local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
     if [ ! -f "$script" ]; then
@@ -6102,6 +6119,7 @@ run_check C136 check_c136_luna_enrichment_sla
 run_check C137 check_c137_luna_qmd_freshness
 run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
+run_check C140 check_c140_profile_e2e
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

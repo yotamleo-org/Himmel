@@ -3193,4 +3193,21 @@ else
     echo "  SKIP: heavy timeout — no timeout binary"
 fi
 
+echo "== C140: the doctor reports a profile whose declared skill is gone =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C140: tmpdir failed"; exit 1; }
+mkdir -p "$t/home" "$t/home2/.claude/plugins"
+printf '#!/usr/bin/env bash\necho "profile-e2e: 3 passed, 0 failed"\n' > "$t/ok.sh"
+printf '#!/usr/bin/env bash\necho "FAIL antigravity_creative: rc=2 skillAllow names with no skill on disk: cook"\necho "profile-e2e: 2 passed, 1 failed"\nexit 1\n' > "$t/bad.sh"
+printf '#!/usr/bin/env bash\necho "boom" >&2\nexit 2\n' > "$t/crash.sh"
+c140_run() { HIMMEL_DOCTOR_PROFILE_E2E="$1" HOME="${2:-$t/home2}" bash "$DOC" --root "$REPO_ROOT" --only C140 --no-color 2>&1; }
+out="$(c140_run "$t/bad.sh" "$t/home")"
+if grepq "$out" 'INFO C140-profile-e2e: no Claude plugin cache' && ! grepq "$out" 'WARN C140'; then pass "C140 no plugin cache -> INFO, not a WARN per profile"; else fail "C140 no cache -> $out"; fi
+out="$(c140_run "$t/ok.sh")"
+if grepq "$out" 'OK   C140-profile-e2e' && ! grepq "$out" 'WARN C140'; then pass "C140 clean profiles -> OK"; else fail "C140 clean -> $out"; fi
+out="$(c140_run "$t/bad.sh")"
+if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
+out="$(c140_run "$t/crash.sh")"
+if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
+rm -rf "$t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
