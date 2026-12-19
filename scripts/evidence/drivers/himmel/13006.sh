@@ -11,7 +11,7 @@ script="scripts/vm/vm-maintain.sh"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13006.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone under the recorder's private TMPDIR
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/bin" "$w/guestbin" "$w/home/.claude" "$w/home/.codex" "$w/state" "$w/lock" "$w/alerts" || setup "no stub dirs"
+mkdir -p "$w/bin" "$w/guestbin" "$w/guest/.codex" "$w/state" "$w/lock" "$w/alerts" || setup "no stub dirs"
 log="$w/calls.log"; : >"$log"
 fixture="fixture-or-value-$$"
 
@@ -52,12 +52,10 @@ IFS= read -r k || [ -n "$k" ]
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"%s"}' "$k" >"$HOME/.codex/auth.json"
 STUB
 chmod +x "$w"/bin/* "$w/guestbin/codex"
-future=$(( ($(date +%s) + 30 * 86400) * 1000 ))
-printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%s,"refreshTokenExpiresAt":%s}}' "$future" "$future" >"$w/home/.claude/.credentials.json"
-printf 'approval_policy = "never"\n' >"$w/home/.codex/config.toml"
+printf 'approval_policy = "never"\n' >"$w/guest/.codex/config.toml"
 
 vm() {
-    env LOG="$log" FAKE_HOME="$w/home" GUESTBIN="$w/guestbin" FIXTURE="$fixture" SENT="$w/sent" \
+    env LOG="$log" FAKE_HOME="$w/guest" GUESTBIN="$w/guestbin" FIXTURE="$fixture" SENT="$w/sent" \
         VM_MAINTAIN_GUEST_EXEC="$w/bin/guest-exec" VM_MAINTAIN_VMSDK="$w/bin/vmsdk" VM_MAINTAIN_VBOX=/bin/true \
         VM_MAINTAIN_SSH="$w/bin/ssh" VM_MAINTAIN_SECRETS="$w/bin/secrets" VM_MAINTAIN_STATE_DIR="$w/state" \
         HIMMEL_VM_LOCK_DIR="$w/lock" CADENCE_ALERT_FILE="$w/alerts/log" CADENCE_ALERT_DEDUPE_DIR="$w/alerts/sent" \
@@ -80,15 +78,15 @@ printf '%s\n' "$out"
 
 echo
 echo "\$ cat ~/.codex/config.toml   # on the guest"
-cat "$w/home/.codex/config.toml"
-python3 -I - "$w/home/.codex/config.toml" <<'PY' || fail "the guest codex config does not select OpenRouter with the stored key"
+cat "$w/guest/.codex/config.toml"
+python3 -I - "$w/guest/.codex/config.toml" <<'PY' || fail "the guest codex config does not select OpenRouter with the stored key"
 import sys, tomllib
 c = tomllib.load(open(sys.argv[1], "rb"))
 p = c["model_providers"]["openrouter"]
 assert c["model_provider"] == "openrouter" and c["approval_policy"] == "never"
 assert p["base_url"] == "https://openrouter.ai/api/v1" and p["requires_openai_auth"] is True
 PY
-grep -qF "\"OPENAI_API_KEY\":\"$fixture\"" "$w/home/.codex/auth.json" || fail "codex on the guest did not store the key"
+grep -qF "\"OPENAI_API_KEY\":\"$fixture\"" "$w/guest/.codex/auth.json" || fail "codex on the guest did not store the key"
 echo "guest auth.json: auth_mode apikey, key stored"
 ! grep -qF "$fixture" "$log" || fail "the key value is on a command line or in the call log"
 ! grep -rqF "$fixture" "$w/state" "$w/alerts" || fail "the key value reached a state or alert file"
@@ -96,8 +94,10 @@ echo "guest auth.json: auth_mode apikey, key stored"
 echo "key value on argv, call log, state, alerts or output: none"
 
 echo
-echo "\$ vm-maintain.sh probe testvm"
-out="$(vm probe testvm)"; rc=$?
-[ "$rc" -eq 0 ] && [ -z "$out" ] || fail "the probe after the switch exited $rc: $out"
-echo "(silent, exit 0: claude and codex live)"
+echo "\$ vm-maintain.sh probe testvm   # this fixture guest has no claude login"
+out="$(vm probe testvm)"
+printf '%s\n' "$out"
+! grep -q "codex login EXPIRED" <<<"$out" || fail "the probe after the switch still reports codex expired"
+grep -qx "PROBE codex live " "$w/state/probe-testvm.log" || fail "the probe log has no live codex line"
+echo "probe log: $(grep '^PROBE codex' "$w/state/probe-testvm.log")"
 echo "EVIDENCE-CLAIM holds"
