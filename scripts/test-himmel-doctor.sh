@@ -1955,6 +1955,11 @@ if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F 'last resta
 else
     fail "C77 fix line (no stamp) -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+if grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' && grepq "$out" -F 'this check never restarts it' && ! grepq "$out" -F 'systemctl --user restart'; then
+    pass "C77 fix line points at restart-telegram-bridge.sh, not a raw systemctl restart"
+else
+    fail "C77 fix line (restart helper) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 printf '1792000000\n' > "$t/home/.himmel/state/bridge-restart.ts"
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if grepq "$out" -F 'automatic after station-sync' && grepq "$out" -F "last restart: $(date -d @1792000000 '+%F %H:%M' 2>/dev/null || date -r 1792000000 '+%F %H:%M')"; then  # gnu-ok: BSD date -r follows on this same line
