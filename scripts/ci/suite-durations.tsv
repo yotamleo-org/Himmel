@@ -450,7 +450,10 @@ scripts/guardrails/test-settings-qmd-allow.sh	0
 scripts/handover/chief-kit/test-ack-denial.sh	2
 scripts/handover/chief-kit/test-action-zero.sh	7
 scripts/handover/chief-kit/test-append-results.sh	51
-scripts/handover/chief-kit/test-auto-go.sh	420
+scripts/handover/chief-kit/test-auto-go-b.sh	150
+scripts/handover/chief-kit/test-auto-go-c.sh	51
+scripts/handover/chief-kit/test-auto-go-d.sh	107
+scripts/handover/chief-kit/test-auto-go.sh	106
 scripts/handover/chief-kit/test-board-section.sh	3
 scripts/handover/chief-kit/test-board.sh	94
 scripts/handover/chief-kit/test-brief-lint.sh	55
@@ -463,7 +466,7 @@ scripts/handover/chief-kit/test-close-wrapped-worker.sh	54
 scripts/handover/chief-kit/test-compacted-check.sh	1
 scripts/handover/chief-kit/test-chief-budget.sh	3
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	45
-scripts/handover/chief-kit/test-chief-wait-b.sh	213
+scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-c.sh	232
 scripts/handover/chief-kit/test-chief-wait-d.sh	210
 scripts/handover/chief-kit/test-chief-wait-e.sh	226
@@ -523,7 +526,10 @@ scripts/handover/chief-kit/test-run-suite.sh	1
 scripts/handover/chief-kit/test-series-ledger.sh	6
 scripts/handover/chief-kit/test-shepherd.sh	2
 scripts/handover/chief-kit/test-station-sync.sh	4
-scripts/handover/chief-kit/test-status-drift.sh	108
+scripts/handover/chief-kit/test-status-drift-b.sh	32
+scripts/handover/chief-kit/test-status-drift-c.sh	23
+scripts/handover/chief-kit/test-status-drift-d.sh	55
+scripts/handover/chief-kit/test-status-drift.sh	36
 scripts/handover/chief-kit/test-model-check-report.sh	9
 scripts/handover/chief-kit/test-succession-tracker.sh	8
 scripts/handover/chief-kit/test-tick-b.sh	305
@@ -1520,4 +1526,3 @@ scripts/handover/chief-kit/test-tick-pool-close.sh	183
 scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
-scripts/mission-control/test-emergency-brake.sh	192
