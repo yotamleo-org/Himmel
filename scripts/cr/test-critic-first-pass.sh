@@ -551,8 +551,9 @@ printf '#!/bin/sh\ncat >/dev/null\nexec python3 "%s"\n' "$tmp/stub_reg.py" > "$t
 prov_slug="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" CFP_SHIPPED_REGISTRY="$HERE/critics.json" CFP_CODEX_DISPATCH="$tmp/codex_reg.sh" bash "$CFP_REAL" --model gpt-5.6-sol 2>/dev/null)"
 check "registry slug wins over the derived slug" "$(grepq "$prov_slug" '^# codex First-Pass Review' && echo yes || echo no)" "yes"
 
-expl_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model gpt-5.6-sol --provider openai-api --print-prompt 2>&1 >/dev/null)"
-check "explicit --provider is not overridden" "$(grepq "$expl_err" -F 'defaulted to' && echo yes || echo no)" "no"
+expl_rc=0; expl_out="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model gpt-5.6-sol --provider openai-api --print-prompt 2>"$tmp/expl.err")" || expl_rc=$?
+check "explicit --provider is not overridden" "$(grep -qF 'defaulted to' "$tmp/expl.err" && echo yes || echo no)" "no"
+check "--print-prompt with an unknown provider still prints the prompt and exits 0" "$expl_rc:$(grepq "$expl_out" 'Do NOT call any tools' && echo yes || echo no)" "0:yes"
 
 unk_err="$(printf '%s' "$DIFF" | CRITICS_BASE_JSON="$REG" bash "$CFP_REAL" --model who/knows --print-prompt 2>&1 >/dev/null)"
 check "a model absent from the registry defaults nothing" "$(grepq "$unk_err" -F 'defaulted to' && echo yes || echo no)" "no"

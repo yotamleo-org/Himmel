@@ -268,7 +268,8 @@ _cfp_launch_path() {
         openai-codex) _cfp_path="codex-cli" ;;
         '') _cfp_path="" ;;
         *)
-            [ "$print_launch" -eq 1 ] || cat >/dev/null
+            if [ "$print_prompt" -eq 1 ]; then _cfp_path=""; return 0; fi
+            [ "$print_launch" -eq 1 ] || [ -n "$verify_file" ] || cat >/dev/null
             echo "critic-first-pass.sh: unknown provider '$provider' - no launcher for it; critic SKIPPED (exit 5)" >&2
             exit 5 ;;
     esac

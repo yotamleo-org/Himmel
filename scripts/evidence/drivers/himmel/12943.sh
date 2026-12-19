@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the CR critic launcher skips an unknown provider with exit 5 naming it instead of routing it to hermes, and the panel --check never runs the hermes seam
 # verify: fix
-# mutate: scripts/cr/critic-first-pass.sh:273
+# mutate: scripts/cr/critic-first-pass.sh:274
 set -u
 # not-shown: a live codex, claude or gemini launch and the floor-alert label (suites in https://github.com/yotamleo-org/Himmel scripts/cr cover them)
 
