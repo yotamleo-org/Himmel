@@ -159,6 +159,7 @@ type Lift struct {
 	Until   int64
 }
 
+// An empty Lift is a standing lift (no account, no end); delete the map entry to clear it.
 func (p Policy) lifted(k Key, now int64) bool {
 	l, ok := p.WeeklyLifts[k.Bank]
 	return k.Window == Weekly && ok && (l.Account == "" && l.Until == 0 || l.Account == k.Account && now < l.Until)
