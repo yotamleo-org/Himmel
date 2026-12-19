@@ -169,10 +169,40 @@ case "$1" in
         if [ -n "${UNIT:-}" ]; then echo scripts/unit/local.test.mjs; fi ;;
 esac
 LIST
-echo 'echo "evidence: ${DECIDE:-not required (test)}"' > "$HIMMEL_REPO/scripts/evidence/required.sh"
+cat > "$HIMMEL_REPO/scripts/evidence/required.sh" <<'REQUIRED'
+case "$1" in
+    runtime) shift; for p in "$@"; do case "$p" in scripts/evidence/drivers/*) ;; *) echo "$p" ;; esac; done ;;
+    *) echo "evidence: ${DECIDE:-not required (exempt: test)}" ;;
+esac
+REQUIRED
+cp "$root/scripts/evidence/verify.py" "$root/scripts/evidence/secret-scan.mjs" "$HIMMEL_REPO/scripts/evidence/"
+mkdir -p "$HOME/.config/himmel"
+openssl rand -hex 32 > "$HOME/.config/himmel/go-hmac.key"
+export REAL_RECORD="$root/scripts/evidence/record.sh"
 cat > "$HIMMEL_REPO/scripts/evidence/record.sh" <<'RECORD'
+[ "${1:-}" != --print-header ] || exec bash "$REAL_RECORD" --print-header "$2"
 echo "record $*" >> "$LOG"
-case "$*" in *mutant*) exit "${MUTANT:-0}" ;; esac
+exec python3 -I - "$@" <<'PY'
+import hashlib, json, subprocess, sys
+from pathlib import Path
+opts = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+side, expect, out = opts['--side'], opts['--expect'], Path(opts['--out'])
+import os
+if side == 'mutant' and os.environ.get('MUTANT'):
+    print('EVIDENCE-REFUSED claim-mismatch side=mutant exit=0', file=sys.stderr)
+    sys.exit(1)
+if side == 'before' and os.environ.get('BEFORE_REFUSE'):
+    print('EVIDENCE-REFUSED ' + os.environ['BEFORE_REFUSE'], file=sys.stderr)
+    sys.exit(2)
+out.mkdir(parents=True, exist_ok=True)
+(out / 'transcript.txt').write_text('EVIDENCE-CLAIM holds\n' if expect == 'holds' else 'EVIDENCE-CLAIM fails: setup\n')
+opened = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', opts['--ref']])
+(out / 'opened.txt').write_bytes(opened)
+blob = subprocess.check_output(['git', 'rev-parse', opts['--driver-ref'] + ':scripts/evidence/drivers/himmel/1.sh'], text=True).strip()
+(out / 'side.json').write_text(json.dumps(dict(mode='verify', side=side, ref=opts['--ref'], test=False, exit=int(expect == 'fails'),
+    claim='holds' if expect == 'holds' else 'fails: setup', sandbox='bwrap', driver_blob=blob,
+    opened_sha256=hashlib.sha256(opened).hexdigest())))
+PY
 RECORD
 mkdir -p "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts"
 cp "$root"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/"
@@ -274,31 +304,30 @@ cp "$tmp/bin/uname" "$tmp/bin/bwrap"
 DECIDE=required check 1
 has 'FAIL evidence: no driver'
 mkdir -p scripts/evidence/drivers/himmel
-touch scripts/evidence/drivers/himmel/1.sh
+printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n: x\n' > scripts/evidence/drivers/himmel/1.sh
 commit driver
 : > "$LOG"
-DECIDE=required check 1 --mutate scripts/sample/code:1
-has 'FAIL evidence: no mutate header'
-if grep -Eq '^(runner|ran|cgroup|review|record) ' "$LOG"; then fail "a driver with no mutate header still ran suites: $(cat "$LOG")"; fi
-printf '%s\n' '# mutate: scripts/sample/missing:1' > scripts/evidence/drivers/himmel/1.sh
-commit driver-missing-path
-DECIDE=required check 1 --mutate scripts/sample/missing:1
-has 'FAIL evidence: mutate path missing'
-printf '%s\n' '# mutate: scripts/sample/code:1' > scripts/evidence/drivers/himmel/1.sh
-commit driver-header
-DECIDE=required check 1 --mutate scripts/sample/code:2
-has 'FAIL evidence: mutate differs'
+DECIDE=required check 1
+has 'FAIL evidence: touched fix driver has no # mutate:'
+if grep -q '^record ' "$LOG"; then fail "a policy failure still ran a side: $(grep '^record ' "$LOG")"; fi
+DECIDE=required check 2 --mutate scripts/sample/code:1
+has '--mutate is retired'
+printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n# mutate: scripts/sample/code:1\n: x\n' > scripts/evidence/drivers/himmel/1.sh
+commit driver-mutate
+rm -rf .git/evidence
 DECIDE=required MUTANT=1 check 1
-has 'FAIL evidence: mutant'
-printf '#!/usr/bin/env bash\necho Darwin\n' > "$tmp/bin/uname"
-DECIDE=required check 0 --mutate scripts/sample/code:1
-has 'SKIP evidence no-sandbox'
-[[ "$out" != *'PASS evidence'* ]] || fail "a skipped evidence step printed PASS: $out"
-[ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "a skipped evidence step was certified: $(sed -n '10p' "$cert")"
-printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
-DECIDE=required MUTANT=1 check 1 --mutate scripts/sample/code:1
-has 'FAIL evidence: mutant'
+has 'FAIL evidence: claim-mismatch'
 for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; done
+rm -rf .git/evidence
+DECIDE=required BEFORE_REFUSE=timeout check 1
+has 'FAIL evidence: unread timeout'
+rm -rf .git/evidence
+DECIDE=required BEFORE_REFUSE=no-claim check 1
+has 'FAIL evidence: no-claim'
+rm -rf .git/evidence
+DECIDE=required check 0
+has 'PASS evidence'
+grep -Fxq 'step evidence 0' "$cert"
 
 verdict() { grep -Fxq "SUITE scripts/sample/test-$1.sh = $2" "$LOG.verdicts" || fail "verdict $1 $2: $(cat "$LOG.verdicts")"; }
 echo skip >> scripts/sample/code

@@ -25,12 +25,29 @@ repo.mkdir()
 os.chdir(repo)
 for pattern in ('scripts/ci/verify-pr-evidence.sh', 'scripts/evidence/required.sh',
                 'scripts/evidence/secret-scan.mjs', 'scripts/lib/dev-receipt.sh',
-                'scripts/lib/himmel-tmp.sh', 'marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs'):
+                'scripts/lib/himmel-tmp.sh', 'scripts/lib/go-gate.sh', 'scripts/evidence/verify.py',
+                'scripts/verify/paths.tsv', 'marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs'):
     for path in root.glob(pattern):
         target = path.relative_to(root)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
 tool = Path('scripts/ci/verify-pr-evidence.sh')
+shim = work / 'shim'
+shim.mkdir()
+(shim / 'uname').write_text('#!/bin/sh\necho Linux\n')
+(shim / 'bwrap').write_text('#!/bin/sh\nexit 0\n')
+if not shutil.which('flock'):
+    (shim / 'flock').write_text('#!/usr/bin/env python3\nimport fcntl, sys\na = sys.argv[1:]\nwhile a and a[0].startswith("-"):\n    a = a[2:] if a[0] == "-w" else a[1:]\nfcntl.flock(int(a[0]), fcntl.LOCK_EX)\n')
+if os.uname().sysname != 'Linux':
+    (shim / 'stat').write_text('#!/bin/sh\nif [ "$1" = -f ] && [ "$2" = -c ] && [ "$3" = %T ]; then echo apfs; exit 0; fi\nexec /usr/bin/stat "$@"\n')
+for f in shim.iterdir():
+    f.chmod(0o755)
+os.environ['PATH'] = str(shim) + os.pathsep + os.environ['PATH']
+home = work / 'home'
+(home / '.config/himmel').mkdir(parents=True)
+(home / '.config/himmel/go-hmac.key').write_text(os.urandom(32).hex() + '\n')
+os.environ['HOME'] = str(home)
+os.environ['REAL_RECORD'] = str(root / 'scripts/evidence/record.sh')
 record = Path('scripts/evidence/record.sh')
 log = work / 'calls'
 scans = work / 'scans'
@@ -39,9 +56,11 @@ python3 -I - "$@" <<'STUB'
 import hashlib,json,os,subprocess,sys
 from pathlib import Path
 args = sys.argv[1:]
+if args[:1] == ['--print-header']:
+    sys.exit(subprocess.call(['bash', os.environ['REAL_RECORD'], '--print-header', args[1]]))
 opts = dict(zip(args[::2], args[1::2]))
 out = Path(opts['--out'])
-assert all(p.stat().st_mode & 0o777 == 0o700 for p in (out, out.parent))
+assert out.parent.stat().st_mode & 0o777 == 0o700
 with open(Path.cwd().parent / 'calls','a') as f:
     print(json.dumps(args), file=f)
 side = opts['--side']
@@ -56,7 +75,7 @@ if side == 'after' and case in ('mismatch','retry-error'):
     if opts['--expect'] == 'holds': refuse('claim-mismatch')
     if case == 'retry-error': refuse('no-sandbox-available')
 if side == 'mutant' and case == 'held': refuse('claim-mismatch')
-(out / 'frames').mkdir(parents=True)
+(out / 'frames').mkdir(parents=True, exist_ok=True)
 for path in ('transcript.txt','final.txt','frames/00001.txt'):
     (out / path).write_text('sk' + '-' + 'a'*24 if case == path else 'safe')
 opened = b'' if case == 'empty' else b'feature.sh\n'
@@ -111,13 +130,11 @@ def run(category=None, case='', extra=()):
     data = json.loads(receipt.read_bytes())
     assert data.get('category') == category and data['elapsed_ms'] >= 0, (case, data)
     if not category:
-        assert set(data['tools']) == {'secret-scan.mjs', 'record.sh', 'required.sh'}
+        assert set(data['tools']) == {'secret-scan.mjs', 'record.sh', 'verify.py', 'required.sh'}
         assert all(len(value) == 40 for value in data['tools'].values())
-    if case == 'retry-error':
-        assert 'claim after claim-mismatch' in p.stderr and 'diagnostic' in p.stderr
     if category: assert 0 <= data['first_failure_ms'] <= data['elapsed_ms']
     assert data['rehearsal'] and (data['base'], data['merge_base'], data['head']) == (base, merge, head)
-    assert data['status'] == ('pending' if case == 'absent' else 'failed' if category else 'passed')
+    assert data['status'] == ('failed' if category else 'passed')
     assert 'himmel:evidence-' not in receipt.read_text()
     if category:
         assert category in p.stderr, p
@@ -150,51 +167,53 @@ git('mv', 'docs/feature.sh', 'feature.sh')
 feature.write_text('new')
 driver = Path('scripts/evidence/drivers/himmel/42.sh')
 driver.parent.mkdir(parents=True)
-clean = '# evidence: feature\n# not-shown: production\n'
+clean = '# evidence: feature\n# not-shown: production\n# verify: fix\n'
 mutation = '# mutate: feature.sh:1\n'
-dirty = clean + 'cat /.' + 'env\n'
+dirty = clean + mutation + 'cat /.' + 'env\n'
 for contents, rc in ((clean, 0), (dirty, 1)):
     driver.write_text(contents)
     assert sp.run(['bash', tool, '--scan-only', driver]).returncode == rc
 commit()
 run('static')
 assert not calls()
-# Sabotage the actual pre-scan in the disposable anchor. The static assertion must catch it.
-source = tool.read_text()
-tool.write_text(source.replace('scan([driver], True)', 'pass'))
+verifier = Path('scripts/evidence/verify.py')
+source = verifier.read_text()
+assert "'--driver', '--', dfile" in source
+verifier.write_text(source.replace("'--driver', '--', dfile", "'--', dfile"))
 try:
     run('static')
 except AssertionError:
     assert calls()
 else:
     raise AssertionError('pre-scan sabotage survived')
-tool.write_text(source)
+verifier.write_text(source)
 driver.write_text(clean)
 commit()
-assert run('control', 'absent')['control'] == 'absent' and len(calls()) == 2
+run('control', 'absent')
+assert not calls()
 driver.write_text(clean + mutation)
 head = commit()
 ticket = run(extra=['--ticket', key])
 assert ticket['driver'] == git('rev-parse', 'HEAD:' + str(driver))
 assert ticket['opened_hash'] == hashlib.sha256(b'feature.sh\n').hexdigest()
-assert len(calls()) == 3 and len({c[c.index('--out')+1] for c in calls()}) == 3
-for argv, side in zip(calls(), ['before','after','mutant']):
+assert len(calls()) == 4 and len({c[c.index('--out')+1] for c in calls()}) == 4
+assert sorted(c[c.index('--out')+1].split('/')[-2] for c in calls()) == ['after1', 'after2', 'before', 'mutant']
+for argv in calls():
+    label = Path(argv[argv.index('--out')+1]).parent.name
+    side = 'after' if label.startswith('after') else label
     expected = 'holds' if side == 'after' else 'fails'
-    assert ticket[side] == dict(exit=int(expected == 'fails'), claim=expected)
-    assert argv == ['--mode','verify','--ticket',key,'--side',side,'--ref',base if side == 'before' else head,
-                    '--driver-ref',head,'--expect',expected,'--out',argv[13]] + (
+    if label == 'after1': assert ticket['after'] == dict(exit=0, claim='holds')
+    if label != 'after1' and side != 'after': assert ticket[side] == dict(exit=1, claim='fails')
+    out_path = argv[argv.index('--out')+1]
+    assert argv == ['--mode','verify','--ticket',key,'--side',side,'--ref',merge if side == 'before' else head,
+                    '--driver-ref',head,'--expect',expected,'--out',out_path] + (
                     ['--base',merge,'--mutate','feature.sh:1'] if side == 'mutant' else [])
-    assert Path(argv[13]).name == side
 for case, failure in [('claim','claim'), ('exit','claim'), ('no-claim','claim'), ('held','control'),
-                      ('sandbox','tool'), ('empty','tool'), ('raw','secret-output'),
+                      ('sandbox','tool'), ('empty','claim'), ('raw','secret-output'),
                       ('transcript.txt','secret-output'), ('final.txt','secret-output'),
                       ('frames/00001.txt','secret-output'), ('mismatch','claim')]:
     run(failure, case)
-    if case == 'sandbox': assert len(calls()) == 1
-    if case == 'mismatch': assert len(calls()) == 2
-run('claim', 'retry-error', ['--diagnose'])
-run('claim', 'mismatch', ['--diagnose'])
-assert len(calls()) == 3 and calls()[-1][5] == 'after' and calls()[-1][11] == 'fails'
+    if case in ('sandbox', 'mismatch'): assert len(calls()) == 4
 proof.write_text('## Proof\nDifferent check\n')
 assert run()['input_hash'] != ticket['input_hash']
 driver.write_text(clean + mutation + '# revision\n')
@@ -205,7 +224,7 @@ other = os.environ['JIRA_PROJECT_KEY'] + '-43'
 title.write_text(f'feat: [{key}] [{other}] check both')
 shutil.copyfile(proof, work / (other + '.md'))
 run()
-assert scans.read_text() == '1' and len(calls()) == 6
+assert scans.read_text() == '11' and len(calls()) == 8
 old = receipt.read_bytes()
 lock = os.open(out, os.O_DIRECTORY)
 fcntl.flock(lock, fcntl.LOCK_EX)

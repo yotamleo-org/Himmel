@@ -148,7 +148,7 @@ def snapshot():
     policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh']
     policy.append('evidence/required.sh')
     if evidence in slow:
-        tools.extend(['evidence/record.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
+        tools.extend(['evidence/record.sh', 'evidence/verify.py', 'verify/paths.tsv', 'lib/go-gate.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
                       'lib/jira-project.sh', '../marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs',
                       '../marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs'])
     if portability in slow:
