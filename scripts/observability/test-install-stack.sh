@@ -102,7 +102,7 @@ setup Darwin 200 200 1
 printf '#!/bin/sh\necho "plutil $*" >> "%s"\n' "$LOG" > "$BIN/plutil"; chmod +x "$BIN/plutil"
 run install
 assert_eq "darwin lint install rc" 0 "$RC"
-calls="$(cat "$LOG")"
+calls="$(cat "$LOG")" # read-sink-ok: test stub log created inside scratch TMPDIR
 assert_contains "plutil lints the plist" "plutil -lint $HOME_DIR/$PLIST_REL" "$calls"
 assert_contains "kickstart restarts the agent" "launchctl kickstart -k gui/$(id -u)/himmel-flow-exporter" "$calls"
 
