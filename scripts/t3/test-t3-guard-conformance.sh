@@ -484,5 +484,109 @@ for id in $HARNESS_IDS; do
     run_harness "$id" schedule_task "$SCHED_UNBOUND" allow "K1: an inheriting schedule with no session id and no maintainer env allowed"
 done
 
+echo "== T3 tool_call wrapper: the wrapped call gets the direct call's verdict on claude, codex and antigravity =="
+wrapt() { jq -cn --arg n "$1" --argjson a "$2" --arg s "${3:-}" 'if $s == "" then {name: $n, arguments: $a} else {name: $n, arguments: $a, toolSummary: $s} end'; }
+parity() {
+    local h="$1" tool="$2" args="$3" expect="$4" label="$5" want="${6:-}" sum="${7:-}" dargs
+    dargs="$args"
+    [ -z "$sum" ] || dargs="$(jq -c --arg s "$sum" '. + {toolSummary: $s}' <<<"$args")"
+    run_harness "$h" "$tool" "$dargs" "$expect" "$label direct" "$want"
+    run_harness "$h" tool_call "$(wrapt "$tool" "$args" "$sum")" "$expect" "$label wrapped" "$want"
+}
+run_antigravity_lazy() {
+    local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}"
+    run_antigravity "$tool" "$args" "$expect" "$label" "$want" \
+        ".toolCall.name = \"call_mcp_tool\" | .toolCall.args = {ServerName: \"t3-code\", ToolName: \"$tool\", Arguments: .toolCall.args, toolSummary: \"lazy\"}"
+}
+WP_UNROUTED='{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}'
+WP_ROUTED='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}'
+WP_DELEGATE='{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}'
+WP_THREADS='{"threads":[{"title":"Work","message":"go","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}'
+WP_MERGE='{"pullRequestUrl":"https://github.com/o/r/pull/1"}'
+for h in claude codex antigravity; do
+    parity "$h" t3_thread_launch "$WP_UNROUTED" deny "WP-1 unrouted launch" "has no route"
+    parity "$h" delegate_task "$WP_DELEGATE" deny "WP-2 unrouted delegate_task" "has no route"
+    parity "$h" create_threads "$WP_THREADS" deny "WP-3 unrouted create_threads" "has no route"
+    parity "$h" t3_thread_launch "$WP_ROUTED" allow "WP-4 routed launch"
+    parity "$h" t3_thread_launch "$WP_ROUTED" allow "WP-4t routed launch with toolSummary" "" "launch"
+    parity "$h" t3_thread_launch "$ARGS_BYPASS" deny "WP-5 bypass instance" "claudeBypass"
+    for pr in pull_request_merge pull_request_create pull_request_review; do
+        parity "$h" "$pr" "$WP_MERGE" deny "WP-6 $pr" "t3-pr-route"
+    done
+    parity "$h" schedule_task "$SCHED_BOUND" deny "WP-7 bound non-fresh schedule" "non-fresh-bound-interval"
+    parity "$h" schedule_task "$SCHED_FRESH" allow "WP-7 fresh schedule"
+    parity "$h" unwatch_pull_request "$ARGS_UNWATCH_OPEN" deny "WP-8 unwatch open PR" "still open"
+    parity "$h" t3_mcp_server_update '{"servers":{}}' deny "WP-9 t3_mcp_server_update" "mcp-policy: refusing"
+    parity "$h" t3_thread_read '{"threadId":"T1"}' allow "WP-10 benign read"
+    parity "$h" t3_thread_read '{"threadId":"T1"}' allow "WP-10t benign read with toolSummary" "" "read"
+    run_harness "$h" tool_call '{"name":"t3_thread_read"}' allow "WP-10n wrapped read with arguments absent"
+    run_harness "$h" tool_call '{"name":"t3_thread_read","arguments":null}' allow "WP-10n wrapped read with arguments null"
+    for bad in 'null' '"t3_thread_read"' '{"arguments":{}}' '{"name":7,"arguments":{}}' '{"name":"a b","arguments":{}}' '{"name":"no_such_tool","arguments":{}}' \
+        '{"name":"tool_call","arguments":{}}' '{"name":"t3_thread_read","arguments":"x"}' '{"name":"t3_thread_read","arguments":{"_wrapper":{}}}'; do
+        run_harness "$h" tool_call "$bad" deny "WP-11 malformed wrapper $bad" "tool_call"
+    done
+    run_harness "$h" tool_call "$(jq -c '. + {modelSelection: {instanceId: "claudeAgent"}}' <<<"$(wrapt t3_thread_launch "$WP_ROUTED")")" deny "WP-12 wrapper-level sibling on a launch" "keys beside name, arguments and toolSummary"
+    run_harness "$h" tool_call "$(jq -c '. + {toolSummary: 7}' <<<"$(wrapt t3_thread_launch "$WP_ROUTED")")" deny "WP-12 numeric toolSummary on a launch" "keys beside name, arguments and toolSummary"
+done
+
+WP13_LEDGER="$TMP/wp13-ledger.jsonl"
+SAVED_LEDGER="$HIMMEL_ROUTE_LEDGER"
+: >"$WP13_LEDGER"
+export HIMMEL_ROUTE_LEDGER="$WP13_LEDGER" ROUTE_GUARD_OK=1
+for h in claude codex; do parity "$h" t3_thread_launch "$WP_UNROUTED" allow "WP-13 ROUTE_GUARD_OK lifts an unrouted launch"; done
+parity antigravity t3_thread_launch "$WP_UNROUTED" deny "WP-13 ROUTE_GUARD_OK is scrubbed by the adapter" "has no route"
+unset ROUTE_GUARD_OK
+export HIMMEL_ROUTE_LEDGER="$SAVED_LEDGER"
+if [ "$(jq -c 'select(.outcome == "bypass" and (.tool | endswith("__t3_thread_launch")))' "$WP13_LEDGER" | wc -l | tr -d ' ')" = 4 ]; then
+    ok "WP-13 claude and codex each record a bypass row for the direct and the wrapped launch"
+else
+    bad "WP-13 bypass rows: $(jq -c '[.outcome, .tool]' "$WP13_LEDGER" | tr '\n' ' ')"
+fi
+
+run_antigravity_lazy tool_call "$(wrapt t3_thread_launch "$WP_UNROUTED")" deny "WP-A1 lazy call_mcp_tool around a wrapped unrouted launch" "has no route"
+run_antigravity_lazy tool_call "$(wrapt unwatch_pull_request "$ARGS_UNWATCH_OPEN")" deny "WP-A2 lazy call_mcp_tool around a wrapped unwatch of an open PR" "still open"
+run_antigravity_lazy t3_thread_launch "$WP_UNROUTED" deny "WP-A3 lazy call_mcp_tool around a direct unrouted launch" "has no route"
+
+run_codex tool_call "$(wrapt t3_thread_launch "$WP_UNROUTED")" deny "WP-C1 direct-server prefix, wrapped unrouted launch" "has no route" mcp__t3_code_direct__
+run_codex tool_call "$(wrapt unwatch_pull_request "$ARGS_UNWATCH_OPEN")" deny "WP-C1 direct-server prefix, wrapped unwatch of an open PR" "still open" mcp__t3_code_direct__
+WP_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' "$REPO/.codex/hooks.json")"
+WP_CHAIN_OK=1
+for g in mcp-policy.sh guard-t3-thread-tools.sh guard-t3-route.sh block-t3code-unwatch-open-pr.sh; do
+    case "$WP_CHAIN" in *"$g"*) ;; *) WP_CHAIN_OK=0 ;; esac
+done
+WP_RE="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .matcher' "$REPO/.codex/hooks.json")"
+for tn in mcp__t3-code__tool_call mcp__t3_code__tool_call mcp__t3_code_direct__tool_call; do
+    TN="$tn" RE="$WP_RE" node -e 'process.exit(new RegExp("^(?:" + process.env.RE + ")$").test(process.env.TN) ? 0 : 1)' || WP_CHAIN_OK=0
+done
+if [ "$WP_CHAIN_OK" = 1 ]; then ok "WP-C2 the codex mcp chain names the four guards and matches the three tool_call spellings"; else bad "WP-C2 the codex mcp chain lacks a guard or a tool_call spelling"; fi
+
+WP_CLAUDE_CMDS="$(claude_cmds_for_tool mcp__t3-code__tool_call)"
+WP_S1_MISSING=""
+for g in guard-t3-thread-tools.sh guard-t3-route.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh; do
+    case "$WP_CLAUDE_CMDS" in *"$g"*) ;; *) WP_S1_MISSING="$WP_S1_MISSING $g" ;; esac
+done
+if [ -z "$WP_S1_MISSING" ]; then ok "WP-S1 the claude matchers send mcp__t3-code__tool_call to all four guards"; else bad "WP-S1 claude matchers miss:$WP_S1_MISSING"; fi
+
+WP_LIB="$REPO/scripts/hooks/lib/t3-tool-call.sh"
+WP_S2_MISSING=""
+WP_KNOWN="$(sed -n 's/^T3_KNOWN_TOOLS="\(.*\)"$/\1/p' "$WP_LIB" 2>/dev/null)"
+for k in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
+    case " $WP_KNOWN " in *" $k "*) ;; *) WP_S2_MISSING="$WP_S2_MISSING $k" ;; esac
+done
+if [ -n "$WP_KNOWN" ] && [ -z "$WP_S2_MISSING" ]; then ok "WP-S2 every policy-classified t3-code tool is in T3_KNOWN_TOOLS"; else bad "WP-S2 T3_KNOWN_TOOLS misses:${WP_S2_MISSING:- (lib unreadable)}"; fi
+
+WP_S3="$(REPO="$REPO" node -e '
+const h = require(process.env.REPO + "/scripts/hooks/hook-integrity.js");
+let bad = [];
+for (const g of ["guard-t3-thread-tools.sh", "guard-t3-route.sh", "block-t3code-unwatch-open-pr.sh"]) {
+  const f = process.env.REPO + "/scripts/hooks/" + g;
+  const c = h.sourcedClosure(f, process.env.REPO);
+  if (!c.libs.includes(process.env.REPO + "/scripts/hooks/lib/t3-tool-call.sh") || c.unresolved.length) bad.push(g);
+}
+console.log(bad.join(" "));
+' 2>&1)"
+if [ -z "$WP_S3" ]; then ok "WP-S3 each guard's source closure lists the tool_call lib with nothing unresolved"; else bad "WP-S3 closure problem: $WP_S3"; fi
+
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
