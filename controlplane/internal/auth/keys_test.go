@@ -415,3 +415,29 @@ func TestCommitRefusesKeyChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKeyCommitsCheckTheOp(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	k, err := e.StageKey(ctx, id, []byte("k1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, k, sig); !errors.Is(err, ErrInvalid) || e.ctl.rows[0].Credential.KeyringItem == k.Item || e.kr.items[k.Item] == nil {
+		t.Fatal(err, e.ctl.rows[0], e.kr.items)
+	}
+	// Otherwise valid: only the op is wrong.
+	bad := k
+	bad.Pending.Mutation.Op = "credential.api_key.delete"
+	if err := e.ActivateKey(ctx, bad, sig); !errors.Is(err, ErrInvalid) || e.ctl.rows[0].Credential.KeyringItem == k.Item {
+		t.Fatal(err, e.ctl.rows[0])
+	}
+	k = e.activate(t, id, "k2")
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ActivateKey(ctx, d, sig); !errors.Is(err, ErrInvalid) || e.ctl.rows[0].Credential == nil || e.kr.items[k.Item] == nil {
+		t.Fatal(err, e.ctl.rows[0], e.kr.items)
+	}
+}

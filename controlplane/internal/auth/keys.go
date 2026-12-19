@@ -145,6 +145,9 @@ func (s *Service) ActivateKey(ctx context.Context, k StagedKey, signature []byte
 	if err != nil {
 		return errors.Join(err, s.discardUnnamed(ctx, k.Item))
 	}
+	if k.Pending.Mutation.Op != "credential.api_key.set" {
+		return errors.Join(ErrInvalid, s.discardUnnamed(ctx, k.Item))
+	}
 	old := ""
 	if c := a.Credential; c != nil {
 		if c.KeyVersion >= k.Version {
@@ -201,6 +204,9 @@ func (s *Service) DeactivateKey(ctx context.Context, id string) (StagedKey, erro
 func (s *Service) CommitDeactivate(ctx context.Context, k StagedKey, signature []byte) error {
 	if s.ServeDown {
 		return ErrReadOnly
+	}
+	if k.Pending.Mutation.Op != "credential.api_key.delete" {
+		return ErrInvalid
 	}
 	if err := s.Signer.Commit(ctx, k.Pending.Challenge.ID, signature); err != nil {
 		return fmt.Errorf("auth: deactivate key: %w", err)
