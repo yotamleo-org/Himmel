@@ -142,6 +142,11 @@ describe("test-nav-layers", () => {
     }
   });
 
+  test("a run page keeps Fleet on the rail while the layers are unknown", () => {
+    expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: "r1" }))).toContain("fleet");
+    expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: "r1", layers: ABSENT }))).not.toContain("fleet");
+  });
+
   test("the AG-UI Shell keeps the layers unknown when GET /api/layers answers an error", () => {
     const shell = readFileSync(join(import.meta.dir, "../agui-web/src/Shell.tsx"), "utf8");
     expect(shell).toMatch(/fetch\("\/api\/layers"[^\n]*\.then\(\(r\) => \(r\.ok \? r\.json\(\) : undefined\)\)\.then\(setLayers\)/);
