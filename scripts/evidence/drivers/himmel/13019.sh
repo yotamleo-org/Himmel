@@ -2,7 +2,7 @@
 # billed-exempt: local Go tests with the standard library only
 # evidence: the path fence resolves symlink targets and parent components, preserves final entries on request and rejects loops.
 # not-shown: shell parsing, live guard verdicts, and other platforms. Requires Go from core/go.mod on PATH.
-# mutate: core/internal/pathfence/path.go:54
+# mutate: core/internal/pathfence/limits.json:2
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

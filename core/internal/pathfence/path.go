@@ -3,12 +3,26 @@
 package pathfence
 
 import (
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+//go:embed limits.json
+var limitsJSON []byte
+
+var limits = func() (l struct {
+	MaxSymlinkHops int `json:"max_symlink_hops"`
+}) {
+	if err := json.Unmarshal(limitsJSON, &l); err != nil {
+		panic(err)
+	}
+	return l
+}()
 
 // Lexical resolves a shell path against an absolute working directory without
 // touching the filesystem. Use Resolve on the original input for physical paths.
@@ -67,7 +81,7 @@ func Resolve(cwd, path string, followFinal bool) (string, error) {
 			return "", err
 		}
 		hops++
-		if hops > 40 {
+		if hops > limits.MaxSymlinkHops {
 			return "", fmt.Errorf("too many symlinks resolving %q", path)
 		}
 		target, err := os.Readlink(next)
