@@ -1062,14 +1062,16 @@ sample_wake_check() {
 }
 nap_sig_top=""
 nap_sig() { stat -c '%s %Y' -- "$inbox" "$cp_events_dir" "$cp_flag_file" 2>/dev/null; }  # gnu-ok: Linux-only kit; swallow-ok: a path that does not exist yet just drops out of the signature
+nap_dir="${inbox%/*}"; [ "$nap_dir" != "$inbox" ] || nap_dir=.
+nap_include="/($(printf '%s' "${inbox##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')|[^/]*\.evt|watchdog\.P0\.flag)\$"
 nap() {
     local nrc nap_paths
     if [ -n "$inotify_bin" ]; then
         case "$1" in ''|0|*[!0-9]*) ;; *)
-            nap_paths=("$inbox")
+            nap_paths=("$nap_dir")
             [ ! -d "$cp_events_dir" ] || nap_paths+=("$cp_events_dir")
             [ ! -d "${cp_flag_file%/*}" ] || nap_paths+=("${cp_flag_file%/*}")
-            "$inotify_bin" -qq -t "$1" -e modify,create,close_write,moved_to "${nap_paths[@]}" >/dev/null 2>&1 9>&- &
+            "$inotify_bin" -qq -t "$1" -e modify,create,close_write,moved_to --include "$nap_include" "${nap_paths[@]}" >/dev/null 2>&1 9>&- &
             child_pid=$!
             if [ "$(nap_sig)" != "$nap_sig_top" ]; then
                 kill "$child_pid" 2>/dev/null

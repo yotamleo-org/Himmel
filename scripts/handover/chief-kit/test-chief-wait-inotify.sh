@@ -43,15 +43,24 @@ cat > "$BIN/inotifywait" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/inotify.calls"
 [ ! -f "$STUB/inotify.fail" ] || exit 1
-t=1
+t=1 inc="" paths=()
 while [ $# -gt 0 ]; do
-    case "$1" in -t) t="$2"; shift ;; -e) shift ;; -*) ;; *) [ -n "${first:-}" ] || first="$1" ;; esac
+    case "$1" in -t) t="$2"; shift ;; -e) shift ;; --include) inc="$2"; shift ;; -*) ;; *) paths+=("$1") ;; esac
     shift
 done
-size0="$(stat -c %s "$first")"  # gnu-ok: Linux-only suite
+# Like the kernel: a file watch stays on the inode it opened, a directory watch sees entries by name.
+fds=()
+for p in "${paths[@]}"; do [ -d "$p" ] || { exec {fd}<"$p"; fds+=("$fd"); }; done
+sig() {
+    for fd in "${fds[@]}"; do stat -L -c %s "/proc/$$/fd/$fd"; done  # gnu-ok: Linux-only suite
+    for p in "${paths[@]}"; do
+        [ ! -d "$p" ] || find "$p" -maxdepth 1 -type f -printf '%p %i %s %T@\n' | INC="$inc" awk 'ENVIRON["INC"] == "" || $1 ~ ENVIRON["INC"]'  # gnu-ok: Linux-only suite
+    done
+}
+sig0="$(sig)"
 n=0
 while [ "$n" -lt $((t * 10)) ]; do
-    [ "$(stat -c %s "$first")" = "$size0" ] || exit 0  # gnu-ok: Linux-only suite
+    [ "$(sig)" = "$sig0" ] || exit 0
     sleep 0.1; n=$((n + 1))
 done
 exit 2
@@ -105,11 +114,29 @@ OLD_PATH="$PATH"
 I="$(new_inbox idle)"
 rm -f "$STUB/inotify.calls"
 PATH="$BIN:$OLD_PATH" start "$I" "$WORK/idle.out"
-wait_file "$STUB/inotify.calls" "$I" || fail "(inotify) the idle waiter never called inotifywait on the inbox"
-check "(inotify) the idle nap runs inotifywait on the inbox" "1" "$([ -f "$STUB/inotify.calls" ] && grep -qF -- "$I" "$STUB/inotify.calls" && echo 1 || echo 0)"
+wait_file "$STUB/inotify.calls" "${I%/*}" || fail "(inotify) the idle waiter never called inotifywait on the inbox"
+check "(inotify) the idle nap runs inotifywait on the inbox" "1" "$([ -f "$STUB/inotify.calls" ] && grep -qF -- " ${I%/*}" "$STUB/inotify.calls" && echo 1 || echo 0)"
 printf 'hello\n' >> "$I"
 wait_exit "$WPID" 150
 check "(inotify) an inbox line still wakes the waiter" "WAKE telegram" "$(grep '^WAKE ' "$WORK/idle.out" | head -n 1)"
+stop_waiter "$WPID"
+
+I="$(new_inbox rename)"
+rm -f "$STUB/inotify.calls"
+PATH="$BIN:$OLD_PATH" CHIEF_WAIT_LIVENESS_SEC=15 start "$I" "$WORK/rename.out"
+wait_file "$STUB/inotify.calls" "${I%/*}" || fail "(rename) the waiter never called inotifywait"
+sleep 1
+: >> "${I%/*}/other.md"
+printf 'beat\n' > "$I.wait.sibling"
+sleep 1
+check "(rename) a sibling file in the inbox directory does not end the nap" "1" "$(wc -l < "$STUB/inotify.calls" | tr -d '[:space:]')"
+printf 'hello\n' > "$I.new"
+t0="$(date +%s)"
+mv -f "$I.new" "$I"
+wait_exit "$WPID" 200
+took=$(( $(date +%s) - t0 ))
+check "(rename) a line in an atomically replaced inbox wakes the waiter" "WAKE telegram" "$(grep '^WAKE ' "$WORK/rename.out" | head -n 1)"
+check "(rename) within 4 s, not at the nap cap" "1" "$([ "$took" -le 4 ] && echo 1 || echo 0)"
 stop_waiter "$WPID"
 
 I="$(new_inbox off)"
@@ -149,6 +176,7 @@ took=$(( $(date +%s) - t0 ))
 check "(sample) an inbox line wakes the waiter while a 30 s sample is in flight" "WAKE telegram" "$(grep '^WAKE ' "$WORK/slow.out" | head -n 1)"
 check "(sample) within 5 s" "1" "$([ "$took" -le 5 ] && echo 1 || echo 0)"
 check "(sample) exit code 0" "0" "$rc"
+check "(sample) the aborted sample leaves its stamp" "1" "$([ -e "$I.wait.sample-aborted" ] && echo 1 || echo 0)"
 stop_waiter "$WPID"
 printf '3\n' > "$STUB/tick.sleep"
 start "$I" "$WORK/slow2.out"
@@ -156,7 +184,7 @@ sleep 1.5
 printf 'again\n' >> "$I"
 wait_exit "$WPID" 150
 check "(sample) a second waiter on the same inbox is woken the same way" "WAKE telegram" "$(grep '^WAKE ' "$WORK/slow2.out" | head -n 1)"
-check "(sample) the first wake left no file behind" "0" "$(find "$(dirname "$I")" -name '*.sample-tick' | grep -c .)"
+check "(sample) the completed sample removes the abort stamp" "0" "$([ -e "$I.wait.sample-aborted" ] && echo 1 || echo 0)"
 stop_waiter "$WPID"
 rm -f "$STUB/tick.sleep"
 

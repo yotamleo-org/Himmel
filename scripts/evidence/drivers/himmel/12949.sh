@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The chief waiter blocks on inotifywait when it exists, wakes on an inbox line within 5 s while a 30 s sample is in flight, retires the REST pr-watch poll for an uncovered row only on CHIEF_WAIT_PR_WATCH_REST=0, and thread-list.sh reads worktree paths in one database query instead of a serial thread show per thread.
 # not-shown: a live inotifywait on the station (the suite stands one in); a live T3 server for thread-list.sh
-# mutate: scripts/handover/chief-kit/chief-wait.sh:1072
+# mutate: scripts/handover/chief-kit/chief-wait.sh:1074
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
