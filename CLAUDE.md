@@ -23,11 +23,12 @@ the operator. Follow standing rule 18 in `docs/handover/chief-sections/dispatchi
 ## Claude Code sessions
 
 ### Claude invocation billing
-`claude -p` draws a bank in `scripts/lanes/lanes.json` (via
-`scripts/lanes/route.mjs`; policy `~/.himmel/config.json`). Unattended sites
-preflight with `scripts/lib/usage-preflight.sh`, parse `--output-format json`,
-set `--permission-mode` explicitly (never `bypassPermissions`).
+Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /
+weekly budget as interactive use. Unattended sites preflight with
+`scripts/lib/usage-preflight.sh`, parse `--output-format json`, and declare an
+explicit `--permission-mode` (never `bypassPermissions`).
 Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
+Banks: `scripts/lanes/lanes.json`, routed by `scripts/lanes/route.mjs`.
 
 ### Subagent policy
 Delegate only what is independent and sizeable; never spawn a subagent to verify your own
