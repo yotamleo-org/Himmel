@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the macOS cadence matrix and concurrency suites pass when the python3 they run cannot import yaml, as on a stock Mac
-# not-shown: a real Mac mini; the yaml module is hidden from python3 by a PATH shim instead
-# not-shown: the Ruby reader when the host has no ruby; the yaml-to-json helper test covers that path
+# mutate: scripts/lib/yaml-to-json.sh:41
+# not-shown: a real Mac mini (a PATH shim hides the yaml module from python3 instead) and the Ruby reader on a host with no ruby (the yaml-to-json helper test covers that path)
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)" || exit 2
