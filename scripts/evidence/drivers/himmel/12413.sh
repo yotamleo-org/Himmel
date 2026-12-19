@@ -10,19 +10,24 @@ setup_error() { echo 'tool_call wrapper fixture setup failed' >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || setup_error
 command -v node >/dev/null 2>&1 || setup_error
 repo=$(pwd -P)
+route_class=himmel-code
 [[ -f .claude/settings.json && -f .codex/hooks.json && -f scripts/hooks/antigravity-hook-adapter.sh ]] || setup_error
 
 work=$(mktemp -d "${TMPDIR:?}/ev-12413.XXXXXX") || setup_error # prim-ok: isolated evidence sandbox
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bin" "$work/home""$work/t3home/userdata" || setup_error
+mkdir -p "$work/bin" "$work/home" "$work/t3home/userdata" || setup_error
 printf '{"providerInstances":{"claudeBypass":{"driver":"claudeAgent","environment":[{"name":"AGENTS_MD_OK","value":"1"}]}}}\n' > "$work/t3home/userdata/settings.json" || setup_error
 printf '#!/bin/sh\nprintf %s\n' "'{\"state\":\"OPEN\",\"mergeStateStatus\":\"BLOCKED\",\"reviewDecision\":\"\"}'" > "$work/bin/gh" || setup_error
 chmod +x "$work/bin/gh" || setup_error
 
 clean() {
     env -i PATH="$work/bin:$PATH" HOME="$work/home" TMPDIR="$work" T3CODE_HOME="$work/t3home" \
-        HIMMEL_ROUTE_LEDGER="$work/route.jsonl" HIMMEL_ROUTE_CLASS=himmel-code MCP_POLICY_AUDIT_LOG="$work/audit.jsonl" \
-        HIMMEL_GUARD_REFUSALS_LOG="$work/refusals.jsonl" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$repo" CLAUDE_PROJECT_DIR="$repo" "$@"
+        HIMMEL_ROUTE_LEDGER="$work/route.jsonl" \
+        HIMMEL_ROUTE_CLASS="$route_class" \
+        MCP_POLICY_AUDIT_LOG="$work/audit.jsonl" \
+        HIMMEL_GUARD_REFUSALS_LOG="$work/refusals.jsonl" \
+        HIMMEL_ANTIGRAVITY_PROJECT_DIR="$repo" \
+        CLAUDE_PROJECT_DIR="$repo" "$@"
 }
 
 claude_scripts() {
