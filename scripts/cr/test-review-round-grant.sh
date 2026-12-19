@@ -34,7 +34,7 @@ done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../handover/chief-kit/grant-delta.sh" "$fx/scripts/handover/chief-kit/"
-git -C "$fx" -c init.defaultBranch=main init -q
+git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
 LA="$fx/scripts/cr/ledger-append.sh"
 GD="$fx/scripts/handover/chief-kit/grant-delta.sh"

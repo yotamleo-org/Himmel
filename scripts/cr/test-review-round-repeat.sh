@@ -36,7 +36,7 @@ cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$fx/scripts/lint/"
 cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/check-ci.sh"
-git -C "$fx" -c init.defaultBranch=main init -q
+git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
 LA="$fx/scripts/cr/ledger-append.sh"
 CLEAR="$fx/scripts/cr/clear-review-marker.sh"

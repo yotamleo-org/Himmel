@@ -664,7 +664,9 @@ check "22: a bullet after the residual block ended is not refused" "$rc" 0
 rdlog="$tmp/rd-jira.log"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$rdlog" > "$tmp/rd-jira"
 chmod +x "$tmp/rd-jira"
-rdwv() { WV_JIRA_CMD="$tmp/rd-jira" wv "$@"; }
+. "$REPO/scripts/lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$REPO" "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
+np_wv="$tmp/np/scripts/handover/chief-kit/write-verdict.sh"
+rdwv() { SCRIPT="$np_wv" WV_JIRA_CMD="$tmp/rd-jira" wv "$@"; }
 printf 'Evidence read.\n\n## Non-blocking\n\n- '"$KP"'-901 tighten the regex\n- other thing, no-ticket: operator accepted\n' > "$evd/rd-ev1.md"
 : > "$rdlog"
 rc=0; rdwv q23a GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of $KP-900 >/dev/null 2>&1 || rc=$?
@@ -690,7 +692,7 @@ rc=0; rdwv q23h GO "$SHA_A" --evidence-file "$evd/rd-ev4.md" --residual-of $KP-9
 check "23: the --residual-of parent is never relabelled" "$(wc -l < "$rdlog" | tr -d ' ')" 0
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/rd-jira-fail"
 chmod +x "$tmp/rd-jira-fail"
-rc=0; out=$(WV_JIRA_CMD="$tmp/rd-jira-fail" wv q23f GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of $KP-900 2>&1) || rc=$?
+rc=0; out=$(SCRIPT="$np_wv" WV_JIRA_CMD="$tmp/rd-jira-fail" wv q23f GO "$SHA_A" --evidence-file "$evd/rd-ev1.md" --residual-of $KP-900 2>&1) || rc=$?
 check "23: a failing verb still writes the verdict rc 0" "$rc" 0
 contains "23: a failing verb warns to stamp by hand" "$out" "could not stamp $KP-901"
 check "23: the writer holds no depth arithmetic or mirror read" "$(grep -c 'residual-depth\|WV_MIRROR\|jira-mirror' "$SCRIPT")" 0
