@@ -10,9 +10,12 @@ import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
 import { renderReport, reportBar } from "/report.js";
-import { fleetDot, healthDot, navLinks, parseLanding, railMarkup } from "/nav.js";
+import { applyTheme, fleetDot, healthDot, landingPage, navLinks, parseLanding, railMarkup, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
+const themeStore = themeStorage();
+let theme = applyTheme(document.documentElement, storedTheme(themeStore));
+let layers;
 const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, graph: null, tile: null };
 let feed = null;
 let lastProbe = null;
@@ -95,7 +98,7 @@ const PAGES = [
   { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
-  { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
+  { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
 let unmountPage = null;
@@ -162,11 +165,23 @@ function route() {
 addEventListener("hashchange", route);
 route();
 loadSources();
+loadLayers();
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
   const waiting = shift && shift.state === "open" ? shift.waiting.length : 0;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, dots, waiting });
+  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, waiting, theme });
+}
+
+async function loadLayers() {
+  try {
+    const r = await fetch("/api/layers", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (r.ok) layers = await r.json();
+  } catch (_) { }
+  const land = landingPage(currentPage.id, layers);
+  if (landing && land !== currentPage.id) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
+  renderPages();
+  if (currentPage.id === "health" || currentPage.id === "shift") paint();
 }
 
 function pageBar() {
@@ -190,7 +205,7 @@ function healthPage(f) {
   if (healthView.project && !projects) return probeStatus();
   const cur = projects && projects.current;
   const other = healthView.project && cur && healthView.project !== cur;
-  const fleetLink = navLinks({ here: "console", token, current: "health", sources }).find((l) => l.id === "fleet");
+  const fleetLink = navLinks({ here: "console", token, current: "health", sources, layers }).find((l) => l.id === "fleet");
   const shown = other ? (otherFeed && otherFeed !== "none" ? otherFeed : null) : f;
   const view = { ...healthView, projects, project: healthView.project || cur, foreign: Boolean(other), fleetHref: fleetLink && fleetLink.href, unchecked: Boolean(other) && otherFeed === "none", chief: chiefLive(cur), himmelChief: chiefLive("himmel") };
   const legacy = shown && !other && healthView.mode !== "all" ? renderInventory(shown, state) : "";
@@ -1178,4 +1193,10 @@ document.addEventListener("click", (e) => {
   pagebarOpen = !pagebarOpen;
   $("#pagebar").classList.toggle("open", pagebarOpen);
   b.setAttribute("aria-expanded", String(pagebarOpen));
+});
+
+document.addEventListener("click", (e) => {
+  if (!(e.target.closest && e.target.closest("[data-theme-toggle]"))) return;
+  theme = toggleTheme(document.documentElement, themeStore);
+  renderPages();
 });

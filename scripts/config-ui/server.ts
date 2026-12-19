@@ -31,6 +31,7 @@ import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
+import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { readT3ToolRowsAsync } from "./t3-tool-health";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
@@ -850,6 +851,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const common = gitCommonDir(root);
         return json(redactOut(readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now())));
       }
+      if (path === "/api/layers") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        const common = gitCommonDir(root);
+        const [toolHealth, cost] = await Promise.all([readToolHealthAsync(env, new URLSearchParams(), now(), { repoRoot: null }), readCostAsync(env)]);
+        return json(layersOf(env, { toolHealth, cost, phases: readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now()) }));
+      }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
@@ -1105,7 +1112,7 @@ if (import.meta.main) {
   const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
-  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: LANDING, built: existsSync(join(AGUI_DIST, "index.html")), agui });
+  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(AGUI_DIST, "index.html")), agui });
   console.log(url);
   const stale = url.includes("/agui/") ? aguiStaleWarning() : null;
   if (stale) console.error(stale);

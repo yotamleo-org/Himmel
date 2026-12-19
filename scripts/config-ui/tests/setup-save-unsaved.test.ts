@@ -13,6 +13,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
+  applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
 };
 
 const restores: (() => void)[] = [];
