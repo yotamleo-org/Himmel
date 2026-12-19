@@ -97,7 +97,7 @@ The **Travels** column tells you how portable a plugin is on its own:
 | **graphify** | Knowledge-graph skill (Graphify-Labs/graphify). The skills tree is generated at himmel-update time from the pinned `graphifyy` package, never committed. | 🔗 harness-coupled | Apache-2.0 |
 | **lean-skills** | The subset of upstream superpowers and mattpocock skills himmel actually invokes, plus one himmel-authored skill (`context7-mcp`), so a session lists 14 skills instead of 26. The one carried change to upstream text is recorded in `VENDORED.md`. | 🔶 fork | MIT |
 | **pstack** | Twelve opt-in skills from cursor/plugins pstack (`/reframe`, `/sharpen`, `/statechart`, and more), pinned per file in `VENDORED.md`. All manual-only. | 🔶 fork | MIT |
-| **humanizer**, **i-have-adhd**, **domain-modeling** | One opt-in skill each, vendored from blader/humanizer, ayghri/i-have-adhd and mattpocock/skills. Each plugin's `VENDORED.md` lists what himmel changed: nothing for i-have-adhd, a header and a frontmatter line for humanizer, a retarget to `docs/glossary.md` for domain-modeling. | 🔶 fork | MIT |
+| **humanizer**, **domain-modeling** | One opt-in skill each, vendored from blader/humanizer and mattpocock/skills. Each plugin's `VENDORED.md` lists what himmel changed: a header and a frontmatter line for humanizer, a retarget to `docs/glossary.md` for domain-modeling. | 🔶 fork | MIT |
 | **shadcn-mcp** | shadcn/ui registry MCP server for the design profile; no API key. Himmel-owned wrapper around the upstream `shadcn` CLI. | ✅ standalone | MIT |
 
 `obsidian` (Steph Ango's skills) is not in this marketplace; install it from

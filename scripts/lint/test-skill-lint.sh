@@ -743,7 +743,10 @@ if [ "$ECS8" -eq 0 ]; then pass "S8 control: an empty header exits 0"; else fail
 
 S5_PY="$TMP_ROOT/s5-strict-parse.py"
 cat > "$S5_PY" <<'EOF'
-import glob, sys, yaml
+import sys
+if not sys.flags.isolated and not getattr(sys.flags, "safe_path", False):
+    sys.path = [p for p in sys.path[1:] if p not in ("", ".")]
+import glob, yaml
 
 root = sys.argv[1]
 bad = []
@@ -762,7 +765,10 @@ for pat in (".claude/commands/*.md", "marketplace/plugins/*/commands/*.md"):
 print(" ".join(bad))
 sys.exit(1 if bad else 0)
 EOF
-OUTS5="$(python3 -I "$S5_PY" "$REPO_ROOT" 2>&1)"; ECS5=$?
+# shellcheck source=../lib/precommit-python.sh
+. "$REPO_ROOT/scripts/lib/precommit-python.sh"
+precommit_python_resolve 2>/dev/null || PRECOMMIT_PY_CMD=(python3 -I)
+OUTS5="$("${PRECOMMIT_PY_CMD[@]}" "$S5_PY" "$REPO_ROOT" 2>&1)"; ECS5=$?
 if [ "$ECS5" -eq 0 ]; then pass "S5: every real command header parses as strict YAML"; else fail "S5: command headers a strict YAML reader rejects:" "$OUTS5"; fi
 
 printf '\nRows R1-R3: [redirect-only]\n'

@@ -1156,7 +1156,7 @@ else
         n_plain=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
             select((.kind == "avail" and (.model | type) == "string" and .model != ""
-                    and .model != "claude" and .model != "claude-floor" and .model != "codex-adv")
+                    and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
                 or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
                     and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
@@ -1278,7 +1278,7 @@ else
                 | [$rows[] | select(.kind == "avail" and .head == $h and .status == "ok" and .branch == $b and .model == "claude")
                     | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                 | [$rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
-                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
+                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
         fi
         floor_pass=0
         if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
@@ -1288,7 +1288,25 @@ else
                 cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
             fi
         fi
-        if [ "$floor_pass" -eq 1 ]; then
+        sf_floor=""
+        if [ "$floor_pass" -eq 0 ] && [ "${n:-0}" -lt 1 ]; then
+            sf_line=$(bash "$SELF_DIR/../../cr/single-family.sh" 2>/dev/null) || sf_line=""  # swallow-ok: an unreadable resolver means no family is declared, so check 4 stays failed
+            sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_fam="${sf_line##*family=}"
+            if [ "$sf_mode" = declared ] && bash "$SELF_DIR/../../cr/floor-provenance.sh" --git-dir "$common_dir" --head "$SHA" --family "$sf_fam" >/dev/null 2>&1; then
+                sf_live=$(jq -R -n -r --arg h "$SHA" --arg m "${sf_fam}-floor" '
+                    reduce (inputs | fromjson? | select(type == "object")
+                        | select(.kind == "avail" and .model == $m and (.head | type) == "string" and (.head | length) >= 7 and (.head as $x | $h | startswith($x)))) as $r
+                        (false; if $r.status == "ok" then true
+                            elif $r.status == "unavailable" and (($r.reason // "") | tostring | ascii_downcase) == "record-failed" then false
+                            else . end)' < "$ledger" 2>/dev/null) || sf_live=""  # swallow-ok: an unreadable ledger leaves the floor unproven, so check 4 stays failed
+                if [ "$sf_live" = true ]; then
+                    n=1; sf_floor="$sf_fam"
+                fi
+            fi
+        fi
+        if [ -n "$sf_floor" ]; then
+            echo "[PASS] 4. CR ledger: signed $sf_floor floor review for $SHA ON THE DECLARED SINGLE-FAMILY FLOOR (same-model, NOT cross-model)"
+        elif [ "$floor_pass" -eq 1 ]; then
             echo "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: $item4_floor_note)"
         elif [ "${n:-0}" -ge 1 ]; then
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
@@ -1426,7 +1444,7 @@ cov_ledger_keys() {
         | (reduce range(10) as $_ ([$h]; . as $c | . + [$desc[] | select(. as $d | any($c[]; hm($d.head; .))) | .rev | select(. as $r | any($c[]; hm($r; .)) | not)] | unique)) as $chain
         | def inchain($x): any($chain[]; hm($x; .));
         [$rows[] | select(.kind == "avail" and $pb != "" and .branch == $pb and .status == "ok" and (.head | type == "string") and inchain(.head)
-            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not)
+            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)
             and ((.detail // "") | tostring | startswith("trivial-descendant") | not)) | {ln: ._ln, head}] as $cleanrows
         | ($cleanrows | map(.ln)) as $clean
         | (reduce ($rows[] | select(.kind == "amend" and (.set | type == "object") and (.target_head | type == "string") and (.target_head | length >= 7))) as $a ({}; .[ak($a; $a.target_head)] += [$a])) as $amends

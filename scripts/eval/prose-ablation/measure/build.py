@@ -34,7 +34,7 @@ PROBE_FILES = {
     "t2": "scripts/hooks/test-guard-decision-number.sh",
 }
 
-GENERIC_PLUGINS = ["lean-skills", "humanizer", "i-have-adhd", "domain-modeling"]
+GENERIC_PLUGINS = ["lean-skills", "humanizer", "domain-modeling"]
 C_KEEP_DOCS = set(json.load(open(os.path.join(HERE, "c-keep-docs.json"))))
 INSTRUCTION_NAMES = {"CLAUDE.md", "AGENTS.md", "GEMINI.md"}
 

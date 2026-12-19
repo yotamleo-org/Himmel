@@ -122,6 +122,7 @@ const E = process.env;
 const body = (m) => {
     const u = (n) => `{{asset:${n}}}`;
     return ['## Evidence', '', 'The fixture claim. One driver ran on both commits in an offline Linux sandbox.', '',
+        'Before (left) and After (right), side by side:', '', u('before-after.mp4'), '',
         '| Before | After |', '| --- | --- |',
         `| [${m.base.slice(0, 12)}](https://github.com/${m.slug}/commit/${m.base}) | [${m.head.slice(0, 12)}](https://github.com/${m.slug}/commit/${m.head}) |`,
         `| ![Before: claim](${u('before-screenshot.png')}) | ![After: claim](${u('after-screenshot.png')}) |`,
@@ -166,6 +167,8 @@ if (cmd === 'side') {
         sides[name] = { recorded_at: s.recorded_at, ref: s.ref, driver_blob: s.driver_blob, exit: s.exit, claim: s.claim, size: s.size, duration_ms: s.duration_ms, sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: s.stable, text_hashes: s.text_hashes, files: s.files };
         for (const f of ['screenshot.png', 'recording.mp4', 'transcript.txt']) assets[`${name}-${f}`] = s.files[f];
     }
+    copyFileSync(`${bdir}/recording.mp4`, `${d}/before-after.mp4`);
+    assets['before-after.mp4'] = sha(readFileSync(`${d}/before-after.mp4`));
     copyFileSync(driver, `${d}/driver.sh`);
     assets['driver.sh'] = sha(readFileSync(driver));
     assets['manifest.json'] = null;
@@ -191,7 +194,7 @@ if (cmd === 'side') {
     const p = rj(`${d}/published.json`);
     const m = rj(`${d}/manifest.json`);
     const fail = (w) => { console.error(`bad: ${w}`); process.exit(1); };
-    const names = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json'];
+    const names = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json', 'before-after.mp4'];
     const keys = ['schema', 'kind', 'ticket', 'slug', 'pr', 'head', 'host', 'tag', 'manifest_sha256', 'assets', 'comment_id', 'comment_url', 'author_association', 'toolchain', 'gate_ok', 'test', 'published_at'];
     if (Object.keys(p).sort().join() !== [...keys].sort().join()) fail('keys');
     if (p.schema !== 1 || p.kind !== 'himmel-pr-evidence-published' || p.ticket !== 'TEST-1' || p.slug !== slug || p.host !== host || p.tag !== tag || p.head !== head) fail('identity');
@@ -586,13 +589,90 @@ tgh
 if [ "$RC" -eq 0 ] && [ "$(tr '\n' ' ' < "$SUITE/snapcheck.log")" = "snap-path-ok dirs-ok files-ok " ]; then pass "(k) the first gate runs on a 0500/0444 <run>/snap inside EVIDENCE_RUN_DIR"; else bad "(k) snapshot gate (rc=$RC; $(tr '\n' ' ' < "$SUITE/snapcheck.log" 2>/dev/null); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 rel="$GH/releases/$TAG"
 names="$(find "$rel" -maxdepth 1 -type f ! -name release.json -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')"
-[ "$names" = "after-recording.mp4 after-screenshot.png after-transcript.txt before-recording.mp4 before-screenshot.png before-transcript.txt driver.sh manifest.json " ] && pass "(k) exactly the eight upload files reached the release" || bad "(k) uploaded names: $names"
+[ "$names" = "after-recording.mp4 after-screenshot.png after-transcript.txt before-after.mp4 before-recording.mp4 before-screenshot.png before-transcript.txt driver.sh manifest.json " ] && pass "(k) exactly the nine upload files reached the release" || bad "(k) uploaded names: $names"
 [ "$(sha256sum "$rel/before-transcript.txt" | cut -d' ' -f1)" = "$SOURCE_TR" ] && [ "$(sha256sum "$rel/manifest.json" | cut -d' ' -f1)" = "$ORIG_SHA" ] && pass "(k) mutating the caller bundle during the first gate changed no staged byte" || bad "(k) staged bytes changed"
 cb="$(fxj comment-body "$GH" 1001)"
 case "$cb" in *MUTATED*) bad "(k) the posted comment carries a mutated byte" ;; *"<!-- himmel:evidence-$HEAD40 -->"*) pass "(k) the posted comment is the snapshot's EVIDENCE.final.md" ;; *) bad "(k) comment body" ;; esac
 grep '"op":"release_upload"' "$GH/calls.jsonl" | grep -q '"clobber":false' && pass "(k) upload passes the staged paths with no clobber" || bad "(k) clobber"
 OUT2="$(fxj check-published "$B" "$HEAD40" "$SLUG" "$HOST" "$TAG" "$ORIG_SHA" 2>&1)" && pass "(k) published.json matches the exact D8.10 schema" || bad "(k) published.json ($OUT2)"
 clean "(k) full publish, run dir"
+UUID_RE='https://github.com/user-attachments/assets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+ncomments() { node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1] + "/comments.json", "utf8")).length))' "$GH"; }
+want_url() { local h; h="$(sha256sum "$1" | cut -d' ' -f1)"; printf 'https://github.com/user-attachments/assets/%s-%s-%s-%s-%s' "${h:0:8}" "${h:8:4}" "${h:12:4}" "${h:16:4}" "${h:20:12}"; }
+attach_on() { printf '{"enabled":true}\n' > "$GH/attach.json"; }
+
+reset; mkgh ka; attach_on; mt_ok ka
+tgh
+cb="$(fxj comment-body "$GH" 1001)"
+WANT_URL="$(want_url "$B/before-after.mp4")"
+[ "$RC" -eq 0 ] && pass "(k3) an attach-capable publish exits 0" || bad "(k3) attach publish (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
+grep -qxF "$WANT_URL" <<<"$cb" && pass "(k3) the posted comment carries before-after.mp4 as a bare user-attachments URL line" || bad "(k3) no inline URL line in the comment"
+case "$cb" in *"releases/download/$TAG/before-after.mp4"*) bad "(k3) the comment still links the release copy of the video" ;; *) pass "(k3) the video placeholder holds the inline URL, not the release link" ;; esac
+case "$cb" in *"releases/download/$TAG/before-recording.mp4"*"releases/download/$TAG/after-recording.mp4"*) pass "(k3) the per-side recordings still link the release assets" ;; *) bad "(k3) per-side recording links changed" ;; esac
+[ "$(opcount attach_supported)" -eq 1 ] && [ "$(opcount attach_comment)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && [ "$(opcount comment_patch)" -eq 1 ] && [ "$(opcount comment_delete)" -eq 0 ] && [ "$(ncomments)" -eq 1 ] && pass "(k3) the attach comment became the evidence comment: one comment, no post, no delete" || bad "(k3) call counts attach=$(opcount attach_comment) post=$(opcount comment_post) patch=$(opcount comment_patch) delete=$(opcount comment_delete) comments=$(ncomments)"
+grep -qxF "$WANT_URL" "$B/EVIDENCE.final.md" && pass "(k3) EVIDENCE.final.md in the bundle carries the inline URL" || bad "(k3) EVIDENCE.final.md lacks the inline URL"
+grep -q "^EVIDENCE-INLINE $WANT_URL" <<<"$OUT" && pass "(k3) the run reports the inline URL" || bad "(k3) no EVIDENCE-INLINE line"
+grep -qF '"op":"attach_comment","slug":"'"$SLUG"'","pr":12,"file":"before-after.mp4"' "$GH/calls.jsonl" && pass "(k3) only before-after.mp4 is attached" || bad "(k3) attach file"
+[ -f "$GH/releases/$TAG/before-after.mp4" ] && [ "$(sha256sum "$GH/releases/$TAG/before-after.mp4" | cut -d' ' -f1)" = "$(sha256sum "$B/before-after.mp4" | cut -d' ' -f1)" ] && pass "(k3) the release archive still holds before-after.mp4" || bad "(k3) release copy of before-after.mp4"
+OUT2="$(fxj check-published "$B" "$HEAD40" "$SLUG" "$HOST" "$TAG" "$(sha256sum "$B/manifest.json" | cut -d' ' -f1)" 2>&1)" && pass "(k3) published.json keeps the exact schema on the attach path" || bad "(k3) published.json ($OUT2)"
+clean "(k3) attach publish"
+
+reset; mkgh kb; mt_ok kb
+tgh
+cb="$(fxj comment-body "$GH" 1001)"
+if [ "$RC" -eq 0 ] && [ "$(opcount attach_supported)" -eq 1 ] && [ "$(opcount attach_comment)" -eq 0 ] && [ "$(opcount comment_post)" -eq 1 ] && [ "$(ncomments)" -eq 1 ] \
+    && ! grep -Eq "$UUID_RE" <<<"$cb" && grep -qxF "https://github.com/$HOST/releases/download/$TAG/before-after.mp4" <<<"$cb"; then pass "(k4) a gh without --attach falls back to the release link and a normal comment post"; else bad "(k4) old gh fallback (rc=$RC; post=$(opcount comment_post) attach=$(opcount attach_comment); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+grep -q '^EVIDENCE-INLINE unavailable' <<<"$OUT" && pass "(k4) the fallback is reported" || bad "(k4) no fallback line"
+[ -f "$GH/releases/$TAG/before-after.mp4" ] && pass "(k4) the release archive still holds before-after.mp4 on the fallback" || bad "(k4) fallback release copy"
+clean "(k4) attach unsupported"
+
+reset; mkgh kc; attach_on; mt_ok kc
+printf '{"attach_comment":{"exit":1}}\n' > "$GH/faults.json"
+tgh
+cb="$(fxj comment-body "$GH" 1001)"
+if [ "$RC" -eq 0 ] && [ "$(opcount attach_comment)" -eq 1 ] && [ "$(opcount comment_post)" -eq 1 ] && [ "$(ncomments)" -eq 1 ] && ! grep -Eq "$UUID_RE" <<<"$cb" && grep -qF "releases/download/$TAG/before-after.mp4" <<<"$cb"; then pass "(k5) a failed attach upload falls back to the release link with one comment"; else bad "(k5) attach failure fallback (rc=$RC; comments=$(ncomments); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+reset; mkgh kd; attach_on; mt_ok kd
+printf '{"attach_no_url":true}\n' > "$GH/faults.json"
+tgh
+cb="$(fxj comment-body "$GH" 1001)"
+if [ "$RC" -eq 0 ] && [ "$(opcount comment_delete)" -eq 1 ] && [ "$(ncomments)" -eq 1 ] && grep -qF "<!-- himmel:evidence-$HEAD40 -->" <<<"$cb" && ! grep -Eq "$UUID_RE" <<<"$cb"; then pass "(k6) an attach comment with no asset URL is deleted and the fallback posts the one comment"; else bad "(k6) no-url cleanup (rc=$RC; comments=$(ncomments) delete=$(opcount comment_delete); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+reset; mkgh ke; mt_ok ke
+tgh
+attach_on
+: > "$GH/calls.jsonl"
+tgh
+cb="$(fxj comment-body "$GH" 1001)"
+WANT_URL="$(want_url "$B/before-after.mp4")"
+if [ "$RC" -eq 0 ] && [ "$(opcount comment_patch)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && [ "$(opcount comment_delete)" -eq 1 ] && [ "$(ncomments)" -eq 1 ] && grep -qxF "$WANT_URL" <<<"$cb"; then pass "(k7) re-publishing over an existing evidence comment patches it with the inline URL and deletes the upload comment"; else bad "(k7) republish (rc=$RC; patch=$(opcount comment_patch) post=$(opcount comment_post) delete=$(opcount comment_delete) comments=$(ncomments); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+rm -f "$B/published.json" "$B/EVIDENCE.final.md"
+: > "$GH/calls.jsonl"
+tgh
+if [ "$RC" -eq 0 ] && [ "$(ncomments)" -eq 1 ] && [ "$(opcount comment_delete)" -eq 1 ]; then pass "(k7) a second inline re-publish still leaves exactly one comment"; else bad "(k7) second republish (rc=$RC; comments=$(ncomments))"; fi
+clean "(k7) republish"
+
+reset; mkgh kf; attach_on; mt_ok kf
+printf '{"comment_patch":{"exit":1}}\n' > "$GH/faults.json"
+tgh
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-REFUSED transport-error comment_patch' <<<"$OUT" && [ "$(ncomments)" -eq 0 ]; then pass "(k8) a failure after the attach upload removes the upload comment, leaving no stray comment"; else bad "(k8) cleanup after failure (rc=$RC; comments=$(ncomments); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+clean "(k8) cleanup"
+
+reset; mkgh kg; attach_on; mt_ok kg
+printf '{"attach_lost":true}\n' > "$GH/faults.json"
+tgh
+if [ "$RC" -eq 0 ] && [ "$(opcount comment_delete)" -eq 1 ] && [ "$(ncomments)" -eq 1 ] && [ "$(opcount comment_post)" -eq 1 ]; then pass "(k9) an upload whose response was lost is found by its text and deleted, leaving one comment"; else bad "(k9) lost upload response (rc=$RC; comments=$(ncomments) delete=$(opcount comment_delete); $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+
+for ak in on off; do
+    reset; mkgh kh; [ "$ak" = off ] || attach_on; mt_ok kh
+    UA_LINE='https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000000'
+    awk -v u="$UA_LINE" '/^\*\*Not shown:\*\*/ { print u; print "" } { print }' "$B/EVIDENCE.md" > "$B/EVIDENCE.new" && mv "$B/EVIDENCE.new" "$B/EVIDENCE.md"
+    tgh
+    refused "(k10) attach $ak: an attachment URL already in the bundle's comment text refuses with inline-url" 1 inline-url
+    [ "$(opcount comment_post)" -eq 0 ] && [ "$(ncomments)" -eq 0 ] && pass "(k10) attach $ak: nothing was posted" || bad "(k10) attach $ak posted (comments=$(ncomments))"
+done
+clean "(k10) foreign attachment url"
+
 reset; mkgh k2; mt_ok k2
 tgh_nr
 [ "$RC" -eq 0 ] && pass "(k) a full publish succeeds with the default scratch root" || bad "(k) norun publish (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"

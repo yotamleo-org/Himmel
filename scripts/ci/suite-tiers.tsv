@@ -1018,7 +1018,6 @@ scripts/luna/test-synth-input-check.sh	local	behaviour suite, 0 catches in the 4
 scripts/luna/test-vault-stall-alert.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-vault-stall-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-bootstrap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/machine-setup/test-enable-i-have-adhd-always.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-install-code-kit-clis.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-install-plugins-autoupdate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/machine-setup/test-install-plugins-diagnostics.sh	local	behaviour suite, 0 catches in the 400-PR audit window
