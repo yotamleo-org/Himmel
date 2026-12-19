@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Promise: Concurrent ledger writes stay private and display queries cannot modify telemetry.
+# Platform guard: Linux and macOS, Bash 3.2+, Go and Python 3.
+set -uo pipefail
+cd "$(dirname "$0")/../../controlplane" || exit 1
+
+if [ "${1:-}" != --evidence ]; then
+    go test -count=1 -race ./internal/ledger/... ./internal/telemetryread/... || exit 1
+    graph=$(go list -f '{{.ImportPath}} {{join .Deps " "}}' ./internal/...) || exit 1
+    awk '
+        { sub(/^himmel\/controlplane\/internal\//, "", $1) }
+        $1 ~ /^(ledger|telemetryread)$/ && / himmel\/controlplane\/internal\// { bad=1 }
+        $1 ~ /^(quota|auth|sign|route)(\/|$)/ && $1 != "quota/attrib" &&
+            / himmel\/controlplane\/internal\/telemetryread( |$)/ { bad=1 }
+        bad { print "T11 forbidden dependency from " $1; exit 1 }
+    ' <<<"$graph" || exit 1
+fi
+
+python3 -I - <<'PY'
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+from urllib.parse import parse_qs
+
+reader = Path("internal/telemetryread/reader.go").read_text()
+query = re.search(r"const dailySQL = `([^`]+)`", reader)[1]
+options = re.search(r'const readOptions = "([^"]+)"', reader)[1]
+schema = Path("../scripts/telemetry/schema/002-v2-jsonl.sql").read_text()
+
+with tempfile.TemporaryDirectory() as root:
+    path = Path(root) / "himmel-telemetry.db"
+    db = sqlite3.connect(path)
+    db.executescript(schema)
+    db.executescript("""
+        INSERT INTO usage_daily_rollups VALUES
+        ('2026-01-01','model','cli',1,0,2,90,10,5,0.5),
+        ('2026-01-02','model','cli',1,1,1,20,10,5,0);
+    """)
+    db.close()
+    db = sqlite3.connect(path.as_uri() + "?" + options, uri=True)
+    db.executescript(";".join("PRAGMA " + value for value in parse_qs(options)["_pragma"]))
+    rows = db.execute(query, ("2026-01-01", "2026-01-02")).fetchall()
+    assert rows == [("2026-01-01", "model", "cli", 2, 90, 10, 5, 0, 0.5)], rows
+    for sql in ("CREATE TEMP TABLE attempt(id)", "DELETE FROM usage_daily_rollups"):
+        try:
+            db.execute(sql)
+        except sqlite3.OperationalError as exc:
+            assert exc.sqlite_errorcode == sqlite3.SQLITE_READONLY, exc
+        else:
+            raise AssertionError("write accepted")
+        db.execute("PRAGMA query_only=0")
+    db.close()
+    print("Schema 002: one day selected, temporary and persistent writes refused")
+PY

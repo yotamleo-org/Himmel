@@ -1,0 +1,234 @@
+// Promise: Appends preserve complete private rows across concurrent writes and rotation.
+package ledger
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func newLog(t *testing.T) Log {
+	return Log{Path: filepath.Join(t.TempDir(), "quota-samples.jsonl"), MaxLineBytes: 128}
+}
+
+func contents(t *testing.T, path string) string {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode() != 0600 {
+		t.Fatalf("%s mode %v", path, info.Mode())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestAppend(t *testing.T) {
+	l := newLog(t)
+	row := `{"kind":"quota.sample", "used_cp":6400}`
+	l.MaxLineBytes = len(row) + 1
+	for range 2 {
+		if err := l.Append([]byte(row)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := contents(t, l.Path); got != row+"\n"+row+"\n" {
+		t.Fatalf("bytes changed: %q", got)
+	}
+	l.MaxLineBytes--
+	if err := l.Append([]byte(row)); err == nil {
+		t.Fatal("did not count LF")
+	}
+}
+
+func TestRejectBeforeOpening(t *testing.T) {
+	l := newLog(t)
+	for _, s := range []string{"", "[]", "null", "{}\n", "{\r}", "{}\n{}", "{}{}", "{broken", "{\"x\":\"\xff\"}",
+		`{"password":"canary","password":0}`, `{"nested":[{"api\u005fkey":"canary"}]}`, `{"text":"Bearer canary"}`,
+		`{"access_token":"canary"}`, `{"model":"sk-ant-canary"}`} {
+		if err := l.Append([]byte(s)); err == nil || strings.Contains(err.Error(), "canary") {
+			t.Errorf("unsafe validation at length %d", len(s))
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Dir(l.Path)); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestUnsafeFiles(t *testing.T) {
+	for _, kind := range []string{"permissive", "symlink", "hardlink", "fifo"} {
+		t.Run(kind, func(t *testing.T) {
+			l := newLog(t)
+			target := l.Path + ".target"
+			if err := os.WriteFile(target, []byte("{}\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			switch kind {
+			case "permissive":
+				err = os.WriteFile(l.Path, []byte("{}\n"), 0644)
+				if err == nil {
+					err = os.Chmod(l.Path, 0644)
+				}
+			case "symlink":
+				err = os.Symlink(target, l.Path)
+			case "hardlink":
+				err = os.Link(target, l.Path)
+			case "fifo":
+				err = syscall.Mkfifo(l.Path, 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l.Append([]byte("{}")) == nil {
+				t.Fatal("unsafe append")
+			}
+			if _, err := l.Tail(1); err == nil {
+				t.Fatal("unsafe read")
+			}
+			if contents(t, target) != "{}\n" {
+				t.Fatal("target changed")
+			}
+		})
+	}
+}
+
+func TestTailSkipsDamageAndRepairsBoundary(t *testing.T) {
+	l := newLog(t)
+	data := "{}\ninvalid\n" + strings.Repeat("x", 100000) + "\n{\"id\":1}\n{\"secret\":\"canary\"}\n{\"torn\":"
+	if err := os.WriteFile(l.Path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := l.Tail(1); err != nil || fmt.Sprint(rows) != `[{"id":1}]` {
+		t.Fatal(rows, err)
+	}
+	if err := l.Append([]byte(`{"id":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := l.Tail(2); err != nil || fmt.Sprint(rows) != `[{"id":1} {"id":2}]` {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestRotation(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 6
+	l.Generations = 2
+	for _, s := range []string{"{}", "{}", "{ }", "{  }", "{}"} {
+		if err := l.Append([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if contents(t, l.Path) != "{}\n" || contents(t, l.Path+".1") != "{  }\n" || contents(t, l.Path+".2") != "{ }\n" {
+		t.Fatal("wrong rotation")
+	}
+	if _, err := os.Stat(l.Path + ".3"); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := l.Append([]byte(`{"id":1}`)); err == nil {
+		t.Fatal("row exceeds file cap")
+	}
+}
+
+func TestRotationLock(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 3
+	l.Generations = 1
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	dir := l.Path + ".rot.d"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pid := filepath.Join(dir, "pid")
+	old := time.Now().Add(-2 * time.Minute)
+	for _, id := range []int{os.Getpid(), 99999999} {
+		if err := os.WriteFile(pid, fmt.Appendf(nil, "%d\n", id), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+		err := l.Append([]byte("{}"))
+		if (err == nil) != (id != os.Getpid()) {
+			t.Fatal("rotation lock", id, err)
+		}
+	}
+}
+
+func TestConcurrentRotation(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 90
+	l.Generations = 10
+	var wg sync.WaitGroup
+	for i := range 80 {
+		wg.Go(func() {
+			if err := l.Append(fmt.Appendf(nil, `{"i":%02d}`, i+10)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for n := range 8 {
+		path := l.Path
+		if n > 0 {
+			path += fmt.Sprintf(".%d", n)
+		}
+		data := contents(t, path)
+		if len(data) != 90 {
+			t.Fatal(len(data))
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(data, "\n"), "\n") {
+			seen[line] = true
+		}
+	}
+	for i := 10; i < 90; i++ {
+		if !seen[fmt.Sprintf(`{"i":%d}`, i)] {
+			t.Fatal("lost row", i)
+		}
+	}
+}
+
+func TestRotationDoesNotRemoveDirectories(t *testing.T) {
+	l := newLog(t)
+	l.MaxBytes = 3
+	l.Generations = 1
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(l.Path+".1", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Append([]byte("{}")); err == nil {
+		t.Fatal("replaced directory")
+	}
+	if contents(t, l.Path) != "{}\n" {
+		t.Fatal("active changed")
+	}
+}
+
+func TestAccessLabelIsNotACredential(t *testing.T) {
+	l := newLog(t)
+	if err := l.Append([]byte(`{"kind":"auth.health","access":"api_key","state":"ok"}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`{"credential":"canary"}`, `{"refreshToken":"canary"}`, `{"clientSecret":"canary"}`} {
+		if err := l.Append([]byte(s)); err == nil {
+			t.Error("accepted a credential")
+		}
+	}
+	if strings.Contains(contents(t, l.Path), "canary") {
+		t.Fatal("credential persisted")
+	}
+}
