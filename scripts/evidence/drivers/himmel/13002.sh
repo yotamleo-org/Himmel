@@ -10,6 +10,7 @@ fx="$(mktemp -d "${TMPDIR:?}/ev-13002.XXXXXX")" || fail "no fixture dir" # prim-
 trap 'rm -rf -- "$fx"' EXIT
 mkdir -p "$fx/repo/scripts/handover" "$fx/home" || fail "no fixture tree"
 cp -R scripts/lib "$fx/repo/scripts/lib" || fail "cannot copy scripts/lib"
+cp -R scripts/cr "$fx/repo/scripts/cr" || fail "cannot copy scripts/cr"
 cp -R scripts/handover/chief-kit "$fx/repo/scripts/handover/chief-kit" || fail "cannot copy chief-kit"
 cp scripts/chokepoints.json "$fx/repo/scripts/chokepoints.json" || fail "cannot copy the seam registry"
 git -c init.defaultBranch=main init -q "$fx/repo" || fail "cannot init the fixture repo"
