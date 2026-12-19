@@ -12,7 +12,7 @@ type IssueWithLabels = JiraIssue & {
     labels?: string[];
     fixVersions?: Array<{ name: string }>;
     priority?: { name: string } | null;
-    comment?: { comments?: JiraCommentEntry[]; total?: number };
+    comment?: { comments?: JiraCommentEntry[]; total?: number; unavailable?: string };
   };
 };
 
@@ -22,6 +22,8 @@ type CommentMode = { comments: boolean; allComments: boolean };
 
 function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
   const all = issue.fields.comment?.comments ?? [];
+  const unavailable = issue.fields.comment?.unavailable;
+  if (mode.comments && unavailable !== undefined) return [`Comments: unavailable (${unavailable})`];
   if (!mode.comments || all.length === 0) return [];
   const total = Math.max(issue.fields.comment?.total ?? 0, all.length);
   const shown = selectComments(all, mode.allComments ? undefined : String(RECENT_COMMENTS));
@@ -55,12 +57,17 @@ async function completeComments(issue: IssueWithLabels, key: string, mode: Comme
   const embedded = issue.fields.comment;
   const have = embedded?.comments ?? [];
   if (!embedded || typeof embedded.total !== 'number' || embedded.total <= have.length) return;
-  embedded.comments = mode.allComments
-    ? await fetchAllComments(key, request)
-    : (await request<{ comments?: JiraCommentEntry[] }>(
-        'GET',
-        `/issue/${key}/comment?orderBy=-created&maxResults=${RECENT_COMMENTS}`,
-      )).comments ?? [];
+  try {
+    embedded.comments = mode.allComments
+      ? await fetchAllComments(key, request)
+      : (await request<{ comments?: JiraCommentEntry[] }>(
+          'GET',
+          `/issue/${key}/comment?orderBy=-created&maxResults=${RECENT_COMMENTS}`,
+        )).comments ?? [];
+  } catch (err) {
+    embedded.comments = [];
+    embedded.unavailable = err instanceof Error ? err.message : String(err);
+  }
 }
 
 async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {

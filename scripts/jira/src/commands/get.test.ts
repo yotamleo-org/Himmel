@@ -614,7 +614,7 @@ describe('get comments', () => {
 
     it('fetches the real newest 10, oldest first, not comments 11-20', async () => {
       mockRequest.mockImplementation(async (_m: string, path: string) =>
-        path.includes('/comment?') ? { comments: newest(111, 120).reverse() } : truncatedIssue,
+        path.includes('/comment?') ? { comments: newest(111, 120).reverse() } : structuredClone(truncatedIssue),
       );
       await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
       const paths = mockRequest.mock.calls.map((c) => String(c[1]));
@@ -626,9 +626,24 @@ describe('get comments', () => {
       expect(printed().indexOf('note 111')).toBeLessThan(printed().indexOf('note 120'));
     });
 
+    it.each([['500 server error'], ['429 rate limited']])(
+      'still prints the issue with a warning line when the comment endpoint fails (%s)',
+      async (reason) => {
+        mockRequest.mockImplementation(async (_m: string, path: string) => {
+          if (path.includes('/comment?')) throw new Error(reason);
+          return structuredClone(truncatedIssue);
+        });
+        await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+        expect(printed()).toContain('ACME-1\tTask\tTo Do\tS');
+        expect(printed()).toContain(`Comments: unavailable (${reason})`);
+        expect(printed()).not.toContain('note 1\n');
+        expect(process.exitCode).not.toBe(1);
+      },
+    );
+
     it('--all-comments pages through every comment', async () => {
       mockRequest.mockImplementation(async (_m: string, path: string) => {
-        if (!path.includes('/comment?')) return truncatedIssue;
+        if (!path.includes('/comment?')) return structuredClone(truncatedIssue);
         const startAt = Number(/startAt=(\d+)/.exec(path)?.[1]);
         return { total: 120, comments: newest(startAt + 1, Math.min(startAt + 100, 120)) };
       });
