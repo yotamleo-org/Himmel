@@ -3153,6 +3153,15 @@ run "12991 real run through a glob operand -> deny" 2 \
     "$(payload 'bash scripts/cr/impacted-*.sh' "$WT")" "$HR"
 run "12991 echo piped into a shell that runs a script -> deny" 2 \
     "$(payload 'echo "scripts/cr/impacted-suites.sh" | bash' "$WT")" "$HR"
+run "12991 echo appended to a file names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" >> out.txt' "$WT")" "$HR"
+run "12991 here-string names a script -> deny" 2 \
+    "$(payload 'cat <<< "scripts/cr/impacted-suites.sh"' "$WT")" "$HR"
+run "12991 echo piped into tee names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" | tee out.txt' "$WT")" "$HR"
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 git with an unsafe option expansion naming a script -> deny" 2 \
+    "$(payload 'git log --word-diff-regex=$x scripts/cr/impacted-suites.sh' "$WT")" "$HR"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

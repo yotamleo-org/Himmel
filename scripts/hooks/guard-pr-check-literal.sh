@@ -1207,6 +1207,7 @@ git_mentions_only() {
     [ "$sub" != rm ] || [ "$cached" = 1 ]
 }
 PR_RO_EXTRA=''
+PR_RO_NOGIT=0
 readers_only() {
     local k sg=-1 cw=-1 w
     # shellcheck disable=SC2016 # a literal ${ is matched, never expanded
@@ -1229,7 +1230,7 @@ readers_only() {
                 [ "${ST_A[k]}${ST_Q[k]}${ST_X[k]}${ST_G[k]}" = 0000 ] || return 1
                 case "$w" in
                     sed) st_sed_args "$k" 0 || return 1 ;;
-                    git|/usr/bin/git) git_mentions_only "$k" || return 1 ;;
+                    git|/usr/bin/git) [ "$PR_RO_NOGIT" = 1 ] && return 1; git_mentions_only "$k" || return 1 ;;
                     *) case "$PR_READERS$PR_RO_EXTRA" in *" $w "*) ;; *) return 1 ;; esac ;;
                 esac
                 cw=$k
@@ -1243,8 +1244,10 @@ early_prose_only() {
     local k
     [[ $cmd == *'<<<'* || $cmd =~ $PRLIT_TEE_RE || $cmd =~ $PRLIT_SHADOW_RE ]] && return 1
     PR_RO_EXTRA=' echo pgrep '
-    readers_only || { PR_RO_EXTRA=''; return 1; }
+    PR_RO_NOGIT=1
+    readers_only || { PR_RO_EXTRA=''; PR_RO_NOGIT=0; return 1; }
     PR_RO_EXTRA=''
+    PR_RO_NOGIT=0
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         case "${ST_RO[k]}" in *'<<<'* | *'>>'*) return 1 ;; esac
