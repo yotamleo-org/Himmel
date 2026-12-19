@@ -15,7 +15,7 @@ import { applyTheme, fleetDot, healthDot, landingPage, navLinks, parseLanding, r
 const $ = (s) => document.querySelector(s);
 const themeStore = themeStorage();
 let theme = applyTheme(document.documentElement, storedTheme(themeStore));
-let layers;
+let layers, layersGen = 0;
 const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, graph: null, tile: null };
 let feed = null;
 let lastProbe = null;
@@ -174,11 +174,18 @@ function renderPages() {
 }
 
 async function loadLayers(landedPage) {
+  const gen = ++layersGen;
   try {
     const r = await fetch("/api/layers", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (gen !== layersGen) return;
     if (r.status === 401) { layers = { fleet: true }; return renderPages(); }
-    if (r.ok) layers = await r.json();
+    if (r.ok) {
+      const body = await r.json();
+      if (gen !== layersGen) return;
+      layers = body;
+    }
   } catch (_) { }
+  if (gen !== layersGen) return;
   const land = landingPage(currentPage.id, layers);
   if (currentPage.id === landedPage && land !== landedPage) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
   renderPages();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a signed-out config UI tab keeps Fleet on the rail and hides Cost and Shift, and signing in loads GET /api/layers again so Cost and Shift appear without a reload.
 # not-shown: a real browser, the running server's /api/layers answer and login flow, the AG-UI Shell, and the light theme (the real app.js and nav.js run in node against a stubbed page and server)
-# mutate: scripts/config-ui/public/app.js:179
+# mutate: scripts/config-ui/public/app.js:181
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
