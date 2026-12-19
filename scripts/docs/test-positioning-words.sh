@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-positioning-words.sh — no tracked README.md, docs/, site/, plugin command or SKILL.md, or scripts/config-ui/public/ line calls himmel a harness, a "software factory" or an "SDLC control plane"; "the harness" alone names Claude Code, Codex and the others and passes.
-# Usage: bash scripts/docs/test-positioning-words.sh (lint the repo, then the fixture cases) | --lint [--root DIR] [--allow FILE]. Allowlist rows in positioning-allowlist.txt: path<TAB>text on the line<TAB>reason. Exit 0 clean, 1 hit/bad row/failed case, 2 usage or git error. Platform guard (posix-bash): bash 3.2+, git, awk.
+# Promise: adopter-facing text that calls himmel a harness, a software factory or an SDLC control plane goes red.
+# Usage: test-positioning-words.sh (lint the repo, then the fixture cases) | --lint [--root DIR] [--allow FILE]. Covers tracked README.md, docs/, site/, plugin command and SKILL.md, scripts/config-ui/public/; "the harness" alone passes. Allowlist rows in positioning-allowlist.txt: path<TAB>text on the line<TAB>reason. Exit 0 clean, 1 hit/bad row/failed case, 2 usage or git error. Platform guard (posix-bash): bash 3.2+, git, awk.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
