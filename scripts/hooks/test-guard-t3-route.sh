@@ -522,7 +522,11 @@ run "P3: bare claudeAgent with an unknown kind and a reason is refused" 2 "no ki
     "$(thread claudeAgent claude-sonnet-5-5 high "$(msg nonsense)" effort)"
 run "P4: delegate_task naming no instance would inherit, so it is refused for build" 2 "claudeAgent_worker-impl" \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
-run "P4: a launch naming no instance and no model is refused for build even with a reason" 2 "claudeAgent_worker-impl" "$(thread '' '' '' "$(msg build)")"
+run "P4: bare claudeAgent with no model is refused even with a reason" 2 "does not lift" "$(thread claudeAgent '' '' "$(msg build)")"
+run "P4: a claude caller inheriting the instance is refused even with a reason" 2 "does not lift" \
+    "$(thread '' '' '' "$(msg build)" | jq -c '. + {caller_instance:"claudeAgent"}')"
+run "P4: an unknown caller naming no instance and no model is refused without a reason" 2 "names no model" "$(thread '' '' '' 'ROUTE: build')"
+run "P4: and passes with a reason" 0 - "$(thread '' '' '' "$(msg build)")"
 run "P4: create_threads naming no instance is refused for audit" 2 "claudeAgent_auditor" \
     '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: audit","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}]}}'
 run "P5: another worker profile off the list is refused without a reason" 2 "claudeAgent_worker-impl" \
