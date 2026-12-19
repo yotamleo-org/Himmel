@@ -323,16 +323,14 @@
     {"id": "v1-adopter:PreToolUse:3", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 120, "options": []}
   ],
   "limits": {
-    "worktreeCeiling": {"type": "integer", "default": 100, "zeroDisables": true},
-    "worktreeAlarm": {"type": "integer", "default": 70, "zeroDisables": true},
-    "fleetCap": {"type": "integer", "default": 4, "zeroDisables": false},
-    "apiMaxConcurrent": {"type": "integer", "default": 10, "zeroDisables": false},
-    "dispatchMaxConcurrent": {"type": "integer", "default": 3, "zeroDisables": false},
-    "subagentCaps.spawnDepth": {"type": "integer", "default": 2, "zeroDisables": false},
-    "subagentCaps.maxConcurrent": {"type": "integer", "default": 20, "zeroDisables": false},
-    "usageCapThreshold": {"type": "integer", "default": 90, "zeroDisables": false, "max": 100},
-    "readClampLines": {"type": "integer", "default": 2000, "zeroDisables": false},
-    "criticTimeout": {"type": "integer", "default": 240, "zeroDisables": false, "direction": "higher"},
-    "afk.limit": {"type": "integer", "default": 5, "zeroDisables": false}
+    "worktreeCeiling": {"type": "integer", "default": 100, "zeroDisables": true, "knob": "HIMMEL_WORKTREE_CEILING", "knobReader": "scripts/lib/worktree-ceiling.sh"},
+    "worktreeAlarm": {"type": "integer", "default": 70, "zeroDisables": true, "knob": "HIMMEL_WORKTREE_ALARM", "knobReader": "scripts/lib/worktree-ceiling.sh"},
+    "fleetCap": {"type": "integer", "default": 4, "zeroDisables": false, "knob": "HIMMEL_FLEET_CAP", "knobReader": "scripts/lib/usage-preflight.sh"},
+    "dispatchMaxConcurrent": {"type": "integer", "default": 3, "zeroDisables": false, "knob": "HIMMEL_DISPATCH_MAX_CONCURRENT", "knobReader": "scripts/lib/claude-headless.sh"},
+    "subagentCaps.spawnDepth": {"type": "integer", "default": 2, "zeroDisables": false, "knob": "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH", "knobReader": "scripts/lib/subagent-caps.sh"},
+    "subagentCaps.maxConcurrent": {"type": "integer", "default": 20, "zeroDisables": false, "knob": "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", "knobReader": "scripts/lib/subagent-caps.sh"},
+    "readClampLines": {"type": "integer", "default": 2000, "zeroDisables": false, "knob": "HIMMEL_READ_CLAMP_LINES", "knobReader": "scripts/hooks/read-clamp.sh"},
+    "criticTimeout": {"type": "integer", "default": 240, "zeroDisables": false, "direction": "higher", "knob": "CRITIC_TIMEOUT_SECS", "knobReader": "scripts/cr/critic-panel.sh"},
+    "afk.limit": {"type": "integer", "default": 5, "zeroDisables": false, "knob": "AFK_LIMIT", "knobReader": "scripts/afk/build-plan.sh"}
   }
 }

@@ -62,7 +62,8 @@ above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
 registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
 server running on port 8181; the qmd plugin starts it again at each Claude Code
-session. `himmelctl status` shows `qmd-binary`, `qmd-himmel-collection` and
+session where that plugin is enabled. A starter project enables only the
+`himmel-ops` plugin. `himmelctl status` shows `qmd-binary`, `qmd-himmel-collection` and
 `qmd-daemon` for the project.
 
 When the qmd plugin's launcher in `~/.claude/plugins/cache/qmd/qmd/<version>/bin/qmd`
