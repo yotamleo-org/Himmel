@@ -584,4 +584,58 @@ describe('get comments', () => {
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--short']);
     expect(printed()).not.toContain('Comments');
   });
+
+  it.each([['--json'], ['--short'], ['--no-comments']])('%s does not ask for the comment field', async (flag) => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', flag]);
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest.mock.calls[0][1]).not.toContain('comment');
+  });
+
+  describe('when the embedded comment page is cut short', () => {
+    const mk = (n: number) => ({
+      id: String(n),
+      author: { displayName: 'Carbon' },
+      created: `2026-01-01T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000+0000`,
+      body: adf(`note ${n}`),
+    });
+    const embedded = Array.from({ length: 20 }, (_, i) => mk(i + 1));
+    const newest = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => mk(from + i));
+    const truncatedIssue = {
+      key: 'ACME-1',
+      fields: {
+        summary: 'S',
+        status: { name: 'To Do' },
+        issuetype: { name: 'Task' },
+        description: null,
+        comment: { total: 120, comments: embedded },
+      },
+    };
+
+    it('fetches the real newest 10, oldest first, not comments 11-20', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) =>
+        path.includes('/comment?') ? { comments: newest(111, 120).reverse() } : truncatedIssue,
+      );
+      await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+      const paths = mockRequest.mock.calls.map((c) => String(c[1]));
+      expect(paths.some((p) => p.includes('/issue/ACME-1/comment?orderBy=-created&maxResults=10'))).toBe(true);
+      expect(printed()).toContain('Comments: last 10 of 120, oldest first');
+      expect(printed()).toContain('note 111');
+      expect(printed()).toContain('note 120');
+      expect(printed()).not.toContain('note 20\n');
+      expect(printed().indexOf('note 111')).toBeLessThan(printed().indexOf('note 120'));
+    });
+
+    it('--all-comments pages through every comment', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        if (!path.includes('/comment?')) return truncatedIssue;
+        const startAt = Number(/startAt=(\d+)/.exec(path)?.[1]);
+        return { total: 120, comments: newest(startAt + 1, Math.min(startAt + 100, 120)) };
+      });
+      await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--all-comments']);
+      expect(printed()).toContain('Comments: 120, oldest first');
+      expect(printed()).toContain('note 1\n');
+      expect(printed()).toContain('note 120');
+    });
+  });
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: `jira get <KEY>` prints the ticket's recent comments (the last 10, with the omitted count) by default, `--no-comments` restores the comment-free output and `--all-comments` prints every one.
 # not-shown: a live Jira read (the rows feed the command a mocked issue payload), the batch framing with comments, and the build of dist/.
-# mutate: scripts/jira/src/commands/get.ts:102
+# mutate: scripts/jira/src/commands/get.ts:115
 # billed-exempt: hermetic Check 25 driver; runs the jira get unit rows with no model call and no network
 set -uo pipefail
 
@@ -18,6 +18,6 @@ printf '%s\n' "$out" | grep -E 'Tests |FAIL' | head -n 8
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "a get-comments row failed"
-printf '%s\n' "$out" | grep -qE 'Tests +5 passed' || fail "the five get-comments rows did not all run and pass"
+printf '%s\n' "$out" | grep -qE 'Tests +10 passed' || fail "the ten get-comments rows did not all run and pass"
 
 echo "EVIDENCE-CLAIM holds"
