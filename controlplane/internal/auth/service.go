@@ -205,6 +205,11 @@ func (s *Service) Commit(ctx context.Context, p Pending, signature []byte) error
 	if s.ServeDown {
 		return ErrReadOnly
 	}
+	// Key changes commit only through ActivateKey and CommitDeactivate.
+	switch p.Mutation.Op {
+	case "credential.api_key.set", "credential.api_key.delete":
+		return ErrInvalid
+	}
 	rows, err := s.Store.Accounts(ctx)
 	if err != nil {
 		return err

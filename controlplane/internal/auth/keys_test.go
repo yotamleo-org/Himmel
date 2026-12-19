@@ -390,3 +390,28 @@ func TestCommitRefusesAMovedRow(t *testing.T) {
 		t.Fatal(err, e.ctl.rows)
 	}
 }
+
+func TestCommitRefusesKeyChanges(t *testing.T) {
+	e := newEnv(t)
+	id := e.api(t, "A")
+	k, err := e.StageKey(ctx, id, []byte("k1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Commit(ctx, k.Pending, sig); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if err := e.ActivateKey(ctx, k, sig); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.DeactivateKey(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Commit(ctx, d.Pending, sig); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if err := e.CommitDeactivate(ctx, d, sig); err != nil {
+		t.Fatal(err)
+	}
+}
