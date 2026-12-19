@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmelctl config list lanes prints each set lane switch with its value and its provenance file, instead of one placeholder row.
 # not-shown: a lane switch written through config set lane (the overlay file is written by hand), and a real operator machine's lane registry
-# mutate: scripts/himmelctl/bin.js:5703
+# mutate: scripts/himmelctl/bin.js:5705
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
