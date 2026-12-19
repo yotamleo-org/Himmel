@@ -8,7 +8,9 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 root="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12914.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w" HIMMEL_ROUTE_LEDGER="$w/ledger.jsonl" HIMMEL_ROUTE_CLASS=himmel-code
+export HOME="$w"
+export HIMMEL_USAGE_STORE="$w"
+export HIMMEL_ROUTE_CLASS=himmel-code
 unset ROUTE_GUARD_OK T3CODE_HOME
 
 launch() {
