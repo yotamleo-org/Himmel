@@ -24,7 +24,7 @@ project's spooled rows into the bucket's ledger, claiming each row before adding
                            drains the project's spooled rows into the bucket's ledger and prints {"spool_bad": [...]}
   owed-events.py spool --check --spool <file>      prints the line numbers that do not parse
   owed-events.py spool --drop <line>[,<line>...] --spool <file>
-Exit 0 done, 2 usage, 4 the spool cannot be opened, locked or written.
+Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written.
 OWE_SPOOL_LOCK_WAIT (seconds, default 10) bounds every wait for the spool lock.
 """
 import argparse
@@ -334,7 +334,9 @@ def drain_main(argv):
         print(str(exc), file=sys.stderr)
         return 1
     print(json.dumps(dict(spool_bad=bad)))
-    return 0
+    if bad == ['file']:
+        return 4
+    return 1 if bad else 0
 
 
 def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, chief=None, handover_root=None, repo=None):

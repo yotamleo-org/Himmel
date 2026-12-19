@@ -41,5 +41,15 @@ check "3 a re-run adds nothing" "$(owed_count)" 1
 
 bash "$DRAIN" >/dev/null 2>&1; check "4 no bucket is usage" "$?" 2
 
+printf 'not json\n' > "$W/bad-spool"
+out="$(bash "$DRAIN" --bucket "$BUCKET" --chief chief-a --spool "$W/bad-spool" --project ACME --handover-root "$ROOT")"; rc=$?
+check "5 an unparseable spool row exits 1" "$rc" 1
+check "5 the bad line is still reported" "$out" '{"spool_bad": [1]}'
+
+mkdir -p "$W/dir-spool/x"
+out="$(bash "$DRAIN" --bucket "$BUCKET" --chief chief-a --spool "$W/dir-spool" --project ACME --handover-root "$ROOT")"; rc=$?
+check "6 an unopenable spool exits 4" "$rc" 4
+check "6 it reports file" "$out" '{"spool_bad": ["file"]}'
+
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

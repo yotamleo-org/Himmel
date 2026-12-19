@@ -154,6 +154,18 @@ for seam in PS_BUCKET PS_TIMEOUT PS_STATE_DIR PS_CHIEF; do
     contains "7 $seam refusal names it" "$out" "periodic-state: $seam is honoured only"
 done
 
+cat > "$W/baddrain" <<'EOF'
+#!/usr/bin/env bash
+echo '{"spool_bad": [3]}'
+echo "drain diagnostic marker" >&2
+exit 1
+EOF
+chmod +x "$W/baddrain"
+out="$(PS_DRAIN="$W/baddrain" bash "$SCRIPT" 2>&1)"; rc=$?
+check "14 a failed drain fails the pass" "$rc" 1
+contains "14 the line reports drain=fail" "$out" "drain=fail"
+contains "14 the drain diagnostic is left in the out file" "$(cat "$PS_STATE_DIR/station-periodic.out")" "drain diagnostic marker"
+
 cat > "$W/systemctl" <<'EOF'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$PS_T_CALLS"

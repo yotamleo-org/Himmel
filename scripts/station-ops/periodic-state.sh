@@ -140,7 +140,7 @@ log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$OUT" 2>/dev/null; }
 
 drain="skip-no-bucket"
 if [ -n "$BUCKET" ] && [ -d "$BUCKET" ]; then
-    if bounded 120 "${DRAIN_CMD[@]}" --bucket "$BUCKET" --chief "$CHIEF" >/dev/null 2>&1 </dev/null; then drain=ok; else drain=fail; fi
+    if bounded 120 "${DRAIN_CMD[@]}" --bucket "$BUCKET" --chief "$CHIEF" >>"$OUT" 2>&1 </dev/null; then drain=ok; else drain=fail; fi
 fi
 
 waiter=none; catchup=skip-waiter; heal=skip-waiter; usage=skip-waiter
