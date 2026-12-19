@@ -607,7 +607,7 @@ if [ "$TRUST_SET" -eq 1 ]; then
             exit 10
         fi
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-        PH=$(sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p' <<< "$RL")
+        PH=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p' <<< "$RL")
         if [ -n "$PH" ] && [ "$PH" != "$SHA" ] && ! grep -qxE "delta: no-op"$'\r'"?" "$vf" 2>/dev/null \
             && go_verdict_mac_ok "$vf" "$NSCOPE" "$TRUST" "$(basename "$vf" .md)" \
             && PHH=$(go_header_lines "$vf") \

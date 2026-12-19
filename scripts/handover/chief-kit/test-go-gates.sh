@@ -305,6 +305,10 @@ printf '# VERDICT J - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fi
 vsign J "$V29/J/branch.md"
 check "9296-m: a signed Opus branch record (no pr:) at the head does not cover a Sonnet PR verdict (exit 10, no GO)" "$(go29 "$W29")" "10:none"
 rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**NO-GO** for head \`$W29\`." "$KP"-1-judge-W
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-n: a signed Opus NO-GO at P is no prior judged head for a Sonnet GO at its descendant (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
 VPR=
 
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }

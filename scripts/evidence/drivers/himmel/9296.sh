@@ -28,7 +28,7 @@ mverdict() {
 ROOT29="$GO_TMP/root29"; mkdir -p "$ROOT29"
 fx="$GO_TMP/fx29"
 git init -q "$fx"
-fxg() { git -C "$fx" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+fxg() { git -C "$fx" -c commit.gpgsign=false -c user.name=evidence -c user.email=evidence@invalid "$@"; }
 mkdir -p "$fx/scripts/ci" "$fx/src" "$fx/docs"
 printf '^scripts/ci/\n' > "$fx/scripts/ci/ci-trust-paths.txt"
 seq 1 10 > "$fx/src/a.txt"
