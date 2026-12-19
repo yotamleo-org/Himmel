@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: go.sh --trust-reviewed refuses a real GO recorded on a non-Opus model when it is a first judge or its delta from the judged head touches a trust path, and still writes the same delta on Opus, so a trust-class delta judge cannot run on Sonnet unnoticed.
 # not-shown: a live Sonnet judge dispatch; the fixture writes the signed verdicts a judge's write-verdict.sh would
-# mutate: scripts/handover/chief-kit/go.sh:625
+# mutate: scripts/handover/chief-kit/go.sh:634
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

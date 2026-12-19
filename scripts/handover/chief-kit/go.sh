@@ -584,6 +584,12 @@ fi
 # vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
 # in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
 # or any read error refuses: it needs a real judge.
+_go_opus_header() {
+    local m
+    m=$(sed -nE 's/^model: (.*)$/\1/p' <<< "$1" | head -n 1 | tr '[:upper:]' '[:lower:]')
+    case "$m" in *sonnet*|*haiku*) return 1 ;; *opus*) return 0 ;; esac
+    return 1
+}
 if [ "$TRUST_SET" -eq 1 ]; then
     REAL=0 NOOP=0 REAL_OPUS=0 PRIORS=""
     if ! NSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
@@ -600,9 +606,13 @@ if [ "$TRUST_SET" -eq 1 ]; then
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         PH=$(sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p' <<< "$RL")
         if [ -n "$PH" ] && [ "$PH" != "$SHA" ] && ! grep -qxE "delta: no-op"$'\r'"?" "$vf" 2>/dev/null \
+            && ! grep -qE '^delta-(scope|from): ' "$vf" 2>/dev/null \
             && go_verdict_mac_ok "$vf" "$NSCOPE" "$TRUST" "$(basename "$vf" .md)" \
-            && PHM=$(go_header_lines "$vf" | sed -nE 's/^model: (.*)$/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]'); then
-            case "$PHM" in *sonnet*|*haiku*) ;; *opus*) PRIORS="$PRIORS $PH" ;; esac
+            && PHH=$(go_header_lines "$vf") \
+            && [ "$(sed -n '/^pr:/p' <<< "$PHH")" = "pr: $PR" ] \
+            && [ "$(sed -n '/^repo:/p' <<< "$PHH")" = "${VREPO:+repo: $VREPO}" ] \
+            && _go_opus_header "$PHH"; then
+            PRIORS="$PRIORS $PH"
         fi
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         case "$RL" in '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.') ;; *) continue ;; esac
@@ -614,8 +624,7 @@ if [ "$TRUST_SET" -eq 1 ]; then
                    echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot read the header of $vf, so the model that ruled cannot be checked. No GO written." >&2
                    exit 10
                fi
-               VM=$(sed -nE 's/^model: (.*)$/\1/p' <<< "$VH" | head -n 1 | tr '[:upper:]' '[:lower:]')
-               case "$VM" in *sonnet*|*haiku*) ;; *opus*) REAL_OPUS=1 ;; esac ;;
+               if _go_opus_header "$VH"; then REAL_OPUS=1; fi ;;
             *) echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot read the verdict $vf (grep exit $DRC), so whether it is a delta no-op cannot be checked. No GO written." >&2
                exit 10 ;;
         esac
