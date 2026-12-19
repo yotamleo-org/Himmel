@@ -87,7 +87,6 @@
   },
   "enabledPlugins": {
     "lean-skills@himmel": true,
-    "i-have-adhd@himmel": false,
     "pstack@himmel": true,
     "plannotator-effective-html@himmel": false,
     "impeccable@himmel": false,

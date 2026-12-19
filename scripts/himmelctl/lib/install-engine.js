@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
-const { parseDotEnv, scopeConfigPathToCtx } = require('./probes.js');
+const { parseDotEnv, scopeConfigPathToCtx, isStarterProject } = require('./probes.js');
 function resolveSecrets(root, names) {
   try { return require('../../lib/resolve-secrets.mjs').resolveSecrets(root, names); } catch (_e) { return {}; }
 }
@@ -60,7 +60,7 @@ function buildEntry(item, ctx, diagnosticState) {
     case 'plugins':
       return {
         cmd: 'bash',
-        args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : [])],
+        args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : []), ...(isStarterProject(ctx) ? ['--plugin-set', 'starter'] : [])],
         ...(ctx.scope === 'user' ? { watchEnabledPlugins: userEnabledPluginsWatch(ctx.env) } : {}),
       };
     case 'qmd': {

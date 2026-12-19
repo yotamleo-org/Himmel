@@ -463,11 +463,22 @@ EOF
 
 if [ "$CHECKED" -gt 0 ]; then
     _helper="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/skill-desc-yaml.py"
-    _py="${SKILL_LINT_PYTHON:-python3}"
+    _pyflags=(-I)
+    if [ -n "${SKILL_LINT_PYTHON:-}" ]; then
+        _py="$SKILL_LINT_PYTHON"
+    else
+        # shellcheck source=../lib/precommit-python.sh
+        . "$(dirname "$_helper")/../lib/precommit-python.sh"
+        if precommit_python_resolve 2>/dev/null; then
+            _py="${PRECOMMIT_PY_CMD[0]}"; _pyflags=("${PRECOMMIT_PY_CMD[@]:1}")
+        else
+            _py=python3
+        fi
+    fi
     YAML_ERR="$(mktemp "${TMPDIR:-/tmp}/skill-lint-yaml.XXXXXX")" || {
         printf 'skill-lint: could not create a scratch file\n' >&2; exit 2
     }
-    _yout="$("$_py" -I "$_helper" "$@" 2>"$YAML_ERR")"; _yrc=$?
+    _yout="$("$_py" "${_pyflags[@]}" "$_helper" "$@" 2>"$YAML_ERR")"; _yrc=$?
     case "$_yrc" in
         0)
             _last=""
