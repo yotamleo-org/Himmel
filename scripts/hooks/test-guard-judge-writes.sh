@@ -168,7 +168,7 @@ sub_row "judge-ro runs bun x oxlint" 2 "$(agent_bash_payload judge-ro 'bun x oxl
 sub_row "judge runs npx" 2 "$(agent_bash_payload judge 'npx prettier --check .')"
 sub_row "plugin-namespaced judge-ro runs uvx" 2 "$(agent_bash_payload himmel-ops:judge-ro 'uvx ruff check .')"
 sub_row "judge-ro reads git log" 0 "$(agent_bash_payload judge-ro 'git log -p -- package.json')"
-for sub_agent in judge judge-ro himmel-ops:judge; do
+for sub_agent in judge judge-ro himmel-ops:judge himmel-ops:judge-ro; do
     sub_row "$sub_agent runs chief-kit/go.sh" 2 "$(agent_bash_payload "$sub_agent" 'bash scripts/handover/chief-kit/go.sh 12 abc')"
     sub_row "$sub_agent runs merge-on-green.sh" 2 "$(agent_bash_payload "$sub_agent" 'bash scripts/handover/merge-on-green.sh')"
     sub_row "$sub_agent runs worker-pr-open.sh" 2 "$(agent_bash_payload "$sub_agent" 'bash scripts/lanes/worker-pr-open.sh t.txt b.md')"
