@@ -628,7 +628,7 @@
 # instead of the poll after that many passes in a row that offered nothing, attempted nothing and ran no tick,
 # and the first pass with an event or work puts the poll back; CHIEF_WAIT_TICK_TIMEOUT
 # seconds a tick may run before it counts as failed (default 120), so a hung
-# tick cannot freeze the Telegram path; CHIEF_WAIT_FAIL_WAKE consecutive
+# tick cannot freeze the Telegram path (CHIEF_WAIT_SAMPLE_WATCH=0: no inbox/cp wake check during that tick; CHIEF_WAIT_PR_WATCH_REST=0: no pr-watch gh reads while the inbox poller is active); CHIEF_WAIT_FAIL_WAKE consecutive
 # failed samples before a tick-fail wake (default 3); CHIEF_WAIT_TICK / CHIEF_WAIT_USAGE
 # replace tick.sh / the bank verdict command (tests); CHIEF_WAIT_PAGE_CMD
 # replaces the Telegram sender (called as `$CMD <text>`, tests) and
