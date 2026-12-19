@@ -19,7 +19,12 @@ function record(rel,data) {
 function skip(rel,reason) {
   record(rel,"skipped\n"); console.error("lane mirror: skipping "+rel+" ("+reason+")");
 }
+function transient(rel) {
+  const parts=rel.split(path.sep);
+  return parts[0]==="skills" && parts.slice(1).some(n=>n===".trash"||n===".staging");
+}
 function walk(rel,ancestors=new Set(),dst) {
+  if(transient(rel)) return;
   const p=path.join(root,rel);
   record(rel,JSON.stringify(rel)+"\n");
   let s, link, real, names, data;

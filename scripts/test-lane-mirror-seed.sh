@@ -284,6 +284,21 @@ seed_lock_is_stale`,1);
    assert.strictEqual(fs.readFileSync(path.join(f.dir,'hooks/sub/x.sh'),'utf8'),'fixture: hooks/sub/x.sh\n');
   });
  }
+ for(const rel of ['skills/.trash/old/x.md','skills/synced/b1/.staging/77/.replaced-77-a/SKILL.md','skills/synced/b1/.staging/77/new.md']) {
+  test('helper: live-session churn in '+rel+' neither fails seeding nor is mirrored',()=>{
+   const f=mirrorSetup(), live=path.join(f.home,'.claude',rel);
+   fs.mkdirSync(path.dirname(live),{recursive:true});fs.writeFileSync(live,'live\n');
+   mirrorRun(f);
+   assert(!fs.existsSync(path.join(f.dir,rel.match(/^(.*?\/\.[^/]+)/)[1])),'transient dir was mirrored');
+   mirrorRun(f,0,rel);
+   assert(fs.existsSync(path.join(f.dir,'.seeded')),'churn blocked completion');
+   assert(fs.existsSync(path.join(f.dir,'skills/sub/x.md')),'real skill not mirrored');
+  });
+ }
+ test('helper: a real skill changed during copy still refuses completion',()=>{
+  const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,'skills/sub/x.md');
+  assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');
+ });
  for(const rel of ['settings.json','plugins/marketplaces/sub/x.json']) {
   test('helper: concurrent write to '+rel+' completes and next launch reseeds',()=>{
    const f=mirrorSetup();mirrorRun(f);mirrorRun(f,0,rel);
