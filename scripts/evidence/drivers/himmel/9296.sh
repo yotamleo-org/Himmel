@@ -10,8 +10,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 [ -e .git ] || { git init -q && git add -A && git -c user.name=evidence -c user.email=evidence@invalid commit -qm tree; } || fail "cannot make a throwaway repo"
 
-# shellcheck disable=SC2034  # read by the sourced testlib-go.sh
-KP=HIMMEL
+export KP=HIMMEL
 export HIMMEL_TMP_ROOT="${TMPDIR:-/tmp}/himmel_tmp"
 # shellcheck disable=SC1091
 . scripts/handover/chief-kit/testlib-go.sh >/dev/null || fail "cannot load the go.sh test fixture"
