@@ -60,7 +60,7 @@ function buildEntry(item, ctx, diagnosticState) {
     case 'plugins':
       return {
         cmd: 'bash',
-        args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : [])],
+        args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : []), ...(ctx.scope === 'project' && ctx.profile === 'core' ? ['--plugin-set', 'starter'] : [])],
         ...(ctx.scope === 'user' ? { watchEnabledPlugins: userEnabledPluginsWatch(ctx.env) } : {}),
       };
     case 'qmd': {

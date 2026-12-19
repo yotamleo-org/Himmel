@@ -15,7 +15,7 @@
 # installed machine is a no-op.
 #
 # Usage:
-#   bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH]
+#   bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH] [--plugin-set starter]
 #
 # Flags:
 #   --dry-run            Print commands instead of running them.
@@ -61,6 +61,7 @@ TEMPLATE="$REPO_ROOT/docs/setup/settings-template.json"
 HIMMEL_PATH="$REPO_ROOT"
 SETTINGS=""
 STRIP_USER=0
+PLUGIN_SET=""
 ORIG_ARGS=("$@")
 
 while [[ $# -gt 0 ]]; do
@@ -70,6 +71,7 @@ while [[ $# -gt 0 ]]; do
     --template)      [[ $# -ge 2 ]] || { echo "ERROR: --template requires a value" >&2; exit 2; }; TEMPLATE="$2"; shift 2 ;;
     --himmel-path)   [[ $# -ge 2 ]] || { echo "ERROR: --himmel-path requires a value" >&2; exit 2; }; HIMMEL_PATH="$2"; shift 2 ;;
     --strip-user-enable) STRIP_USER=1; shift ;;
+    --plugin-set)    [[ $# -ge 2 ]] || { echo "ERROR: --plugin-set requires a value" >&2; exit 2; }; PLUGIN_SET="$2"; shift 2 ;;
     --settings)      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
@@ -86,6 +88,11 @@ esac
 if [[ $STRIP_USER -eq 1 && "$SCOPE" != project ]]; then
   echo "ERROR: --strip-user-enable needs --scope project" >&2; exit 2
 fi
+case "$PLUGIN_SET" in
+  "") ;;
+  starter) [[ $STRIP_USER -eq 1 ]] || { echo "ERROR: --plugin-set starter needs --strip-user-enable" >&2; exit 2; } ;;
+  *) echo "ERROR: invalid --plugin-set: $PLUGIN_SET (expected starter)" >&2; exit 2 ;;
+esac
 MKT_CLI_SCOPE="$SCOPE"; PLUGIN_CLI_SCOPE="$SCOPE"
 if [[ $STRIP_USER -eq 1 ]]; then MKT_CLI_SCOPE=local; PLUGIN_CLI_SCOPE=user; fi
 
@@ -162,6 +169,10 @@ run_step() {
 }
 
 EXPANDED=$(sed "s|<himmel-path>|$HIMMEL_PATH|g" "$TEMPLATE")
+if [[ "$PLUGIN_SET" == starter ]]; then
+  EXPANDED=$(jq '(.starterPlugins // []) as $s | .enabledPlugins |= with_entries(.value = (.value == true and (.key as $k | $s | index($k) != null)))' <<< "$EXPANDED") \
+    || { echo "ERROR: cannot read the starterPlugins list from $TEMPLATE" >&2; exit 1; }
+fi
 
 case "$SCOPE" in
   user)    SETTINGS_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ;;
@@ -603,8 +614,15 @@ case "${HIMMEL_RECONCILE_PLUGINS:-}" in
   1|all|true|yes)
     if [[ -f "$RECONCILE" ]]; then
       echo "──── Reconciling enabledPlugins to lean floor (HIMMEL_RECONCILE_PLUGINS) ────"
-      bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$TEMPLATE" \
+      RECONCILE_TEMPLATE="$TEMPLATE"
+      if [[ "$PLUGIN_SET" == starter ]]; then
+        if ! { RECONCILE_TEMPLATE=$(mktemp "${TMPDIR:-/tmp}/starter-floor.XXXXXX") && printf '%s\n' "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
+          echo "  ERROR: cannot write the starter floor for the reconcile" >&2; exit 1
+        fi
+      fi
+      bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$RECONCILE_TEMPLATE" \
         || echo "  warn: plugin-set reconcile failed (non-fatal)." >&2
+      [[ "$RECONCILE_TEMPLATE" == "$TEMPLATE" ]] || rm -f "$RECONCILE_TEMPLATE"
     else
       echo "  warn: HIMMEL_RECONCILE_PLUGINS is set but reconcile-enabled-plugins.sh not found ($RECONCILE) — lean floor NOT enforced." >&2
     fi ;;

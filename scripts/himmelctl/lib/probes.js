@@ -391,7 +391,9 @@ function verifyPluginSet(enabledPlugins, ctx, settings) {
     return { problem: `cannot read/parse recorded pluginSet at ${templatePath}` };
   }
   const recordedFlags = template.enabledPlugins || {};
-  const recordedSet = Object.keys(recordedFlags).filter((k) => recordedFlags[k] === true).sort();
+  const recordedSet = (ctx.scope === 'project' && ctx.profile === 'core' && Array.isArray(template.starterPlugins)
+    ? template.starterPlugins.slice()
+    : Object.keys(recordedFlags).filter((k) => recordedFlags[k] === true)).sort();
   const actualMap = enabledPlugins && typeof enabledPlugins === 'object' ? enabledPlugins : {};
   const actualSet = Object.keys(actualMap).filter((k) => actualMap[k] === true).sort();
   const missing = recordedSet.filter((k) => actualSet.indexOf(k) === -1);
