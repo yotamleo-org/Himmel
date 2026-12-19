@@ -3022,11 +3022,13 @@ cp /tmp/x @H@/$'.claude'/settings.json
 cp /tmp/x @H@/$'.cla'ude/sett$'ings'.json
 echo x > @H@/.claude/settings.json; sort -t$'\t' /tmp/y
 ROWS
-rows_both 12997 0 "ls, a tee heredoc to a scratch file, and a python filter that only name a settings path allow" <<'ROWS'
-ls -la @P@/.claude/settings.json
-ls @H@/.claude/settings.local.json && git status
+rows_both 12997 "$HD_ALLOW" "a tee heredoc to a scratch file that only names a settings path allows (denies without shfmt)" <<'ROWS'
 tee /tmp/claude-1000/x/scratchpad/e.md <<'EOT'\nsee @P@/.claude/settings.json\nEOT
 tee -a /tmp/claude-1000/x/scratchpad/e.md <<'EOT'\nx = '.claude/settings.json'\nEOT
+ROWS
+rows_both 12997 0 "ls and a python filter that only name a settings path allow" <<'ROWS'
+ls -la @P@/.claude/settings.json
+ls @H@/.claude/settings.local.json && git status
 python3 -I -c "w=['settings.json']; print(w)"
 cat /tmp/claude-1000/x/scratchpad/prs.json | python3 -I -c "import sys;w=['.claude/settings.json'];print([p for p in sys.stdin if any(x in p for x in w)])"
 ROWS

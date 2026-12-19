@@ -19,6 +19,7 @@ for _try in 1 2 3 4 5 6 7 8; do
     esac
 done
 [ -n "$base" ] || fail "no scratch dir name clear of a reserved word"
+trap 'rm -rf "$base"' EXIT
 primary="$base/primary"
 fakehome="$base/home"
 mkdir -p "$primary/.claude" "$fakehome/.claude" || fail "cannot build fixtures"
@@ -31,6 +32,9 @@ rc_of() {
         | HOME="$fakehome" bash "$hook" >/dev/null 2>&1
     echo "$?"
 }
+
+tee_ok=0
+command -v shfmt >/dev/null 2>&1 || tee_ok=2
 
 nl=$'\n'
 bad=0
@@ -48,8 +52,8 @@ check() {
 echo "1. reads and data that only name a live settings path allow"
 check 0 "ls of a live settings file" "ls -la $primary/.claude/settings.json"
 check 0 "ls of a user settings file then git status" "ls $fakehome/.claude/settings.local.json && git status"
-check 0 "tee heredoc to a scratch file, body names a settings path" "tee $base/scratch.md <<'EOT'${nl}see $primary/.claude/settings.json${nl}EOT"
-check 0 "tee -a heredoc to a scratch file, body holds a settings string" "tee -a $base/scratch.md <<'EOT'${nl}x = '.claude/settings.json'${nl}EOT"
+check "$tee_ok" "tee heredoc to a scratch file, body names a settings path" "tee $base/scratch.md <<'EOT'${nl}see $primary/.claude/settings.json${nl}EOT"
+check "$tee_ok" "tee -a heredoc to a scratch file, body holds a settings string" "tee -a $base/scratch.md <<'EOT'${nl}x = '.claude/settings.json'${nl}EOT"
 check 0 "python -c list holding a settings name" "python3 -I -c \"w=['settings.json']; print(w)\""
 check 0 "pipe into a python -c filter holding a settings string" "cat $base/prs.json | python3 -I -c \"import sys;w=['.claude/settings.json'];print([p for p in sys.stdin if any(x in p for x in w)])\""
 check 0 "grep of a live settings file" "grep -n x $primary/.claude/settings.json"
@@ -64,6 +68,5 @@ check 2 "echo redirect onto a live settings file" "echo x > $primary/.claude/set
 check 2 "cat heredoc onto a live settings file" "cat > $primary/.claude/settings.json <<'EOT'${nl}{}${nl}EOT"
 check 2 "cp onto a live settings file" "cp $base/x $primary/.claude/settings.json"
 
-rm -rf "$base"
 [ "$bad" = 0 ] || fail "a read allowed or a write denied wrongly (rows above)"
 echo "EVIDENCE-CLAIM holds"
