@@ -987,125 +987,44 @@ cm_finish() {
     write_ledger "$tmp" "$(_pf_row 2026-09-01T09:00:00Z "$sha")" "$(_pf_score 2026-11-01T10:00:00Z "$sha")" "$(avail_ok "${sha:0:8}")" "$@"
     stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 }
-cm_reason() { if grepq "$LAST_CLEAR_OUT" -F "reason=$1"; then pass; else fail "$2: must refuse with reason=$1: $LAST_CLEAR_OUT"; fi; }
 CM_ANCHOR_SELF=1
 
+cm_noaudit() { if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'comments='; then fail "$1: the audit line must not carry a comments= basis"; else pass; fi; }
+
 cm_start; cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "diff adds a code comment, no comments row → exit 14"
-cm_reason missing-comment-review "no comments row"
-if marker_exists "$tmp"; then pass; else fail "no comments row: marker must REMAIN"; fi
-if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh comments --head'; then pass; else fail "the refusal must name the comments row command: $LAST_CLEAR_OUT"; fi
+run_clear "$tmp" 0 "diff adds a code comment, no comments row → exit 0 (the comment-review gate is retired)"
+cm_noaudit "no comments row"
 rm -rf "$tmp"
 
 cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok 2)"
-run_clear "$tmp" 0 "comments row at the clearing head → exit 0"
-if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'comments=ok'; then pass; else fail "a row-backed clear must audit comments=ok"; fi
+run_clear "$tmp" 0 "a legacy comments row at the clearing head still parses → exit 0"
+cm_noaudit "legacy ok row"
 rm -rf "$tmp"
 
 cm_start; cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
 cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_c1" ok 1)"
-run_clear "$tmp" 14 "row at an earlier head, a later commit adds a comment → exit 14"
-cm_reason missing-comment-review "earlier row, later comment"
-rm -rf "$tmp"
-
-cm_start; cm_commit "$tmp" notes.txt 'plain prose\n' || fail "cm_commit notes.txt"
-cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_c1" ok 1)"
-run_clear "$tmp" 0 "row at an earlier head, a later commit adds no comment → exit 0"
+run_clear "$tmp" 0 "a later commit adds a comment, row at an earlier head → exit 0"
 rm -rf "$tmp"
 
 cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" off '' codex-lane)"
-run_clear "$tmp" 0 "off row with reason codex-lane → exit 0"
-if grepq "$(cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null)" -F 'comments=off reason=codex-lane'; then pass; else fail "an off-row clear must audit comments=off and its reason"; fi
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/other "$sha" ok 1)"
-run_clear "$tmp" 14 "only another branch's comments row → exit 14"
-rm -rf "$tmp"
-
-make_repo || exit 1
-cm_commit "$tmp" src/n.sh 'echo hi\n' || fail "cm_commit src/n.sh"
-cm_finish "$_cm_ts"
-run_clear "$tmp" 0 "diff adds code but no comment line, no row → exit 0"
+run_clear "$tmp" 0 "legacy off row with reason codex-lane → exit 0"
+cm_noaudit "legacy off row"
 rm -rf "$tmp"
 
 make_repo || exit 1
 cm_commit "$tmp" src/j.js '/**\n * Does the thing.\n */\nmodule.exports = 1;\n' || fail "cm_commit src/j.js"
 cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "diff adds only a JSDoc block, no row → exit 14"
-cm_reason missing-comment-review "JSDoc block"
+run_clear "$tmp" 0 "diff adds only a JSDoc block, no row → exit 0"
 rm -rf "$tmp"
 
-cm_start; rm -f "$tmp/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "the comment counter cannot run (ticket-refs.awk missing), no row → exit 14"
-cm_reason comment-review-unreadable "counter without its classifier"
-rm -rf "$tmp"
-
-cm_start; rm -f "$tmp/scripts/lint/check-history-comments.sh"; cm_finish "$_cm_ts"
-run_clear "$tmp" 14 "the comment counter is missing, no row → exit 14"
-cm_reason comment-review-unreadable "counter missing"
+cm_start; rm -f "$tmp/scripts/lint/check-history-comments.sh" "$tmp/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
+run_clear "$tmp" 0 "the comment counter is absent, no row → exit 0 (the gate no longer reads it)"
 rm -rf "$tmp"
 
 cm_start; cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
 cm_finish "$_cm_ts" "$(_cm_row feat/x "$_CM_GONE" ok 1)"
-run_clear "$tmp" 14 "the only row sits at an earlier head that does not resolve → exit 14"
-cm_reason comment-review-unreadable "unresolvable earlier row"
-if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh comments --head'; then pass; else fail "the unreadable refusal must name the comments row command: $LAST_CLEAR_OUT"; fi
+run_clear "$tmp" 0 "an unresolvable legacy row is ignored → exit 0"
 rm -rf "$tmp"
-
-cm_start
-if ! { git -C "$tmp" checkout -q -b side main && echo s > "$tmp/side.txt" && git -C "$tmp" add side.txt \
-    && git -C "$tmp" commit -q -m side -- side.txt && _cm_side=$(git -C "$tmp" rev-parse --verify HEAD) \
-    && git -C "$tmp" checkout -q feat/x; }; then fail "side branch fixture"; fi
-cm_commit "$tmp" src/b.sh '# a second reason\necho 2\n' || fail "cm_commit src/b.sh"
-cm_finish "$_cm_ts" "$(_cm_row feat/x "$_cm_side" ok 1)"
-run_clear "$tmp" 14 "the only row sits at a head that is not an ancestor of the tip → exit 14"
-cm_reason comment-review-unreadable "non-ancestor earlier row"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$_CM_GONE" ok 1)" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 0 "an unresolvable old row plus a row at the clearing head → exit 0"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok)"
-run_clear "$tmp" 14 "an ok row with no count does not count → exit 14"
-cm_reason missing-comment-review "ok row without a count"
-rm -rf "$tmp"
-
-cm_start; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" off '' because)"
-run_clear "$tmp" 14 "an off row whose reason is not codex-lane or agent-not-loaded does not count → exit 14"
-cm_reason missing-comment-review "off row with another reason"
-rm -rf "$tmp"
-
-cm_start; cm_finish 2026-10-01T10:00:00+00:00
-run_clear "$tmp" 0 "marker minted before the comments gate, no row → exit 0"
-rm -rf "$tmp"
-
-cm_run_anchored() {
-    local rc=0 out
-    out=$(cd "$1" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$2" PATH="$1/bin:$PATH" bash scripts/cr/clear-review-marker.sh 2>&1) || rc=$?
-    LAST_CLEAR_OUT="$out"
-    if [ "$rc" -eq "$3" ]; then pass; else fail "$4 (expected rc=$3, got $rc)"; echo "    out: $out" >&2; fi
-}
-cm_anchor_case() {
-    make_repo || exit 1; _cm_anchor="$tmp"; stub_check_ci "$_cm_anchor" 0
-    cm_start
-    printf '#!/usr/bin/env bash\necho 0\n' > "$tmp/scripts/lint/check-history-comments.sh"
-    if ! { git -C "$tmp" add -- scripts/lint/check-history-comments.sh && git -C "$tmp" commit -q -m "gate prints 0" -- scripts/lint/check-history-comments.sh \
-        && git -C "$tmp" push -q origin feat/x >/dev/null 2>&1 && sha=$(git -C "$tmp" rev-parse --verify HEAD); }; then fail "anchor fixture gate edit"; fi
-}
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_anchored "$tmp" "$_cm_anchor" 14 "a branch gate that prints 0 does not hide a code comment from the anchor's gate"
-cm_reason missing-comment-review "anchored gate"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; cm_finish "$_cm_ts" "$(_cm_row feat/x "$sha" ok 1)"
-cm_run_anchored "$tmp" "$_cm_anchor" 0 "the same anchored run with a row at the clearing head → exit 0"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; rm -f "$_cm_anchor/scripts/lint/ticket-refs.awk"; cm_finish "$_cm_ts"
-cm_run_anchored "$tmp" "$_cm_anchor" 14 "an anchor without ticket-refs.awk, no row → exit 14"
-cm_reason comment-review-unreadable "anchor without its classifier"
-rm -rf "$tmp" "$_cm_anchor"
 
 cm_run_abs() {
     local rc=0 out _e=(HIMMEL_REPO="$2")
@@ -1114,20 +1033,9 @@ cm_run_abs() {
     LAST_CLEAR_OUT="$out"
     if [ "$rc" -eq "$3" ]; then pass; else fail "$4 (expected rc=$3, got $rc)"; echo "    out: $out" >&2; fi
 }
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_abs "$tmp" "$_cm_anchor" 14 "absolute-path clear: a branch lint that prints 0 does not hide a code comment from the anchor's counter"
-cm_reason missing-comment-review "absolute path, branch lint prints 0"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_abs "$tmp" UNSET 14 "absolute-path clear with HIMMEL_REPO unset refuses closed"
-cm_reason comment-review-unreadable "HIMMEL_REPO unset"
-rm -rf "$tmp" "$_cm_anchor"
-
-cm_anchor_case; cm_finish "$_cm_ts"
-cm_run_abs "$tmp" . 14 "absolute-path clear with HIMMEL_REPO=. (cwd's own lint prints 0) refuses closed"
-cm_reason comment-review-unreadable "HIMMEL_REPO relative"
-rm -rf "$tmp" "$_cm_anchor"
+cm_start; cm_finish "$_cm_ts"
+cm_run_abs "$tmp" UNSET 0 "absolute-path clear with HIMMEL_REPO unset, code comment, no row → exit 0"
+rm -rf "$tmp"
 CM_ANCHOR_SELF=
 
 make_repo || exit 1
@@ -3752,8 +3660,7 @@ rm -rf "$tmp"
 
 mf_case '# a branch reason\necho b\n'
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 14 "14c a branch-authored comment beside a merge-forward still needs its review -> exit 14"
-cm_reason missing-comment-review "branch comment after a merge-forward"
+run_clear "$tmp" 0 "14c a branch-authored comment beside a merge-forward needs no comments row -> exit 0"
 rm -rf "$tmp"
 
 mf_case 'echo b\n'
@@ -4617,6 +4524,7 @@ ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl";
 same_ledger() { local now; if now=$(ledger_hash) && [ -n "$_h" ] && [ "$now" = "$_h" ]; then pass; else fail "$1: the ledger changed or could not be hashed"; fi; }
 out_has() { if grepq "$LAST_CLEAR_OUT" -F -- "$2"; then pass; else fail "$1: missing [$2]: $LAST_CLEAR_OUT"; fi; }
 out_count() { if [ "$(grep -cF -- "$2" <<< "$LAST_CLEAR_OUT")" -eq "$3" ]; then pass; else fail "$1: [$2] must appear $3 time(s): $LAST_CLEAR_OUT"; fi; }
+out_has_not() { if grepq "$LAST_CLEAR_OUT" -F -- "$2"; then fail "$1: unexpected [$2]: $LAST_CLEAR_OUT"; else pass; fi; }
 gap_fixture() {
     make_repo || exit 1
     _r1="${sha:0:8}"
@@ -4637,8 +4545,8 @@ _h=$(ledger_hash)
 run_clear "$tmp" 14 "14-all sweep, verdict and comments row missing -> exit 14"
 out_has "14-all sweep" "REFUSED reason=missing-variant-sweep"
 out_has "14-all verdict" "REFUSED reason=unadjudicated-findings"
-out_has "14-all comments" "REFUSED reason=missing-comment-review"
-out_count "14-all one remedy per gap" "REFUSED reason=" 3
+out_has_not "14-all comments" "reason=missing-comment-review"
+out_count "14-all one remedy per gap" "REFUSED reason=" 2
 same_ledger "14-all"
 write_ledger "$tmp" "$_f_old" "${_f_tip/disproved/}" "$(avail_ok "$sha")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"blk-1","severity":"crit","file":"a.sh","line":1,"verdict":"agreed"}' "$sha")"
@@ -4647,7 +4555,7 @@ run_clear "$tmp" 15 "15-all a blocker wins over the other gaps -> exit 15"
 out_has "15-all blocker" "REFUSED reason=blocking-findings"
 out_has "15-all sweep" "REFUSED reason=missing-variant-sweep"
 out_has "15-all verdict" "REFUSED reason=unadjudicated-findings"
-out_has "15-all comments" "REFUSED reason=missing-comment-review"
+out_has_not "15-all comments" "reason=missing-comment-review"
 same_ledger "15-all"
 if marker_exists "$tmp"; then pass; else fail "15-all: marker must REMAIN"; fi
 rm -rf "$tmp"
