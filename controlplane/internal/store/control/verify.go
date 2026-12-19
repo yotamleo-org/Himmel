@@ -106,6 +106,13 @@ func Genesis(tx *Tx) (Head, error) {
 	return Head{Station: tx.store.station, Chain: make([]byte, 32)}, nil
 }
 
+const headQuery = "SELECT seq,last_event_id,chain_hash,state_digest,station_id,key_id,sig FROM control_heads ORDER BY seq DESC LIMIT 1"
+
+func scanHead(row *sql.Row) (h Head, sig []byte, err error) {
+	err = row.Scan(&h.Seq, &h.Last, &h.Chain, &h.State, &h.Station, &h.Key, &sig)
+	return h, sig, err
+}
+
 // Verify runs in the caller's snapshot. Replay and repair share all trust
 // checks with ordinary readers. Only a state mismatch can enter repair.
 func Verify(tx *Tx) (Head, error) { return verify(tx, nil, false) }
@@ -123,9 +130,7 @@ func verifySnapshot(tx *Tx, replay *sql.Tx, repair bool) (Head, error) {
 	if err != nil {
 		return Head{}, err
 	}
-	var h Head
-	var sig []byte
-	err = tx.QueryRow("SELECT seq,last_event_id,chain_hash,state_digest,station_id,key_id,sig FROM control_heads ORDER BY seq DESC LIMIT 1").Scan(&h.Seq, &h.Last, &h.Chain, &h.State, &h.Station, &h.Key, &sig)
+	h, sig, err := scanHead(tx.QueryRow(headQuery))
 	if errors.Is(err, sql.ErrNoRows) {
 		if err = tx.store.mark(0, false); err != nil {
 			return h, err

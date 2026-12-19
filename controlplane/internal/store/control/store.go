@@ -21,6 +21,7 @@ var authority = []string{"providers", "provider_accounts", "account_credentials"
 
 type Store struct {
 	dir, station   string
+	readDSN        string
 	pin            func() (Pin, error)
 	reader, writer *sql.DB
 	highest        atomic.Int64
@@ -63,12 +64,13 @@ func Open(dir, station string, pin func() (Pin, error)) (*Store, error) {
 		w.Close()
 		return nil, err
 	}
-	r, err := sql.Open("sqlite", dsn+"&mode=ro&_pragma=query_only(1)")
+	readDSN := dsn + "&mode=ro&_pragma=query_only(1)"
+	r, err := sql.Open("sqlite", readDSN)
 	if err != nil {
 		w.Close()
 		return nil, err
 	}
-	return &Store{dir: dir, station: station, pin: pin, reader: r, writer: w}, nil
+	return &Store{dir: dir, station: station, readDSN: readDSN, pin: pin, reader: r, writer: w}, nil
 }
 
 func migrate(db *sql.DB) error {

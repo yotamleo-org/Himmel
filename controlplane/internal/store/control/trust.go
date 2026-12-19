@@ -3,6 +3,7 @@ package control
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -77,6 +78,28 @@ func parsePin(data string) (Pin, error) {
 
 var ErrEmptied = errors.New("control.emptied-after-enrollment")
 
+// liveHead reads the signed head through a new connection: a pooled one can
+// still hold a database file that has since been replaced.
+func (s *Store) liveHead() (int64, error) {
+	db, err := sql.Open("sqlite", s.readDSN)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	h, sig, err := scanHead(db.QueryRow(headQuery))
+	if err != nil {
+		return 0, err
+	}
+	pin, err := s.pin()
+	if err != nil {
+		return 0, err
+	}
+	if h.Station != s.station || !pin.valid(h.Key, h.message(), sig) {
+		return 0, errors.New("invalid signed head")
+	}
+	return h.Seq, nil
+}
+
 // Serialize the compare-and-raise across processes, including across renames.
 // A zero candidate is a genesis precondition check and never creates a mark.
 func (s *Store) mark(seq int64, raise bool) error {
@@ -111,8 +134,18 @@ func (s *Store) mark(seq int64, raise bool) error {
 	if seq == 0 && (prior > 0 || s.Highest() > 0) {
 		return ErrEmptied
 	}
-	if seq < prior || seq < s.Highest() {
-		return errors.New("control rollback")
+	if floor := max(prior, s.Highest()); seq < floor {
+		// A WAL snapshot can predate a concurrent commit. It is stale, not
+		// rolled back, only if the live database still reaches the floor. A
+		// stale snapshot never lowers the mark.
+		live, err := s.liveHead()
+		if err != nil {
+			return fmt.Errorf("control rollback: %w", err)
+		}
+		if live < floor {
+			return errors.New("control rollback")
+		}
+		return nil
 	}
 	if !raise {
 		return nil

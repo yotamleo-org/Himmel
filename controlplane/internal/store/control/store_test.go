@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -128,5 +129,75 @@ func TestInvalidMark(t *testing.T) {
 		if s.mark(0, false) == nil || s.mark(1, false) == nil {
 			t.Fatal("accepted corrupt mark")
 		}
+	}
+}
+
+// A read snapshot taken at head N must survive a commit of N+1, while a
+// database replaced by the N copy still locks.
+func TestStaleSnapshotIsNotRollback(t *testing.T) {
+	public, key, err := ed25519.GenerateKey(nil)
+	check(t, err)
+	id := KeyID(public)
+	pin := func() (Pin, error) { return Pin{Current: id, Keys: map[string]ed25519.PublicKey{id: public}}, nil }
+	dir := t.TempDir()
+	open := func() *Store {
+		s, err := Open(dir, "test", pin)
+		check(t, err)
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	commit := func(s *Store, kind string) {
+		tx, err := s.Immediate()
+		check(t, err)
+		defer tx.Rollback()
+		var h Head
+		if kind == Bootstrap {
+			h, err = Genesis(tx)
+		} else {
+			h, err = Verify(tx)
+		}
+		check(t, err)
+		payload, err := Prepare(h.Last+1, nil)
+		check(t, err)
+		_, err = Commit(tx, h, kind, payload, bytes.Clone(key), 1)
+		check(t, err)
+	}
+	reader, other := open(), open()
+	commit(reader, Bootstrap)
+	// The writer is this store, then a store with its own in-memory state.
+	for i, writer := range []*Store{reader, other} {
+		tx, err := reader.Read()
+		check(t, err)
+		var n int64
+		check(t, tx.QueryRow("SELECT max(seq) FROM control_heads").Scan(&n))
+		commit(writer, "test")
+		h, err := Verify(tx)
+		check(t, err)
+		check(t, tx.Rollback())
+		mark, err := os.ReadFile(filepath.Join(dir, "head.hw"))
+		check(t, err)
+		if h.Seq != int64(i+1) || string(mark) != fmt.Sprintf("%d\n", i+2) {
+			t.Fatalf("head %d, mark %q", h.Seq, mark)
+		}
+	}
+	old := filepath.Join(dir, "old.db")
+	_, err = reader.writer.Exec("VACUUM INTO ?", old)
+	check(t, err)
+	commit(reader, "test")
+	check(t, other.Close())
+	check(t, reader.writer.Close())
+	reader.reader.SetMaxIdleConns(0)
+	path := filepath.Join(dir, "control.db")
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err = os.Remove(path + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	check(t, os.Rename(old, path))
+	tx, err := reader.Read()
+	check(t, err)
+	defer tx.Rollback()
+	if _, err = Verify(tx); !errors.Is(err, ErrLocked) || !strings.Contains(err.Error(), "control rollback") {
+		t.Fatalf("replaced database: %v", err)
 	}
 }
