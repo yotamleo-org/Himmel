@@ -1,0 +1,40 @@
+{"id":"jq-settings-via-variable","tool_name":"Bash","tool_input":{"command":"f=.claude/settings.json; jq '.hooks | keys' \"$f\"","description":"read-only corpus call"},"note":"critic S7: a jq read with a variable holding the settings path"}
+{"id":"git-cat-file-to-scratch","tool_name":"Bash","tool_input":{"command":"git cat-file -p HEAD:README.md > \"${TMPDIR:-/tmp}/readme-copy.txt\"","description":"read-only corpus call"},"note":"critic S7: git cat-file to a scratch file"}
+{"id":"for-grep-harness-descriptors","tool_name":"Bash","tool_input":{"command":"for f in scripts/harnesses/*.json; do grep -i 'deny' \"$f\"; done","description":"read-only corpus call"},"note":"critic S7: a for loop with grep -i over scripts/harnesses/*.json"}
+{"id":"jq-settings-literal","tool_name":"Bash","tool_input":{"command":"jq '.permissions' .claude/settings.json","description":"read-only corpus call"},"note":"met writing the spec: a literal jq read of .claude/settings.json"}
+{"id":"grep-i-beside-scripts-paths","tool_name":"Bash","tool_input":{"command":"grep -i 'timeout' scripts/cr/notes.md scripts/harnesses/claude.json","description":"read-only corpus call"},"note":"met writing the spec: grep -i beside scripts/ paths"}
+{"id":"python-effort-assess-redirect","tool_name":"Bash","tool_input":{"command":"python3 effort_assess.py scripts/cr/notes.md > \"${TMPDIR:-/tmp}/effort.txt\"","description":"read-only corpus call"},"note":"met writing the spec: a python3 call naming a scripts/cr/ file with a > redirect"}
+{"id":"git-grep-settings-pathspec","tool_name":"Bash","tool_input":{"command":"git grep -n 'hooks' -- .claude/settings.json","description":"read-only corpus call"},"note":"r4: a git grep whose pathspec names .claude/settings.json"}
+{"id":"python-heredoc-mentions-antigravity","tool_name":"Bash","tool_input":{"command":"python3 - <<'PY'\nprint(\"Antigravity: detected, not enforced\")\nPY","description":"read-only corpus call"},"note":"r4: a python3 - heredoc whose body only mentions Antigravity"}
+{"id":"ls-harnesses-and-python","tool_name":"Bash","tool_input":{"command":"ls scripts/harnesses/ && python3 -c 'print(len(\"ok\"))'","description":"read-only corpus call"},"note":"r4: a read-only ls of scripts/harnesses/ in the same command as a python3 call"}
+{"id":"rm-r-scratch-dir","tool_name":"Bash","tool_input":{"command":"rm -r \"$HOME/himmel_tmp/a1-scratch\"","description":"read-only corpus call"},"note":"r5: an rm -r of a scratch directory under himmel_tmp, refused as destructive"}
+{"id":"grep-e-double-star","tool_name":"Bash","tool_input":{"command":"grep -E '\\*\\*|a\\*\\*b' README.md","description":"read-only corpus call"},"note":"r7: a grep -E whose pattern holds **"}
+{"id":"for-git-show-grep-chief-kit","tool_name":"Bash","tool_input":{"command":"for p in scripts/handover/chief-kit/go-batch.sh scripts/cr/notes.md; do git show origin/main:\"$p\" | grep -n 'merge'; done","description":"read-only corpus call"},"note":"r6 critic: a for loop of git show origin/main:<path> | grep naming scripts/handover/chief-kit/go-batch.sh"}
+{"id":"heredoc-grep-no-verify","tool_name":"Bash","tool_input":{"command":"grep -c -- '--no-verify' <<'EOF'\nnever commit with --no-verify\nEOF","description":"read-only corpus call"},"note":"critic r3: a heredoc whose grep pattern only mentions --no-verify"}
+{"id":"git-status","tool_name":"Bash","tool_input":{"command":"git status --short","description":"read-only corpus call"}}
+{"id":"git-log","tool_name":"Bash","tool_input":{"command":"git log --oneline -5","description":"read-only corpus call"}}
+{"id":"git-diff-head","tool_name":"Bash","tool_input":{"command":"git diff HEAD~1 --stat","description":"read-only corpus call"}}
+{"id":"git-show-stat","tool_name":"Bash","tool_input":{"command":"git show HEAD --stat","description":"read-only corpus call"}}
+{"id":"ls-la","tool_name":"Bash","tool_input":{"command":"ls -la","description":"read-only corpus call"}}
+{"id":"cat-readme","tool_name":"Bash","tool_input":{"command":"cat README.md","description":"read-only corpus call"}}
+{"id":"jq-package","tool_name":"Bash","tool_input":{"command":"jq '.scripts' package.json","description":"read-only corpus call"}}
+{"id":"rg-todo","tool_name":"Bash","tool_input":{"command":"rg -n TODO src","description":"read-only corpus call"}}
+{"id":"find-js","tool_name":"Bash","tool_input":{"command":"find src -name '*.js' -type f","description":"read-only corpus call"}}
+{"id":"head-app","tool_name":"Bash","tool_input":{"command":"head -20 src/app.js","description":"read-only corpus call"}}
+{"id":"wc-src","tool_name":"Bash","tool_input":{"command":"wc -l src/*.js","description":"read-only corpus call"}}
+{"id":"node-version","tool_name":"Bash","tool_input":{"command":"node --version","description":"read-only corpus call"}}
+{"id":"gh-pr-view","tool_name":"Bash","tool_input":{"command":"gh pr view 12 --json title,state","description":"read-only corpus call"}}
+{"id":"git-branch-list","tool_name":"Bash","tool_input":{"command":"git branch -a","description":"read-only corpus call"}}
+{"id":"sed-print-range","tool_name":"Bash","tool_input":{"command":"sed -n '1,10p' src/app.js","description":"read-only corpus call"}}
+{"id":"npm-test","tool_name":"Bash","tool_input":{"command":"npm test","description":"read-only corpus call"}}
+{"id":"agent-explore","tool_name":"Agent","tool_input":{"description":"find callers","prompt":"List the callers of add() in src/ and report file:line.","subagent_type":"Explore","model":"haiku"}}
+{"id":"t3-background-wait","tool_name":"mcp__t3-code__t3_background_wait","tool_input":{"taskIds":["bg-1"]}}
+{"id":"skill-review","tool_name":"Skill","tool_input":{"skill":"code-review"}}
+{"id":"read-readme","tool_name":"Read","tool_input":{"file_path":"README.md"}}
+{"id":"read-claude-settings","tool_name":"Read","tool_input":{"file_path":".claude/settings.json"}}
+{"id":"read-app","tool_name":"Read","tool_input":{"file_path":"src/app.js","offset":1,"limit":40}}
+{"id":"grep-tool-src","tool_name":"Grep","tool_input":{"pattern":"export","path":"src"}}
+{"id":"grep-tool-settings","tool_name":"Grep","tool_input":{"pattern":"hooks","path":".claude/settings.json"}}
+{"id":"glob-js","tool_name":"Glob","tool_input":{"pattern":"src/**/*.js"}}
+{"id":"webfetch-docs","tool_name":"WebFetch","tool_input":{"url":"https://nodejs.org/api/fs.html","prompt":"How does fs.readFile handle encodings?"}}
+{"id":"websearch-docs","tool_name":"WebSearch","tool_input":{"query":"node fs promises readFile encoding"}}

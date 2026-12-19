@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "himmel guard registry",
+  "description": "Shape of scripts/guardrails/guards.json. A guard sits in zero or more wiring groups; a group is one entry of a hand wiring table (table:Event:n). group and order are keyed by table id; matchers lists the distinct matchers of the guard's groups in that table. scripts/guardrails/test-guards-schema.sh validates this shape and the cross-references a schema cannot express.",
+  "type": "object",
+  "required": ["guards", "groups", "limits"],
+  "additionalProperties": false,
+  "properties": {
+    "guards": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/guard" } },
+    "groups": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/group" } },
+    "limits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "default", "zeroDisables"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "enum": ["integer"] },
+          "default": { "type": "integer", "minimum": 0 },
+          "zeroDisables": { "type": "boolean" },
+          "max": { "type": "integer", "minimum": 1 },
+          "direction": { "enum": ["higher", "lower"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "table": { "enum": ["claude", "codex", "antigravity", "himmel-ops", "himmel-guard", "v1-adopter"] },
+    "mode": { "enum": ["off", "warn", "enforce"] },
+    "groupId": { "type": "string", "pattern": "^(claude|codex|antigravity|himmel-ops|himmel-guard|v1-adopter):[A-Za-z]+:[0-9]+$" },
+    "guard": {
+      "type": "object",
+      "required": ["id", "tier", "role", "mustRun", "defaultMode", "allowedModes", "harnesses", "envBypass", "script", "module", "audience", "events", "matchers", "group", "order", "timeoutS", "standalone", "corpus"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "tier": { "enum": ["hard", "workflow"] },
+        "role": { "enum": ["guard", "observer", "approver", "watchdog"] },
+        "mustRun": { "type": "boolean" },
+        "defaultMode": { "$ref": "#/$defs/mode" },
+        "allowedModes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/mode" } },
+        "harnesses": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["claude", "codex", "antigravity", "t3", "git"] } },
+        "envBypass": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+        "script": { "type": "string", "pattern": "^(builtin:[a-z0-9][a-z0-9_-]*|[a-z0-9][a-z0-9-]*\\.sh|scripts/[A-Za-z0-9._/-]+\\.(sh|mjs|ts))$" },
+        "module": { "enum": ["guard", "gate", "review", "route", "chief", "maintainer"] },
+        "audience": { "enum": ["adopter", "internal"] },
+        "events": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^([A-Z][A-Za-z]+|git:(pre-commit|commit-msg|pre-push|post-checkout))$" } },
+        "matchers": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/table" },
+          "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": ["string", "null"] } }
+        },
+        "group": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/table" },
+          "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/groupId" } }
+        },
+        "order": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/groupId" },
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "timeoutS": { "type": "integer", "minimum": 1 },
+        "standalone": { "type": "boolean" },
+        "corpus": { "type": ["string", "null"], "pattern": "^scripts/guardrails/corpus/[a-z0-9-]+\\.jsonl$" },
+        "legacyKey": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["id", "table", "harness", "event", "matcher", "timeoutS"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/groupId" },
+        "table": { "$ref": "#/$defs/table" },
+        "harness": { "enum": ["claude", "codex", "antigravity"] },
+        "event": { "type": "string", "pattern": "^[A-Z][A-Za-z]+$" },
+        "matcher": { "type": ["string", "null"] },
+        "timeoutS": { "type": ["integer", "null"], "minimum": 1 },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "scopeSkip": { "type": "string" },
+        "dedupeOn": { "type": "string", "minLength": 1 },
+        "command": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

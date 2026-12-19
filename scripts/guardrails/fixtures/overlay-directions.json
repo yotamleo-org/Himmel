@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "source": "specs/designs/himmel-product-redesign-control-plane.md 5.3a, the overlay direction table",
+  "description": "One row per key of the 5.3a table; each case gives the engine record's value, the team overlay's value (.himmel/project.conf) and what the Config SDK must resolve. applied: the overlay value is used. reported: himmel status and the UI list the overlay value as ignored. engine null: the engine record holds no value. rank: the order a raise follows, lowest first; values in one inner list are lateral. rule: raise (overlay applies only above the engine value), union (overlay adds names; a name it drops is ignored and reported), set (overlay applies), ignore (overlay never applies).",
+  "rows": [
+    {
+      "key": "activated",
+      "overlay": "true (project-shared)",
+      "engineOnly": "false",
+      "rule": "raise",
+      "rank": [[false], [true]],
+      "cases": [
+        { "name": "a teammate's fresh clone is activated by the tracked overlay (first contact)", "scope": "project-shared", "key": "activated", "engine": null, "overlay": true, "effective": true, "applied": true, "reported": false },
+        { "name": "the overlay cannot deactivate a project the engine record activated", "scope": "project-shared", "key": "activated", "engine": true, "overlay": false, "effective": true, "applied": false, "reported": true },
+        { "name": "a project-local repository reads no overlay activation", "scope": "project-local", "key": "activated", "engine": null, "overlay": true, "effective": null, "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "modules.<m>",
+      "overlay": "turn on (deps follow, I10)",
+      "engineOnly": "turn off",
+      "rule": "raise",
+      "rank": [[false], [true]],
+      "cases": [
+        { "name": "the overlay turns a module on", "scope": "project-shared", "key": "modules.review", "engine": false, "overlay": true, "effective": true, "applied": true, "reported": false },
+        { "name": "the overlay cannot turn a module off", "scope": "project-shared", "key": "modules.gate", "engine": true, "overlay": false, "effective": true, "applied": false, "reported": true },
+        { "name": "the overlay turns the Chief module on, the only Chief key it may touch", "scope": "project-shared", "key": "modules.chief", "engine": false, "overlay": true, "effective": true, "applied": true, "reported": false }
+      ]
+    },
+    {
+      "key": "modes.<guard>",
+      "overlay": "raise (off < warn < enforce)",
+      "engineOnly": "lower",
+      "rule": "raise",
+      "rank": [["off"], ["warn"], ["enforce"]],
+      "cases": [
+        { "name": "the overlay raises a lowered mode", "scope": "project-shared", "key": "modes.block-edit-on-main", "engine": "warn", "overlay": "enforce", "effective": "enforce", "applied": true, "reported": false },
+        { "name": "the overlay raises off to warn", "scope": "project-shared", "key": "modes.guard-subagent-model", "engine": "off", "overlay": "warn", "effective": "warn", "applied": true, "reported": false },
+        { "name": "the overlay cannot lower a mode", "scope": "project-shared", "key": "modes.block-read-secrets", "engine": "enforce", "overlay": "off", "effective": "enforce", "applied": false, "reported": true },
+        { "name": "the overlay cannot lower warn to off", "scope": "project-shared", "key": "modes.block-edit-on-main", "engine": "warn", "overlay": "off", "effective": "warn", "applied": false, "reported": true },
+        { "name": "an equal value is no change", "scope": "project-shared", "key": "modes.block-read-secrets", "engine": "enforce", "overlay": "enforce", "effective": "enforce", "applied": false, "reported": false }
+      ]
+    },
+    {
+      "key": "gate.checks",
+      "overlay": "add names",
+      "engineOnly": "remove a name the engine record holds",
+      "rule": "union",
+      "cases": [
+        { "name": "the overlay adds a required check", "scope": "project-shared", "key": "gate.checks", "engine": ["build"], "overlay": ["build", "lint"], "effective": ["build", "lint"], "applied": true, "reported": false },
+        { "name": "the overlay cannot remove a check the engine record holds", "scope": "project-shared", "key": "gate.checks", "engine": ["build", "unit"], "overlay": ["build"], "effective": ["build", "unit"], "applied": false, "reported": true },
+        { "name": "an add and a removal together: the add applies, the removal is reported", "scope": "project-shared", "key": "gate.checks", "engine": ["build"], "overlay": ["lint"], "effective": ["build", "lint"], "applied": true, "reported": true }
+      ]
+    },
+    {
+      "key": "gate.exceptContexts",
+      "overlay": "nothing (it removes a context from every verdict)",
+      "engineOnly": "set",
+      "rule": "ignore",
+      "cases": [
+        { "name": "the overlay cannot except a context", "scope": "project-shared", "key": "gate.exceptContexts", "engine": [], "overlay": ["unit"], "effective": [], "applied": false, "reported": true },
+        { "name": "the overlay cannot add to the engine's exceptions", "scope": "project-shared", "key": "gate.exceptContexts", "engine": ["flaky-e2e"], "overlay": ["flaky-e2e", "build"], "effective": ["flaky-e2e"], "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "tracker.backend",
+      "overlay": "set when the engine has none, or raise (none < per-machine local < shared github/jira)",
+      "engineOnly": "none; any move down; a lateral move (github <-> jira)",
+      "rule": "raise",
+      "rank": [["none"], ["local"], ["github", "jira"]],
+      "cases": [
+        { "name": "the overlay sets a backend when the engine has none", "scope": "project-shared", "key": "tracker.backend", "engine": null, "overlay": "github", "effective": "github", "applied": true, "reported": false },
+        { "name": "the overlay raises local to github", "scope": "project-shared", "key": "tracker.backend", "engine": "local", "overlay": "github", "effective": "github", "applied": true, "reported": false },
+        { "name": "the overlay raises none to local", "scope": "project-shared", "key": "tracker.backend", "engine": "none", "overlay": "local", "effective": "local", "applied": true, "reported": false },
+        { "name": "the overlay cannot set none", "scope": "project-shared", "key": "tracker.backend", "engine": "local", "overlay": "none", "effective": "local", "applied": false, "reported": true },
+        { "name": "the overlay cannot move down from a shared backend", "scope": "project-shared", "key": "tracker.backend", "engine": "jira", "overlay": "local", "effective": "jira", "applied": false, "reported": true },
+        { "name": "the overlay cannot move laterally github to jira", "scope": "project-shared", "key": "tracker.backend", "engine": "github", "overlay": "jira", "effective": "github", "applied": false, "reported": true },
+        { "name": "the overlay cannot move laterally jira to github", "scope": "project-shared", "key": "tracker.backend", "engine": "jira", "overlay": "github", "effective": "jira", "applied": false, "reported": true },
+        { "name": "the overlay cannot set none when the engine has none", "scope": "project-shared", "key": "tracker.backend", "engine": null, "overlay": "none", "effective": null, "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "tracker.store",
+      "overlay": "raise (handover/vault < repo/github)",
+      "engineOnly": "any move down",
+      "rule": "raise",
+      "rank": [["handover", "vault"], ["repo", "github"]],
+      "cases": [
+        { "name": "the overlay raises a per-machine store to a shared one", "scope": "project-shared", "key": "tracker.store", "engine": "handover", "overlay": "repo", "effective": "repo", "applied": true, "reported": false },
+        { "name": "the overlay cannot move a store down", "scope": "project-shared", "key": "tracker.store", "engine": "github", "overlay": "vault", "effective": "github", "applied": false, "reported": true },
+        { "name": "a lateral store move is no raise", "scope": "project-shared", "key": "tracker.store", "engine": "handover", "overlay": "vault", "effective": "handover", "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "tracker.prefix",
+      "overlay": "set (neutral; the id check still applies)",
+      "engineOnly": "set",
+      "rule": "set",
+      "cases": [
+        { "name": "the overlay sets the prefix", "scope": "project-shared", "key": "tracker.prefix", "engine": "PRJ", "overlay": "ACME", "effective": "ACME", "applied": true, "reported": false }
+      ]
+    },
+    {
+      "key": "forge.repo",
+      "overlay": "nothing (it redirects the merge gate and review target)",
+      "engineOnly": "set; default from origin at init",
+      "rule": "ignore",
+      "cases": [
+        { "name": "the overlay cannot redirect the forge", "scope": "project-shared", "key": "forge.repo", "engine": "acme/api", "overlay": "evil/api", "effective": "acme/api", "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "pluginChoices.*",
+      "overlay": "nothing (RL1: a personal choice)",
+      "engineOnly": "set",
+      "rule": "ignore",
+      "cases": [
+        { "name": "the overlay cannot enable a plugin", "scope": "project-shared", "key": "pluginChoices.himmel-guard", "engine": false, "overlay": true, "effective": false, "applied": false, "reported": true },
+        { "name": "the overlay cannot disable a plugin", "scope": "project-shared", "key": "pluginChoices.himmel-guard", "engine": true, "overlay": false, "effective": true, "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "chief.*",
+      "overlay": "nothing; the overlay can only turn the Chief module on through modules",
+      "engineOnly": "set (mergeProcedure, target, goKeyPath, stateRoot, notify, tracker)",
+      "rule": "ignore",
+      "cases": [
+        { "name": "the overlay cannot set the merge procedure", "scope": "project-shared", "key": "chief.mergeProcedure", "engine": "merge-on-green", "overlay": "direct-push", "effective": "merge-on-green", "applied": false, "reported": true },
+        { "name": "the overlay cannot set the target", "scope": "project-shared", "key": "chief.target", "engine": "main", "overlay": "release", "effective": "main", "applied": false, "reported": true },
+        { "name": "the overlay cannot set the GO key path", "scope": "project-shared", "key": "chief.goKeyPath", "engine": "~/.himmel/keys/go.key", "overlay": "./go.key", "effective": "~/.himmel/keys/go.key", "applied": false, "reported": true },
+        { "name": "the overlay cannot set the state root", "scope": "project-shared", "key": "chief.stateRoot", "engine": null, "overlay": "/tmp/state", "effective": null, "applied": false, "reported": true },
+        { "name": "the overlay cannot set the notify channel", "scope": "project-shared", "key": "chief.notify", "engine": "none", "overlay": "telegram", "effective": "none", "applied": false, "reported": true },
+        { "name": "the overlay cannot set the Chief tracker", "scope": "project-shared", "key": "chief.tracker", "engine": "github", "overlay": "none", "effective": "github", "applied": false, "reported": true }
+      ]
+    },
+    {
+      "key": "<unknown>",
+      "overlay": "nothing (unknown keys are ignored and reported)",
+      "engineOnly": "n/a",
+      "rule": "ignore",
+      "cases": [
+        { "name": "an unknown key is ignored and reported", "scope": "project-shared", "key": "policy.unknownKnob", "engine": null, "overlay": "on", "effective": null, "applied": false, "reported": true }
+      ]
+    }
+  ]
+}
