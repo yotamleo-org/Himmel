@@ -10,6 +10,7 @@ tree="$PWD"
 [ -f "$tree/scripts/lanes/route.mjs" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-11591.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
+export HIMMEL_TMP_ROOT="$w/disk"
 
 cat > "$w/family.mjs" <<'JS'
 import { readFileSync } from 'node:fs';
@@ -52,7 +53,7 @@ const stub = (pools) => (cmd, args, opts = {}) => {
 };
 const read = (pools) => {
   const s = runBankStatus('/x', {}, reg, stub(pools), { probeGemini: true });
-  return ['antigravity-t3', 'gemini-4-neon', 'claude-opus-5-5'].map((id) => id + '=' + s.get(id)?.guardState).join(' ');
+  return ['antigravity-t3', 'gemini-4-neon', 'claude-opus-5-5'].map((id) => id + '=' + (s.get(id)?.guardState ?? 'none')).join(' ');
 };
 console.log('gemini spent: ' + read({ [G]: 'EMPTY', [C]: 'ADMIT' }));
 console.log('third-party spent: ' + read({ [G]: 'ADMIT', [C]: 'EMPTY' }));
@@ -61,7 +62,7 @@ JS
 
 echo "1. --exclude-family anthropic reads the model's vendor, not the lane's provider"
 out="$(node "$w/family.mjs" "$tree" 2>&1)" || { echo "$out"; fail "the router did not run"; }
-indent() { while IFS= read -r l; do echo "   $l"; done; }; indent <<<"$out"
+indent() { while IFS= read -r l; do echo "   $l "; done; }; indent <<<"$out"
 echo "$out" | grep -qx 'excluding anthropic: model gemini-4-neon' || fail "an excluded anthropic family did not pick the Gemini model over claude-opus-5-5"
 echo "$out" | grep -qx 'excluding anthropic, no other family: refused no-lane' || fail "claude-opus-5-5 was offered as outside the excluded anthropic family"
 echo "$out" | grep -qx 'no exclusion: model claude-opus-5-5' || fail "control: without the exclusion the Claude model is not served"
