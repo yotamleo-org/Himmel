@@ -116,6 +116,15 @@ sleep 2
 check "(inotify) CHIEF_WAIT_INOTIFY=0 never calls inotifywait" "0" "$([ -f "$STUB/inotify.calls" ] && wc -l < "$STUB/inotify.calls" | tr -d '[:space:]' || echo 0)"
 stop_waiter "$WPID"
 
+for badmax in abc 0 15s; do
+    I="$(new_inbox max-$badmax)"
+    rm -f "$STUB/inotify.calls"
+    PATH="$BIN:$OLD_PATH" CHIEF_WAIT_INOTIFY_MAX_SEC="$badmax" start "$I" "$WORK/max.out"
+    sleep 3
+    stop_waiter "$WPID"
+    check "(max) CHIEF_WAIT_INOTIFY_MAX_SEC=$badmax falls back to a 1..15 s nap" "ok" "$(awk '{ for (i = 1; i < NF; i++) if ($i == "-t") { n++; if ($(i+1) < 1 || $(i+1) > 15) bad = 1 } } END { print (n > 0 && !bad) ? "ok" : "bad" }' "$STUB/inotify.calls" 2>/dev/null)"
+done
+
 I="$(new_inbox slow)"
 printf '30\n' > "$STUB/tick.sleep"
 start "$I" "$WORK/slow.out"

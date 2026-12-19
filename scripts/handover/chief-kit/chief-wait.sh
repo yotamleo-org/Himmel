@@ -754,6 +754,8 @@ interval="${CHIEF_WAIT_INTERVAL:-180}"
 poll="${CHIEF_WAIT_POLL_SEC:-1}"
 inotify_bin=""
 [ "${CHIEF_WAIT_INOTIFY:-1}" = 0 ] || inotify_bin="$(command -v inotifywait 2>/dev/null)" || inotify_bin=""  # swallow-ok: no inotifywait means the sleep-poll fallback
+inotify_max="${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}"
+case "$inotify_max" in ''|0|*[!0-9]*) inotify_max=15 ;; esac
 idle_poll_default=1
 [ -z "$inotify_bin" ] || idle_poll_default=5
 idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-$idle_poll_default}"
@@ -1061,7 +1063,7 @@ nap() {
             child_pid=$!
             wait "$child_pid"; nrc=$?
             child_pid=""
-            [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || sleep "$1" 9>&-
+            [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || { sleep "$1" 9>&- & child_pid=$!; wait "$child_pid"; child_pid=""; }
             return 0 ;;
         esac
     fi
@@ -5044,7 +5046,7 @@ while :; do
     elif [ -n "$inotify_bin" ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ]; then
         nap_room=$(( next_tick - $(date +%s) ))
         [ "$nap_room" -ge 1 ] || nap_room=1
-        [ "$nap_room" -le "${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}" ] || nap_room="${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}"
+        [ "$nap_room" -le "$inotify_max" ] || nap_room="$inotify_max"
         nap "$nap_room"
     else
         nap "$poll"
