@@ -133,12 +133,14 @@ umask 077
 dir="${RUNTIME_DIRECTORY:?}"
 meta=http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token
 tok="$(curl -fsS -H 'Metadata-Flavor: Google' "$meta" | jq -er .access_token)"
-tmp="$(mktemp "$dir/.key.XXXXXX")"
+stage="$dir-staging"
+install -d -m 0700 "$stage"
+tmp="$(mktemp "$stage/.key.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 ! id himmel > /dev/null 2>&1 || [ "$(id -u)" != 0 ] || chown himmel:himmel "$tmp"
 printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS --config - "https://secretmanager.googleapis.com/v1/projects/${WORKER_PROJECT:?}/secrets/${WORKER_SECRET_NAME:?}/versions/latest:access" | jq -er .payload.data | base64 -d > "$tmp"
 [ -s "$tmp" ]
-mv -f "$tmp" "$dir/openrouter-key" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+mv -fT "$tmp" "$dir/openrouter-key" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
 EOF
 }
 

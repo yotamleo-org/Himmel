@@ -252,7 +252,30 @@ grep -q 'projects/demo-proj-123/secrets/himmel-openrouter-key/versions/latest:ac
 grep -q 'tok-abc-123' "$T/curl.log" && bad "the token reached curl's argv" || ok "the token never reaches argv"
 grep -q 'Authorization: Bearer tok-abc-123' "$T/curl.stdin" && ok "the token travels on curl's stdin config" || bad "token not on stdin"
 [ -z "$(find "$T/run" -name '.key.*')" ] && ok "no temp file is left behind" || bad "temp file left behind"
+
+cat > "$T/bin/id" <<'STUB'
+#!/bin/sh
+[ "$1" != -u ] || echo 0
+STUB
+cat > "$T/bin/chown" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "${@: -1}" >> "$STUB_CHOWN_LOG"
+stat -c %a "$(dirname "${@: -1}")" >> "$STUB_CHOWN_LOG" # gnu-ok: Linux-only suite
+STUB
+chmod +x "$T/bin/id" "$T/bin/chown"
 rm -f "$T/run/openrouter-key"
+mkdir -p "$T/victim"
+ln -s "$T/victim" "$T/run/openrouter-key"
+: > "$T/chown.log"
+STUB_CHOWN_LOG="$T/chown.log" fk
+staged="$(head -1 "$T/chown.log")"
+case "$staged" in
+    "$T/run-staging/.key."*) [ "$(sed -n 2p "$T/chown.log")" = 700 ] && ok "the key is staged and chowned in a 0700 directory beside the runtime dir" || bad "staging dir is not 0700" ;;
+    *) bad "root chowns a temp file outside the root-only staging dir: $staged" ;;
+esac
+[ -f "$T/run/openrouter-key" ] && [ ! -L "$T/run/openrouter-key" ] && [ -z "$(ls -A "$T/victim")" ] && ok "a symlink planted at the key path is replaced, never followed" || bad "a planted symlink was followed"
+! grep -Eq "(temp|chown|>)[^|;]*\"\\\$dir/" <<< "$fetch" && has "$fetch" "mv -fT \"\$tmp\" \"\$dir/openrouter-key\"" && ok "fetch-key.sh only renames into the himmel-writable dir" || bad "fetch-key.sh creates or writes inside the himmel-writable dir"
+rm -rf "$T/bin/id" "$T/bin/chown" "$T/victim" "$T/run/openrouter-key"
 cat > "$T/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in *metadata.google.internal*) echo '{"access_token":"t"}' ;; *) echo '{"error":"denied"}'; exit 22 ;; esac
