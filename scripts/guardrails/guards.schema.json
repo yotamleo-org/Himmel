@@ -19,7 +19,9 @@
           "default": { "type": "integer", "minimum": 0 },
           "zeroDisables": { "type": "boolean" },
           "max": { "type": "integer", "minimum": 1 },
-          "direction": { "enum": ["higher", "lower"] }
+          "direction": { "enum": ["higher", "lower"] },
+          "knob": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "knobReader": { "type": "string", "pattern": "^scripts/[A-Za-z0-9._/-]+\\.sh$" }
         }
       }
     }
