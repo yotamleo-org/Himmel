@@ -2,11 +2,11 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildFableByLogin, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
@@ -984,4 +984,83 @@ test("fable by login: launches routed on the reading and their Fable spend count
   };
   const [r] = buildFableByLogin(rows, VERDICT, routes, { value: "yes", account: LA, left: "30.0" }).rows;
   expect([r.fable_usd, r.spare_usd, r.spare_runs, r.routed_runs, r.reading?.value]).toEqual([8, 3, 1, 1, "yes"]);
+});
+
+const NOW_S = Date.parse("2026-12-18T12:00:00Z") / 1000;
+const iso = (h: number) => new Date((NOW_S + h * 3600) * 1000).toISOString().replace(".000Z", "Z");
+const wrow = (ts: string, account: string, weekly: string, resetIn: number, fable?: string) =>
+  ({ ts, account, seven_day: weekly, seven_day_reset: iso(resetIn), ...(fable === undefined ? {} : { fable_used: fable, fable_reset: iso(resetIn) }) });
+
+test("login weeks: each login's latest reading with a future reset gives one row, sorted by reset", () => {
+  const verdict = [wrow(iso(-30), LA, "50", 52, "10"), wrow(iso(-2), LA, "60", 52, "20"), wrow(iso(-1), LB, "80", 3, "40")];
+  expect(buildLoginWeeks(verdict, NOW_S).map((x) => [x.account, x.weekly_used, x.fable_used, x.reset_at, x.fable_reset_at, x.seen_at])).toEqual([
+    [LB, 80, 40, iso(3), iso(3), iso(-1)], [LA, 60, 20, iso(52), iso(52), iso(-2)],
+  ]);
+});
+
+test("login weeks: a login whose last reset is past, or whose account is `?` or `unknown`, is left out", () => {
+  const verdict = [wrow(iso(-5), LA, "50", -1, "10"), wrow(iso(-5), "?", "50", 5, "10"), wrow(iso(-5), "unknown", "50", 5, "10"), wrow(iso(-5), LB, "50", 5, "10")];
+  expect(buildLoginWeeks(verdict, NOW_S).map((x) => x.account)).toEqual([LB]);
+});
+
+test("login weeks: a row with no `fable_used` shows Fable as null, not 0", () => {
+  const [x] = buildLoginWeeks([wrow(iso(-1), LA, "50", 5)], NOW_S);
+  expect([x.fable_used, x.fable_reset_at, x.weekly_used]).toEqual([null, null, 50]);
+});
+
+const nowIso = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+const loginsModel = (fable: unknown) => ({ ...buildCostModel(ROWS, DAY), fable });
+const fableOf = (logins: unknown[], state = "nodata") => ({ state, reading: null, rows: [], basis: "b", logins });
+
+test("cost page: the Fable card lists each current login with Fable used, weekly used and `resets in Nh`", () => {
+  const html = renderCost(loginsModel(fableOf([
+    { account: LA, reset_at: nowIso(3), weekly_used: 61, fable_used: 17, fable_reset_at: nowIso(3), seen_at: nowIso(-2) },
+    { account: LB, reset_at: nowIso(52), weekly_used: 88, fable_used: 46, fable_reset_at: nowIso(52), seen_at: nowIso(-1) },
+  ])), { open: [] });
+  expect(html).toContain("Fable by login");
+  for (const s of ["aaaaaaaa", "bbbbbbbb", "resets in 3h", "resets in 52h", "61%", "17%", "88%", "46%", "2h ago"]) expect(html).toContain(s);
+  expect(html).not.toContain(LA);
+});
+
+test("cost page: a nostore or empty Fable section renders no card and no error", () => {
+  for (const fable of [fableOf([], "nostore"), fableOf([]), undefined])
+    expect(renderCost(loginsModel(fable), { open: [] })).not.toMatch(/Fable by login|undefined|NaN/);
+});
+
+function costEnv(verdict: unknown[]) {
+  const dir = mkdtempSync(join(tmpdir(), "cost-logins-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = join(dir, "usage");
+  mkdirSync(store);
+  writeFileSync(join(store, "records.jsonl"), ROWS.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  writeFileSync(join(dir, "verdict.jsonl"), verdict.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  return { dir, env: { HIMMEL_USAGE_STORE: store, CADENCE_USAGE_LEDGER: join(dir, "verdict.jsonl"), PATH: process.env.PATH ?? "" } };
+}
+const liveVerdict = () => [{ ts: nowIso(-1), account: LA, seven_day: "40", seven_day_reset: nowIso(30), fable_used: "5", fable_reset: nowIso(30) }];
+
+test("cost model: readCost never runs the usage preflight", () => {
+  const { dir, env } = costEnv(liveVerdict());
+  const bin = join(dir, "bin"), marker = join(dir, "spawned"), cache = join(dir, "cache.json");
+  mkdirSync(bin);
+  for (const n of ["bash", "sh", "node", "bun"]) { writeFileSync(join(bin, n), `#!/bin/sh\necho ${n} >> ${marker}\n`); chmodSync(join(bin, n), 0o755); }
+  writeFileSync(cache, "{}");
+  const m = readCost({ ...env, PATH: bin, CADENCE_USAGE_CACHE: cache }, DAY);
+  expect(m.fable!.logins.length).toBe(1);
+  expect(existsSync(marker)).toBe(false);
+  expect(readFileSync(cache, "utf8")).toBe("{}");
+});
+
+test("cost model: `fable.logins` is an array on every path", async () => {
+  const { env } = costEnv(liveVerdict());
+  const sync = readCost(env, DAY), viaAsync = await readCostAsync(env, DAY);
+  expect(sync.fable!.logins.map((x) => x.account)).toEqual([LA]);
+  expect(viaAsync.fable!.logins).toEqual(sync.fable!.logins);
+  const bare = mkdtempSync(join(tmpdir(), "cost-nostore-logins-"));
+  cleanups.push(() => rmSync(bare, { recursive: true, force: true }));
+  expect(readCost({ HIMMEL_USAGE_STORE: join(bare, "absent"), PATH: process.env.PATH }).fable!.logins).toEqual([]);
+  const w = costWorld();
+  w.ingestLedgers();
+  const tel = await readCostAsync(w.env, DAY);
+  expect(tel.telemetry).toBeDefined();
+  expect(tel.fable!.logins).toEqual([]);
 });
