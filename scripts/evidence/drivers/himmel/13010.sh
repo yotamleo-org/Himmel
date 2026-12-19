@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# evidence: every driver's declared mutation target passes the Check 25 replay, and a driver pointing past the end of a file is reported and fails the run.
+# mutate: scripts/evidence/test-mutate-targets.sh:49
+# tools: bun
+# not-shown: record.sh eligibility of each target against its own PR diff, mutant outcomes, and bash outside this platform (https://www.gnu.org/software/bash/manual/)
+set -uo pipefail
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+cd "${EVIDENCE_REPO:?}" || exit 2
+
+check=scripts/evidence/test-mutate-targets.sh
+[[ -f $check ]] || fail "no mutation-target verifier in this tree"
+
+out=$(bash "$check" 2>&1)
+rc=$?
+printf '%s\n' "$out"
+[[ $rc -eq 0 ]] || fail "a declared mutation target does not resolve"
+
+mkdir -p scripts/evidence/drivers/planted || exit 2
+printf '# mutate: %s:999999\n' "$check" > scripts/evidence/drivers/planted/1.sh || exit 2
+out=$(bash "$check" 2>&1)
+rc=$?
+printf '%s\n' "$out"
+[[ $out == *"FAIL scripts/evidence/drivers/planted/1.sh"* ]] || fail "the broken target was not reported"
+[[ $rc -ne 0 ]] || fail "the broken target did not fail the run"
+
+echo "EVIDENCE-CLAIM holds"
