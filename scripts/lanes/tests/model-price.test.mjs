@@ -1121,3 +1121,11 @@ test('an API lane matches its model id exactly and only on its own lane', () => 
   assert.equal(mp.apiPriceFor('gemini', 'gemini-3.1-pro', rows), null);
   assert.equal(mp.apiPriceFor('openai', 'claude-opus-5-5', rows), null);
 });
+
+test('the price loader and table are trust paths, so a rate change needs a trust-reviewed GO', () => {
+  const list = readFileSync(new URL('../../ci/ci-trust-paths.txt', import.meta.url), 'utf8')
+    .split('\n').filter((l) => l !== '' && !l.startsWith('#')).map((l) => new RegExp(l));
+  for (const p of ['scripts/lanes/model-price.mjs', 'scripts/lanes/lib/model-prices.tsv']) {
+    assert.ok(list.some((re) => re.test(p)), `${p} matches no ci-trust-paths.txt pattern`);
+  }
+});

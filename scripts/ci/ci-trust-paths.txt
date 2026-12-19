@@ -19,6 +19,8 @@
 ^scripts/lanes/lanes\.json$
 ^scripts/lanes/routing-table\.json$
 ^scripts/lanes/route\.mjs$
+^scripts/lanes/model-price\.mjs$
+^scripts/lanes/lib/model-prices\.tsv$
 ^scripts/(cr/set-impl-family|t3/impl-family-sweep)\.sh$
 
 ^scripts/evidence/[^/]+$
