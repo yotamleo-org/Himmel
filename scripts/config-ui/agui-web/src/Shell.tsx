@@ -1,6 +1,6 @@
 // the config chief's rail around the fleet and run pages, so / and /agui/ read as one app: the same rail markup
 // (nav.js railMarkup) and the same identity header (render.js renderHeader, from GET /api/feed) the chief draws.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 // @ts-expect-error: plain ES module shared with the chief (no types).
 import { applyTheme, fleetDot, railMarkup, storedTheme, themeStorage, toggleTheme } from "../../public/nav.js";
 // @ts-expect-error: plain ES module shared with the chief (no types).
@@ -23,9 +23,19 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
     if (!token) return;
     fetch("/api/layers", { headers: { "X-Himmel-Token": token } }).then((r) => (r.ok ? r.json() : undefined)).then(setLayers).catch(() => {});
   }, [token]);
-  const [theme, setTheme] = useState<string>(() => applyTheme(document.documentElement, storedTheme(themeStore)));
+  const [theme, setTheme] = useState<string>(() => storedTheme(themeStore));
+  const refocusTheme = useRef(false);
+  useLayoutEffect(() => { applyTheme(document.documentElement, storedTheme(themeStore)); }, []);
+  useLayoutEffect(() => {
+    if (!refocusTheme.current) return;
+    refocusTheme.current = false;
+    document.querySelector<HTMLElement>("#pages [data-theme-toggle]")?.focus();
+  }, [theme]);
   const onRail = (e: { target: EventTarget }) => {
-    if ((e.target as Element).closest?.("[data-theme-toggle]")) setTheme(toggleTheme(document.documentElement, themeStore));
+    if ((e.target as Element).closest?.("[data-theme-toggle]")) {
+      refocusTheme.current = true;
+      setTheme(toggleTheme(document.documentElement, themeStore));
+    }
   };
   const [feed, setFeed] = useState<{ himmel?: unknown; generatedAt?: string; target?: { scope?: string } } | null>(null);
   useEffect(() => {

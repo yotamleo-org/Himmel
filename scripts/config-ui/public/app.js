@@ -165,7 +165,7 @@ function route() {
 addEventListener("hashchange", route);
 route();
 loadSources();
-loadLayers();
+loadLayers(landing ? currentPage.id : null);
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
@@ -173,10 +173,10 @@ function renderPages() {
   $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, waiting, theme });
 }
 
-async function loadLayers() {
-  const landedPage = landing ? currentPage.id : null;
+async function loadLayers(landedPage) {
   try {
     const r = await fetch("/api/layers", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (r.status === 401) { layers = { fleet: true }; return renderPages(); }
     if (r.ok) layers = await r.json();
   } catch (_) { }
   const land = landingPage(currentPage.id, layers);
@@ -335,7 +335,7 @@ async function loadMode() {
   new MutationObserver(lockWrites).observe($("#main"), { childList: true, subtree: true });
 }
 loadMode();
-function repaintForToken() { renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
+function repaintForToken() { loadLayers(); renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
 if (!landing) adoptToken().then((ok) => { if (ok) repaintForToken(); });
 
 function loginHref() { return "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash); }
@@ -1200,4 +1200,5 @@ document.addEventListener("click", (e) => {
   if (!(e.target.closest && e.target.closest("[data-theme-toggle]"))) return;
   theme = toggleTheme(document.documentElement, themeStore);
   renderPages();
+  $("#pages [data-theme-toggle]")?.focus();
 });

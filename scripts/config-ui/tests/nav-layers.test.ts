@@ -192,3 +192,36 @@ describe("test-nav-layers landing", () => {
     expect(app.urls.slice(seen)).toEqual([]);
   });
 });
+
+describe("test-nav-layers login", () => {
+  test("a signed-out tab keeps Fleet on the rail, and signing in loads GET /api/layers again", async () => {
+    const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8").replace(/^import .*$/gm, "");
+    let signedIn = false;
+    const clicks: ((e: unknown) => void)[] = [];
+    const els: Record<string, any> = {};
+    const el = (k: string) => (els[k] ??= { textContent: "", innerHTML: "", hidden: false, focus() {}, querySelectorAll: () => [], addEventListener() {}, classList: { toggle() {} }, setAttribute() {} });
+    const reply = (body: unknown) => Promise.resolve(signedIn ? { ok: true, status: 200, json: async () => body } : { ok: false, status: 401, json: async () => ({}) });
+    const stubs: Record<string, unknown> = {
+      ...APP_IMPORT_STUBS, parseLanding: n.parseLanding, navLinks: n.navLinks, railMarkup: n.railMarkup,
+      document: { querySelector: el, querySelectorAll: () => [], getElementById: el, activeElement: null, documentElement: { dataset: {} }, addEventListener: (t: string, fn: (e: unknown) => void) => { if (t === "click") clicks.push(fn); } },
+      location: { hash: "", pathname: "/", search: "", host: "x", assign() {} }, history: { replaceState() {} },
+      fetch: (url: string) => url === "/api/layers" ? reply(PRESENT) : url === "/api/fleet-token" ? reply({ token: TOKEN }) : new Promise(() => {}),
+      addEventListener() {},
+    };
+    const g = globalThis as Record<string, unknown>;
+    const saved = Object.keys(stubs).map((k) => [k, k in g, g[k]] as const);
+    cleanups.push(() => { for (const [k, had, v] of saved) { if (had) g[k] = v; else delete g[k]; } });
+    Object.assign(g, stubs);
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    new Function("setInterval", src)(() => 0);
+    await settle();
+    expect(idsOf(el("#pages").innerHTML)).toContain("fleet");
+    expect(idsOf(el("#pages").innerHTML)).not.toContain("cost");
+    signedIn = true;
+    const link = { getAttribute: () => "/agui/#t=" };
+    for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { closest: (s: string) => (s === 'a[href^="/agui/"]' ? link : null) } });
+    await settle();
+    expect(idsOf(el("#pages").innerHTML)).toContain("cost");
+    expect(idsOf(el("#pages").innerHTML)).toContain("shift");
+  });
+});
