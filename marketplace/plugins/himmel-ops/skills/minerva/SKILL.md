@@ -327,8 +327,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      `next=signed`, when `node <himmel>/scripts/jira/dist/index.js get <KEY>`
      reads the ticket as Done or Won't Do, or when
      `python3 -I <himmel>/scripts/lib/fleet_runtime.py key-held <KEY> --bucket <bucket>`
-     exits 0 (a live worker holds the key; it prints the holder). Exit 1 means free; exit 10
-     is a refusal or an error, so stop and do not run the closure.
+     exits 0 for another live worker (it prints the holder; a live round-5 leg whose own doc is
+     printed proceeds, any other session stops). Exit 1 means free; any other non-zero exit
+     (10 refusal or error, 2 usage error) means stop and do not run the closure.
   2. `closure-pack <KEY> <kind> --writer` once; it records the pre-image and the scope
      record and prints the block for the writer. It covers both kinds that are at the
      same round.
