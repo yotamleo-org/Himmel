@@ -1,38 +1,49 @@
 #!/usr/bin/env bash
-# evidence: himmel-core built from core/ runs `version --json` under env -i and names its triple and shell parser; an unknown or missing verb exits 2, never 42.
-# not-shown: the darwin-arm64 binary on a Mac and the release job's signing, which need a Mac and a core/v* tag
-# mutate: core/cmd/himmel-core/main.go:40
-# billed-exempt: hermetic Check 25 hook-probe driver; builds and runs the local core, makes no billed call
+# evidence: himmel-core's version contract check accepts a build that keeps the contract and rejects one that exits 42 on an unknown verb.
+# not-shown: the Go core itself. This station has no host go, so the check runs against shell stubs; go build and go test run in the Core CI workflow (.github/workflows/core.yml). Also the darwin-arm64 binary on a Mac and the release job's signing.
+# mutate: scripts/himmel/test-core-version.sh:88
+# billed-exempt: hermetic Check 25 driver; runs a local shell check on shell stubs, makes no billed call
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f core/go.mod ] || fail "no core module at this ref"
-command -v go >/dev/null 2>&1 || fail "no go toolchain"
+check=scripts/himmel/test-core-version.sh
+[ -f "$check" ] && [ -f core/go.mod ] || fail "no core version check at this ref"
 command -v jq >/dev/null 2>&1 || fail "no jq"
 sandbox=$(mktemp -d "${TMPDIR:?}/core-ev.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$sandbox"' EXIT
 
-echo "1. go build ./cmd/himmel-core (CGO off, static)"
-CGO_ENABLED=0 go -C "$PWD/core" build -trimpath -o "$sandbox/himmel-core" ./cmd/himmel-core || fail "the core does not build"
+sh_ver=$(awk '{ for (i = 1; i < NF; i++) if ($i == "mvdan.cc/sh/v3") { print $(i + 1); exit } }' core/go.mod)
 
-echo "2. env -i himmel-core version --json"
-out=$(env -i HOME="$sandbox" PATH=/usr/bin:/bin TMPDIR="$sandbox" "$sandbox/himmel-core" version --json)
+stub() {
+    local path=$1 unknown_status=$2
+    cat > "$path" <<STUB
+#!/bin/bash
+case "\$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) os=unknown ;; esac
+case "\$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=unknown ;; esac
+case "\$*" in
+    "version --json") printf '{"triple":"%s","mvdan_sh":"$sh_ver","schemas":{},"index_formats":[],"go":"go1.0"}\n' "\$os-\$arch" ;;
+    version) printf 'himmel-core %s mvdan.cc/sh/v3 $sh_ver\n' "\$os-\$arch" ;;
+    "") echo "usage: himmel-core version" >&2; exit 2 ;;
+    *) echo "unknown command \"\$1\"" >&2; exit $unknown_status ;;
+esac
+STUB
+    chmod +x "$path"
+}
+stub "$sandbox/good" 2
+stub "$sandbox/bad" 42
+
+echo "1. the check on a stub that keeps the contract"
+HIMMEL_CORE_BIN="$sandbox/good" bash "$check"
 rc=$?
-printf '   %s\n   exit %s\n' "$out" "$rc"
-[ "$rc" -eq 0 ] || fail "version exited $rc"
-[ "$(jq -r .triple <<< "$out")" = "$(go env GOOS)-$(go env GOARCH)" ] || fail "version names the wrong triple"
-jq -e '.mvdan_sh | startswith("v3.")' <<< "$out" >/dev/null || fail "version does not name the shell parser"
+echo "   exit $rc"
+[ "$rc" -eq 0 ] || fail "the check rejected a conforming build"
 
-for args in frobnicate hook ""; do
-    echo "3. env -i himmel-core ${args:-<no verb>}"
-    # shellcheck disable=SC2086
-    env -i HOME="$sandbox" PATH=/usr/bin:/bin TMPDIR="$sandbox" "$sandbox/himmel-core" $args >/dev/null 2>&1
-    rc=$?
-    echo "   exit $rc"
-    [ "$rc" -ne 42 ] || fail "'${args:-<no verb>}' exited 42, the deliberate-deny status"
-    [ "$rc" -eq 2 ] || fail "'${args:-<no verb>}' exited $rc, want 2"
-done
+echo "2. the check on a stub that exits 42 on an unknown verb"
+HIMMEL_CORE_BIN="$sandbox/bad" bash "$check"
+rc=$?
+echo "   exit $rc"
+[ "$rc" -ne 0 ] || fail "the check accepted a build that exits 42"
 
 echo "EVIDENCE-CLAIM holds"
