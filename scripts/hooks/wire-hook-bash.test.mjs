@@ -1,11 +1,12 @@
 import { test as baseTest } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
+import { readExpandedSettings, assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
@@ -58,7 +59,7 @@ function withFixture(run, { wired = false } = {}) {
   const dir = makeTmpDir('wire-hook-bash-');
   const fixture = join(dir, 'settings.json');
   try {
-    const source = readFileSync(SETTINGS, 'utf8');
+    const source = readExpandedSettings(SETTINGS);
     writeFileSync(fixture, wired ? source : unwire(source));
     return run(fixture);
   } finally {
@@ -77,7 +78,7 @@ function commands(settings) {
 }
 
 test('backend routing dispatches both Jira connector prefixes, not unrelated MCP tools', () => {
-  const settings = JSON.parse(readFileSync(SETTINGS, 'utf8'));
+  const settings = JSON.parse(readExpandedSettings(SETTINGS));
   const backendGroups = settings.hooks.PreToolUse.filter((group) =>
     group.hooks.some((hook) => hook.command.includes('/block-backend-tier.sh'))
   );
@@ -113,7 +114,7 @@ test('rewrites the known hook inventory through the Bash resolver', () => {
 });
 
 test('no hook command in the live settings.json invokes bash by bare name', () => {
-  const live = JSON.parse(readFileSync(SETTINGS, 'utf8'));
+  const live = JSON.parse(readExpandedSettings(SETTINGS));
   const bare = commands(live).filter((command) => /(^|\s)bash(\s|$)/.test(command));
   assert.deepEqual(bare, [], 'every hook command must route through run-hook-with-bash.js');
 });
@@ -141,7 +142,7 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
 }
 
 test('no hook command in the live settings.json matches a superseded launcher shape', () => {
-  const live = JSON.parse(readFileSync(SETTINGS, 'utf8'));
+  const live = JSON.parse(readExpandedSettings(SETTINGS));
   for (const token of LEGACY_LAUNCHER_TOKENS) {
     const stale = commands(live).filter((c) => c.startsWith(`${legacyLauncher(token)} `));
     assert.deepEqual(stale, [], `every run-node.sh launch must use \`command -p sh\`, not \`${token}\` (ACME-2758)`);
@@ -150,7 +151,7 @@ test('no hook command in the live settings.json matches a superseded launcher sh
 
 test('the retired retrieval nudge is gone from the inventory, settings.json and disk', () => {
   assert.ok(!EXPECTED_SCRIPT_ORDER.includes('retrieval-nudge.sh'));
-  assert.ok(!readFileSync(SETTINGS, 'utf8').includes('retrieval-nudge'));
+  assert.ok(!readExpandedSettings(SETTINGS).includes('retrieval-nudge'));
   assert.ok(!existsSync(join(HERE, 'retrieval-nudge.sh')));
 });
 
@@ -450,7 +451,7 @@ test('--check reports the rewrite and writes nothing', () => {
 });
 
 test('accepts the live repo settings shape (foreign event keys + interleaved foreign entries)', () => {
-  const live = JSON.parse(unwire(readFileSync(SETTINGS, 'utf8')));
+  const live = JSON.parse(unwire(readExpandedSettings(SETTINGS)));
   const eventKeys = Object.keys(live.hooks);
   assert.ok(eventKeys.includes('Stop') && eventKeys.includes('Notification'),
     'live file carries foreign event keys');
@@ -470,7 +471,7 @@ const WRITE_HOLD = 'check-write-hold.sh';
 const chainMembers = (command) => [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1]);
 
 test('check-write-hold.sh is wired only for the write tools, last in its chain', () => {
-  const groups = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks.PreToolUse
+  const groups = JSON.parse(readExpandedSettings(SETTINGS)).hooks.PreToolUse
     .filter((g) => g.hooks.some((h) => String(h.command).includes(WRITE_HOLD)));
   assert.equal(groups.length, 1);
   assert.equal(groups[0].matcher, 'Edit|Write|MultiEdit|NotebookEdit');
@@ -497,7 +498,7 @@ const UNEXPANDED = 'block-unexpanded-file-path.sh';
 const FILE_CHAINS = ['Edit|Write|MultiEdit|NotebookEdit', 'Read|Grep'];
 
 test('block-unexpanded-file-path.sh is the first member of both file-tool chains, in both halves, exactly once', () => {
-  const groups = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks.PreToolUse
+  const groups = JSON.parse(readExpandedSettings(SETTINGS)).hooks.PreToolUse
     .filter((g) => g.hooks.some((h) => String(h.command).includes(UNEXPANDED)));
   assert.deepEqual(groups.map((g) => g.matcher).sort(), [...FILE_CHAINS].sort());
   for (const g of groups) {
@@ -715,4 +716,89 @@ test('R5-N: a ceiling outside the one grammar is refused by --check', () => {
     assert.notEqual(result.status, 0, result.stdout);
     assert.match(result.stderr, /entry-timeout-s/);
   });
+});
+
+test('direct and launcher settings expose the same commands to project readers', async () => {
+  const { launcherFixture } = await import('./fixtures/chain-settings.mjs');
+  const { labelFor } = await import('./bench-hook-stack.mjs');
+  const { runUnwire } = await import('../himmelctl/lib/install-engine.js');
+  const { wiringRows } = await import('../himmelctl/lib/wiring-rows.js');
+  const project = makeTmpDir('chain-readers-');
+  const file = join(project, '.claude', 'settings.json');
+  const bash = createRequire(import.meta.url)('./run-hook-with-bash.js').resolveBash();
+  const plugin = join(HERE, '../../marketplace/plugins/himmel-guard');
+  const guard = JSON.parse(readFileSync(join(plugin, 'hooks/hooks.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command;
+  const env = { ...process.env, CLAUDE_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin };
+  const direct = readExpandedSettings(SETTINGS);
+  const run = (bin, ...args) => {
+    const r = spawnSync(bin, args, { env, encoding: 'utf8', input: '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const hookDir = join(project, 'scripts/hooks');
+    mkdirSync(hookDir, { recursive: true });
+    writeFileSync(join(hookDir, 'block-read-secrets.sh'), 'exit 0\n');
+    writeFileSync(file, direct);
+    run(bash, join(HERE, '../testing/check-unwired-hooks.sh'), project);
+    const launcher = launcherFixture(project, direct);
+    writeFileSync(file, launcher);
+    run(bash, join(HERE, '../testing/check-unwired-hooks.sh'), project);
+    mkdirSync(join(SANDBOX_HOME, '.claude'), { recursive: true });
+    writeFileSync(join(SANDBOX_HOME, '.claude/settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ command: 'bash /x/scripts/hooks/auto-approve-safe-bash.sh' }] }] },
+    }));
+    assert.notEqual(launcher, direct);
+    const inventory = () => wiringRows({ root: project }).map((r) => r.id).filter((id) => id.startsWith('claude-hook:PreToolUse:'));
+    let expected;
+    for (const input of [direct, launcher]) {
+      writeFileSync(file, input);
+      assert.equal(run(process.execPath, WIRER, '--expand', file), direct);
+      assert.match(run(process.execPath, WIRER, '--check', file), /already wired/);
+      run(process.execPath, join(HERE, '../lib/launch-guard-p.mjs'), join(HERE, '../..'), file);
+      run(process.execPath, join(HERE, 'guardrail-skip-in-himmel.js'), join(project, 'block-read-secrets.sh'));
+      run(bash, '-c', guard);
+      run(bash, join(plugin, 'hooks/translate-tool-call.sh'), '--himmel-skip', join(project, 'block-read-secrets.sh'));
+      const residue = runUnwire({ repoRoot: join(HERE, '../..'), projectPath: project, refs: [], worktrees: [] }, { list: true });
+      assert.ok(residue.some((r) => r.key === 'auto-approve-safe-bash' && !r.station));
+      assert.match(run(bash, join(HERE, '../install/scan-duplicates.sh'), project), /auto-approve-safe-bash.sh on PreToolUse is wired 2 times/);
+      assert.match(run(bash, join(HERE, '../himmel-doctor.sh'), '--root', project, '--only', 'C81', '--no-color'), /auto-approve-safe-bash.sh on PreToolUse \(user\+project\)/);
+      const scripts = inventory();
+      assert.ok(scripts.includes('claude-hook:PreToolUse:block-read-secrets.sh'));
+      const rules = run(bash, join(HERE, '../lint/list-enforced-rules.sh'), '--settings', file);
+      assert.match(rules, /guard-judge-write-scope/);
+      expected ??= { scripts, rules, residue };
+      assert.deepEqual({ scripts, rules, residue }, expected);
+      assert.equal(readFileSync(file, 'utf8'), input);
+    }
+    const bashCommand = JSON.parse(direct).hooks.PreToolUse.find((g) => g.matcher === 'Bash').hooks.find((h) => h.command.includes(' --chain ')).command;
+    const bashMembers = chainMembers(bashCommand.split('; else node ')[0]);
+    for (const input of [direct, launcher]) {
+      const fixture = JSON.parse(input);
+      const bashGroup = fixture.hooks.PreToolUse.find((g) => g.matcher === 'Bash');
+      writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [bashGroup] } }));
+      writeFileSync(join(hookDir, 'run-hook-with-bash.js'), 'process.exit(0);');
+      for (const script of EXPECTED_SCRIPT_ORDER) writeFileSync(join(hookDir, script), 'exit 0\n');
+      const report = run(process.execPath, join(HERE, 'bench-hook-stack.mjs'), '--runs', '1', '--settings', file);
+      assert.ok(report.includes(labelFor(bashCommand)), report);
+      const probe = run(process.execPath, join(HERE, '../guardrails/hook-probe.mjs'), '--tool', 'Bash', '--command', 'echo ok', '--settings', file, '--json');
+      assert.deepEqual(JSON.parse(probe).hooks.map((h) => h.hook), bashMembers);
+    }
+    writeFileSync(file, launcher);
+    const path = join(project, 'scripts/hooks/chain-pre-bash.sh');
+    const original = readFileSync(path, 'utf8');
+    for (const bad of [original + 'exit 0\n', original.replace('guard-merge-compound.sh', 'unowned.sh'), original.replace(/--entry-timeout-s=\d+/, '--entry-timeout-s=61')]) {
+      writeFileSync(path, bad);
+      assert.equal(invoke('--check', file).status, 1);
+    }
+    writeFileSync(path, original);
+    writeFileSync(file, launcher.replace('chain-pre-bash.sh', 'chain-pre-edit.sh'));
+    assert.equal(invoke('--expand', file).status, 1);
+    writeFileSync(file, launcher);
+    rmSync(path);
+    assert.equal(invoke('--expand', file).status, 1);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
 });

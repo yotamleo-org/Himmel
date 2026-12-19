@@ -5041,7 +5041,12 @@ check_c81_hook_layers() {
         done
     }
     local local_file="$REPO_ROOT/.claude/settings.local.json" enabled
-    rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json"; _c81_rows local "$local_file")"
+    local project="$REPO_ROOT/.claude/settings.json" expanded='{}'
+    if [ -r "$project" ] && ! expanded=$(node "$SELF_DIR/hooks/wire-hook-bash.mjs" --expand "$project"); then
+        emit WARN C81-hook-layers "Cannot expand project hooks in $project"
+        return 0
+    fi
+    rows="$(_c81_rows user "$SETTINGS"; _c81_rows project <(printf '%s' "$expanded"); _c81_rows local "$local_file")"
     enabled="$(for f in "$SETTINGS" "$REPO_ROOT/.claude/settings.json" "$local_file"; do
             if [ -r "$f" ]; then jq -c '.enabledPlugins | if type == "object" then . else {} end' "$f" 2>/dev/null; fi
         done | jq -rs '(add // {}) | to_entries[] | select(.value == true) | .key | split("@")[0]' 2>/dev/null)"

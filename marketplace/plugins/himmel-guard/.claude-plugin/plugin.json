@@ -1,6 +1,6 @@
 {
   "name": "himmel-guard",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Standalone himmel safety guards, installable with no himmel checkout. Optional global safety layer with five guards: destructive commands, docker privilege escalation, infrastructure destroy, busy loops and token-shaped web queries. Needs bash, jq and, for docker commands and substitutions in heredocs, shfmt.",
   "author": {
     "name": "yotamleo"

@@ -54,7 +54,13 @@ while IFS='|' read -r scope file; do
   [ -f "$file" ] || continue
   jq -e . "$file" >/dev/null 2>&1 || { echo "scan-duplicates: skipping unparsable $file" >&2; unparsed=$((unparsed + 1)); continue; }
   checked=$((checked + 1))
-  rows=$(jq -r --arg kind S --arg src "$scope settings" --arg file "$file" "$HOOK_Q" "$file" 2>/dev/null) \
+  if [ "$scope" = project ]; then
+    input=$(node "$(dirname "${BASH_SOURCE[0]}")/../hooks/wire-hook-bash.mjs" --expand "$file") \
+      || { unparsed=$((unparsed + 1)); continue; }
+  else
+    input=$(cat "$file") || { unparsed=$((unparsed + 1)); continue; }
+  fi
+  rows=$(jq -r --arg kind S --arg src "$scope settings" --arg file "$file" "$HOOK_Q" <<<"$input" 2>/dev/null) \
     || { echo "scan-duplicates: unexpected hooks shape in $file" >&2; unparsed=$((unparsed + 1)); rows=""; }
   hook_rows="$hook_rows$rows$NL"
   rows=$(jq -r --arg scope "$scope" --arg file "$file" "$PLUGIN_Q" "$file" 2>/dev/null) \

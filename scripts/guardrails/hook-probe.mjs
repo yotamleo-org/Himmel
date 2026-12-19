@@ -40,6 +40,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { readExpandedSettings } from '../hooks/wire-hook-bash.mjs';
 import { tmpdir } from 'node:os';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -273,7 +274,7 @@ function main(argv) {
   let payload;
   try {
     payload = buildPayload(opts, cwd);
-    settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    settings = JSON.parse(readExpandedSettings(settingsPath));
   } catch (e) {
     process.stderr.write(`hook-probe: ${e.message}\n`);
     return 2;

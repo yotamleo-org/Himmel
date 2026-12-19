@@ -48,7 +48,10 @@ function gitHooksDir(root) {
 
 function claudeHooks(root) {
   let cfg;
-  try { cfg = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')); } catch { return []; }
+  try {
+    const file = path.join(root, '.claude', 'settings.json');
+    cfg = JSON.parse(require('../../../marketplace/plugins/himmel-guard/hooks/lib/chain-launchers.cjs').readExpandedSettings(file));
+  } catch { return []; }
   const out = [];
   for (const [event, entries] of Object.entries((cfg && cfg.hooks) || {})) {
     const seen = new Set();

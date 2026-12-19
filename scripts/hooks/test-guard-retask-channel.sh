@@ -420,7 +420,7 @@ if [ "$RC" = 0 ] && [ -z "$SO" ]; then ok "I6 post, valid payload: rc 0, no stdo
 pre_n="$(jq '[.hooks.PreToolUse[]?.hooks[]? | select(.command | contains("guard-retask-channel.sh"))] | length' "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" 2>/dev/null)"
 post_n="$(jq '[.hooks.PostToolUse[]?.hooks[]? | select(.command | contains("guard-retask-channel.sh"))] | length' "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" 2>/dev/null)"
 fail_n="$(jq '[.hooks.PostToolUseFailure[]?.hooks[]? | select(.command | contains("guard-retask-channel.sh"))] | length' "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" 2>/dev/null)"
-set_n="$(grep -c guard-retask-channel "$REPO/.claude/settings.json" 2>/dev/null)"
+set_n="$(node "$REPO/scripts/hooks/wire-hook-bash.mjs" --expand "$REPO/.claude/settings.json" | jq '[.hooks[][]?.hooks[]?.command | strings | select(contains("guard-retask-channel"))] | length')" || exit 1
 eq "I7 hooks.json: once under PreToolUse" 1 "$pre_n"
 eq "I7 hooks.json: once under PostToolUse" 1 "$post_n"
 eq "I7 hooks.json: none under PostToolUseFailure" 0 "${fail_n:-0}"

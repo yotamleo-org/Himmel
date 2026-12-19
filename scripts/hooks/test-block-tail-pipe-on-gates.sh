@@ -759,8 +759,8 @@ if [ ! -f "$SETTINGS" ]; then
 elif ! command -v node >/dev/null 2>&1; then
     echo "SKIP settings.json wiring — node not found"
 else
-    if node -e '
-        const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --expand "$SETTINGS" | node -e '
+        const s = JSON.parse(require("fs").readFileSync(0, "utf8"));
         const groups = (s.hooks && s.hooks.PreToolUse) || [];
         const hit = groups.some((g) =>
             typeof g.matcher === "string" &&
@@ -768,7 +768,7 @@ else
             (g.hooks || []).some((h) => typeof h.command === "string" &&
                 h.command.includes("block-tail-pipe-on-gates.sh")));
         process.exit(hit ? 0 : 1);
-    ' "$SETTINGS"; then
+    '; then
         pass "settings.json wires the hook under a PreToolUse Bash matcher"
     else
         fail "settings.json has no PreToolUse Bash entry for block-tail-pipe-on-gates.sh"

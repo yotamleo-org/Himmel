@@ -4,6 +4,7 @@
 // Each source is {state: ok|absent|error, found}: a missing file is absent with found null, never 0.
 // Nothing here writes; the only process it runs is `<cli> --version`.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { expandSettingsText } from "../hooks/wire-hook-bash.mjs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -17,16 +18,16 @@ export type Cli = { name: string; path: string | null; version: string | null; s
 export type Inventory = { state: State; scanned_at: string; sources: Source[]; tools: InvTool[]; hooks: InvHook[]; clis: Cli[] };
 
 export const CLIS = ["rtk", "qmd", "graphify", "gh", "bun", "node", "codex", "skillspector"];
-const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh"]);
+const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh", "chain-launchers.cjs"]);
 const SCRIPT = /^[\w.-]+\.(?:sh|bash|js|mjs|cjs|py|ts)$/;
 const NAME = /^[\w.:-]{1,120}$/;
-const SKIPS = /guardrail-skip-in-himmel|grep -qs [^;]*CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"?; then exit 0/;
+const SKIPS = /guardrail-skip-in-himmel|chain-launchers\.cjs[^;]*\| grep -F |grep -qs [^;]*CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"?; then exit 0/;
 const DECLARED_DUALS = new Set(["redirect-webfetch-walled-hosts.sh"]);
 
-function readJson(file: string): Read {
+function readJson(file: string, hooksDir?: string): Read {
   let text: string;
   try { text = readFileSync(file, "utf8"); } catch (e) { return { state: missing(e) ? "absent" : "error" }; }
-  try { return { state: "ok", v: JSON.parse(text) }; } catch { return { state: "error" }; }
+  try { return { state: "ok", v: JSON.parse(hooksDir ? expandSettingsText(text, hooksDir) : text) }; } catch { return { state: "error" }; }
 }
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 type Bad = { hit: boolean };
@@ -76,7 +77,7 @@ export function scanToolInventory(env: Env, now: number): Inventory {
     }
   };
 
-  const settings: Record<string, Read> = { project: readJson(join(repo, ".claude", "settings.json")), user: readJson(join(claude, "settings.json")), local: readJson(join(repo, ".claude", "settings.local.json")) };
+  const settings: Record<string, Read> = { project: readJson(join(repo, ".claude", "settings.json"), join(repo, "scripts", "hooks")), user: readJson(join(claude, "settings.json")), local: readJson(join(repo, ".claude", "settings.local.json")) };
   const reads: Record<string, string> = { project: "$HIMMEL_REPO/.claude/settings.json → .hooks", user: "~/.claude/settings.json → .hooks", local: "$HIMMEL_REPO/.claude/settings.local.json → .hooks" };
   for (const scope of ["project", "user", "local"]) {
     const s = settings[scope], list = s.state === "ok" ? wirings(s.v?.hooks) : [];

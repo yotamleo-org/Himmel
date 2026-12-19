@@ -52,7 +52,7 @@ function projectDeclaresGuardrail() {
   const settings = path.join(projectDir.replace(/\//g, path.sep), '.claude', 'settings.json');
   let text;
   try {
-    text = fs.readFileSync(settings, 'utf8');
+    text = require('../../marketplace/plugins/himmel-guard/hooks/lib/chain-launchers.cjs').readExpandedSettings(settings);
   } catch (_e) {
     return false;
   }

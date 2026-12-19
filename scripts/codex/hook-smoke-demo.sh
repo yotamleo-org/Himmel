@@ -334,8 +334,8 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v jq >/dev/null 2>&1 && command -v node >
         tool_input: { command: "git -C . rev-parse --short HEAD", description: "read-only smoke" }
     }' > "$CR_PAYLOAD" 2>/dev/null || { echo "hook-smoke-demo: could not build the replay payload" >&2; exit 2; }
     CR_CMDS="$DEMO/.smoke-claude-hooks.txt"
-    jq -r '.hooks.PreToolUse[]?.hooks[]?.command | select(. != null) | select(test("run-hook-with-bash"))' \
-        "$DEMO/.claude/settings.json" > "$CR_CMDS" 2>/dev/null || : > "$CR_CMDS"
+    node "$REPO/scripts/hooks/wire-hook-bash.mjs" --expand "$DEMO/.claude/settings.json" |
+        jq -r '.hooks.PreToolUse[]?.hooks[]?.command | select(. != null) | select(test("run-hook-with-bash"))' > "$CR_CMDS" 2>/dev/null || : > "$CR_CMDS"
     CR_HOOKS=$(grep -c . "$CR_CMDS" 2>/dev/null || true)
     case "$CR_HOOKS" in ''|*[!0-9]*) CR_HOOKS=0 ;; esac
     CR_NOTE=$(

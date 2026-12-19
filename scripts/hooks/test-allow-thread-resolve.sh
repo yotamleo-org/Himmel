@@ -226,8 +226,8 @@ if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then echo "PASS none:  unparseable stdin"; 
 
 REPO="$(cd "$REAL_HOOK_DIR/../.." && pwd)"
 if grep -q "'allow-thread-resolve.sh'" "$REPO/scripts/hooks/wire-hook-bash.mjs" \
-    && [ "$(grep -c 'run-hook-with-bash.js\\" --chain .*scripts/hooks/allow-thread-resolve.sh' "$REPO/.claude/settings.json")" -ge 1 ] \
-    && (cd "$REPO" && node scripts/hooks/wire-hook-bash.mjs --check >/dev/null 2>&1); then
+    && [ "$(node "$REPO/scripts/hooks/wire-hook-bash.mjs" --expand "$REPO/.claude/settings.json" | grep -c 'run-hook-with-bash.js\\" --chain .*scripts/hooks/allow-thread-resolve.sh')" -ge 1 ] \
+    && (cd "$REPO" && node scripts/hooks/wire-hook-bash.mjs --check .claude/settings.json >/dev/null 2>&1); then
     echo "PASS wired: inventory + settings Bash chain"
 else
     echo "FAIL wired: inventory + settings Bash chain"; FAILED=1

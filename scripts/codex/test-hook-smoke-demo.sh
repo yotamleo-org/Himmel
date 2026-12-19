@@ -56,6 +56,18 @@ cat > "$FIX/.claude/settings.json" <<'EOF'
   {"type":"command","command":"bash \"$CLAUDE_PROJECT_DIR/fixture-run-hook-with-bash.sh\""}
 ]}]}}
 EOF
+node - "$SCRIPT_DIR/../../marketplace/plugins/himmel-guard/hooks/lib/chain-launchers.cjs" "$FIX" <<'NODE'
+const fs = require('node:fs');
+const { renderLauncher } = require(process.argv[2]);
+const root = process.argv[3], dir = root + '/scripts/hooks', file = root + '/.claude/settings.json';
+const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+const name = 'chain-pre-bash.sh';
+fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(dir + '/' + name, renderLauncher(name, '--chain "$CLAUDE_PROJECT_DIR/scripts/hooks/smoke.sh"'));
+fs.writeFileSync(dir + '/run-hook-with-bash.js', 'process.exit(process.argv[2] === "--chain" && process.argv[3] === __dirname + "/smoke.sh" ? 0 : 1)');
+settings.hooks.PreToolUse[0].hooks.push({ type: 'command', command: 'command -p sh "$CLAUDE_PROJECT_DIR/scripts/hooks/chain-pre-bash.sh"' });
+fs.writeFileSync(file, JSON.stringify(settings));
+NODE
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash .codex/run-hook.sh --sandbox fixture-guard.sh"}]}]}}' > "$FIX/.codex/hooks.json"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FIX/.codex/run-hook.sh"
 git -C "$FIX" init -q
@@ -270,6 +282,11 @@ assert_rc 0 "clean run exits 0" "clean-run: $OUT"
 for worker in claude-print claude-replay; do
     if grep -qE "^$worker +PASS" <<<"$OUT"; then pass "$worker PASS"; else fail "$worker not PASS: $OUT"; fi
 done
+if grep -qE '^claude-replay +PASS +2 ' <<<"$OUT"; then
+    pass "replayed the direct command and the chain launcher"
+else
+    fail "missing replay command: $OUT"
+fi
 if grep -qE '^claude-replay +PASS' <<<"$OUT" ; then
     pass "INERT_ENV reaches the replayed Claude hooks"
 else

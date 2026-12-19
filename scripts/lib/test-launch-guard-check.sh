@@ -50,6 +50,9 @@ CHAIN_DIFF="himmel hook chain differs from main (rebase onto main, or launch wit
 mkanchor() {
   mkdir -p "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/guardrails" "$1/.claude"
   cp "$2" "$1/scripts/hooks/wire-hook-bash.mjs"
+  local lib=marketplace/plugins/himmel-guard/hooks/lib
+  mkdir -p "$1/$lib"
+  cp "$W/$lib/chain-launchers.cjs" "$1/$lib/"
   cp "$W/scripts/lib/settings-lock.mjs" "$W/scripts/lib/config-audit.cjs" "$1/scripts/lib/"
   cp "$W/scripts/guardrails/lib.sh" "$1/scripts/guardrails/"
   cp "$PARTIAL" "$1/.claude/settings.json"
@@ -61,7 +64,8 @@ newinv() {
   git -C "$1" update-ref refs/remotes/origin/main "$(git -C "$1" rev-parse main)"
 }
 
-GOOD="$W/.claude/settings.json"
+GOOD="$tmp/expanded.json"
+"$NODE" "$W/scripts/hooks/wire-hook-bash.mjs" --expand "$W/.claude/settings.json" > "$GOOD" || exit 1
 PARTIAL="$tmp/partial-settings.json"
 "$NODE" -e '
 const fs=require("fs");const s=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
@@ -278,6 +282,23 @@ verdict() {
   RC=$?
 }
 verdict "$W" "$W"; expect "verdict_anchor_tree_passes" 0 "guarded: project $W"
+mkhimmel "$tmp/short" "$GOOD"
+"$NODE" --input-type=module - "$W" "$tmp/short" <<'JS' || fail "launcher fixture"
+import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const [repo, project] = process.argv.slice(2);
+const { launcherFixture } = await import(pathToFileURL(repo + '/scripts/hooks/fixtures/chain-settings.mjs'));
+const file = project + '/.claude/settings.json';
+writeFileSync(file, launcherFixture(project, readFileSync(file, 'utf8')));
+JS
+git -C "$tmp/short" add .claude/settings.json scripts/hooks && git -C "$tmp/short" commit -qm launchers || fail "commit launchers"
+verdict "$W" "$tmp/short"; expect "launcher_worktree" 0 "guarded: project $tmp/short"
+printf 'exit 0\n' >> "$tmp/short/scripts/hooks/chain-pre-bash.sh"
+verdict "$W" "$tmp/short"; expect "launcher_tamper" 1 "$CHAIN_DIFF"
+verdict "$W" "$tmp/short" --ref main; expect "launcher_ref_ignores_dirty_tree" 0 "guarded: project $tmp/short at main"
+git -C "$tmp/short" commit -qam tamper || fail "commit tamper"
+git -C "$tmp/short" show HEAD^:scripts/hooks/chain-pre-bash.sh > "$tmp/short/scripts/hooks/chain-pre-bash.sh"
+verdict "$W" "$tmp/short" --ref main; expect "launcher_ref_tamper" 1 "himmel hook chain at main differs from main"
 verdict "$W" "$tmp/adopter"; expect "verdict_refuses_non_himmel_without_layer_u" 1 "not a himmel tree: $tmp/adopter"
 verdict "$W" "$tmp/pmain" --ref main; expect "verdict_ref_passes" 0 "guarded: project $tmp/pmain at main"
 verdict "$W" "$tmp/rmain" --ref main; expect "verdict_ref_partial_chain_refused" 1 "himmel hook chain at main differs from main"

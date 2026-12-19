@@ -5,10 +5,10 @@ set -u
 wired_by_project() {
     local tool
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
-    jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
+    node "${0%/*}/lib/chain-launchers.cjs" "$CLAUDE_PROJECT_DIR/.claude/settings.json" 2>/dev/null |
+        jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
-        | .hooks[]? | select(has("if") | not) | .command | strings | select(contains($n))] != []' \
-        "$CLAUDE_PROJECT_DIR/.claude/settings.json" >/dev/null 2>&1
+        | .hooks[]? | select(has("if") | not) | .command | strings | select(contains($n))] != []' >/dev/null 2>&1
 }
 
 himmel_ops_active() {

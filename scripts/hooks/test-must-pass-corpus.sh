@@ -130,9 +130,10 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [settingsPath, orderPath, repo] = process.argv.slice(2);
+const { readExpandedSettings } = await import(pathToFileURL(`${repo}/scripts/hooks/wire-hook-bash.mjs`).href);
 const { enumerateHooks, chainMembers, matcherMatches } = await import(pathToFileURL(`${repo}/scripts/hooks/bench-hook-stack.mjs`).href);
 const names = readFileSync(orderPath, 'utf8').split('\n').filter(Boolean);
-const handlers = enumerateHooks(JSON.parse(readFileSync(settingsPath, 'utf8')))
+const handlers = enumerateHooks(JSON.parse(readExpandedSettings(settingsPath)))
   .filter((h) => h.event === 'PreToolUse' && matcherMatches(h.matcher, 'Bash'));
 const problems = [];
 for (const name of names) {
@@ -143,11 +144,11 @@ if (names.length === 0) problems.push('the order file names no guard');
 process.stdout.write(problems.length ? `FAIL ${problems.join('; ')}\n` : `ok ${names.length} names\n`);
 EOF
 cat > "$TMP/isolation.mjs" <<'EOF'
-import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const [settingsPath, repo] = process.argv.slice(2);
+const { readExpandedSettings } = await import(pathToFileURL(`${repo}/scripts/hooks/wire-hook-bash.mjs`).href);
 const { enumerateHooks, matcherMatches } = await import(pathToFileURL(`${repo}/scripts/hooks/bench-hook-stack.mjs`).href);
-const filtered = enumerateHooks(JSON.parse(readFileSync(settingsPath, 'utf8')))
+const filtered = enumerateHooks(JSON.parse(readExpandedSettings(settingsPath)))
   .filter((h) => h.event === 'PreToolUse' && matcherMatches(h.matcher, 'Bash') && h.if);
 process.stdout.write(`${filtered.length}\n`);
 EOF

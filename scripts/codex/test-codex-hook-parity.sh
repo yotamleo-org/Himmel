@@ -98,7 +98,9 @@ const fs = require("fs"), path = require("path");
 const allow = new Set(process.env.CODEX_ONLY.split(/\s+/).filter(Boolean));
 const claudeEndAllow = new Set(process.env.CLAUDE_END_ONLY.split(/\s+/).filter(Boolean));
 
-const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
+const read = (p) => JSON.parse(p === ".claude/settings.json"
+  ? require("node:child_process").execFileSync(process.execPath, ["scripts/hooks/wire-hook-bash.mjs", "--expand", p], {encoding:"utf8"})
+  : fs.readFileSync(p, "utf8"));
 const commands = (hooksObj) => {
   const out = [];
   for (const blocks of Object.values(hooksObj.hooks || {}))

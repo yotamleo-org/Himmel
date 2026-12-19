@@ -139,7 +139,7 @@ run_user() {
 
 reg_cmds() { jq -r --arg m "$2" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[].command' "$1"; }
 chain_members() {
-    reg_cmds "$PROJECT_SETTINGS" "$1" | grep -o -E 'scripts/hooks/[A-Za-z0-9_.-]+\.sh' | awk '!seen[$0]++' \
+    node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --expand "$PROJECT_SETTINGS" | reg_cmds - "$1" | grep -o -E 'scripts/hooks/[A-Za-z0-9_.-]+\.sh' | awk '!seen[$0]++' \
         | while IFS= read -r m; do printf '%s\n' "$ROOT/$m"; done
 }
 run_group() {

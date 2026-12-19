@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
-import { classifyCommand } from './wire-hook-bash.mjs';
+import { classifyCommand, expandSettingsText } from './wire-hook-bash.mjs';
 import { chainMembers, enumerateHooks, matcherMatches } from './bench-hook-stack.mjs';
 
 const require = createRequire(import.meta.url);
@@ -1358,7 +1358,7 @@ function chainMembersOf(command) {
 }
 
 function groupsOf(event) {
-  return JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks[event] || [];
+  return JSON.parse(expandSettingsText(readFileSync(SETTINGS, 'utf8'))).hooks[event] || [];
 }
 
 function preToolUseGroups() {
@@ -3122,7 +3122,7 @@ function enumerateNonLifecycleChainMembers(files) {
   for (const file of files) {
     if (!existsSync(file)) continue;
     const commands = [];
-    collectChainCommandStrings(JSON.parse(readFileSync(file, 'utf8')), commands);
+    collectChainCommandStrings(JSON.parse(expandSettingsText(readFileSync(file, 'utf8'))), commands);
     for (const command of commands) {
       for (const basename of extractNonLifecycleChainMembers(command)) members.add(basename);
     }
@@ -3167,7 +3167,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
   const problems = [];
   const floorS = DEFAULT_ENTRY_TIMEOUT_MS / 1000;
   if (settings && existsSync(settings)) {
-    for (const group of JSON.parse(readFileSync(settings, 'utf8')).hooks?.PreToolUse || []) {
+    for (const group of JSON.parse(expandSettingsText(readFileSync(settings, 'utf8'))).hooks?.PreToolUse || []) {
       for (const hook of group.hooks || []) {
         const command = hook.command;
         if (typeof command !== 'string' || !command.includes('run-hook-with-bash.js') || !command.includes('--chain') || command.includes('--chain --lifecycle')) continue;
@@ -3205,7 +3205,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
 
 function scratchSettings(mutate) {
   const dir = makeTmpDir('chain-ceiling-');
-  const settings = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8'));
+  const settings = JSON.parse(expandSettingsText(readFileSync(SETTINGS_PATH, 'utf8')));
   for (const group of settings.hooks.PreToolUse) {
     for (const hook of group.hooks) {
       const command = hook.command;
@@ -4808,7 +4808,7 @@ test('never-bypass: a failed check with a null reason reads "integrity check fai
 const CAPTURES = join(HERE, 'fixtures', 'harness-tool-translation');
 
 function realBashChain() {
-  const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude', 'settings.json'), 'utf8'));
+  const settings = JSON.parse(expandSettingsText(readFileSync(join(REPO_ROOT, '.claude', 'settings.json'), 'utf8')));
   const handler = enumerateHooks(settings).find(
     (h) => h.event === 'PreToolUse' && matcherMatches(h.matcher, 'Bash') && (chainMembers(h.command, '') || []).length > 1,
   );

@@ -168,7 +168,7 @@ fi
 chmod 600 "$D2/rulings-in-force.jsonl"
 
 echo "=== rows: wiring"
-n=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(contains("guard-decision-number.sh"))] | length' "$SETTINGS")
+n=$(node "$REPO/scripts/hooks/wire-hook-bash.mjs" --expand "$SETTINGS" | jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(contains("guard-decision-number.sh"))] | length')
 if [ "$n" = 1 ]; then ok "W1 the Edit|Write|MultiEdit|NotebookEdit chain wires the guard once"; else bad "W1 wired $n times"; fi
 
 echo

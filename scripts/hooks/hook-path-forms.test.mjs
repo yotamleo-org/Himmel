@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { readExpandedSettings } from './wire-hook-bash.mjs';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -56,7 +57,7 @@ const hookPath = (id) => (id.startsWith(PLUGIN) ? join(PLUGIN_HOOKS, id.slice(PL
 function realFindings() {
   const surfaces = [join(REPO, '.claude', 'settings.json'), join(PLUGIN_HOOKS, 'hooks.json')];
   return pathFormsFindings({
-    chainHooks: [...new Set(surfaces.flatMap((p) => fileWriteChainHooks(JSON.parse(read(p)))))],
+    chainHooks: [...new Set(surfaces.flatMap((p) => fileWriteChainHooks(JSON.parse(readExpandedSettings(p)))))],
     readsPath: (h) => existsSync(hookPath(h)) && readsFilePath(read(hookPath(h))),
     usesHelper: (h) => existsSync(join(REPO, suiteFor(h))) && sourcesHelper(read(join(REPO, suiteFor(h)))),
     baseline: baselineRows(read(join(HERE, 'path-forms-baseline.txt'))),

@@ -1,7 +1,7 @@
 // GET /api/tool-inventory (build spec 0.4 c): a read-only station scan over a temp HOME and repo.
 // Each source is present, absent or malformed on its own; no env value, MCP arg or secret reaches the output.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -230,4 +230,19 @@ test("the local settings file is a layer: its hook is listed and its enabledPlug
   expect(inv.sources.find((s: any) => s.id === "hooks-local")).toMatchObject({ state: "ok", found: { wirings: 1, scripts: 1 } });
   expect(inv.hooks.find((h: any) => h.name === "local-only.sh")).toMatchObject({ source: "local", wired: [["PreToolUse", "Read"]] });
   expect(inv.tools.find((t: any) => t.name === "beta:two")).toMatchObject({ source: "beta@mk" });
+});
+
+const projectSettings = join(import.meta.dir, "../../../.claude/settings.json");
+test.skipIf(!existsSync(projectSettings))("project chain launchers expose the same scripts, matchers and duplicates as inline commands", async () => {
+  const { scanToolInventory } = await import("../tool-inventory");
+  const { launcherFixture } = await import("../../hooks/fixtures/chain-settings.mjs");
+  const { readExpandedSettings } = await import("../../hooks/wire-hook-bash.mjs");
+  const { env, repo } = station();
+  const settings = join(repo, ".claude", "settings.json");
+  const direct = readExpandedSettings(projectSettings);
+  put(settings, direct);
+  const expected = scanToolInventory(env, 0).hooks;
+  expect(expected.some((h) => h.name === "guard-judge-write-scope.sh")).toBe(true);
+  put(settings, launcherFixture(repo, direct));
+  expect(scanToolInventory(env, 0).hooks).toEqual(expected);
 });

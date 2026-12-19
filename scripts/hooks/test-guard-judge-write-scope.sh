@@ -50,7 +50,7 @@ new_root() {
     NEXT_UID=$((NEXT_UID + 1))
 }
 
-chain_cmd=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command' "$SETTINGS")
+chain_cmd=$(node "$REPO/scripts/hooks/wire-hook-bash.mjs" --expand "$SETTINGS" | jq -r '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command')
 MEMBERS=()
 for w in $(printf '%s\n' "${chain_cmd#*; else }" | grep -o '\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9._-]*\.sh'); do
     MEMBERS+=("$REPO/${w#\$CLAUDE_PROJECT_DIR/}")

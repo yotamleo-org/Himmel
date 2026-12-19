@@ -88,6 +88,14 @@ wired_scripts() {
       const p = path.join(root, f);
       if (!fs.existsSync(p)) { console.error("missing wiring file: " + f); process.exit(3); }
       const j = JSON.parse(fs.readFileSync(p, "utf8"));
+      // Check the launcher itself as well as the scripts it dispatches.
+      if (f === ".claude/settings.json") {
+        const expanded = require("node:child_process").execFileSync(process.execPath, [process.argv[2], "--expand", p], {encoding:"utf8"});
+        return [...new Set([...commands(j), ...commands(JSON.parse(expanded))])];
+      }
+      return commands(j);
+    };
+    const commands = (j) => {
       const r = [];
       const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") { if (typeof n.command === "string") r.push(n.command); Object.values(n).forEach(walk); } };
       walk(j.hooks || j);
@@ -131,7 +139,7 @@ wired_scripts() {
       process.exit(4);
     }
     console.log([...out].sort().join("\n"));
-  ' "$1"
+  ' "$1" "$(dirname "${BASH_SOURCE[0]}")/wire-hook-bash.mjs"
 }
 
 echo "== fixture rows (the resolver must flag what it flagged on 2026-10-08)"

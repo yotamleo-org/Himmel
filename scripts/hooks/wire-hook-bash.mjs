@@ -17,10 +17,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import chains from '../../marketplace/plugins/himmel-guard/hooks/lib/chain-launchers.cjs';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 import configAudit from '../lib/config-audit.cjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const { CHAIN_LAUNCHERS, LAUNCHER_COMMAND_RE, launcherSuffix, launcherSuffixScripts, wrapWithFallback, readExpandedSettings, renderLauncher } = chains;
+export { CHAIN_LAUNCHERS, readExpandedSettings, renderLauncher };
+export function expandSettingsText(text, hooksDir = HERE) {
+  return chains.expandSettingsText(text, hooksDir);
+}
+
 const OWNED_EVENTS = Object.freeze(new Set(['PreToolUse', 'PostToolUse', 'SessionStart', 'PostToolUseFailure', 'PermissionRequest']));
 export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'guard-identical-denied-retry.sh',
@@ -131,7 +138,7 @@ function parseJson(text, label) {
   }
 }
 
-function hookEntries(settings) {
+function hookEntries(settings, hooksDir = HERE) {
   const hooks = settings?.hooks;
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
     fail('hooks must be an object');
@@ -149,12 +156,19 @@ function hookEntries(settings) {
       }
       group.hooks.forEach((hook, hookIndex) => {
         const entryPath = `hooks.${event}[${groupIndex}].hooks[${hookIndex}]`;
-        const c = classifyCommand(hook && hook.command);
+        const c = classifyCommand(hook && hook.command, hooksDir);
         if (c.kind === 'impostor') {
           fail(`${entryPath} invokes unrecognised hook script: ${c.script}`);
         }
         if (c.kind === 'malformed-ceiling') {
           fail(`${entryPath} carries --entry-timeout-s outside its one form: --chain --entry-timeout-s=<61..600> right before the members`);
+        }
+        if (c.kind === 'malformed-launcher') {
+          fail(`${entryPath} runs ${c.script}, which ${c.reason}`);
+        }
+        const launcher = event === 'PreToolUse' ? CHAIN_LAUNCHERS[group.matcher] : undefined;
+        if (c.launcher && c.launcher !== launcher) {
+          fail(`${entryPath} runs ${c.launcher} under matcher ${JSON.stringify(group.matcher)}, which is not its chain`);
         }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
@@ -165,24 +179,7 @@ function hookEntries(settings) {
   return entries;
 }
 
-const RUN_NODE = '$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh';
 const LEGACY_LAUNCHER = 'node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"';
-
-function wrapWithFallback(argsSuffix) {
-  const target = '$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js';
-  return `if [ -f "${RUN_NODE}" ]; then command -p sh "${RUN_NODE}" "${target}"${argsSuffix}; else node "${target}"${argsSuffix}; fi`;
-}
-
-function launcherSuffixScripts(rest) {
-  let m = rest.match(/^"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)"$/);
-  if (m) return { scripts: [m[1]], declaredS: null };
-  m = rest.match(/^--chain (?:--lifecycle |--entry-timeout-s=([1-9][0-9]*) )?((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")$/);
-  if (m) {
-    const scripts = [...m[2].matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((x) => x[1]);
-    return { scripts, declaredS: m[1] === undefined ? null : Number(m[1]) };
-  }
-  return null;
-}
 
 const WIRED_RE = new RegExp(
   '^if \\[ -f "\\$CLAUDE_PROJECT_DIR/scripts/lib/run-node\\.sh" \\]; then command -p sh '
@@ -196,8 +193,18 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
-export function classifyCommand(command) {
+export function classifyCommand(command, hooksDir = HERE) {
   if (typeof command !== 'string') return { kind: 'foreign' };
+
+  const launcherMatch = command.match(LAUNCHER_COMMAND_RE);
+  if (launcherMatch) {
+    const name = launcherMatch[1];
+    if (!Object.values(CHAIN_LAUNCHERS).includes(name)) return { kind: 'impostor', script: name };
+    const { suffix, reason } = launcherSuffix(name, hooksDir);
+    if (reason) return { kind: 'malformed-launcher', script: name, reason };
+    const c = classifyCommand(wrapWithFallback(` ${suffix}`));
+    return c.kind === 'owned' ? { ...c, launcher: name } : c;
+  }
 
   let match = command.match(/^bash \$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)$/);
   if (!match) {
@@ -301,7 +308,7 @@ function matchingBracket(text, openIdx) {
   return -1;
 }
 
-function installMissingEntries(text, missing, event = 'SessionStart') {
+function installMissingEntries(text, missing, event, hooksDir) {
   const keyMatch = text.match(new RegExp(`"${event}"\\s*:\\s*\\[`));
   if (!keyMatch) fail(`cannot install: hooks.${event} array not found in settings text`);
   const openIdx = keyMatch.index + keyMatch[0].length - 1;
@@ -316,7 +323,7 @@ function installMissingEntries(text, missing, event = 'SessionStart') {
   const scoped = [];
   groups.forEach((group) => {
     (group.hooks || []).forEach((hook, hookIndex) => {
-      const c = classifyCommand(hook && hook.command);
+      const c = classifyCommand(hook && hook.command, hooksDir);
       if (c.kind === 'owned') for (const script of c.scripts) scoped.push({ group, hookIndex, script });
     });
   });
@@ -364,13 +371,13 @@ export function assertPermissionsUnchanged(before, after) {
   }
 }
 
-function scrubHookCommands(settings) {
+function scrubHookCommands(settings, hooksDir) {
   const copy = parseJson(JSON.stringify(settings), 'settings clone');
-  for (const { hook } of hookEntries(copy)) hook.command = COMMAND_SENTINEL;
+  for (const { hook } of hookEntries(copy, hooksDir)) hook.command = COMMAND_SENTINEL;
   return copy;
 }
 
-function pruneInsertedEntries(settings, insertedScripts) {
+function pruneInsertedEntries(settings, insertedScripts, hooksDir) {
   const copy = parseJson(JSON.stringify(settings), 'settings clone (prune)');
   const toPrune = new Set(insertedScripts);
   for (const event of Object.keys(copy.hooks || {})) {
@@ -379,7 +386,7 @@ function pruneInsertedEntries(settings, insertedScripts) {
       if (!Array.isArray(group.hooks)) return true;
       const had = group.hooks.length;
       group.hooks = group.hooks.filter((hook) => {
-        const c = classifyCommand(hook && hook.command);
+        const c = classifyCommand(hook && hook.command, hooksDir);
         return !(c.kind === 'owned' && c.scripts.length === 1 && toPrune.has(c.scripts[0]));
       });
       return !(had > 0 && group.hooks.length === 0);
@@ -388,10 +395,10 @@ function pruneInsertedEntries(settings, insertedScripts) {
   return copy;
 }
 
-export function assertOnlyHookCommandsChanged(before, after, insertedScripts = []) {
-  const comparableAfter = insertedScripts.length > 0 ? pruneInsertedEntries(after, insertedScripts) : after;
-  const scrubbedBefore = scrubHookCommands(before);
-  const scrubbedAfter = scrubHookCommands(comparableAfter);
+export function assertOnlyHookCommandsChanged(before, after, insertedScripts = [], hooksDir = HERE) {
+  const comparableAfter = insertedScripts.length > 0 ? pruneInsertedEntries(after, insertedScripts, hooksDir) : after;
+  const scrubbedBefore = scrubHookCommands(before, hooksDir);
+  const scrubbedAfter = scrubHookCommands(comparableAfter, hooksDir);
   if (serialized(scrubbedBefore) !== serialized(scrubbedAfter)) {
     fail('a parsed field outside hook commands changed; refusing to write');
   }
@@ -428,9 +435,9 @@ export function assertNoRepeatedRun(order = EXPECTED_SCRIPT_ORDER) {
   }
 }
 
-export function rewriteSettingsText(text) {
+export function rewriteSettingsText(text, { hooksDir = HERE } = {}) {
   const originalBefore = parseJson(text, 'settings input');
-  const originalEntries = hookEntries(originalBefore);
+  const originalEntries = hookEntries(originalBefore, hooksDir);
   assertDeclaredCeilings(originalEntries);
   assertNoDuplicateInChain(originalEntries);
   assertNoRepeatedRun();
@@ -441,10 +448,10 @@ export function rewriteSettingsText(text) {
   let workingText = text;
   for (const event of ['PostToolUse', 'SessionStart', 'PostToolUseFailure', 'PermissionRequest']) {
     const forEvent = missing.filter((s) => (INSTALL_EVENT[s] || 'SessionStart') === event);
-    if (forEvent.length > 0) workingText = installMissingEntries(workingText, forEvent, event);
+    if (forEvent.length > 0) workingText = installMissingEntries(workingText, forEvent, event, hooksDir);
   }
   const before = parseJson(workingText, 'settings input (post-install)');
-  const entries = hookEntries(before);
+  const entries = hookEntries(before, hooksDir);
   assertInventory(entries, [], 'post-install ');
 
   const ownedByObject = new Map();
@@ -499,21 +506,24 @@ export function rewriteSettingsText(text) {
   const after = parseJson(output, 'rewritten settings');
 
   assertPermissionsUnchanged(originalBefore, after);
-  assertOnlyHookCommandsChanged(originalBefore, after, missing);
+  assertOnlyHookCommandsChanged(originalBefore, after, missing, hooksDir);
 
   return { output, changed };
 }
 
 function parseArgs(argv) {
   let check = false;
+  let expand = false;
   const paths = [];
   for (const arg of argv) {
     if (arg === '--check') check = true;
+    else if (arg === '--expand') expand = true;
     else if (arg.startsWith('-')) fail(`unknown option: ${arg}`);
     else paths.push(arg);
   }
   if (paths.length > 1) fail('only one settings path may be supplied');
-  return { check, settingsPath: paths[0] };
+  if (check && expand) fail('--check and --expand are exclusive');
+  return { check, expand, settingsPath: paths[0] };
 }
 
 function defaultSettingsPath() {
@@ -525,9 +535,14 @@ async function main() {
   try {
     const args = parseArgs(process.argv.slice(2));
     const settingsPath = resolve(args.settingsPath || defaultSettingsPath());
+    const hooksDir = resolve(dirname(settingsPath), '..', 'scripts', 'hooks');
+    if (args.expand) {
+      process.stdout.write(readExpandedSettings(settingsPath));
+      return;
+    }
     await withSettingsLock(settingsPath, () => {
       const input = readFileSync(settingsPath, 'utf8');
-      const { output, changed } = rewriteSettingsText(input);
+      const { output, changed } = rewriteSettingsText(input, { hooksDir });
 
       if (args.check) {
         const action = changed === 0 ? 'already wired; no change needed' : `would rewrite ${changed} hook command(s)`;

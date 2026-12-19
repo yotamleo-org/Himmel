@@ -72,7 +72,7 @@ fi
 MEMBERS=()
 while IFS= read -r m; do
     [ -n "$m" ] && MEMBERS+=("$m")
-done < <(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("--chain"))' "$SETTINGS" \
+done < <(node "$SRC/scripts/hooks/wire-hook-bash.mjs" --expand "$SETTINGS" | jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("--chain"))' \
     | sed 's/; else .*//' | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | grep -v 'run-hook-with-bash' | awk '!seen[$0]++')
 [ "${#MEMBERS[@]}" -gt 0 ] || { echo "FAIL fixture: no Bash --chain members in $SETTINGS"; exit 1; }
 

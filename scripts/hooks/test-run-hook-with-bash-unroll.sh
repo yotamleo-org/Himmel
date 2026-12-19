@@ -126,7 +126,7 @@ keep 'shfmt calls past the unroll budget' 'for x in a; do cat $x; done' PATH="$S
 echo "== chain: the real Bash PreToolUse members =="
 MEMBERS=()
 while IFS= read -r m; do MEMBERS+=("$ROOT/$m"); done < <(
-    jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$SETTINGS" \
+    node "$HERE/wire-hook-bash.mjs" --expand "$SETTINGS" | jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' \
         | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
 [ "${#MEMBERS[@]}" -gt 0 ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 

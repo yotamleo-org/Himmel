@@ -46,9 +46,10 @@
 // docs/internals/enforcement.md ("Hook timeout policy").
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readExpandedSettings } from './wire-hook-bash.mjs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -302,7 +303,7 @@ function main(argv) {
   }
   const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   settingsPath = settingsPath || join(cwd, '.claude', 'settings.json');
-  const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+  const settings = JSON.parse(readExpandedSettings(settingsPath));
   const bash = resolveBash();
   if (!bash) throw new Error('no usable bash found (same resolver the wired hooks use) — cannot measure');
   const scratch = mkdtempSync(join(tmpdir(), 'hook-bench-'));

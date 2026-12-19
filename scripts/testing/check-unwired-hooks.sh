@@ -36,7 +36,12 @@ WIRING=(
 
 wiring_text=""
 for w in "${WIRING[@]}"; do
-  [ -f "$REPO/$w" ] && wiring_text+="$(cat "$REPO/$w")"$'\n'
+  [ -f "$REPO/$w" ] || continue
+  wiring_text+="$(cat "$REPO/$w")"$'\n'
+  if [ "$w" = .claude/settings.json ]; then
+    expanded=$(node "$(dirname "${BASH_SOURCE[0]}")/../hooks/wire-hook-bash.mjs" --expand "$REPO/$w") || exit 2
+    wiring_text+="$expanded"$'\n'
+  fi
 done
 
 is_wired() { grep -qE -- "(^|[^A-Za-z0-9._-])${1//./\\.}([^A-Za-z0-9._-]|\$)" <<<"$wiring_text"; }

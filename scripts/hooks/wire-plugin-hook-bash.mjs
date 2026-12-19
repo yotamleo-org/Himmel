@@ -69,7 +69,7 @@ const guardFence = (script) => ({
 export const GUARD_HOOKS = Object.freeze([
   {
     matcherFrom: 'block-docker-privesc.sh',
-    command: `if grep -qs 'block-destructive-commands.sh' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; bash "${GUARD_DIR}/translate-tool-call.sh" "${GUARD_DIR}/block-destructive-commands.sh"`,
+    command: `if node "${GUARD_DIR}/lib/chain-launchers.cjs" "$CLAUDE_PROJECT_DIR/.claude/settings.json" 2>/dev/null | grep -F 'block-destructive-commands.sh' >/dev/null; then exit 0; fi; bash "${GUARD_DIR}/translate-tool-call.sh" "${GUARD_DIR}/block-destructive-commands.sh"`,
   },
   guardFence('block-docker-privesc.sh'),
   guardFence('block-infra-destroy.sh'),

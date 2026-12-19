@@ -487,7 +487,7 @@ function listLocations(spec) {
   }
   for (const ref of refs) {
     out.push(LIST_FILES.filter((rel) => rel !== '.claude/settings.local.json')
-      .map((rel) => ({ rel, where: `${ref}:${rel}`, text: gitShow(primary, ref, rel) })));
+      .map((rel) => ({ rel, ref, where: `${ref}:${rel}`, text: gitShow(primary, ref, rel) })));
   }
   let trees = spec.worktrees;
   if (!trees) {
@@ -529,6 +529,11 @@ function listWired(spec) {
           add(mcpItem.id, 'mcp', mcpItem.probe.server, f.where, true);
         }
         continue;
+      }
+      if (hooksItem && f.rel === '.claude/settings.json' && j.hooks) {
+        const { expandLaunchers } = require('../../../marketplace/plugins/himmel-guard/hooks/lib/chain-launchers.cjs');
+        const read = f.ref ? (name) => ({ text: gitShow(spec.projectPath, f.ref, 'scripts/hooks/' + name) }) : undefined;
+        expandLaunchers(j, path.resolve(path.dirname(f.where), '../scripts/hooks'), read);
       }
       if (hooksItem && j.hooks && typeof j.hooks === 'object') {
         for (const ev of Object.keys(hookRe)) {

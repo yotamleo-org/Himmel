@@ -91,7 +91,9 @@ const claudeBashExempt = {
   "block-busy-loop.sh": "Plugin-local guard outside scripts/hooks/",
   "block-vault-sweep.sh": "Plugin-local guard outside scripts/hooks/"
 };
-const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
+const read = (p) => JSON.parse(p === ".claude/settings.json"
+  ? require("node:child_process").execFileSync(process.execPath, ["scripts/hooks/wire-hook-bash.mjs", "--expand", p], {encoding:"utf8"})
+  : fs.readFileSync(p, "utf8"));
 
 const lines = [];
 const hooksJson = read(".agents/hooks.json");

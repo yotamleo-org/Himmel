@@ -52,7 +52,9 @@ hook_rows_of() {
         | sub("^.*/"; "") | sub("\\.[a-z]+$"; "")
         | [., $ev, $m] | @tsv' "$1" 2>/dev/null
 }
-hook_rows="$(hook_rows_of "$SETTINGS" 'scripts/[A-Za-z0-9_./-]+\.(?:sh|mjs|ts)')" \
+expanded="$(node "$REPO_ROOT/scripts/hooks/wire-hook-bash.mjs" --expand "$SETTINGS")" \
+    || { echo "list-enforced-rules: cannot expand the chain launchers in $SETTINGS" >&2; exit 2; }
+hook_rows="$(hook_rows_of <(printf '%s' "$expanded") 'scripts/[A-Za-z0-9_./-]+\.(?:sh|mjs|ts)')" \
     || { echo "list-enforced-rules: cannot parse $SETTINGS" >&2; exit 2; }
 plugin_rows="$(hook_rows_of "$PLUGIN_HOOKS" '(?:scripts|hooks)/[A-Za-z0-9_./-]+\.(?:sh|mjs|ts|js)')" \
     || { echo "list-enforced-rules: cannot parse $PLUGIN_HOOKS" >&2; exit 2; }

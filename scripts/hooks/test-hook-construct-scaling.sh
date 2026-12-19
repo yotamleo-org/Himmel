@@ -76,7 +76,7 @@ SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/hook-construct.XXXXXX") || { echo "FAIL fix
 trap 'rm -rf "$SANDBOX"' EXIT
 mkdir -p "$SANDBOX/home"
 
-MEMBERS=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$SETTINGS" \
+MEMBERS=$(node "$REPO_ROOT/scripts/hooks/wire-hook-bash.mjs" --expand "$SETTINGS" | jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' \
     | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
 [ -n "$MEMBERS" ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 

@@ -73,8 +73,11 @@ else bad "row 2: duplicated hook not reported, got: $out"; fi
 
 fixture guard
 if [ -f "$guard_hooks" ] && [ -f "$harness_settings" ]; then
-  jq '{hooks:{PreToolUse:[.hooks.PreToolUse[] | select(any(.hooks[]?; .command | test("block-destructive-commands")))]}}' \
-    "$harness_settings" > "$FX_PROJ/.claude/settings.json"
+  cp "$harness_settings" "$FX_PROJ/.claude/settings.json"
+  mkdir -p "$FX_PROJ/scripts/hooks"
+  for launcher in "$repo_root"/scripts/hooks/chain-pre-*.sh; do
+    [ ! -f "$launcher" ] || cp "$launcher" "$FX_PROJ/scripts/hooks/"
+  done
   add_plugin himmel-guard@himmel "$guard_hooks"
   echo '{"enabledPlugins":{"himmel-guard@himmel":true}}' > "$FX_HOME/.claude/settings.json"
   out=$(run_scan)

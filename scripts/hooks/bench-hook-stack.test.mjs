@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { readExpandedSettings } from './wire-hook-bash.mjs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -241,7 +242,7 @@ test('no wired hook can emit outbound without being in SKIP', () => {
   for (const config of CONFIGS) {
     if (!existsSync(config)) continue;
     const pluginRoot = pluginRootFor(config) ?? '';
-    for (const hook of enumerateHooks(JSON.parse(readFileSync(config, 'utf8')))) {
+    for (const hook of enumerateHooks(JSON.parse(readExpandedSettings(config)))) {
       for (const script of scriptPathsFor(hook.command, pluginRoot)) {
         if (!existsSync(script)) continue;
         scanned += 1;
@@ -260,7 +261,7 @@ test('no wired hook can emit outbound without being in SKIP', () => {
 for (const config of CONFIGS) {
   test(`every command hook in ${config.split(/[\\/]/).slice(-2).join('/')} carries an explicit timeout`, (t) => {
     if (!existsSync(config)) return t.skip('config not present in this checkout');
-    const hooks = enumerateHooks(JSON.parse(readFileSync(config, 'utf8')));
+    const hooks = enumerateHooks(JSON.parse(readExpandedSettings(config)));
     assert.ok(hooks.length > 0, 'expected at least one command hook');
     const untimed = hooks.filter((h) => h.timeout === null).map((h) => labelFor(h.command));
     assert.deepEqual(untimed, [], `left on Claude Code's 600s default: ${untimed.join(', ')}`);
@@ -274,7 +275,7 @@ for (const config of CONFIGS) {
 test('exactly 5 PreToolUse matcher groups in .claude/settings.json match the Bash tool', (t) => {
   const config = join(REPO, '.claude', 'settings.json');
   if (!existsSync(config)) return t.skip('config not present in this checkout');
-  const settings = JSON.parse(readFileSync(config, 'utf8'));
+  const settings = JSON.parse(readExpandedSettings(config));
   const groups = (settings.hooks && settings.hooks.PreToolUse) || [];
   const bashGroups = groups.filter((g) => toolNamesFor(g.matcher).includes('Bash'));
   assert.deepEqual(

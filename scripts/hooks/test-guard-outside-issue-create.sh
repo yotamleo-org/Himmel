@@ -421,7 +421,7 @@ check "I5 git status: no gh call" "$(wc -l <"$GH_STUB_LOG" | tr -d ' ')" 0
 
 if [ -f "$REAL/.claude/settings.json" ] && [ -f "$REAL/.codex/hooks.json" ]; then
     payload=$(jq -cn --arg c "$OUTSIDE" --arg d "$CWD" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')
-    line=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("guard-outside-issue-create.sh"))' "$REAL/.claude/settings.json")
+    line=$(node "$REAL/scripts/hooks/wire-hook-bash.mjs" --expand "$REAL/.claude/settings.json" | jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("guard-outside-issue-create.sh"))')
     check "I5 settings.json names the guard in one Bash chain" "$(printf '%s\n' "$line" | grep -c .)" 1
     branch1=${line%%; else *}
     branch2=${line#*; else }

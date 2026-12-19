@@ -69,6 +69,7 @@ settings_on_main_history() {
   for r in refs/remotes/origin/main refs/heads/main; do
     if git -C "$anchor" rev-parse --verify -q "$r^{commit}" >/dev/null 2>&1; then ref="$r"; break; fi
   done
+  grep -q 'chain-pre-' "$f" && return 1
   [ -n "$ref" ] || return 1
   head="$(git -C "$top" rev-parse --verify -q --end-of-options "$rev^{commit}" 2>/dev/null)" || return 1
   mb="$(git -C "$anchor" merge-base "$ref" "$head" 2>/dev/null)" || return 1
@@ -132,9 +133,14 @@ himmel_ref_verdict() {
   added=()
   while IFS= read -r name; do added+=("$name"); done < <(hooks_added_by_branch "$sha" tree)
   work="$(mktemp -d -t launch-guard-ref.XXXXXX)" || refuse "mktemp failed" # prim-ok: removed below on every path
-  if git -C "$top" show "$sha:.claude/settings.json" >"$work/settings.json" 2>/dev/null; then
-    if node "$HERE/launch-guard-p.mjs" "$anchor" "$work/settings.json" ${added[@]+"${added[@]}"} >/dev/null 2>&1 \
-       || settings_on_main_history "$work/settings.json" "$sha"; then
+  mkdir -p "$work/.claude" "$work/scripts/hooks"
+  if git -C "$top" show "$sha:.claude/settings.json" >"$work/.claude/settings.json" 2>/dev/null; then
+    while IFS= read -r name; do
+      git -C "$top" cat-file blob "$sha:scripts/hooks/$name" >"$work/scripts/hooks/$name" || break
+    done < <(git -C "$top" ls-tree "$sha" -- scripts/hooks/ |
+      awk '/^100(644|755) blob / && $4 ~ /^scripts\/hooks\/chain-pre-[a-z]+\.sh$/ {sub(/^scripts\/hooks\//, "", $4); print $4}')
+    if node "$HERE/launch-guard-p.mjs" "$anchor" "$work/.claude/settings.json" ${added[@]+"${added[@]}"} >/dev/null 2>&1 \
+       || settings_on_main_history "$work/.claude/settings.json" "$sha"; then
       ok=0
     fi
   fi

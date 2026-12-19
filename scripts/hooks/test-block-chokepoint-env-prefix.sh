@@ -2050,7 +2050,7 @@ assert_allow "7366: sed over a directory glob or a glob after -- keeps the relie
 assert_allow "7366: file without -C beside a git call and the env clear text" "$(j "echo 'env -i bash scripts/hooks/x*.sh'; file README.md; git status")"
 
 CASES=$((CASES + 1))
-if grep -q "block-chokepoint-env-prefix.sh" "$REPO_ROOT/.claude/settings.json" 2>/dev/null; then
+if node "$REPO_ROOT/scripts/hooks/wire-hook-bash.mjs" --expand "$REPO_ROOT/.claude/settings.json" 2>/dev/null | grep -F "block-chokepoint-env-prefix.sh" >/dev/null; then
     echo "PASS settings.json wiring present"
 else
     echo "WARN settings.json does not reference block-chokepoint-env-prefix.sh yet (not counted as a failure)"

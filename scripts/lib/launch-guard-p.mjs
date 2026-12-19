@@ -2,6 +2,7 @@
 // launch-guard-p.mjs - layer P of launch-guard-check.sh: does a himmel project
 // settings file carry the full guard hook chain?
 //
+import { readExpandedSettings } from '../hooks/wire-hook-bash.mjs';
 import { execFileSync } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -186,7 +187,7 @@ function withoutAddedHooks(text, names) {
 
 try {
   const mod = await import(pathToFileURL(join(anchor, 'scripts', 'hooks', 'wire-hook-bash.mjs')).href);
-  const text = readFileSync(file, 'utf8');
+  const text = readExpandedSettings(file);
   const owned = new Set(mod.EXPECTED_SCRIPT_ORDER || []);
   const unowned = added.filter((s) => !owned.has(s));
   const res = mod.rewriteSettingsText(unowned.length > 0 ? withoutAddedHooks(text, unowned) : text);
