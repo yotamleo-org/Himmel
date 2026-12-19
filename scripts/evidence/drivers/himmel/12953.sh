@@ -23,7 +23,7 @@ EOF
 cat > "$base/hooks.mjs" <<'EOF'
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-const stub = process.env.EV_CLIENT_STUB;
+const stub = process.env.EV_REQ_LAYER;
 export async function resolve(specifier, context, next) {
   if (/(^|\/)client\.js$/.test(specifier)) return { url: pathToFileURL(stub).href, shortCircuit: true };
   if (specifier.startsWith('.') && specifier.endsWith('.js') && context.parentURL) {
@@ -78,7 +78,7 @@ await run('cut-short', [], (p) => (p.includes('/comment?') ? { comments: range(1
 EOF
 
 echo "1. the real get.ts, fed a stand-in request layer"
-out="$(cd "$base" && EV_HOOKS="$base/hooks.mjs" EV_CLIENT_STUB="$base/client-stub.mjs" EV_GET="$root/scripts/jira/src/commands/get.ts" \
+out="$(cd "$base" && EV_HOOKS="$base/hooks.mjs" EV_REQ_LAYER="$base/client-stub.mjs" EV_GET="$root/scripts/jira/src/commands/get.ts" \
     node --import "$base/register.mjs" "$base/run.mjs" 2>&1)"
 rc=$?
 printf '%s\n' "$out" | cut -c1-200
