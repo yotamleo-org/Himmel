@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: shared-log T3 ingest and downgrade preserve facts, v2 archive snapshots and readers preserve output, and UI store reads survive source-ledger deletion, and JSONL resume reads only appended payload bytes, refuses an in-place rewrite and backfills a pre-004 store, and the scheduled ingest on the default registry ingests all three eligible ledgers while publication stays refused, and the legacy Tool health read spans archive generations and reports a corrupt one as incomplete, and the state-db lint refuses a gate that reaches telemetry through a sourced script and a node import.
-# not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, the flow exporter and cost.ts readers, and running the legacy T3 ingester against a shared-only source.
-# not-shown: for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
+# mutate: scripts/lint/check-state-db-writes.sh:1876
+# not-shown: live databases, rotation, service activation, macOS, the Bun Cost and Tool Health routes, the flow exporter and cost.ts readers, and running the legacy T3 ingester against a shared-only source; for archiving: usage-compute on a compacted store, the weekly rollup, symlinked or corrupt archives, and the station retention policy.
 set -uo pipefail
 umask 077
 
