@@ -703,11 +703,11 @@ grepq "$out2" 'HANDOVER_DIR ->' \
   && fail "caseJ(inline): handover.mode=inline must be a no-op (got: $out2)"
 [ -f "$hJ2/.himmel/himmel.conf" ] \
   || fail "caseJ(inline): config step must create himmel.conf"
-! grep -q '[^[:space:]]' "$hJ2/.himmel/himmel.conf" \
-  || fail "caseJ(inline): handover.mode=inline must not write config keys (got: $(cat "$hJ2/.himmel/himmel.conf"))"
+[ "$(grep '[^[:space:]]' "$hJ2/.himmel/himmel.conf")" = "HIMMEL_REPO=$(winpath "$fixtureJ2")" ] \
+  || fail "caseJ(inline): handover.mode=inline must write no config key but the project install's HIMMEL_REPO (got: $(cat "$hJ2/.himmel/himmel.conf"))"
 [ -f "$fixtureJ2/.env" ] \
   && fail "caseJ(inline): handover.mode=inline must not write .env (got: $(cat "$fixtureJ2/.env"))"
-echo "ok: caseJ(inline) handover.mode=inline -> no HANDOVER_DIR line, new config file stays empty"
+echo "ok: caseJ(inline) handover.mode=inline -> no HANDOVER_DIR line, the new config file holds only HIMMEL_REPO"
 
 stubR="$work/caseR"; mkdir -p "$stubR"
 cR=$(build_path "$stubR" bash git jq python3 npm -- )
