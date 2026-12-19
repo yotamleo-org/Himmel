@@ -1520,4 +1520,3 @@ scripts/handover/chief-kit/test-tick-pool-close.sh	183
 scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
-scripts/mission-control/test-emergency-brake.sh	192
