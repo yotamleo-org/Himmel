@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -58,6 +59,7 @@ func (p fakeProviders) Capabilities(_ context.Context, id string) (Capabilities,
 
 // fakeControl is both the store and the signer.
 type fakeControl struct {
+	mu                         sync.Mutex // makes Accounts and Commit atomic
 	rows                       []Account
 	health                     map[string]Health
 	pending                    map[string]Mutation
@@ -68,6 +70,8 @@ type fakeControl struct {
 }
 
 func (c *fakeControl) Accounts(context.Context) ([]Account, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return slices.Clone(c.rows), c.readErr
 }
 
@@ -101,6 +105,8 @@ func (c *fakeControl) Commit(_ context.Context, id string, sig []byte) error {
 	if string(sig) != "ok" {
 		return errors.New("bad signature")
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	m := c.pending[id]
 	for _, p := range m.Put {
 		same := func(a Account) bool { return a.ID == p.ID }
@@ -109,13 +115,26 @@ func (c *fakeControl) Commit(_ context.Context, id string, sig []byte) error {
 			return ErrStale
 		}
 	}
+	next := slices.Clone(c.rows)
 	for _, p := range m.Put {
-		if i := slices.IndexFunc(c.rows, func(a Account) bool { return a.ID == p.ID }); i >= 0 {
-			c.rows[i] = p
+		if i := slices.IndexFunc(next, func(a Account) bool { return a.ID == p.ID }); i >= 0 {
+			next[i] = p
 		} else {
-			c.rows = append(c.rows, p)
+			next = append(next, p)
 		}
 	}
+	signIns := map[string]int{}
+	for _, a := range next {
+		if a.Kind == SignIn && a.State != Removed {
+			signIns[a.ProviderID]++
+		}
+	}
+	for _, p := range m.Put {
+		if signIns[p.ProviderID] > 1 {
+			return ErrSecondSignIn
+		}
+	}
+	c.rows = next
 	return c.commitErr
 }
 

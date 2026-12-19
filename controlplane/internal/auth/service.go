@@ -195,8 +195,9 @@ func (s *Service) SetState(ctx context.Context, id string, state AccountState) (
 	return s.challenge(ctx, Mutation{Op: "account.set", Put: []Account{a}, Expect: []Account{was}})
 }
 
-// Commit applies a signed account change. OR-3 is checked again because the
-// rows may have moved since the challenge.
+// Commit applies a signed account change. OR-3 is checked again to fail fast
+// if the rows moved since the challenge; Signer.Commit is what enforces it
+// atomically.
 func (s *Service) Commit(ctx context.Context, p Pending, signature []byte) error {
 	if s.ServeDown {
 		return ErrReadOnly

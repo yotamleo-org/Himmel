@@ -63,6 +63,11 @@ type Signer interface {
 	// Commit verifies the signature and applies the mutation atomically. In the
 	// same transaction it checks Expect, and returns an error matching ErrStale,
 	// writing nothing, if a row has changed.
+	//
+	// Expect cannot see a newly inserted row, so the same transaction also
+	// enforces OR-3 on the accounts as they would read after the mutation: at
+	// most one sign-in that is not removed per provider. It returns an error
+	// matching ErrSecondSignIn, writing nothing, if there would be more.
 	Commit(ctx context.Context, challengeID string, signature []byte) error
 }
 

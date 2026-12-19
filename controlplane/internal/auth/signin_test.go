@@ -1,8 +1,10 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -39,6 +41,46 @@ func TestCommitRechecksSignIn(t *testing.T) {
 	e.commit(t, a, nil)
 	if err := e.Commit(ctx, b, sig); !errors.Is(err, ErrSecondSignIn) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// barrierStore holds every read until all readers have read, so each Commit
+// pre-check sees the rows from before either commit.
+type barrierStore struct {
+	Store
+	read *sync.WaitGroup
+}
+
+func (b barrierStore) Accounts(ctx context.Context) ([]Account, error) {
+	rows, err := b.Store.Accounts(ctx)
+	b.read.Done()
+	b.read.Wait()
+	return rows, err
+}
+
+func TestConcurrentSignInCommits(t *testing.T) {
+	e := newEnv(t)
+	a, err1 := e.AddSignIn(ctx, "claude", "a", "uuid-a")
+	b, err2 := e.AddSignIn(ctx, "claude", "b", "uuid-b")
+	if err := errors.Join(err1, err2); err != nil {
+		t.Fatal(err)
+	}
+	var read sync.WaitGroup
+	read.Add(2)
+	e.Store = barrierStore{e.ctl, &read}
+	done := make(chan error, 2)
+	for _, p := range []Pending{a, b} {
+		go func() { done <- e.Commit(ctx, p, sig) }()
+	}
+	first, second := <-done, <-done
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, ErrSecondSignIn) {
+		t.Fatalf("got %v and %v, want one commit and one ErrSecondSignIn", first, second)
+	}
+	if len(e.ctl.rows) != 1 {
+		t.Fatalf("%+v", e.ctl.rows)
 	}
 }
 
