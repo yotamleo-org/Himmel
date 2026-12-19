@@ -77,7 +77,7 @@ classifier="$here/comment-count.awk"
 exempt_awk="$here/ticket-refs.awk"
 rules="$here/ticket-ref-allow.tsv"
 BL=scripts/lint/comment-baseline.tsv
-CODE_RE='\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts)$'
+CODE_RE='\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml)$'
 
 mode="" arg="" tip="HEAD" arg2=""
 while [ $# -gt 0 ]; do

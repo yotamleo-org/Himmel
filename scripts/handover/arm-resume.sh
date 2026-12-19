@@ -760,6 +760,7 @@ _scheduler_remove_door() {
 . "$SCRIPT_DIR/../lib/prim.sh" || { echo "arm-resume: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 SUBAGENT_CAPS_ENV=()
 q_subagent_caps=""
+{ [ "$DRY_RUN" = 1 ] || [ "${LIST_TEMP_ARMS:-0}" = 1 ]; } && export SUBAGENT_CAPS_LAZY=1
 # shellcheck source=../lib/subagent-caps.sh
 # shellcheck disable=SC1091
 if { [ -r "$SCRIPT_DIR/../lib/subagent-caps.sh" ] && . "$SCRIPT_DIR/../lib/subagent-caps.sh"; }; then

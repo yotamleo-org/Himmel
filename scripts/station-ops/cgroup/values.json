@@ -157,13 +157,13 @@
       "values": {
         "OP-1": {
           "user.slice": {
-            "MemoryLow": "14G"
+            "MemoryLow": "15G"
           },
           "user-{uid}.slice": {
-            "MemoryLow": "14G"
+            "MemoryLow": "15G"
           },
           "user@{uid}.service": {
-            "MemoryLow": "14G"
+            "MemoryLow": "15G"
           }
         },
         "OP-2": {
@@ -171,7 +171,8 @@
             "MemoryLow": "13G"
           },
           "session.slice": {
-            "MemoryLow": "1G"
+            "MemoryLow": "2G",
+            "CPUWeight": 500
           },
           "app-t3code.slice": {
             "MemoryLow": "9G"

@@ -16,8 +16,10 @@
 #   a lint suppression directive
 #   a comment carrying an http(s) link
 #   a `/** */` doc block
+#   in YAML, a `# vN` tag after a 40-hex `@sha` action pin
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
+function is_yaml(p) { return p ~ /\.(yml|yaml)$/ }
 function is_sh(p) { return p ~ /\.(sh|bash|zsh)$/ }
 
 function push(c) { stk = stk c }
@@ -97,8 +99,13 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
     n = length(s)
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
-        if (c == "\\" && (q != sq || kind != "sh")) { i++; continue }
-        if (q != "") { if (c == q) q = ""; continue }
+        if (c == "\\" && (q != sq || (kind != "sh" && kind != "yaml"))) { i++; continue }
+        if (q != "") {
+            if (c == q && q == sq && kind == "yaml" && substr(s, i + 1, 1) == sq) i++
+            else if (c == q) q = ""
+            continue
+        }
+        if (kind == "yaml" && c == sq && i > 1 && substr(s, i - 1, 1) !~ /[ \t:,\[{-]/) continue
         if (c == sq || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
         if (js) {
@@ -108,6 +115,7 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
             if (j) i = j
             continue
         }
+        if (kind == "yaml") { if (c == "#" && (i == 1 || prev ~ /[ \t]/)) return i; continue }
         if (c == "#" && (kind == "py" || i == 1 || prev ~ /[ \t;&|]/)) return i
     }
     return 0
@@ -140,6 +148,25 @@ function triple_open(s,   i, c, n, d, e) {
         }
     }
     return ""
+}
+
+function yaml_open(code, ind,   d) {
+    if (code !~ /[:-][ \t]+[|>][1-9+-]*[ \t]*$/) return
+    match(code, /^[ \t]*(-[ \t]+)?/)
+    yblk = (code ~ /^[ \t]*-[ \t]+[|>]/) ? ind : RLENGTH
+    ycont = -1
+    match(code, /[|>][1-9+-]*[ \t]*$/)
+    d = substr(code, RSTART)
+    if (match(d, /[1-9]/)) ycont = yblk + substr(d, RSTART, 1)
+}
+
+function yaml_pin(pre, c,   h) {
+    if (pre !~ /^[ \t]*(-[ \t]+)?["']?uses["']?[ \t]*:/) return 0
+    if (c !~ /^#[ \t]*v[0-9][0-9A-Za-z._-]*[ \t]*$/) return 0
+    if (!match(pre, /@[0-9a-f]+["']?[ \t]+$/)) return 0
+    h = substr(pre, RSTART + 1)
+    sub(/[^0-9a-f].*$/, "", h)
+    return length(h) == 40
 }
 
 function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
@@ -175,6 +202,13 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             if (ltrim(substr(t, 1, i - 1)) != "") header = 0
         }
     } else {
+        if (is_yaml(p) && yblk >= 0) {
+            if (s == "") return ""
+            ind = length(t) - length(s)
+            if (ycont < 0 && ind > yblk) ycont = ind
+            if (ycont >= 0 && ind >= ycont) return ""
+            yblk = -1
+        }
         if (heredoc != "") {
             if (s == heredoc || t == heredoc) heredoc = ""
             return ""
@@ -209,9 +243,11 @@ function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
             c = s
         } else {
             if (s != "") header = 0
-            i = comment_start(t, (p ~ /\.py$/) ? "py" : "sh")
+            i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : "sh")
+            if (is_yaml(p)) yaml_open(i ? substr(t, 1, i - 1) : t, length(t) - length(s))
             if (i == 0) return ""
             c = substr(t, i)
+            if (is_yaml(p) && yaml_pin(substr(t, 1, i - 1), c)) return ""
         }
     }
     if (kept(c)) return ""
@@ -226,7 +262,7 @@ function in_ranges(n,   i) {
 }
 
 function run_file(track,   k, c) {
-    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""
+    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1; ycont = -1
     trk = track
     nres = 0
     for (k = 1; k <= nbuf; k++) {
