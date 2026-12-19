@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/hex"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
+
+// Matches "locked", "is locked" and "IsLocked", never "unlocked".
+var lockedWord = regexp.MustCompile(`\b(?:is)?locked\b`)
 
 // An executor returns raw command output and exit status (-1 on failure to
 // run). Keep all diagnostics inside this boundary, even on partial success.
@@ -92,13 +96,13 @@ func (r *Ring) command(ctx context.Context, op operation, name string, key []byt
 		switch {
 		case r.platform == "darwin" && status == 36: // errSecInteractionNotAllowed
 			return nil, ErrLocked
-		case strings.Contains(msg, "locked"), strings.Contains(msg, "interaction is not allowed"), strings.Contains(msg, "interaction not allowed"):
+		case lockedWord.MatchString(msg),strings.Contains(msg, "interaction is not allowed"), strings.Contains(msg, "interaction not allowed"):
 			return nil, ErrLocked
 		case r.platform == "darwin" && status == 44 && op != store:
 			return nil, ErrMissing
 		case r.platform == "linux" && status == 1 && len(diagnostic) == 0 && op != store:
 			return nil, ErrMissing
-		case r.platform == "darwin" && op == store && (status == 99 || strings.Contains(msg, "already exists")):
+		case r.platform == "darwin" && op == store && (status == 45 /* errSecDuplicateItem */ || strings.Contains(msg, "already exists")):
 			return nil, ErrExists
 		default:
 			return nil, ErrUnavailable
