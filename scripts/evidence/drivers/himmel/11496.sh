@@ -2,6 +2,7 @@
 # evidence: the OpenAI API account has a 100 USD month that refuses spend past 100 and renews on the 27th, its egress denies salus and gmail while allowing himmel-code inference, the balance listing shows its reset date and never its key, and its readiness check accepts a key named OPEN_AI_API_ACCOUNT_A with no key file.
 # not-shown: the live few-cent OpenAI API call and the real key store; the key is a dummy value read from a scratch dotenv file, and the clock is stubbed
 # mutate: scripts/lib/llm-backend.sh:71
+# billed-exempt: sources llm-backend.sh only to run the offline readiness check against a scratch dotenv; it makes no model call
 set -uo pipefail
 
 node --input-type=module <<'JS'
