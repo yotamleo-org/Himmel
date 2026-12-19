@@ -301,6 +301,29 @@ contains "anchor: the relative refusal is the exact line" "$out" "ready-check: H
 rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$NOWHERE/gone" bash "$SCRIPT" --observe "$PR" "$SHA" 2>&1)" || rc=$?
 check "anchor: a HIMMEL_REPO that is not a directory is refused with exit 2" "$rc" "2"
 contains "anchor: the not-a-directory refusal is the exact line" "$out" "ready-check: the gated checkout HIMMEL_REPO ($NOWHERE/gone) is not a directory; nothing was judged"
+
+mkdir -p "$DECOY/sub"
+: > "$GH_LOG"; : > "$STUB_CWD_LOG"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside run 2>&1)" || rc=$?
+check "Q1 control: --outside with no --target exits 0" "$rc" "0"
+check "Q1 control: --outside with no --target reads HIMMEL_REPO's repo" "$(sort -u "$STUB_CWD_LOG")" "$(cd "$REPO" && pwd -P)"
+check "Q1 control: --outside with no --target names HIMMEL_REPO's slug to gh" "$([ "$(grep -c "$NWO" "$GH_LOG")" -ge 1 ] && echo yes)" "yes"
+: > "$GH_LOG"; : > "$STUB_CWD_LOG"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY/sub" run 2>&1)" || rc=$?
+check "Q1 --target <other repo> --outside: exit 0" "$rc" "0"
+contains "Q1 --target <other repo> --outside: prints the predicate" "$out" "outside-pr: "
+check "Q1 --target <other repo> --outside: gh repo view runs in the target's top level, not HIMMEL_REPO" "$(sort -u "$STUB_CWD_LOG")" "$(cd "$DECOY" && pwd -P)"
+check "Q1 --target <other repo> --outside: the PR read names the target's slug" "$([ "$(grep -c 'other/luna' "$GH_LOG")" -ge 1 ] && echo yes)" "yes"
+check "Q1 --target <other repo> --outside: no gh call names HIMMEL_REPO's slug" "$(grep -c "$NWO" "$GH_LOG")" "0"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $NOWHERE" run 2>&1)" || rc=$?
+check "Q1 --target outside any work tree: exit 2" "$rc" "2"
+contains "Q1 --target outside any work tree: the refusal names it" "$out" "ready-check: the target ($NOWHERE) is not inside a git work tree; nothing was judged"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY --target $REPO" run 2>&1)" || rc=$?
+check "Q1 a repeated --target: exit 2" "$rc" "2"
+rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$REPO" bash "$SCRIPT" --target 2>&1)" || rc=$?
+check "Q1 --target with no directory: exit 2" "$rc" "2"
+contains "Q1 --target with no directory: the refusal names it" "$out" "ready-check: --target takes a directory"
+rmdir "$DECOY/sub"
 unset STUB_NWO_BY_CWD
 reset_stubs
 

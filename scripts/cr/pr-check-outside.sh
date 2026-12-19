@@ -8,13 +8,17 @@ here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 lib="$here/../lib"
 
 if [ "${1:-}" = "--pr" ]; then
-    PR="${2:-}"; HEAD="${4:-}"; head_flag="${3:-}"; fetch_only=0; target=.; args_ok=1
+    PR="${2:-}"; HEAD="${4:-}"; head_flag="${3:-}"; fetch_only=0; target=""; args_ok=1
     if [ "$#" -ge 4 ]; then shift 4; else args_ok=0; fi
-    if [ "${1:-}" = "--target" ]; then
-        if [ -n "${2:-}" ]; then target="$2"; shift 2; else args_ok=0; fi
-    fi
-    if [ "${1:-}" = "--fetch-only" ]; then fetch_only=1; shift; fi
-    if [ "$args_ok" -ne 1 ] || [ "$#" -ne 0 ] || [ "$head_flag" != "--head" ] || ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+    while [ "$args_ok" -eq 1 ] && [ "$#" -gt 0 ]; do
+        case "$1" in
+            --target) if [ -z "$target" ] && [ -n "${2:-}" ]; then target="$2"; shift 2; else args_ok=0; fi ;;
+            --fetch-only) if [ "$fetch_only" -eq 0 ]; then fetch_only=1; shift; else args_ok=0; fi ;;
+            *) args_ok=0 ;;
+        esac
+    done
+    target="${target:-.}"
+    if [ "$args_ok" -ne 1 ] || [ "$head_flag" != "--head" ] || ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
         echo "usage: pr-check-outside.sh <pr-number> | --pr <pr-number> --head <40-hex sha> [--target <dir>] [--fetch-only]" >&2
         exit 2
     fi
@@ -50,7 +54,7 @@ if [ "${1:-}" = "--pr" ]; then
     fi
     export GH_REPO="$pc_slug"
     # swallow-ok: a failed or non-yes answer is refused by the check on the same line (exit 2)
-    if ! pc_out="$(bash "$here/../handover/chief-kit/ready-check.sh" --outside "$PR" 2>/dev/null)" || [ "$pc_out" != "outside-pr: yes" ]; then
+    if ! pc_out="$(bash "$here/../handover/chief-kit/ready-check.sh" --target "$pc_top" --outside "$PR" 2>/dev/null)" || [ "$pc_out" != "outside-pr: yes" ]; then
         echo "pr-check-outside: PR #$PR is not confirmed outside (ready-check.sh --outside said '${pc_out:-nothing}'); this route is for outside PRs only. Nothing was fetched or reviewed." >&2
         exit 2
     fi

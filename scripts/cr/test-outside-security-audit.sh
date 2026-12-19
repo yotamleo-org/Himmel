@@ -32,7 +32,8 @@ PERSP="$A/scripts/cr/perspectives/outside-security.md"
 printf '# fixture outside-security perspective\n' > "$PERSP"
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
-[ "${1:-}" = --outside ] || exit 2
+printf '%s\n' "$*" > "$LOG/rc.argv"
+[ "$#" -eq 4 ] && [ "$1" = --target ] && [ "$3" = --outside ] || exit 2
 printf 'outside-pr: %s\n' "${RC_ANSWER:-yes}"
 STUB
 cat > "$A/scripts/check-ci.sh" <<'STUB'
@@ -83,8 +84,9 @@ cat > "$tmp/bin/gh" <<'STUB'
 case "${1:-} ${2:-}" in
     "pr view") printf 'GH_REPO=%s %s\n' "${GH_REPO:-}" "$*" > "$LOG/gh-prview.argv"; printf '{"author":{"login":"Stranger","id":"U_stranger"},"headRefName":"%s","headRefOid":"%s","baseRefName":"main","state":"%s"}\n' \
         "${STUB_BRANCH:-feat/outside-thing}" "$STUB_OID" "${STUB_STATE:-OPEN}" ;;
-    "repo view") r="${GH_REPO:-acme/widget}"; printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${r%%/*}" "${r#*/}" ;;
-    "api repos/acme/widget/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
+    "repo view") t=$(git rev-parse --show-toplevel) || exit 1
+        printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${STUB_REPO_OWNER-acme}" "$(basename "$t")" ;;
+    "api repos/acme/primary/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -263,7 +265,8 @@ audit HIMMEL_REPO="$tmp/anchor-link"
 eq "$rc/$(audits)" "0/1" "HIMMEL_REPO spelled through a symlink to the anchor writes the row"
 eq "$(cat "$LOG/pco.repo" 2>/dev/null)" "$tmp/anchor-link" "the pr-check-outside.sh call receives the caller's HIMMEL_REPO, not the audit's own root"
 eq "$(cat "$LOG/pco.argv" 2>/dev/null)" "--pr 7 --head $H --target $P --fetch-only" "Q1 no --target: the fetch names the cwd's top level as its target"
-has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/widget pr view 7 " "Q1 no --target: the PR is read from the cwd repository's slug"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 no --target: the PR is read from the cwd repository's slug"
+eq "$(cat "$LOG/rc.argv" 2>/dev/null)" "--target $P --outside 7" "Q1 no --target: ready-check --outside is pointed at the cwd's top level"
 
 target_audit() {
     local dir="$1"; shift
@@ -276,12 +279,18 @@ target_audit "$A" --target "$P"
 expect_row "Q1 --target names a repository other than the cwd (the anchor)" pass ""
 eq "$(cat "$LOG/pco.argv" 2>/dev/null)" "--pr 7 --head $H --target $P --fetch-only" "Q1 --target: the fetch is passed the target"
 eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H" "Q1 --target: the PR head is in the target"
-has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/widget pr view 7 " "Q1 --target: the PR is read from the target's slug"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 --target: the PR is read from the target's slug (gh repo view ran in the target, not the anchor)"
+eq "$(cat "$LOG/rc.argv" 2>/dev/null)" "--target $P --outside 7" "Q1 --target: ready-check --outside is pointed at the target"
 if [ -e "$A/.git/cr-critic-scores.jsonl" ] || [ -e "$A/.git/outside-audits" ]; then fail "Q1 --target: the anchor got a ledger or a report"; else pass "Q1 --target: the anchor got no ledger and no report"; fi
 reset; out=$(cd "$A" && env GH_REPO=evil/elsewhere HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="$H" STUB_CR_STATUSES="$CR_OK" \
     bash "$AUDIT" --pr 7 --head "$H" --target "$P" 2>"$tmp/err"); rc=$?
 expect_row "Q1 a caller's GH_REPO" pass ""
-has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/widget pr view 7 " "Q1 a caller's GH_REPO does not steer the PR read off the target"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 a caller's GH_REPO does not steer the PR read off the target"
+for bad in 'ac me' 'acme;x' 'acme/x' ''; do
+    reset; STUB_REPO_OWNER="$bad" target_audit "$A" --target "$P"
+    expect_none "Q1 an owner outside [A-Za-z0-9._-] ('$bad')" 2
+    has "$err" "cannot resolve the repository" "Q1 an owner outside [A-Za-z0-9._-] ('$bad'): the refusal names it"
+done
 reset; mkdir -p "$tmp/not-a-repo-dir"
 target_audit "$P" --target "$tmp/not-a-repo-dir"
 expect_none "Q1 a --target outside any git work tree" 2
@@ -464,7 +473,7 @@ expect_row "T3.19 a trust-path hit stays pass" pass ""
 has "$(cat "$(last report)" 2>/dev/null)" "scripts/lib/x.sh" "T3.19 the hit is flagged in the report"
 reset; audit STUB_BRANCH=fork-only-branch
 eq "$rc/$(last branch)" "0/fork-only-branch" "T3.19 a fork branch absent from the base repo completes"
-eq "$(cat "$LOG/tp.argv" 2>/dev/null)" "acme/widget 7 $H main $A" "T3.19 trust_path_check reads the default branch, never headRefName"
+eq "$(cat "$LOG/tp.argv" 2>/dev/null)" "acme/primary 7 $H main $A" "T3.19 trust_path_check reads the default branch, never headRefName"
 reset; newpr 'printf "\000\001bin" > blob.bin'
 audit; expect_row "T3.19 a binary file stays pass" pass ""
 has "$(cat "$(last report)" 2>/dev/null)" "blob.bin" "T3.19 the binary file is flagged in the report"

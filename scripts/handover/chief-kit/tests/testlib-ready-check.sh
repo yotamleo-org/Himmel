@@ -458,7 +458,7 @@ run() {
     [ -n "$cache" ] || cache=$(mktemp -d "$tmp/cache.XXXXXX") || return 1  # prim-ok: the suite scratch dir, removed by its EXIT trap
     # shellcheck disable=SC2086  # RUN_FLAGS is a fixed word list the suite sets
     case "${RUN_MODE:-}" in
-        outside) set -- --outside "$PR" ;;
+        outside) set -- ${RUN_OUTSIDE_FLAGS:-} --outside "$PR" ;;
         owner) set -- --owner-review ${OR_ARGS:-$PR} ;;
         only7) set -- --only 7 "$PR" ;;
         wrapper) set -- "$PR" ;;

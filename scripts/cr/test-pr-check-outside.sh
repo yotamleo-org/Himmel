@@ -35,7 +35,8 @@ psha="$(sha256sum < "$A/scripts/cr/perspectives/outside-security.md" | cut -d' '
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/ran"
-[ "${1:-}" = "--outside" ] || exit 2
+printf '%s\n' "$*" > "$(dirname "$0")/argv"
+[ "$#" -eq 4 ] && [ "$1" = "--target" ] && [ "$3" = "--outside" ] || exit 2
 [ "${RC_FAIL:-0}" = 0 ] || exit 2
 printf 'outside-pr: %s\n' "${RC_ANSWER:-yes}"
 STUB
@@ -352,6 +353,15 @@ eq "$rc" "0" "Q1 --target names a repository other than the cwd (the anchor): th
 eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --target: the PR head is fetched from the target's origin into the target"
 if git -C "$A" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "Q1 --target: the PR head landed in the anchor"; else pass "Q1 --target: nothing landed in the anchor"; fi
 eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 --target: both PR reads (the route's and the authorizer's) name the target's slug"
+eq "$(cat "$A/scripts/handover/chief-kit/argv" 2>/dev/null)" "--target $P --outside 7" "Q1 --target: ready-check --outside is pointed at the target, not the anchor"
+reset; approve 7 "$H1" review; audit_row "$H1"
+target_route "$A" --target "$P"
+eq "$rc" "0" "Q1 --target: an unlisted author's approval and the audit pass in the target's ledger proceed from the anchor's cwd"
+has "$out" "authorized=approval:77" "Q1 --target: the authorizer read the target's ledger"
+reset; approve 7 "$H1" review; GCD="$A/.git" audit_row "$H1"
+target_route "$A" --target "$P"
+eq "$rc" "5" "Q1 --target: an audit pass only in the anchor's ledger does not authorize the target's PR"
+rm -f "$A/.git/cr-critic-scores.jsonl"
 reset; listed; rm -f "$tmp/gh-prview"
 target_route "$A" --target "$P" --fetch-only
 eq "$rc" "0" "Q1 --target before --fetch-only is accepted"
@@ -361,6 +371,7 @@ reset; listed; rm -f "$tmp/gh-prview"
 mkdir -p "$P/sub"
 target_route "$P/sub"
 eq "$rc" "0" "Q1 no --target from a subdirectory: the target is the cwd's top level"
+eq "$(cat "$A/scripts/handover/chief-kit/argv" 2>/dev/null)" "--target $P --outside 7" "Q1 no --target: ready-check --outside is pointed at the cwd's top level"
 eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 no --target: both PR reads name the cwd repository's slug"
 eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 no --target: the PR head lands in the cwd repository"
 rmdir "$P/sub"
@@ -377,8 +388,17 @@ eq "$rc" "0" "Q1 a caller's GH_REPO: the route still exits 0"
 eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 a caller's GH_REPO does not steer the PR reads off the target"
 target_route "$P" --target
 eq "$rc" "2" "Q1 --target with no directory is a usage error"
-target_route "$P" --fetch-only --target "$P"
-eq "$rc" "2" "Q1 --fetch-only before --target is a usage error"
+reset; listed
+target_route "$A" --fetch-only --target "$P"
+eq "$rc" "0" "Q1 --fetch-only before --target is accepted"
+has "$out" "authorized=fetch-only" "Q1 --fetch-only before --target stays fetch-only"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --fetch-only before --target fetches into the target"
+target_route "$P" --target "$P" --target "$P"
+eq "$rc" "2" "Q1 a repeated --target is a usage error"
+target_route "$P" --fetch-only --fetch-only
+eq "$rc" "2" "Q1 a repeated --fetch-only is a usage error"
+target_route "$P" --fetch-only --target
+eq "$rc" "2" "Q1 --fetch-only then a bare --target is a usage error"
 
 reset; listed
 before="$(git -C "$P" status --porcelain; git -C "$P" rev-parse HEAD; git -C "$P" config --list | cksum; find "$P/.git/hooks" | sort | cksum)"
