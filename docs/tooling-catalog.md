@@ -144,7 +144,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.20` | ON-DEMAND | none |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.285` | ALWAYS (floor) | all |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.286` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.5` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
 | `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.17` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-impl`, `worker-vm` | all |
@@ -579,9 +579,9 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 | `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. |
 | `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
-| `/himmel-doctor` |  | Diagnose himmel harness health. |
+| `/himmel-doctor` |  | Diagnose the health of a himmel install. |
 | `/himmel-report` |  | Report a wrong himmel refusal or review point. |
-| `/himmel-update-all` | `[--check] [--vault <path>] [--template-dir <path>]` | Update the himmel harness and the luna vault together. |
+| `/himmel-update-all` | `[--check] [--vault <path>] [--template-dir <path>]` | Update himmel and the luna vault together. |
 | `/himmel-update` |  | Update this himmel checkout. |
 <!-- END GENERATED commands-himmel-ops -->
 

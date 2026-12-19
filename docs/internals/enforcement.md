@@ -6303,7 +6303,7 @@ command/skill without a catalog entry is the primary gap this closes.
 top of each run the hook calls the `is_himmel_dev_repo` predicate in
 `scripts/guardrails/lib.sh`, which returns true iff a `.himmel-dev` marker
 file exists at the repo root. When the marker is absent the hook exits 0
-immediately — downstream adopters who only run himmel as a harness are never
+immediately — downstream adopters who only use himmel and never develop it are never
 gated. `.himmel-dev` is gitignored (never committed to the repo), so a fresh
 clone has no marker and the gate is inert by default. The
 `scripts/himmel-update.sh --plugins-check` run emits a non-fatal
