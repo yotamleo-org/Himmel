@@ -1047,7 +1047,6 @@ scripts/luna/test-synth-input-check.sh	6
 scripts/luna/test-vault-stall-alert.sh	0
 scripts/luna/test-vault-stall-cadence.sh	54
 scripts/machine-setup/test-bootstrap.sh	0
-scripts/machine-setup/test-enable-i-have-adhd-always.sh	0
 scripts/machine-setup/test-install-code-kit-clis.sh	0
 scripts/machine-setup/test-install-plugins-autoupdate.sh	4
 scripts/machine-setup/test-install-plugins-diagnostics.sh	6

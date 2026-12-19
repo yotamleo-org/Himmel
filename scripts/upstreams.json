@@ -52,15 +52,6 @@
       "note": "Vendored at marketplace/plugins/humanizer (VENDORED.md records the same commit). Repair is a reviewed re-copy at the new commit."
     },
     {
-      "name": "i-have-adhd",
-      "kind": "commit_head",
-      "mode": "pin",
-      "tracked_repo": "ayghri/i-have-adhd",
-      "pinned_commit": "1ecea1993b7fce257ffbd686c070948b5e07eda6",
-      "tier": "B",
-      "note": "Vendored at marketplace/plugins/i-have-adhd (VENDORED.md records the same commit); upstream publishes no release tag, so the row is a commit pin. Repair is a reviewed re-copy at the new commit."
-    },
-    {
       "name": "claude-hud",
       "kind": "commit_head",
       "mode": "pin",

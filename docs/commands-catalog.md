@@ -85,13 +85,6 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > can add or remove one without a catalog edit, since none of them are himmel
 > slash commands.
 
-> **Not itemized: `marketplace/plugins/i-have-adhd/skills/`**.
-> One vendored skill, `i-have-adhd` (`ayghri/i-have-adhd`, copied verbatim),
-> with `disable-model-invocation: true`: the operator invokes it as the skill
-> `/i-have-adhd`, it ships no `commands/` directory, and it stays on until
-> "stop adhd mode". See
-> [marketplace/plugins/i-have-adhd/README.md](../marketplace/plugins/i-have-adhd/README.md).
-
 > **Not itemized: `marketplace/plugins/pstack/skills/`**.
 > Twelve vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
 > (`/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
