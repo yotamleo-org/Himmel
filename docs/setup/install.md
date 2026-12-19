@@ -390,7 +390,7 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   carries five safety guards for projects outside himmel. To turn it on for one
   project, answer `yes` to the wizard's `himmel-guard` question (project scope
   only, default `no`) or pass `--with-guard-plugin` to `adopt.sh --scope project`;
-  either writes to that project's `.claude/settings.local.json`. You can also run
+  either writes to `settings.local.json` in that project's `.claude/`. You can also run
   `/profile enable himmel-guard@himmel`; the
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
   lists the guards and how to keep it on across a reconcile. If you relied on
