@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # evidence: a judge with no trust class routes to Opus at medium, a trust judge still routes to Opus at high (control), both judge agent files say medium, no proposed Opus-high route row is left but J0 and H7, and the docs-reviewer skill names medium.
-# not-shown: a live dispatch, the arm scripts (scripts/handover/test-arm-resume-tier.sh covers the resume effort), and the next day's usage records
+# verify: feature
 # mutate: scripts/lanes/route.mjs:268
 set -u
+ROOT="${EVIDENCE_REPO:-.}"
+cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 
 [ -f scripts/lanes/route.mjs ] || { echo "setup: no route.mjs"; exit 2; }
 command -v node >/dev/null || { echo "setup: no node"; exit 2; }
