@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: the station driver delivers its revision to the host and the host spike passes only for a checksum-verified VMM whose guest answers on vsock, with the run's resources torn down on every exit.
-# not-shown: no real GCP call and no VM; gcloud, the VMM and the image tools are fakes, so the live first-up, the guest boot and the POC phases are unproven here.
+# verify: feature
 # mutate: scripts/vm/microvm/poc.sh:152
 set -u
+# not-shown: no real GCP call and no VM; gcloud, the VMM and the image tools are fakes, so the live first-up, the guest boot over hybrid vsock (https://github.com/cloud-hypervisor/cloud-hypervisor/blob/v55.0/docs/vsock.md) and the POC phases are unproven here.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
