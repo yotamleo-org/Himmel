@@ -121,7 +121,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -5473,7 +5473,7 @@ check_c143_agent_store_sizes() {
     [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
     [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
     if [ -n "$over" ]; then
-        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the named store folder elsewhere and check the copy (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the session files elsewhere and check the copy, leaving out credential files (auth.json, OAuth tokens), with Codex stopped for its database (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
     elif [ -n "$partial" ]; then
         emit INFO C143-agent-store-sizes "$parts; a partial size is a lower bound, so its limit was not judged"
     else
