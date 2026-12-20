@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: required.sh e2e refuses a config UI change whose covering browser journey no E2E: line names
-# not-shown: the two merge gates that will call the verb, the VM kind, the feat rule and the keyless path
 # verify: feature
+# mutate: scripts/evidence/required.sh:157
 set -u
+# not-shown: the two merge gates that will call the verb, the VM kind, the feat rule, the keyless path, and the journey itself, which Playwright (https://playwright.dev/docs/intro) runs in a browser
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
