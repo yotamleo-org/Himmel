@@ -208,7 +208,7 @@ for spec in "ssh-first-up first-up" "ssh-spike first-up,spike" "ssh-poc first-up
 done
 sut FAIL_AT=ssh-first-up
 diag="$(grep -F journalctl <<< "$log")"
-[ "$(count 'journalctl')" = 1 ] && has "$diag" "systemctl status himmel-proofing-worker.service" && ! has "$diag" "openrouter-key" \
+[ "$(count 'journalctl')" = 1 ] && has "$diag" "systemctl status himmel-proofing-worker.service" && has "$diag" "journalctl -u google-startup-scripts.service -n 30" && ! has "$diag" "openrouter-key" \
     && has "$(cat "$S/scratch/station.log")" "DIAG startup-script exit status 1" && [ "$(grep -E 'journalctl|instances delete' <<< "$log" | head -1 | grep -c journalctl)" = 1 ] \
     && ok "a first-up timeout logs the worker's boot diagnostics once, before teardown" || bad "first-up diagnostics: log=$log out=$out"
 sut KEY_MODE=644

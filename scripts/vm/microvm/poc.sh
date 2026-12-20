@@ -96,7 +96,7 @@ phase_first_up() {
         if [ "$i" -ge "$TRIES" ]; then
             echo "$out"
             echo "FIRST-UP FAIL the key file or the worker service never came up"
-            on_host 'sudo systemctl status himmel-proofing-worker.service --no-pager -n 15; sudo journalctl -u google-startup-scripts.service -u himmel-proofing-worker.service -n 30 --no-pager' 2>&1 # gnu-ok: the command runs on the Ubuntu VM
+            on_host 'sudo systemctl status himmel-proofing-worker.service --no-pager -n 15; sudo journalctl -u google-startup-scripts.service -n 30 --no-pager; sudo journalctl -u himmel-proofing-worker.service -n 30 --no-pager' 2>&1 # gnu-ok: the command runs on the Ubuntu VM
             return 1
         fi
         sleep "$PAUSE"
