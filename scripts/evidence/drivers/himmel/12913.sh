@@ -47,6 +47,6 @@ echo "-- 100,000 empty files and a spent time cap"
 mkdir -p "$agy/home-a/many"
 (cd "$agy/home-a/many" && seq 1 100000 | xargs touch)
 out="$(run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=0)"
-printf '%s\n' "$out"
-case "$out" in *'(partial)'*'scan time cap'*) ;; *) fail "a capped scan was not reported as partial" ;; esac
+case "$out" in *'(partial)'*'scan time cap'*) ;; *) printf '%s\n' "$out"; fail "a capped scan was not reported as partial" ;; esac
+echo "reported (partial), naming the scan time cap; how far the scan got differs from run to run"
 echo 'EVIDENCE-CLAIM holds'
