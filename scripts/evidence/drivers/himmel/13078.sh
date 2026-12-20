@@ -39,7 +39,7 @@ printf '{"ts":"%s","cause":"cgroup-thrash","unit":"himmel-batch-suite-9-9.scope"
     cgroup_check_thrash_and_semaphore
 ) > /dev/null 2>&1
 got="$(cat "$w/emitted" 2>/dev/null)"
-printf '%s\n' "$got" | cut -c1-200 | sed 's/^/   /'
+printf '%s\n' "${got//$w/<scratch>}" | cut -c1-200 | sed 's/^/   /'
 case "$got" in *"FAIL C144-cgroup-thrash: "*"himmel-batch-suite-1-1.scope"*"swap=2048MiB"*) ;; *) bad="$bad live-scope" ;; esac
 case "$got" in *"himmel-batch-suite-2-2.scope"*) bad="$bad healthy-flagged" ;; esac
 case "$got" in *"1 cgroup-thrash row(s)"*"ABC-7"*) ;; *) bad="$bad ledger-row" ;; esac
