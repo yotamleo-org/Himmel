@@ -569,6 +569,14 @@ release-wrong-cause-and-lock)
     ok "delete never accepted: live" test "$rc:$(entry state)" = 0:live
     boat recover
     ok "then cleaned" test "$rc:$(entry state)" = 0:settled ;;
+unsent-intent-voided)
+    seed_live true
+    lib
+    boat_append run "$(jq -c '.entries[0] = {op: "fork", role: "shard", state: "intent", idempotency_key: "idem-9", source: "sbx_000001", ttl: 3600, attempts: [],
+        reservation: .entries[0].reservation}' "$CASE/state/runs/run1.json")"
+    fake '.sandboxes = []'
+    boat recover
+    ok "a fork never sent is void, not held" test "$(entry state)" = void ;;
 write-off-chain)
     seed_live true
     seed_intent

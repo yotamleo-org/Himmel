@@ -390,7 +390,8 @@ clean_entry() {
     [ -z "$id" ] || [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" malformed-id; return; }
     case "$state" in
         intent|awaiting)
-            if [ "$(jq -r .op <<<"$e")" != create ]; then hold_entry "$i" fork-source-gone
+            if [ "$(jq -r '.attempts | length' <<<"$e")" = 0 ]; then set_entry "$i" '{"state":"void"}'
+            elif [ "$(jq -r .op <<<"$e")" != create ]; then hold_entry "$i" fork-source-gone
             elif [ $((BOAT_NOW + 60 + $(jq -r .ttl <<<"$e"))) -le "$(jq -r .cap_deadline <<<"$RUN")" ]; then
                 [ "$state" = awaiting ] || set_entry "$i" '{"state":"awaiting"}'
             else hold_entry "$i" unresolved-intent; fi ;;
@@ -477,8 +478,7 @@ cmd_cleanup() {
         exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$id.lock" || die 2 "run lock"
         flock -n "$fd" || continue # prim-ok: a held lock means a live owner, which with_lock cannot report
         LOCKED+="$id "
-        PLAN="$(jq -r .plan <<<"$run")"
-        boat_cleanup_authority "$PLAN" "$(jq -c .grant <<<"$run")" && work+=("$id")
+        boat_cleanup_authority "$(jq -r .plan <<<"$run")" "$(jq -c .grant <<<"$run")" && work+=("$id")
     done
     if ! witness; then
         [ "$remain" = 0 ] && die 3 "scan witness failed"
@@ -615,6 +615,7 @@ dispatch() {
                 esac ;;
             0:4[0-9][0-9])
                 boat_start_result "$aid" refused
+                if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; return 5; fi
                 set_entry "$i" '{"state":"void"}'
                 boat_unlock
                 log "the start was refused: HTTP $API_STATUS"
