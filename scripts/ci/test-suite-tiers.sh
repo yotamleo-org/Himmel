@@ -221,5 +221,49 @@ real_row "RED: real ci/ suite demoted to local" "trust-path suite is local: scri
 retier "$REAL" "$tmp/real-sib.tsv" scripts/cr/test-failure-classify.sh local behaviour
 real_row "RED: real sibling of a trust-path file demoted to local" "trust-path suite is local: scripts/cr/test-failure-classify.sh" "$tmp/real-sib.tsv"
 
+echo "== PR tier on non-selector trust paths: the real runner, selector and a throwaway repo"
+fx="$tmp/prtier"
+mkdir -p "$fx/scripts/ci" "$fx/scripts/lib" "$fx/scripts/cr" "$fx/scripts/trusted"
+git -C "$fx" init -q && git -C "$fx" config user.email t@e && git -C "$fx" config user.name t
+cp "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$fx/scripts/ci/"
+cp "$REPO_ROOT/scripts/cr/impacted-suites.sh" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$fx/scripts/cr/"
+for lib in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh review-default-base.sh; do
+  [ ! -f "$REPO_ROOT/scripts/lib/$lib" ] || cp "$REPO_ROOT/scripts/lib/$lib" "$fx/scripts/lib/$lib"
+done
+printf '%s\n' '^scripts/trusted/' '^scripts/ci/' > "$fx/scripts/ci/ci-trust-paths.txt"
+printf 'scripts/test-loc.sh\tlocal\tbehaviour\nscripts/test-loc-hit.sh\tlocal\tbehaviour\n' > "$fx/scripts/ci/suite-tiers.tsv"
+printf '# conf\n' > "$fx/scripts/trusted/conf.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/test-pr.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/test-loc.sh"
+printf '#!/usr/bin/env bash\n# drives scripts/trusted/conf.sh\nexit 0\n' > "$fx/scripts/test-loc-hit.sh"
+git -C "$fx" add -A && git -C "$fx" commit -q -m base && git -C "$fx" update-ref refs/remotes/origin/main HEAD
+fx_base=$(git -C "$fx" rev-parse HEAD)
+git -C "$fx" checkout -q -b trusted && printf '# edit\n' >> "$fx/scripts/trusted/conf.sh" && git -C "$fx" commit -q -am "edit a non-selector trust path"
+git -C "$fx" checkout -q -b tierlist "$fx_base" && printf '# edit\n' >> "$fx/scripts/ci/suite-tiers.tsv" && git -C "$fx" commit -q -am "edit the tier list"
+git -C "$fx" checkout -q -b runner "$fx_base" && printf '# edit\n' >> "$fx/scripts/ci/run-shell-tests.sh" && git -C "$fx" commit -q -am "edit the runner"
+fx_list() {
+  fx_out=$(cd "$fx" && git checkout -q "$1" && env SUITE_TIER_MODE="$2" SUITE_IMPACTED_FROM_BASE="${3-$fx_base}" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1); fx_rc=$?
+}
+fx_has() { printf '%s\n' "$fx_out" | grep -qE "$1"; }
+
+fx_list trusted impacted
+if [ "$fx_rc" -eq 0 ] && fx_has '^selection: mode impacted' && fx_has '^selection: tier pr$' \
+   && fx_has '\[RUN \] .*test-pr\.sh' && fx_has '\[RUN \] .*test-loc-hit\.sh' && fx_has '\[SKIP\] .*test-loc\.sh.*tier: local'; then
+  pass "a non-selector trust-path PR runs the pr floor and the impacted local suite, and skips the unimpacted local suite"
+else fail "non-selector trust path under impacted: rc=$fx_rc out: $fx_out"; fi
+
+for b in tierlist runner; do
+  fx_list "$b" impacted
+  if [ "$fx_rc" -eq 0 ] && fx_has '^selection: mode full' && ! fx_has '^selection: tier pr' \
+     && fx_has '\[RUN \] .*test-loc\.sh' && fx_has '\[RUN \] .*test-pr\.sh'; then
+    pass "a $b edit keeps the full sweep, local tier included"
+  else fail "$b edit under impacted: rc=$fx_rc out: $fx_out"; fi
+done
+
+fx_list trusted all ''
+if [ "$fx_rc" -eq 0 ] && ! fx_has '^selection: tier pr' && fx_has '\[RUN \] .*test-loc\.sh' && fx_has '\[RUN \] .*test-pr\.sh'; then
+  pass "SUITE_TIER_MODE=all (schedule, dispatch, push to main) runs every tier"
+else fail "all: rc=$fx_rc out: $fx_out"; fi
+
 echo "== $((failures)) failure(s)"
 [ "$failures" -eq 0 ]
