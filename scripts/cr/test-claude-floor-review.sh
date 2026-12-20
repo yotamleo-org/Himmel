@@ -489,5 +489,79 @@ check "39 wrapper with an unknown family -> exit 2" 2 "$RC"
 
 set_policy 1 claude-only
 
+PROV="$REPO/scripts/cr/floor-provenance.sh"
+as_station() { jq --arg id "$1" '.station={id:$id}' "$HOME/.himmel/config.json" > "$HOME/.himmel/config.next" && mv "$HOME/.himmel/config.next" "$HOME/.himmel/config.json"; }
+kid() { jq -r .stamp.key_id "$1"; }
+floor_as() {
+    mk_repo "$1"; set_policy 1 claude-only; as_station "$2"
+    row coderabbit unavailable rate-limit; row codex unavailable quota-5h
+    export FAKE_OUT='{"findings":[]}'
+    CR_FLOOR_KEY_DIR="$3" run_sut
+    check "$1 floor run as $2 exits 0" 0 "$RC"
+    cp "$R/.git/cr-floor/$HEAD_SHA.json" "$W/$1.json"
+}
+verify_art() { RC=0; node "$FLOOR_MJS" verify "$1" > "$W/verify.out" 2> "$W/verify.err" || RC=$?; }
+
+MAC_KEYS="$W/keys-mac"
+CR_FLOOR_KEY_DIR="$MAC_KEYS" node "$FLOOR_MJS" init-key > "$W/init-mac.out" 2>&1 || bad "40 second key init: $(cat "$W/init-mac.out")"
+mkdir -p "$CR_FLOOR_KEY_DIR/trusted"
+TRUSTED="$CR_FLOOR_KEY_DIR/trusted"
+
+floor_as 40 mac-mini "$MAC_KEYS"
+FOREIGN="$W/40.json"; FR="$R"; FH="$HEAD_SHA"
+as_station overlord
+cp "$MAC_KEYS/signing.pub" "$TRUSTED/mac-mini.pub"
+verify_art "$FOREIGN"
+check "40 trusted foreign v3 verifies" 0 "$RC"
+check "40 trusted success line" "claude-floor: stamp verified: station mac-mini (trusted), key $(kid "$FOREIGN")" "$(cat "$W/verify.out")"
+
+check "41 provenance without the flag is silent" "" "$(cd "$FR" && bash "$PROV" --git-dir "$FR/.git" --head "$FH" 2>&1)"
+RC=0; line=$(cd "$FR" && bash "$PROV" --git-dir "$FR/.git" --head "$FH" --stamp-line 2>&1) || RC=$?
+check "41 provenance --stamp-line exits 0" 0 "$RC"
+check "41 provenance --stamp-line prints the verifier line" "$(cat "$W/verify.out")" "$line"
+
+rm "$TRUSTED/mac-mini.pub"
+verify_art "$FOREIGN"
+check "42 missing trust file refuses" 1 "$RC"
+has "42 refusal names the file" "no trust file $TRUSTED/mac-mini.pub" "$W/verify.err"
+
+cp "$CR_FLOOR_KEY_DIR/signing.pub" "$TRUSTED/mac-mini.pub"
+verify_art "$FOREIGN"
+check "43 key_id mismatch refuses" 1 "$RC"
+has "43 refusal names the trusted key" "is not the trusted key" "$W/verify.err"
+
+cp "$MAC_KEYS/signing.pub" "$TRUSTED/mac-mini.pub"; cp "$MAC_KEYS/signing.pub" "$TRUSTED/mac-mini-2.pub"
+floor_as 44 mac-mini-2 "$MAC_KEYS"
+as_station overlord
+verify_art "$W/44.json"; check "44 mac-mini-2 stamp verifies" 0 "$RC"
+jq -c '.stamp.station_id="mac-mini-2"' "$FOREIGN" > "$W/relabel-station.json"
+verify_art "$W/relabel-station.json"
+check "44 relabelled station refuses" 1 "$RC"
+has "44 relabel is a signature failure" "signature does not verify" "$W/verify.err"
+
+floor_as 45 overlord "$CR_FLOOR_KEY_DIR"
+verify_art "$W/45.json"
+check "45 local v3 success line" "claude-floor: stamp verified: station overlord (local), key $(kid "$W/45.json")" "$(cat "$W/verify.out")"
+
+v2() {
+    node -e '
+      const fs = require("fs"), c = require("crypto");
+      const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      const priv = c.createPrivateKey(fs.readFileSync(process.argv[2] + "/signing.key"));
+      const h = c.createHash("sha256").update(JSON.stringify(a.findings ?? null)).digest("hex");
+      const body = Buffer.from(JSON.stringify(["cr-floor-stamp/v2", a.schema, a.head, a.base, a.diff_hash, a.session_id, a.dispatch_id, a.model ?? null, a.family ?? null, h]));
+      const der = c.createPublicKey(priv).export({ type: "spki", format: "der" });
+      a.stamp = { alg: "ed25519", key_id: c.createHash("sha256").update(der).digest("hex").slice(0, 16), sig: c.sign(null, body, priv).toString("base64") };
+      process.stdout.write(JSON.stringify(a) + "\n");' "$1" "$2"
+}
+v2 "$W/45.json" "$CR_FLOOR_KEY_DIR" > "$W/v2-local.json"
+verify_art "$W/v2-local.json"
+check "46 local v2 verifies" 0 "$RC"
+check "46 legacy success line" "claude-floor: stamp verified: legacy stamp, local key $(kid "$W/v2-local.json")" "$(cat "$W/verify.out")"
+v2 "$FOREIGN" "$MAC_KEYS" > "$W/v2-foreign.json"
+verify_art "$W/v2-foreign.json"
+check "46 foreign v2 refuses" 1 "$RC"
+has "46 foreign v2 names this machine's key" "is not this machine's floor signing key" "$W/verify.err"
+
 echo "claude-floor-review: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
