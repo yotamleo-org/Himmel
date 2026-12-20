@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: an rtk rewrite with no permissionDecision is allowed for a plain read-only ls and suppressed for a push or a secret-named read
+# evidence: an rtk rewrite with no permissionDecision is suppressed, so the original command meets the permission rules, and a decided one is forwarded
 # verify: fix
-# mutate: scripts/hooks/rtk-hook-guard.sh:111
+# mutate: scripts/hooks/rtk-hook-guard.sh:57
 set -u
 # not-shown: the auto-mode batch behaviour of a live model session (https://code.claude.com/docs/en/hooks); rtk is stubbed
 
@@ -17,7 +17,8 @@ trap 'rm -rf "$w"' EXIT
 
 cat > "$w/rtk" <<'STUB'
 #!/usr/bin/env bash
-jq -c '{hookSpecificOutput:{hookEventName:"PreToolUse",updatedInput:{command:("rtk " + (.tool_input.command | sub("^head "; "read ")))}}}'
+jq -c '{hookSpecificOutput:({hookEventName:"PreToolUse",updatedInput:{command:("rtk " + .tool_input.command)}}
+    + (if .tool_input.command == "git log" then {permissionDecision:"allow"} else {} end))}'
 STUB
 chmod +x "$w/rtk" || fail "fixture stub"
 
@@ -25,12 +26,12 @@ answer() {
     jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | PATH="$w:$PATH" bash "$hook"
 }
 
-out=$(answer 'ls')
-echo "ls: ${out:-<no rewrite>}"
-[ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty')" = allow ] || fail "a plain ls rewrite carries no allow"
-for cmd in 'git push' 'head secrets.txt'; do
+for cmd in 'ls' 'git push'; do
     out=$(answer "$cmd")
     echo "$cmd: ${out:-<no rewrite>}"
     [ -z "$out" ] || fail "an undecided rewrite of '$cmd' was forwarded"
 done
+out=$(answer 'git log')
+echo "git log: ${out:-<no rewrite>}"
+[ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.command // empty')" = 'rtk git log' ] || fail "a decided rewrite was not forwarded"
 echo "EVIDENCE-CLAIM holds"

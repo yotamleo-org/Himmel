@@ -666,46 +666,24 @@ else
     assert_fail "control: expected exit 0 for cat README.md, got rc=$rs_rc: $rs_err"
 fi
 
-echo "Test 16: an undecided rewrite is allowed only when strictly read-only, else suppressed"
+echo "Test 16: an undecided rewrite is suppressed, so no permission rule is skipped"
 undecided_dir=$(mktemp -d "$stub_dir/undecided.XXXXXX") || { echo "FAIL: cannot make a stub dir" >&2; exit 1; }
 cat > "$undecided_dir/rtk" <<'STUB'
 #!/usr/bin/env bash
 # rtk with no matching permission rule: updatedInput, no permissionDecision.
 [ "${1:-}" = "hook" ] && [ "${2:-}" = "claude" ] || exit 1
-# head/tail become `rtk read <file> --head-lines N`, as rtk 1.4.0 does.
-jq -c '(.tool_input.command | capture("^(?<v>head|tail) (-n )?-?(?<n>[0-9]+) (?<f>[^ ]+)$") // null) as $m
-    | {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecisionReason:"RTK auto-rewrite",updatedInput:(.tool_input + {command:
-        (if $m then "rtk read " + $m.f + " --" + $m.v + "-lines " + $m.n else "rtk " + .tool_input.command end)})}}'
+jq -c '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecisionReason:"RTK auto-rewrite",updatedInput:(.tool_input + {command: ("rtk " + .tool_input.command)})}}'
 STUB
 chmod +x "$undecided_dir/rtk"
 run_undecided() {
     jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c,description:"d"}}' \
         | PATH="$undecided_dir:$PATH" bash "$hook"
 }
-for cmd in 'ls' 'ls -la' 'ls scripts/hooks' 'wc -l README.md' 'head -n 3 README.md' 'tail -3 README.md' \
-    'git status' 'git status -sb' 'git diff --stat origin/main..HEAD' 'git log --oneline -5' 'git diff -- README.md'; do
-    out=$(run_undecided "$cmd")
-    got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision + "|" + .updatedInput.command + "|" + .updatedInput.description' 2>/dev/null)
-    case "$cmd" in
-    'head -n 3 README.md') want='rtk read README.md --head-lines 3' ;;
-    'tail -3 README.md') want='rtk read README.md --tail-lines 3' ;;
-    *) want="rtk $cmd" ;;
-    esac
-    if [ "$got" = "allow|$want|d" ]; then
-        assert_pass "safe read allowed: $cmd"
-    else
-        assert_fail "expected allow for '$cmd', got: $out"
-    fi
-done
-# shellcheck disable=SC2016
-for cmd in 'git push' 'git push --force' 'git commit -m x' 'git branch -D x' 'rm x' 'gh pr merge 1' \
-    'cat README.md' 'grep -r a .' 'ls; rm x' 'ls && git push' 'ls | sh' 'ls > f' 'ls $(id)' 'ls `id`' $'ls\nrm x' \
-    'head .env' 'wc -l config/prod.env' 'tail secrets.txt' 'head id_rsa' 'head server.pem' 'head .ssh/config' \
-    'head /etc/passwd' 'head ../x' 'head ~/x' 'head *' 'head "x"' 'wc --files0-from=list' \
-    'git diff --output=x' 'git diff --ext-diff' 'git diff --no-index a b' 'git log -p' 'git diff .env' 'git -C x status'; do
+for cmd in 'ls' 'ls -la' 'head -n 3 README.md' 'git status' 'git diff --stat' 'git log --oneline -5' \
+    'git push' 'rm x' 'cat .env' 'grep -r a .' 'ls; rm x' 'ls && git push'; do
     out=$(run_undecided "$cmd")
     if [ -z "$out" ]; then
-        assert_pass "not auto-allowed, rewrite suppressed: $cmd"
+        assert_pass "undecided rewrite suppressed: $cmd"
     else
         assert_fail "expected empty output for '$cmd', got: $out"
     fi
