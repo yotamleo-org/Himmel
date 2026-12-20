@@ -406,7 +406,7 @@ STUB
     "$REAL_RM" "$E2E/bin/jq"
 
     ui_pr
-    save=${TMPDIR:-/tmp}
+    save=${TMPDIR:-}
     export TMPDIR="$tmp/no-such-dir"
     deny "25e-inputs no scratch" "scratch unavailable"
     export TMPDIR="$save"

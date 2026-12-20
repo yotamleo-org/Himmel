@@ -1919,7 +1919,7 @@ if [ "$ONLY7" -eq 0 ]; then
     ev_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || ev_title=""
     ev_out=""; ev_krc=0; ev_keys=""; ev_changed=""; ev_dir=""; ev_pages=""
     ev_keys_read=0; ev_keyless_dep=0; ev_unread_proof=""
-    c25e_dir=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-25e.XXXXXX" 2>/dev/null) || c25e_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: 25e FAILs scratch-unavailable below
+    c25e_dir=$(mktemp -d "${TMPDIR:?}/ready-check-25e.XXXXXX" 2>/dev/null) || c25e_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: 25e FAILs scratch-unavailable below
     if [ -z "$ev_title" ]; then
         ev_out="FAIL unread (cannot read the PR title)"
     elif [ ! -f "$ev_lib/ticket-status.sh" ] || [ ! -f "$ev_lib/jira-project.sh" ]; then
