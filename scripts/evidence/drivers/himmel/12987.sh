@@ -31,7 +31,7 @@ SH
 run_suites() {
   local label="$1" dir="$2" s
   printf '%s\n' scripts/ci/test-macos-cadence-matrix.sh scripts/ci/test-macos-cadence-concurrency.sh > "$tmpd/only"
-  (cd "$ROOT" && PATH="$dir:$PATH" SUITE_TIER_MODE=pr HIMMEL_TMP_ROOT="$tmpd/runner" \
+  (cd "$ROOT" && PATH="$dir:$PATH" SUITE_TIER_MODE=pr SUITE_SANDBOX=off HIMMEL_TMP_ROOT="$tmpd/runner" \
     bash scripts/ci/run-shell-tests.sh --only-list "$tmpd/only" scripts) > "$tmpd/out" 2>&1
   for s in scripts/ci/test-macos-cadence-matrix.sh scripts/ci/test-macos-cadence-concurrency.sh; do
     if grep -q "^\[PASS\] $s " "$tmpd/out"; then
