@@ -91,7 +91,7 @@ has() { line "$1" "$2" | grep -qF -- "$3"; }
 printf '%s\n' "$out" | grep -qF -- '--no-comments' || fail "get registers no --no-comments flag"
 printf '%s\n' "$out" | grep -qF -- '--all-comments' || fail "get registers no --all-comments flag"
 has default out 'Comments: 2, oldest first' || fail "the default output carries no comments header"
-has default out 'note 2' || fail "the default output carries no comment body"
+has default out '\n  note 2' || fail "the default output carries no indented comment body"
 has no-comments paths ',comment' && fail "--no-comments still asks for the comment field"
 has json paths ',comment' && fail "--json still asks for the comment field"
 has cut-short out 'Comments: last 10 of 120' || fail "a cut-short comment page is not reported as the last 10 of 120"

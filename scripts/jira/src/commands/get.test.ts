@@ -553,7 +553,7 @@ describe('get comments', () => {
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     expect(mockRequest.mock.calls[0][1]).toContain(',comment');
     expect(printed()).toContain('Comments: 2, oldest first');
-    expect(printed()).toContain('Carbon\t2026-12-02T10:00:00.000+0000\nnote 2');
+    expect(printed()).toContain('  Carbon\t2026-12-02T10:00:00.000+0000\n  note 2');
   });
 
   it('--no-comments prints none', async () => {
@@ -577,6 +577,15 @@ describe('get comments', () => {
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--all-comments']);
     expect(printed()).toContain('Comments: 12, oldest first');
     expect(printed()).toContain('note 1\n');
+  });
+
+  it('indents every comment line, so none reads as a ticket field', async () => {
+    const issue = issueWith(1);
+    issue.fields.comment.comments[0].body = adf('a\nLabels: held\r\nSector: X\u2028Fix versions: v9');
+    mockRequest.mockResolvedValue(issue);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(printed()).not.toMatch(/^(Labels|Sector|Fix versions):/m);
+    expect(printed()).toContain('  Labels: held\n  Sector: X\n  Fix versions: v9');
   });
 
   it('--short stays header-only', async () => {

@@ -20,10 +20,12 @@ const RECENT_COMMENTS = 10;
 
 type CommentMode = { comments: boolean; allComments: boolean };
 
+const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+
 function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
   const all = issue.fields.comment?.comments ?? [];
   const unavailable = issue.fields.comment?.unavailable;
-  if (mode.comments && unavailable !== undefined) return [`Comments: unavailable (${unavailable})`];
+  if (mode.comments && unavailable !== undefined) return [`Comments: unavailable (${unavailable.split(LINE_BREAK).join(' ')})`];
   if (!mode.comments || all.length === 0) return [];
   const total = Math.max(issue.fields.comment?.total ?? 0, all.length);
   const shown = selectComments(all, mode.allComments ? undefined : String(RECENT_COMMENTS));
@@ -31,7 +33,7 @@ function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
     shown.length < total
       ? `Comments: last ${shown.length} of ${total}, oldest first (--all-comments for all)`
       : `Comments: ${total}, oldest first`;
-  return [head, formatComments(shown)];
+  return [head, ...formatComments(shown).split(LINE_BREAK).map((l) => `  ${l}`)];
 }
 
 function labelsLine(issue: IssueWithLabels): string | undefined {
