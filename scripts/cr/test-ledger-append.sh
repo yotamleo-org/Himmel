@@ -8,7 +8,9 @@ KP=HIMMEL
 tmp="$(mktemp -d -t cr-ledger-fixture.XXXXXX)" || exit 1
 trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
 export HOME="$tmp/home"
-mkdir -p "$HOME"
+mkdir -p "$HOME/.himmel"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+printf '{"station":{"id":"overlord"}}' > "$HOME/.himmel/config.json"
 cat > "$tmp/la-shim.sh" <<'SHIM'
 #!/usr/bin/env bash
 args=("$@"); has_rc=0; verdict=""; prev=""
@@ -1423,7 +1425,7 @@ printf 'scripts/a/test-a.sh\n' > "$LPF"; : > "$RSF"
 l1_rc() { CR_LEDGER="$L1L" bash "$LA" impacted --branch b --head "$A40" --impacted 3 --unverdicted 0 --skip 1 --rc 0 --local-pass-file "$LPF" --ruled-skip-file "$RSF" "$@" >/dev/null 2>&1; echo $?; }
 L1_GOLDEN='{"kind":"impacted","branch":"b","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","impacted_n":3,"unverdicted_n":0,"skip_n":1,"rc":0,"status":"ok","local_pass":["scripts/a/test-a.sh"],"ruled_skip":[]}'
 check "L1 no list flags: accepted" "$(l1_rc)" "0"
-check "L1 no list flags: the row equals main's golden row apart from ts" "$(tail -n 1 "$L1L" | jq -c 'del(.ts)')" "$L1_GOLDEN"
+check "L1 no list flags: the row equals main's golden row apart from ts" "$(tail -n 1 "$L1L" | jq -c 'del(.ts, .station_id)')" "$L1_GOLDEN"
 D64=$(printf 'd%.0s' $(seq 64))
 check "L1 all three flags (40 and 64 hex): accepted" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister "$D64")" "0"
 check "L1 all three flags: the row carries them" "$(tail -n 1 "$L1L" | jq -c '[.suites_blob,.mb,.lister,.impacted_n,.local_pass]')" "[\"$C40\",\"$B40\",\"$D64\",3,[\"scripts/a/test-a.sh\"]]"
@@ -1940,5 +1942,264 @@ else
   check "SQ3 and names the failing-closed read, not an unknown finding" "$(printf '%s' "$OUT" | grep -c 'failing closed')" "1"
 fi
 chmod 700 "$tmp/sc-noaccess"
+
+FL="$HERE/claude-floor.mjs"
+mkdir -p "$HOME/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+H40=$(printf 'a%.0s' $(seq 40)); G40=$(printf 'c%.0s' $(seq 40))
+st() { printf '{"station":{"id":"%s"}}' "$1" > "$HOME/.himmel/config.json"; }
+st overlord
+REPO3="$tmp/repo3"; git init -q "$REPO3"
+la3() { (cd "$REPO3" && CR_LEDGER="$S" bash "$LA" "$@" >/dev/null 2>"$tmp/la3.err"); }
+S="$tmp/s1.jsonl"; : > "$S"
+la3 finding --branch b --head "$H40" --model codex --id s-1 --severity imp --file a.sh --line 1 --verdict "" --text "claim one"
+la3 avail --branch b --head "$H40" --model codex --status ok
+la3 finding --branch b --head "$H40" --model codex --id s-1 --severity imp --file a.sh --line 1 --verdict agreed --text "claim one"
+la3 lineage --branch b --source t --kind-of none --actor chief --family unknown
+check "S1 every created kind carries the station" "$(grep -c '"station_id":"overlord"' "$S")" "$(wc -l < "$S" | tr -d ' ')"
+check "S1 the lineage row is created" "$(grep -c '"kind":"lineage"' "$S")" "1"
+pairid=$(printf '%032d' 1)
+la3 pair --branch b --head "$H40" --run "$pairid" --scope blast --result incomplete --reason unfinished
+check "S1 the pair row is stamped" "$(grep '"kind":"pair"' "$S" | grep -c '"station_id":"overlord"')" "1"
+
+st 'Bad_ID'
+BD="$tmp/absent-dir/ledger.jsonl"
+for w in "lineage --branch b --source t --kind-of none --actor chief --family unknown" "pair --branch b --head $H40 --run $pairid --scope blast --result incomplete --reason unfinished" "finding --branch b --head $H40 --model m --id z --severity imp --file a --line 1 --verdict agreed"; do
+  # shellcheck disable=SC2086
+  (cd "$REPO3" && CR_LEDGER="$BD" bash "$LA" $w >/dev/null 2>&1); rc=$?
+  check "S1 invalid id exits 2 (${w%% *})" "$rc" "2"
+done
+check "S1 nothing created for an invalid id" "$([ -e "$tmp/absent-dir" ] && echo y || echo n)" "n"
+cp "$S" "$tmp/s1.before"
+la3 avail --branch b --head "$H40" --model x --status ok; check "S1 an invalid id leaves a populated ledger byte-identical" "$(cmp -s "$S" "$tmp/s1.before" && echo same)" "same"
+st overlord
+n=$(wc -l < "$S" | tr -d ' ')
+la3 finding --branch b --head "$H40" --model codex --id s-1 --severity imp --file a.sh --line 1 --verdict agreed --text "claim one"
+check "S1 an identical retry adds nothing" "$(wc -l < "$S" | tr -d ' ')" "$n"
+sed 's/"station_id":"overlord"/"station_id":"mac-mini"/g' "$S" > "$tmp/s2.jsonl"
+(cd "$REPO3" && CR_LEDGER="$tmp/s2.jsonl" bash "$LA" finding --branch b --head "$H40" --model codex --id s-1 --severity imp --file a.sh --line 1 --verdict agreed --text "claim one" >/dev/null 2>&1); rc=$?
+check "S1 a retry against an imported prior is a no-op" "$rc:$(wc -l < "$tmp/s2.jsonl" | tr -d ' ')" "0:$n"
+(cd "$REPO3" && CR_LEDGER="$tmp/s2.jsonl" bash "$LA" finding --branch b --head "$H40" --model codex --id s-1 --severity sug --file a.sh --line 1 --verdict agreed --text "claim one" >/dev/null 2>&1); rc=$?
+check "S1 a content change still exits 3" "$rc" "3"
+
+MK="$tmp/keys-mac"; OK_="$tmp/keys-ov"
+st mac-mini; CR_FLOOR_KEY_DIR="$MK" node "$FL" init-key >/dev/null
+st overlord; CR_FLOOR_KEY_DIR="$OK_" node "$FL" init-key >/dev/null
+mkdir -p "$OK_/trusted"; cp "$MK/signing.pub" "$OK_/trusted/mac-mini.pub"
+
+mk_artifact() {
+  CR_FLOOR_KEY_DIR="$2" node -e '
+const fs=require("fs"); const [f,h]=process.argv.slice(1);
+fs.writeFileSync(f+".a", JSON.stringify({schema:2,head:h,base:"b".repeat(40),diff_hash:"d",session_id:"s",dispatch_id:"x",findings:[]}));
+fs.writeFileSync(f+".r", JSON.stringify({id:"x",status:"completed",outcome:{is_error:false,session_id:"s"}}));' "$1" "$3"
+  st mac-mini; CR_FLOOR_KEY_DIR="$2" node "$FL" sign "$1.a" "$1.r" > "$1"; st overlord
+}
+raw() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"%s","status":"ok","station_id":"mac-mini"}\n' "$1" "$2" "$3" >> "$MS"; }
+
+mac_dir="$tmp/mac"; ov_dir="$tmp/ov"; mkdir -p "$mac_dir/cr-floor" "$ov_dir"
+MS="$mac_dir/cr-critic-scores.jsonl"; OS_="$ov_dir/cr-critic-scores.jsonl"
+mac() { st mac-mini; (cd "$REPO3" && CR_LEDGER="$MS" bash "$LA" "$@" >/dev/null 2>&1); local r=$?; st overlord; return "$r"; }
+ov() { (cd "$REPO3" && CR_LEDGER="$OS_" bash "$LA" "$@"); }
+exp() { st mac-mini; CR_FLOOR_KEY_DIR="$MK" node "$FL" bundle-export "$1" "$2" "$MS" "$3" 2>"$tmp/exp.err"; local r=$?; st overlord; return "$r"; }
+imp() { CR_FLOOR_KEY_DIR="$OK_" ov station-import --bundle "$1" >"$tmp/imp.out" 2>"$tmp/imp.err"; }
+ver() { CR_FLOOR_KEY_DIR="$OK_" node "$FL" bundle-verify "$1" >"$tmp/ver.out" 2>"$tmp/ver.err"; }
+rowscheck() { CR_FLOOR_KEY_DIR="$OK_" node "$FL" bundle-rows-check "$OS_" "$ov_dir" "$1" "$2" >"$tmp/rc.out" 2>"$tmp/rc.err"; }
+snap() { (cd "$1" && find . -type f -exec cksum {} + | sort) ; }
+
+: > "$MS"
+mac avail --branch b --head "$H40" --model codex --status ok
+mac avail --branch other --head "$G40" --model codex --status ok
+raw y "${H40:0:7}" glm
+raw y "${H40:0:6}" qwen
+exp "$H40" zz "$tmp/x.bundle"
+check "E export picks exact and 7-char-prefix heads, not others" "$(jq -r '.rows[]|fromjson|.model' "$tmp/x.bundle" | tr '\n' ,)" "codex,glm,"
+check "E export names the station and trust file" "$(grep -c 'trusted/mac-mini.pub' "$tmp/exp.err")" "1"
+exp "$H40" other "$tmp/x2.bundle"
+check "E export picks branch-only rows" "$(jq -r '.rows|length' "$tmp/x2.bundle")" "3"
+
+: > "$MS"
+mac finding --branch X --head "$G40" --model codex --id mv-1 --severity imp --file a --line 1 --verdict agreed --text moved
+exp "$H40" zz "$tmp/m0.bundle"; check "E the unmoved finding is not exported" "$(jq -r '.rows|length' "$tmp/m0.bundle")" "0"
+mac amend --branch X --head "$G40" --id mv-1 --set head="$H40" --reason move
+exp "$H40" zz "$tmp/m.bundle"; check "E a moved finding exports with its amend" "$(jq -r '.rows|length' "$tmp/m.bundle")" "2"
+
+: > "$MS"
+mac avail --branch C --head "$H40" --model claude-floor --status ok
+mac avail --branch B --head "$H40" --model claude-floor --status unavailable --reason record-failed
+exp "$G40" B "$tmp/order.bundle"
+check "E order closure carries both events in source order" "$(jq -r '.rows[]|fromjson|.status' "$tmp/order.bundle" | tr '\n' ,)" "ok,unavailable,"
+
+printf '{"kind":"judge-go","branch":"b","head":"%s","station_id":"mac-mini"}\n' "$H40" >> "$MS"
+exp "$H40" b "$tmp/j.bundle"; check "E judge-go rows are skipped" "$(grep -c judge-go "$tmp/j.bundle")" "0"
+printf '{"kind":"avail","branch":"b","head":"%s","model":"m","status":"ok"}\n' "$H40" >> "$MS"
+exp "$H40" b "$tmp/leg.bundle"; check "E an unstamped in-scope row refuses the export" "$?" "1"
+
+: > "$MS"
+mac avail --branch b --head "$H40" --model codex --status ok
+mac avail --branch b --head "$H40" --model glm --status ok
+mac avail --branch b --head "$H40" --model qwen --status ok
+mk_artifact "$mac_dir/cr-floor/$H40.json" "$MK" "$H40"; rm -f "$mac_dir/cr-floor/"*.a "$mac_dir/cr-floor/"*.r
+exp "$H40" b "$tmp/A.bundle"
+ver "$tmp/A.bundle"; check "I9 bundle-verify success line" "$?:$(cat "$tmp/ver.out")" "0:bundle verified: station mac-mini, key $(jq -r .stamp.key_id "$tmp/A.bundle"), head ${H40:0:8}, 3 rows, artifact yes"
+
+refuse() {
+  local name="$1" file="$2" want="$3" before
+  before="$(snap "$ov_dir")"
+  ver "$file"; check "R $name verify rc" "$?" "1"
+  check "R $name reason" "$(grep -c -e "$want" "$tmp/ver.err")" "1"
+  imp "$file"; check "R $name import rc" "$?" "2"
+  check "R $name writes nothing" "$(snap "$ov_dir")" "$before"
+}
+resign() {
+  CR_FLOOR_KEY_DIR="$MK" KEYF="$MK/signing.key" IN="$1" OUT="$2" EXPR="$3" node -e '
+const fs=require("fs"), c=require("crypto"), e=process.env;
+const b=JSON.parse(fs.readFileSync(e.IN,"utf8")); eval(e.EXPR);
+const h=(s)=>c.createHash("sha256").update(s).digest("hex");
+const p=Buffer.from(JSON.stringify(["himmel-station-bundle/v1",b.station_id,b.head,b.branch,h(b.rows.join("\n")),b.artifact===null?null:h(JSON.stringify(b.artifact)+"\n")]));
+b.stamp.sig=c.sign(null,p,c.createPrivateKey(fs.readFileSync(e.KEYF))).toString("base64");
+fs.writeFileSync(e.OUT, JSON.stringify(b)+"\n");'
+}
+: > "$OS_"
+printf '{' > "$tmp/bad.bundle"; refuse "raw parse" "$tmp/bad.bundle" "does not parse as JSON"
+resign "$tmp/A.bundle" "$tmp/b2" 'b.station_id="Bad_ID"'; refuse "station invalid" "$tmp/b2" "station is invalid"
+resign "$tmp/A.bundle" "$tmp/b3" 'b.station_id="overlord"'; refuse "station local" "$tmp/b3" "is this station"
+resign "$tmp/A.bundle" "$tmp/b4" 'b.station_id="other"'; refuse "no trust file" "$tmp/b4" "no trust file"
+resign "$tmp/A.bundle" "$tmp/b5" 'b.stamp.key_id="0000"'; refuse "key id" "$tmp/b5" "does not match the trusted key"
+jq -c '.rows[0] |= sub("codex";"codey")' "$tmp/A.bundle" > "$tmp/b6"; refuse "edited after signing" "$tmp/b6" "signature does not verify"
+resign "$tmp/A.bundle" "$tmp/b7" 'b.rows.push("{nope")'; refuse "unparseable row" "$tmp/b7" "does not parse\$"
+resign "$tmp/A.bundle" "$tmp/b8" 'b.rows[1]=b.rows[1].replace("mac-mini","other")'; refuse "other station row" "$tmp/b8" "another station_id"
+resign "$tmp/A.bundle" "$tmp/b9" 'b.rows.push(JSON.stringify({kind:"avail",head:"f".repeat(40),branch:"q",station_id:"mac-mini"}))'; refuse "out of scope" "$tmp/b9" "out of scope"
+resign "$tmp/A.bundle" "$tmp/b9j" 'b.rows.push(JSON.stringify({kind:"judge-go",head:b.head,station_id:"mac-mini"}))'; refuse "excluded kind" "$tmp/b9j" "out of scope"
+resign "$tmp/A.bundle" "$tmp/b10" 'b.artifact.head="f".repeat(40)'; refuse "artifact head" "$tmp/b10" "artifact head is not"
+resign "$tmp/A.bundle" "$tmp/b11" 'delete b.artifact.stamp'; refuse "artifact unstamped" "$tmp/b11" "stamp is missing or from another"
+resign "$tmp/A.bundle" "$tmp/b11o" 'b.artifact.stamp.station_id="other"'; refuse "artifact foreign stamp" "$tmp/b11o" "stamp is missing or from another"
+resign "$tmp/A.bundle" "$tmp/b12" 'b.artifact.findings=[{x:1}]'; refuse "artifact edited" "$tmp/b12" "stamp signature does not verify"
+resign "$tmp/A.bundle" "$tmp/bm" 'b.station_id="Bad_ID"; b.rows.push("{nope")'; refuse "earliest fault wins" "$tmp/bm" "station is invalid"
+
+printf '{"kind":"avail","head":"%s","model":"z","status":"ok","station_id":"overlord"}\n' "$H40" > "$OS_"
+BATCH="$tmp/batch.ops"
+for order in first last; do
+  if [ "$order" = first ]; then printf '["station-import","--bundle","%s"]\n["avail","--branch","b","--head","%s","--model","bm","--status","ok"]\n' "$tmp/A.bundle" "$H40" > "$BATCH"
+  else printf '["avail","--branch","b","--head","%s","--model","bm","--status","ok"]\n["station-import","--bundle","%s"]\n' "$H40" "$tmp/A.bundle" > "$BATCH"; fi
+  before="$(snap "$ov_dir")"
+  CR_FLOOR_KEY_DIR="$OK_" ov batch --ops-file "$BATCH" >/dev/null 2>"$tmp/batch.err"; check "B batch with station-import $order exits 2" "$?" "2"
+  check "B batch $order names a malformed row" "$(grep -c 'malformed batch row' "$tmp/batch.err")" "1"
+  check "B batch $order writes nothing" "$(snap "$ov_dir")" "$before"
+done
+
+st overlord
+NOD="$tmp/nodir/ledger.jsonl"
+(cd "$REPO3" && CR_LEDGER="$NOD" CR_FLOOR_KEY_DIR="$OK_" bash "$LA" station-import --bundle "$tmp/A.bundle" >/dev/null 2>&1); check "D station-import into a missing directory exits 2" "$?" "2"
+(cd "$REPO3" && CR_LEDGER="$NOD" CR_FLOOR_KEY_DIR="$OK_" node "$FL" bundle-import "$tmp/A.bundle" >/dev/null 2>&1); check "D bundle-import passes the status through" "$?" "2"
+check "D no path is created" "$([ -e "$tmp/nodir" ] && echo y || echo n)" "n"
+
+reset_ov() { rm -rf "$ov_dir"; mkdir -p "$ov_dir"; : > "$OS_"; }
+reset_ov
+printf '{"kind":"avail","head":"%s","model":"own","status":"ok","station_id":"overlord"}\n' "$H40" > "$OS_"
+imp "$tmp/A.bundle"; check "P publication rc" "$?" "0"
+check "P rows land byte for byte, local rows keep their station" "$(grep -c '"station_id":"mac-mini"' "$OS_"):$(grep -c '"station_id":"overlord"' "$OS_")" "3:1"
+check "P imported rows are the bundle's bytes" "$(tail -n 3 "$OS_")" "$(jq -r '.rows[]' "$tmp/A.bundle")"
+check "P the outcome line" "$(cat "$tmp/imp.out")" "imported mac-mini bundle for ${H40:0:8}: 3 rows (0 already present), floor artifact written"
+before="$(snap "$ov_dir")"
+imp "$tmp/A.bundle"; check "P a repeat import changes nothing" "$?:$(snap "$ov_dir")" "0:$before"
+check "P a repeat reports the replay" "$(cat "$tmp/imp.out")" "imported mac-mini bundle for ${H40:0:8}: 3 rows (3 already present), floor artifact already present"
+reset_ov; jq -r '.rows[0],.rows[1]' "$tmp/A.bundle" > "$OS_"
+imp "$tmp/A.bundle"; check "P a partial replay imports the rest" "$(grep -c . "$OS_"):$(grep -c '(2 already present)' "$tmp/imp.out")" "3:1"
+reset_ov; mkdir -p "$ov_dir/cr-floor"; echo '{}' > "$ov_dir/cr-floor/$H40.json"; before="$(snap "$ov_dir")"
+imp "$tmp/A.bundle"; check "P an artifact clash exits 2 and writes nothing" "$?:$(snap "$ov_dir")" "2:$before"
+reset_ov; before="$(snap "$ov_dir")"
+HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=post-preflight-artifact imp "$tmp/A.bundle"; check "P an artifact appearing after preflight exits 2" "$?" "2"
+check "P and leaves no journal, tmp or row" "$(find "$ov_dir" -name '*.tmp.*' -o -name .pending.json | wc -l | tr -d ' '):$(wc -c < "$OS_" | tr -d ' ')" "0:0"
+resign "$tmp/A.bundle" "$tmp/noart" 'b.artifact=null'
+reset_ov; imp "$tmp/noart"; check "P a bundle with no artifact imports" "$?:$(grep -c 'floor artifact none' "$tmp/imp.out")" "0:1"
+
+for f in artifact bundle journal-append; do
+  reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=$f imp "$tmp/A.bundle"; check "F $f exits 5" "$?" "5"
+  check "F $f leaves the publish journal, no row, no lock" "$(jq -r .phase "$ov_dir/cr-station/.pending.json"):$(wc -c < "$OS_" | tr -d ' '):$([ -e "$ov_dir/cr-station.import.lock" ] && echo l)" "publish:0:"
+  imp "$tmp/A.bundle"; check "F $f rerun resumes to one copy" "$?:$(grep -c . "$OS_"):$([ -e "$ov_dir/cr-station/.pending.json" ] && echo p)" "0:3:"
+done
+reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=journal imp "$tmp/A.bundle"; check "F journal exits 5 with nothing published" "$?:$(find "$ov_dir" -type f ! -name cr-critic-scores.jsonl | wc -l | tr -d ' ')" "5:0"
+
+reset_ov; mkdir "$ov_dir/cr-station.import.lock"; before="$(snap "$ov_dir")"
+imp "$tmp/A.bundle"; check "L a held lock exits 2 and names it" "$?:$(grep -c cr-station.import.lock "$tmp/imp.err")" "2:1"
+check "L and touches nothing" "$(snap "$ov_dir"):$([ -d "$ov_dir/cr-station.import.lock" ] && echo held)" "$before:held"
+rmdir "$ov_dir/cr-station.import.lock"; imp "$tmp/A.bundle"; check "L a retry after release succeeds" "$?" "0"
+reset_ov; mkdir "$ov_dir/cr-station.readers"; : > "$ov_dir/cr-station.readers/$$"
+imp "$tmp/A.bundle"; check "L a live reader refuses" "$?:$(grep -c 'item-4 evaluation in progress' "$tmp/imp.err"):$(wc -c < "$OS_" | tr -d ' ')" "2:1:0"
+rm "$ov_dir/cr-station.readers/$$"; : > "$ov_dir/cr-station.readers/999999999"
+imp "$tmp/A.bundle"; check "L a dead reader is ignored" "$?" "0"
+
+strict() { node -e 'require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).forEach(JSON.parse)' "$1" 2>/dev/null; echo $?; }
+row1=$(jq -r '.rows[0]' "$tmp/A.bundle"); cut=$(( ${#row1} + 10 ))
+reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:$cut imp "$tmp/A.bundle"; check "V an interrupted import exits 6" "$?" "6"
+check "V the journal records digest, offset and block" "$(jq -r '[.phase, .offset, (.digest|length), (.block|length>0)]|@csv' "$ov_dir/cr-station/.pending.json")" '"append",0,64,true'
+resign "$tmp/A.bundle" "$tmp/B.bundle" 'b.branch="zz"'
+before="$(snap "$ov_dir")"
+imp "$tmp/B.bundle"; check "V a different bundle is refused while pending" "$?:$(grep -c 'is pending' "$tmp/imp.err"):$(snap "$ov_dir")" "2:1:$before"
+cp "$ov_dir/cr-station/.pending.json" "$tmp/j.keep"
+HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:5 imp "$tmp/A.bundle"; check "V a short recovery exits 6 and keeps the journal" "$?:$(cmp -s "$tmp/j.keep" "$ov_dir/cr-station/.pending.json" && echo same)" "6:same"
+HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:5 imp "$tmp/A.bundle"; check "V a second short recovery exits 6" "$?" "6"
+echo '{"x":1}' > "$ov_dir/cr-floor/$H40.json"
+imp "$tmp/A.bundle"; check "V a full recovery exits 0" "$?:$(grep -c 'recovered mac-mini bundle' "$tmp/imp.out")" "0:1"
+check "V each row is present once and the ledger parses" "$(grep -c . "$OS_"):$(sort "$OS_" | uniq -d | wc -l | tr -d ' '):$(strict "$OS_")" "3:0:0"
+check "V the newer artifact is left alone" "$(cat "$ov_dir/cr-floor/$H40.json")" '{"x":1}'
+reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:$cut imp "$tmp/A.bundle"; echo '{"z":1}' >> "$OS_"; before="$(snap "$ov_dir")"
+imp "$tmp/A.bundle"; check "V foreign bytes exit 7 and write nothing" "$?:$(grep -c 'ledger recovery required' "$tmp/imp.err"):$(snap "$ov_dir")" "7:1:$before"
+reset_ov; printf 'x\n' > "$OS_"; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:$cut imp "$tmp/A.bundle"; : > "$OS_"
+imp "$tmp/A.bundle"; check "V a truncated ledger exits 7" "$?" "7"
+
+local_row='{"kind":"avail","head":"z","model":"own","status":"ok","station_id":"overlord"}'
+expect="$local_row
+$(jq -r '.rows[]' "$tmp/A.bundle")"
+reset_ov; printf '%s' "$local_row" > "$OS_"; imp "$tmp/A.bundle"
+check "N a missing final newline is completed" "$(cat "$OS_")" "$expect"
+reset_ov; printf '%s' "$local_row" > "$OS_"
+blocklen=$(( $(printf '%s\n' "$(jq -r '.rows[]' "$tmp/A.bundle")" | wc -c) + 1 ))
+HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:$((blocklen - 1)) imp "$tmp/A.bundle"; check "N one byte short exits 6" "$?" "6"
+imp "$tmp/A.bundle"; check "N the rerun appends the last byte" "$?:$([ -e "$ov_dir/cr-station/.pending.json" ] && echo p)" "0:"
+ov avail --branch b --head "$G40" --model fresh --status ok >/dev/null 2>&1
+check "N five records parse once each" "$(grep -c . "$OS_"):$(strict "$OS_")" "5:0"
+reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:$(( ${#row1} + 1 )) imp "$tmp/A.bundle"; check "N a row-boundary cut exits 6 and parses" "$?:$(strict "$OS_")" "6:0"
+imp "$tmp/A.bundle"; check "N and recovers" "$?:$(grep -c . "$OS_")" "0:3"
+
+: > "$MS"; rm -f "$mac_dir/cr-floor/$H40.json"
+mac avail --branch C --head "$H40" --model claude-floor --status ok
+mac avail --branch B --head "$H40" --model claude-floor --status unavailable --reason record-failed
+exp "$G40" B "$tmp/XB.bundle"; exp "$H40" C "$tmp/HC.bundle"
+for order in "XB HC" "HC XB"; do
+  reset_ov
+  for n_ in $order; do imp "$tmp/$n_.bundle" || echo "import $n_ failed: $(cat "$tmp/imp.err")"; done
+  check "O import order $order ends in source order" "$(jq -r .status "$OS_" | tr '\n' ,)" "ok,unavailable,"
+done
+resign "$tmp/XB.bundle" "$tmp/old.bundle" 'b.rows=[b.rows[1]]'
+reset_ov; imp "$tmp/old.bundle"; before="$(snap "$ov_dir")"
+imp "$tmp/HC.bundle"; check "O a reorder is refused" "$?:$(grep -c 'bundle row 1' "$tmp/imp.err"):$(snap "$ov_dir")" "2:1:$before"
+
+: > "$MS"
+mac avail --branch C --head "$H40" --model codex --status unavailable --reason quota-5h
+mac avail --branch C --head "$H40" --model claude-floor --status ok
+mac avail --branch B --head "$H40" --model claude-floor --status unavailable --reason record-failed
+exp "$G40" B "$tmp/PX.bundle"; exp "$H40" C "$tmp/PH.bundle"
+reset_ov; imp "$tmp/PX.bundle"; before="$(snap "$ov_dir")"
+imp "$tmp/PH.bundle"; check "O cross-model overlap refuses in one order" "$?:$(grep -c 'bundle row 1' "$tmp/imp.err"):$(snap "$ov_dir")" "2:1:$before"
+reset_ov; imp "$tmp/PH.bundle"; imp "$tmp/PX.bundle"; check "O and imports in the other" "$?" "0"
+
+reset_ov
+printf '{"kind":"avail","branch":"q","head":"%s","target_head":"%s","model":"m","status":"ok","station_id":"mac-mini"}\n' "$G40" "$H40" > "$OS_"
+rowscheck "$H40" zz; check "C target_head-only foreign row is uncovered (cause 2)" "$?:$(grep -c 'mac-mini: 1 row(s), no stored bundle' "$tmp/rc.out")" "1:1"
+printf '{"kind":"avail","branch":"q","head":"%s","model":"m","status":"ok","station_id":"mac-mini"}\n' "${H40:0:6}" > "$OS_"
+rowscheck "$H40" zz; check "C a 6-character prefix is out of scope" "$?:$(cat "$tmp/rc.out")" "0:covered: no foreign-station rows"
+printf '{"kind":"avail","branch":"q","head":"%s","model":"m","status":"ok","station_id":"Bad_ID"}\n' "$H40" > "$OS_"
+rowscheck "$H40" zz; check "C an invalid station_id fails" "$?:$(cat "$tmp/rc.out")" "1:1 row(s) with an invalid station_id"
+printf '{"kind":"avail","branch":"q","head":"%s","model":"m","status":"ok","station_id":7}\n' "$H40" > "$OS_"
+rowscheck "$H40" zz; check "C a numeric station_id fails" "$?" "1"
+reset_ov; imp "$tmp/A.bundle"; rowscheck "$H40" b
+check "I9 covered line" "$?:$(cat "$tmp/rc.out")" "0:covered: mac-mini 3 rows, key $(jq -r .stamp.key_id "$tmp/A.bundle")"
+printf '{"kind":"judge-go","branch":"b","head":"%s","station_id":"mac-mini"}\n' "$H40" >> "$OS_"
+rowscheck "$H40" b; check "C a foreign judge-go row is never covered (cause 4)" "$?:$(grep -c 'not in any verified bundle' "$tmp/rc.out")" "1:1"
+mv "$OK_/trusted/mac-mini.pub" "$tmp/pub.off"; rowscheck "$H40" b; check "C no trust file (cause 1)" "$?:$(grep -c 'no trust file' "$tmp/rc.out")" "1:1"; mv "$tmp/pub.off" "$OK_/trusted/mac-mini.pub"
+reset_ov; imp "$tmp/A.bundle"; f="$(find "$ov_dir/cr-station" -name '*.json' | head -n 1)"; sed -i.bak 's/codex/codey/' "$f"; rm -f "$f.bak"
+rowscheck "$H40" b; check "C a damaged stored bundle (cause 3)" "$?:$(grep -c 'stored bundle refused' "$tmp/rc.out")" "1:1"
+rowscheck "$H40" b >/dev/null; rm -f "$OS_"; rowscheck "$H40" b; check "C an unreadable ledger exits 2" "$?" "2"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
