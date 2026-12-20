@@ -2233,3 +2233,19 @@ test('a row older than 6 hours does not count', () => {
   writeFileSync(f.ledger, ['x', 'y'].map((k) => `${JSON.stringify({ event: 'ask', key: k, key_digest: k, route_id: k, spare: { account: ACCT, at: old } })}\n`).join(''));
   assert.deepEqual(picked(f.run(design)), ['top', 'fable']);
 });
+
+test('claude_instances maps every specialized kind to worker profiles, never the bare claudeAgent', () => {
+  const map = loadTable().claude_instances;
+  for (const kind of ['build', 'implement', 'ship-only-resume', 'proof-run', 'spec', 'design', 'plan-writing', 'docs', 'docs-leg', 'draft', 'judge', 'audit', 'critic-plan', 'critic-spec', 'review', 'closure-round', 'release-manager', 'ui-implement']) {
+    assert.ok(map[kind]?.length, `no worker profile for ${kind}`);
+    assert.ok(!map[kind].includes('claudeAgent'), `bare claudeAgent listed for ${kind}`);
+  }
+});
+
+test('table lint refuses a claude_instances row that names no kind or lists the bare claudeAgent', () => {
+  const real = loadTable();
+  const lint = (claude_instances) => lintTable({ ...real, claude_instances }, lintInputs());
+  assert.match(lint({ build: ['claudeAgent'] }).join('\n'), /claude_instances\.build/);
+  assert.match(lint({ build: [] }).join('\n'), /claude_instances\.build/);
+  assert.match(lint({ nope: ['claudeAgent_auditor'] }).join('\n'), /nope, which has no row/);
+});

@@ -204,3 +204,28 @@ test('recorded fallback has a stable ID distinct from cross-family and other mod
   assert.equal(astra.model, 'gpt-6.3-astra');
   assert.notEqual(astra.route_id, fallback.route_id);
 });
+
+test('the class verb prints a judge class or none', () => {
+  rmSync(policy, { force: true });
+  const script = fileURLToPath(new URL('../../lib/judge-calibration.mjs', import.meta.url));
+  const run = args => spawnSync(process.execPath, [script, 'class', ...args], { encoding: 'utf8' });
+  for (const [args, want] of [
+    [['anthropic', 'claude-fable-5-2', 'high'], 'top'],
+    [['anthropic', 'opus', 'high'], 'deep'],
+    [['claude', 'opus', 'high'], 'deep'],
+    [['anthropic', 'claude-sonnet-5-5', 'high'], 'standard'],
+    [['openai', 'gpt-6.3-astra', 'medium'], 'none'],
+    [['gemini', 'gemini-4-neon', 'high'], 'deep'],
+    [['anthropic', 'no-such-model', 'high'], 'none'],
+  ]) {
+    const r = run(args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), want, args.join(' '));
+  }
+  assert.equal(run(['anthropic', 'opus']).status, 2);
+  const fable = ['anthropic', 'claude-fable-5-2', 'high'];
+  writeFileSync(policy, 'not json');
+  assert.notEqual(run(fable).status, 0);
+  rmSync(policy, { force: true });
+  assert.equal(run(fable).stdout.trim(), 'top');
+});

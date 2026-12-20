@@ -38,6 +38,7 @@ case "$*" in
     *"instances delete"*) [ "${STUB_FAIL:-}" = delete ] && { echo "ERROR: PERMISSION_DENIED: deletion protection" >&2; exit 1; } ;;
     *"remove-iam-policy-binding"*) [ "${STUB_FAIL:-}" = bindinggone ] && { echo "ERROR: Policy binding with the specified principal, role, and condition not found!" >&2; exit 1; } ;;
     *"instances describe"*"value(labels)"*) echo "$STUB_LABEL" ;;
+    *"service-accounts create"*) [ "${STUB_SA:-}" != createfails ] || { echo "ERROR: ALREADY_EXISTS: Service account hw-x already exists" >&2; exit 1; } ;;
     *"service-accounts describe"*) [ "${STUB_SA:-}" = present ] || { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
     *"secrets describe"*) [ "${STUB_SECRET:-}" = missing ] && { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
     *"instances describe"*)
@@ -339,6 +340,36 @@ bash -n "$SUT" 2> /dev/null && bash -n "$T/boot.sh" 2> /dev/null && ok "gcp-work
 if command -v shellcheck > /dev/null 2>&1; then
     shellcheck -x "$SUT" "$T/boot.sh" "$T/fetch-key.sh" "$T/guard.sh" "$T/egress.sh" "$T/run-worker.sh" > "$T/sc.out" 2>&1 && ok "shellcheck clean (script, bootstrap, rendered in-VM scripts)" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
 fi
+
+N=(--nested --machine n2-standard-4)
+sut --nested --machine e2-standard-4 "${P[@]}" --dry-run up
+[ "$rc" = 2 ] && has "$err" "nested needs an N2 or N4D machine" && [ "$(calls)" = 0 ] && ok "nested refuses e2-* before any gcloud call" || bad "nested e2 not refused (rc=$rc err=$err)"
+sut --nested --machine e2-standard-4 "${P[@]}" up
+[ "$rc" = 2 ] && has "$err" "nested needs an N2 or N4D machine" && [ "$(calls)" = 0 ] && ok "a live nested e2-* up makes no gcloud call" || bad "live nested e2 reached gcloud (rc=$rc calls=$(calls))"
+sut "${N[@]}" "${P[@]}" --dry-run up
+has "$out" "--enable-nested-virtualization" && has "$out" "--max-run-duration=12h" && has "$out" "--instance-termination-action=DELETE" \
+    && [ "$rc" = 0 ] && ok "nested create carries the three flags" || bad "nested flags missing (rc=$rc err=$err)"
+STUB_VM=RUNNING sut "${N[@]}" "${P[@]}" up
+log="$(cat "$T/log")"
+[ "$rc" = 2 ] && has "$err" "existing instance: run down first" && has "$log" "instances describe" \
+    && ! grep -Eq 'add-metadata|instances start|instances create|instances resume|delete|add-iam-policy-binding|service-accounts create' <<< "$log" \
+    && ok "nested up refuses an existing instance and changes nothing" || bad "nested up touched an existing instance (rc=$rc err=$err)"
+STUB_SA=createfails STUB_VM=none sut "${N[@]}" "${P[@]}" --run-token t0k3n up
+log="$(cat "$T/log")"
+[ "$rc" != 0 ] && has "$err" "service account create failed" && has "$log" "service-accounts create" && has "$log" "--description=himmel-run=t0k3n" \
+    && ! has "$log" "add-iam-policy-binding" && ! has "$log" "instances create" \
+    && ok "a failed exclusive create stops up before the binding and the VM" || bad "run-token up continued past a failed create (rc=$rc err=$err)"
+STUB_SA=present STUB_VM=none sut "${N[@]}" "${P[@]}" --run-token t0k3n up
+log="$(cat "$T/log")"
+[ "$rc" = 0 ] && has "$log" "service-accounts create hw-himmel-proofing-worker" && ! has "$log" "service-accounts describe" \
+    && has "$log" "--labels=himmel-worker=proofing,himmel-run=t0k3n" \
+    && ok "run-token up always creates its account and labels the VM" || bad "run-token up wrong (rc=$rc err=$err)"
+sut "${P[@]}" --run-token t0k3n --dry-run up
+[ "$rc" = 2 ] && has "$err" "--run-token needs --nested" && ok "--run-token without --nested is refused" || bad "bare --run-token accepted (rc=$rc)"
+sut "${N[@]}" "${P[@]}" --run-token 'Bad,Token' --dry-run up
+[ "$rc" = 2 ] && has "$err" "bad run token" && ok "a run token that is not label-safe is refused" || bad "unsafe run token accepted (rc=$rc)"
+sut "${N[@]}" "${P[@]}" down
+[ "$rc" = 2 ] && [ "$(calls)" = 0 ] && has "$err" "--nested applies to up only" && ok "--nested applies to up only" || bad "nested down accepted (rc=$rc)"
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

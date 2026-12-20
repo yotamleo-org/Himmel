@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gcp-worker.sh -- a persistent, systemd-daemonized GCP proofing worker VM whose only secret is one Secret Manager OpenRouter key, fetched at runtime into tmpfs.
-# Usage: bash scripts/station-ops/gcp-worker.sh [--dry-run] [--project P] [--zone Z] [--name N] [--secret S] [--machine T] [--idle-minutes M] [--max-ttl-hours H] [--repo-url U] [--repo-ref R] up|status|stop|down | --print-tailscale-cmd
+# Usage: bash scripts/station-ops/gcp-worker.sh [--dry-run] [--project P] [--zone Z] [--name N] [--secret S] [--machine T] [--idle-minutes M] [--max-ttl-hours H] [--repo-url U] [--repo-ref R] [--nested [--run-token T]] up|status|stop|down | --print-tailscale-cmd
 # Exit codes: 0 ok; 1 a gcloud step or the local startup-script write failed, or a VM without the worker label was left alone; 2 usage, or a raw credential or metadata injection refused (fail-closed); 3 rendered text held key-shaped content.
 set -uo pipefail
 
@@ -21,7 +21,7 @@ IDLE="${GCP_WORKER_IDLE_MINUTES:-30}"
 TTL="${GCP_WORKER_MAX_TTL_HOURS:-12}"
 REPO_URL="${GCP_WORKER_REPO_URL:-}"
 REPO_REF="${GCP_WORKER_REPO_REF:-main}"
-DRY=0 TS_ONLY=0 cmd=""
+DRY=0 TS_ONLY=0 NESTED=0 RUN_TOKEN="" cmd=""
 
 die() { echo "gcp-worker: $1" >&2; exit "${2:-1}"; }
 
@@ -47,6 +47,10 @@ parse() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) DRY=1; shift ;;
+            --nested) NESTED=1; shift ;;
+            --run-token)
+                [ $# -ge 2 ] || die "$1 needs a value" 2
+                RUN_TOKEN=$2; shift 2 ;;
             --print-tailscale-cmd) TS_ONLY=1; shift ;;
             --project|--zone|--name|--secret|--machine|--idle-minutes|--max-ttl-hours|--repo-url|--repo-ref)
                 [ $# -ge 2 ] || die "$1 needs a value" 2
@@ -87,6 +91,14 @@ validate() {
     [[ $TTL =~ ^[0-9]+$ ]] && [ "$TTL" -ge 1 ] && [ "$TTL" -le 72 ] || die "--max-ttl-hours must be 1..72" 2
     [[ $REPO_URL =~ ^(https://[A-Za-z0-9._~/-]+)?$ ]] || die "--repo-url must be a plain https URL with no userinfo or query" 2
     [[ $REPO_REF =~ ^[A-Za-z0-9._/-]+$ ]] || die "bad --repo-ref '$REPO_REF'" 2
+    if [ "$NESTED" -eq 1 ]; then
+        [ "$cmd" = up ] || die "--nested applies to up only" 2
+        [[ $MACHINE != e2-* ]] || die "nested needs an N2 or N4D machine" 2
+    fi
+    if [ -n "$RUN_TOKEN" ]; then
+        [ "$NESTED" -eq 1 ] || die "--run-token needs --nested" 2
+        [[ $RUN_TOKEN =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "bad run token (label-safe: a-z, 0-9, _ and -, 1..63)" 2
+    fi
     SA="$SA_ID@$PROJECT.iam.gserviceaccount.com"
     DISK_GB=$((10#$DISK_GB)) IDLE=$((10#$IDLE)) TTL=$((10#$TTL))
 }
@@ -391,13 +403,22 @@ bind_secret() {
     run secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
 }
 
+create_sa() {
+    local own=()
+    [ -z "$RUN_TOKEN" ] || own=(--description="himmel-run=$RUN_TOKEN")
+    run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker ${own[@]+"${own[@]}"}
+}
+
 create_vm() {
+    local labels=himmel-worker=proofing extra=()
+    [ -z "$RUN_TOKEN" ] || labels="$labels,himmel-run=$RUN_TOKEN"
+    [ "$NESTED" -eq 0 ] || extra=(--enable-nested-virtualization --max-run-duration=12h --instance-termination-action=DELETE)
     run compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
         --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
         --boot-disk-size="${DISK_GB}GB" --boot-disk-type=pd-balanced \
         --service-account="$SA" --scopes=https://www.googleapis.com/auth/cloud-platform \
         --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring \
-        --labels=himmel-worker=proofing \
+        --labels="$labels" ${extra[@]+"${extra[@]}"} \
         --metadata=enable-oslogin=TRUE \
         --metadata-from-file="startup-script=$1"
 }
@@ -412,7 +433,7 @@ cmd_up() {
     boot="$(render_bootstrap)" || die "render failed"
     assert_clean "$boot" "startup script"
     if [ "$DRY" -eq 1 ]; then
-        run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker
+        create_sa
         bind_secret
         create_vm startup-script.sh
         show_bootstrap "$boot"
@@ -422,12 +443,17 @@ cmd_up() {
         || die "secret '$SECRET' does not exist; create it once with: gcloud secrets create $SECRET --project=$PROJECT --replication-policy=automatic, then add the key from a file or stdin: gcloud secrets versions add $SECRET --project=$PROJECT --data-file=-"
     vm_found=0
     if exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(status)'; then
+        [ "$NESTED" -eq 0 ] || die "existing instance: run down first" 2
         vm_found=1
         status="$LOOKUP"
         require_worker_label
     fi
-    exists iam service-accounts describe "$SA" --project="$PROJECT" --format='value(email)' \
-        || run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker || die "service account create failed"
+    if [ -n "$RUN_TOKEN" ]; then
+        create_sa || die "service account create failed"
+    else
+        exists iam service-accounts describe "$SA" --project="$PROJECT" --format='value(email)' \
+            || create_sa || die "service account create failed"
+    fi
     bind_secret || die "secret binding failed"
     # shellcheck source=../lib/prim.sh
     . "$HERE/../lib/prim.sh" || die "cannot load scripts/lib/prim.sh"

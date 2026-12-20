@@ -4307,7 +4307,7 @@ test("J11676 lagging plan over budget can restore every pre-image hash", async (
   const pack = await s2Pack(t, undefined, "plan");
   expect(pack.err).toContain(`${t.plan}: 41 changed lines`);
   expect(pack.err).toContain("--restore");
-  expect((await s2Pack(t, "--writer", "plan", "ACME-1")).err).toContain("--restore");
+  expect((await s2Pack(t, "--writer", "plan", "ACME-1")).err).toContain("ACME-1 plan round 1 is a full round");
   expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
   for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8"))).toBe(hash);
   expect(existsSync(s2Scope(t))).toBe(false);
@@ -4751,10 +4751,77 @@ test("S2 writer refuses a second live record for the same key", async () => {
   expect((await s2Pack(t, "--writer")).err).toContain("--restore");
 });
 
-test("S2 writer refuses another key while the first key's scope is live", async () => {
+const OTHER_KEY = "GADGET-42";
+const twoKeyTree = async () => {
   const t = await roundTree(MAJOR, []);
+  const b = join(t.dir, `${OTHER_KEY}-b.md`); writeFileSync(b, front(OTHER_KEY, "# B\n"));
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${b}.critic-spec-r${n}.md`, [b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  return { ...t, b, scopeB: join(roundsDir(t.specs), OTHER_KEY, "closure-scope.json") };
+};
+const bothLive = async () => {
+  const t = await twoKeyTree();
+  for (const key of [CAP_KEY, OTHER_KEY]) {
+    const opened = await s2Pack(t, "--writer", "spec", key);
+    expect(opened.err).toBe("");
+    expect(opened.code).toBe(0);
+  }
+  return t;
+};
+
+test("13047 writer opens a second key while the first key's scope is live, and tracks each one", async () => {
+  const t = await bothLive();
+  expect(JSON.parse(readFileSync(s2Scope(t), "utf8"))).toMatchObject({ key: CAP_KEY, editable: [t.a, t.plan] });
+  expect(JSON.parse(readFileSync(t.scopeB, "utf8"))).toMatchObject({ key: OTHER_KEY, editable: [t.b] });
+});
+
+test("13047 writer still refuses the same key while its scope is live, beside another live key", async () => {
+  const t = await bothLive();
+  const before = readFileSync(s2Scope(t), "utf8");
+  const again = await s2Pack(t, "--writer");
+  expect(again.code).toBe(1);
+  expect(again.err).toContain(`${CAP_KEY} has a live closure scope`);
+  expect(readFileSync(s2Scope(t), "utf8")).toBe(before);
+});
+
+test("13047 after-check releases only its own key's scope", async () => {
+  const t = await bothLive();
+  const other = readFileSync(t.scopeB, "utf8");
+  s2Append(t.a, 1);
+  s2Append(t.b, 1);
+  expect((await s2Pack(t)).err).toBe("");
+  expect((await s2Pack(t, "--after-check")).err).toBe("");
+  expect(existsSync(s2Scope(t))).toBe(false);
+  expect(readFileSync(t.scopeB, "utf8")).toBe(other);
+});
+
+test("13047 restore puts back only its own key's files and scope", async () => {
+  const t = await bothLive();
+  const [a, b, other] = [t.a, t.b, t.scopeB].map((p) => readFileSync(p, "utf8"));
+  s2Append(t.a, 1);
+  s2Append(t.b, 1);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(t.a, "utf8")).toBe(a);
+  expect(readFileSync(t.b, "utf8")).toBe(`${b}added\n`);
+  expect(existsSync(s2Scope(t))).toBe(false);
+  expect(readFileSync(t.scopeB, "utf8")).toBe(other);
+});
+
+test("13047 a broken or older-shape record fails closed for its own key and leaves another key free", async () => {
+  const t = await twoKeyTree();
   expect((await s2Pack(t, "--writer")).err).toBe("");
-  expect((await s2Pack(t, "--writer", "spec", "ACME-1")).err).toContain(`${CAP_KEY} has a live closure scope`);
+  const { epoch, opened_seq, ...older } = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  for (const [record, refusal] of [[JSON.stringify(older), `${CAP_KEY} has a live closure scope`], ["{}", `invalid scope record ${s2Scope(t)}`]]) {
+    writeFileSync(s2Scope(t), `${record}\n`);
+    const same = await s2Pack(t, "--writer");
+    expect(same.code).toBe(1);
+    expect(same.err).toContain(refusal);
+  }
+  const free = await s2Pack(t, "--writer", "spec", OTHER_KEY);
+  expect(free.err).toBe("");
+  expect(free.code).toBe(0);
 });
 
 test("S2 after-check accepts the round-six return and releases the scope", async () => {

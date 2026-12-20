@@ -74,7 +74,7 @@ verdict() {
   mkdir -p "$1/$VSCOPE/verdicts/$2"
   [ -z "${8:-}" ] || wa="written-at: $8"$'\n\n'
   [ -z "${9:-}" ] || hl="$9"$'\n'
-  printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
+  printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\n%s\n\n## Evidence checked\n\n%s\n' \
     "$2" "$wa" "$3" "$4" "$hl" "${5:-reason}" "${7:-e}" > "$vf"
   # shellcheck disable=SC2094  # the read finishes before the append below
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" "$2" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
