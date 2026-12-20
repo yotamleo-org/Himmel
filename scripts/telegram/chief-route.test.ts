@@ -12888,7 +12888,7 @@ describe("size rule", () => {
     expect((await pack(d, "spec")).err).toBe("");
     const guard = (path: string) => {
       const env: Record<string, string | undefined> = { ...process.env }; delete env.JUDGE_WRITE_SCOPE_OK;
-      return Bun.spawnSync(["bash", join(import.meta.dir, "..", "hooks", "guard-judge-write-scope.sh")], { env, stdin: Buffer.from(JSON.stringify({ agent_type: "closure-critic", agent_id: "a1", tool_name: "Write", tool_input: { file_path: path }, cwd: dirname(d.specs) })) }).exitCode;
+      return Bun.spawnSync([BASH_BIN, join(import.meta.dir, "..", "hooks", "guard-judge-write-scope.sh")], { env, stdin: Buffer.from(JSON.stringify({ agent_type: "closure-critic", agent_id: "a1", tool_name: "Write", tool_input: { file_path: path }, cwd: dirname(d.specs) })) }).exitCode;
     };
     expect(guard(`${d.spec}.critic-spec-r5.md`)).toBe(0);
     expect(guard(`${d.spec}.critic-plan-r5.md`)).toBe(2);
