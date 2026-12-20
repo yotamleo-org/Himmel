@@ -1,0 +1,10 @@
+.claude/
+.codex/
+.mcp.json
+.pre-commit-config.yaml
+.gitattributes
+.lfsconfig
+.githooks/
+scripts/hooks/
+scripts/lib/
+scripts/guardrails/
