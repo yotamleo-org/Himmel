@@ -26,7 +26,7 @@ for f in .config/gh/hosts.yml .codex/auth.json .config/ascii/boat/config.json .g
             printf '# himmel:mark-read %s %s\n[ "$(cat "$HOME/himmel-mark-%s" 2>/dev/null)" = %s ] && echo own-present\n[ -e "$HOME/himmel-mark-%s" ] && echo peer-present || echo peer-absent\n' \
                 "$2" "$3" "$2" "$2" "$3" ;;
         e1-serve)
-            printf '# himmel:e1-serve %s\nnohup timeout 60 python3 -c %q %q >/dev/null 2>&1 &\n' "$2" \
+            printf '# himmel:e1-serve %s\nnohup timeout 60 python3 -c %q %q >/dev/null 2>&1 %s\n' "$2" \
                 'import http.server,socket,sys
 class S(http.server.HTTPServer):
     address_family=socket.AF_INET6
@@ -35,7 +35,7 @@ class S(http.server.HTTPServer):
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(sys.argv[1].encode())
-S(("::",8765),H).serve_forever()' "$2" ;;
+S(("::",8765),H).serve_forever()' "$2" '&' ;;
         e1-fetch)
             local host="$4"
             [[ "$host" != *:* ]] || host="[$host]"

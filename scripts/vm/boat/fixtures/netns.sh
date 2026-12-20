@@ -40,7 +40,7 @@ for port in (22, 80, 443):
     s.listen(16)
     socks.append(s)
 open(sys.argv[2], "w").close()
-while True:
+while True:  # t13b-ok: the sinkhole ends when its parent exits
     for s in select.select(socks, [], [], 1)[0]:
         c, _ = s.accept()
         log.write("%s:%d\n" % c.getsockname()[:2])
