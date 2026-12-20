@@ -1,4 +1,18 @@
 consumer	scripts/config-ui/layers.ts	probes whether the store file exists
+gate-edge	scripts/eval/deps/deps.py	import judge_accuracy as ja	scripts/eval/judge-accuracy/judge_accuracy.py	import after a computed sys.path entry
+gate-edge	scripts/eval/bug-origin/bug-origin-report.py	import escapes	scripts/eval/escapes.py	import after a computed sys.path entry
+gate-edge	scripts/eval/bug-origin/bug-origin-report.py	import cr_ledger_eval	scripts/eval/cr-ledger/cr_ledger_eval.py	import after a computed sys.path entry
+gate-edge	scripts/eval/bug-origin/bug-origin-report.py	import eval_runs	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
+gate-edge	scripts/eval/bug-origin/bug-origin-report.py	import judge_accuracy	scripts/eval/judge-accuracy/judge_accuracy.py	import after a computed sys.path entry
+gate-edge	scripts/eval/conflicts/conflicts.py	import judge_accuracy as ja	scripts/eval/judge-accuracy/judge_accuracy.py	import after a computed sys.path entry
+gate-edge	scripts/eval/judge-accuracy/judge_accuracy.py	import eval_runs	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
+gate-edge	scripts/eval/judge-accuracy/judge_accuracy.py	from wilson import wilson	scripts/eval/lib/wilson.py	import after a computed sys.path entry
+gate-edge	scripts/eval/escapes.py	import cr_ledger_eval	scripts/eval/cr-ledger/cr_ledger_eval.py	import after a computed sys.path entry
+gate-edge	scripts/eval/escapes.py	import eval_runs	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
+gate-edge	scripts/eval/escapes.py	import judge_accuracy	scripts/eval/judge-accuracy/judge_accuracy.py	import after a computed sys.path entry
+gate-edge	scripts/eval/cr-ledger/cr_ledger_eval.py	from eval_runs import bootstrap_ci	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
+gate-edge	scripts/lib/vmsdk.py	from dotenv import dotenv_values	-	third-party module
+gate-edge	scripts/lib/vmsdk.py	import paramiko	-	third-party module
 consumer	scripts/evidence/drivers/himmel/12553.sh	scratch-only evidence driver that loads the ingesters
 consumer	scripts/evidence/drivers/himmel/12687.sh	scratch-only evidence driver that loads the ingesters
 consumer	scripts/observability/tests/ledger-archive-crash.test.mjs	scratch test that takes the ingest lock

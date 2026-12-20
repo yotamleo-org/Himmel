@@ -709,6 +709,20 @@ put "$CK/b.mjs" '1;'
 lint
 if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1 relative path after a directory change"; then pass "I3 an env -C directory the lint cannot resolve fails closed"; else fail "I3 dynamic env -C -> rc=$RC: $OUT"; fi
 gates
+put "$GO" "$HERE_LINE
+env -C \"\$D\" bash \"\$HERE/child.sh\""
+put "$CK/child.sh" 'node x.mjs'
+put "$CK/x.mjs" '1;'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/child.sh:1 relative path after a directory change"; then pass "I3 a child shell inherits an unresolvable env -C directory"; else fail "I3 child shell after dynamic env -C -> rc=$RC: $OUT"; fi
+gates
+put "$GO" 'python3 -I lib/c.py'
+put "$CK/lib/c.py" 'import sys
+sys.path.insert(0, sys.argv[1])
+import x'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/lib/c.py:3 import after a computed sys.path entry"; then pass "I3 an import behind a computed sys.path entry fails closed"; else fail "I3 computed sys.path import -> rc=$RC: $OUT"; fi
+gates
 put "$GO" 'env -C lib node ./b.mjs'
 put "$CK/b.mjs" "$READ"
 put "$CK/lib/b.mjs" '1;'

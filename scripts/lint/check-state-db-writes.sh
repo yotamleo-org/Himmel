@@ -1197,7 +1197,7 @@ class Closure:
         dirs = {os.path.dirname(rel)} | self.dirs.get(parent, set())
         if parent is not None and self.chdir not in (None, UNKNOWN_DIR):
             dirs |= set(self.cwd_dirs(parent))
-        if parent is not None and self.has_moved(parent):
+        if parent is not None and (self.chdir == UNKNOWN_DIR or self.has_moved(parent)):
             self.enter_moved(rel)
         if rel in self.dirs and dirs <= self.dirs[rel]:
             return
@@ -1711,6 +1711,10 @@ class Closure:
                 continue
             for name in names:
                 parts = name.split(".")
+                if pinned and not inline and parts[0] not in stdlib and not any(
+                        exists(os.path.normpath(os.path.join(d, parts[0]) + tail)) for d in dirs for tail in (".py", "/__init__.py")):
+                    self.exception(rel, node.lineno, ast.unparse(node), "import after a computed sys.path entry")
+                    break
                 for d in dirs:
                     packages = [os.path.join(d, *parts[:i], "__init__.py") for i in range(1, len(parts) + 1)]
                     for candidate in [os.path.join(d, *parts) + ".py"] + packages:
