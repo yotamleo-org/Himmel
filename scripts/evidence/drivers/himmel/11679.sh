@@ -54,11 +54,11 @@ bad=""
 dw="$specs/designs/$key-a.md"
 echo "== a design row at next=closure"
 out="$(python3 -I "$w/probe.py" "$PWD/$gb" "$key" design "$dw" "$w/d.md" 2>&1)"
-echo "$out"
+echo "${out//"$w"/<scratch>}"
 case "$out" in *'GATE refused'*) ;; *) bad="$bad design-row-not-refused" ;; esac
 echo "== a build row over the same key"
 out="$(python3 -I "$w/probe.py" "$PWD/$gb" "$key" build "scripts/x/ $dw" "$w/b.md" 2>&1)"
-echo "$out"
+echo "${out//"$w"/<scratch>}"
 case "$out" in *'GATE accepted'*) ;; *) bad="$bad build-row-refused" ;; esac
 echo "== --writer-keys against the key and root the gate asked round-status for"
 want="{\"keys\": [\"$key\"], \"specs_root\": \"$specs\", \"leg_kind\": \"build\"}"
