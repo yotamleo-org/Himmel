@@ -24,13 +24,12 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { readonlyTools, toolBudget, ToolRefusal } from './readonly-tools.mjs';
 import { configuredAccount, creditState, namedKey } from '../lib/api-credit-state.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 import { BudgetRefusal, LINES, openProbe } from '../verify/llm-health-budget.mjs';
 import { Refusal as ScanRefusal, preReservationPathScan, readInputFile } from './gemini-api.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_PROMPT = 8 * 1024 * 1024;
 const MAX_OUT_CAP = 128000;
 const MIN_OUT = 16;
@@ -118,11 +117,11 @@ function usdPerMillionToNanoPerToken(price) {
   return BigInt(n);
 }
 function priceOf(model) {
-  let table;
-  try { table = JSON.parse(readFileSync(join(HERE, 'openai-prices.json'), 'utf8')); } catch { refuse('price table is unreadable'); }
-  if (!table?.models || !Object.hasOwn(table.models, model)) refuse(`no price for model ${model}`);
-  const p = table.models[model];
-  return { input: usdPerMillionToNanoPerToken(p.input), cached: usdPerMillionToNanoPerToken(p.cached_input), output: usdPerMillionToNanoPerToken(p.output) };
+  let rows;
+  try { rows = loadPrices(); } catch { refuse('price table is unreadable'); }
+  const p = apiPriceFor('openai', model, rows);
+  if (!p) refuse(`no price for model ${model}`);
+  return { input: usdPerMillionToNanoPerToken(p.input), cached: usdPerMillionToNanoPerToken(p.cacheRead), output: usdPerMillionToNanoPerToken(p.output) };
 }
 
 const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart(6, '0')}`;

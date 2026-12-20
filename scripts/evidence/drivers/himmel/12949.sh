@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# evidence: The chief waiter blocks on inotifywait when it exists, wakes on an inbox line within 5 s while a 30 s sample is in flight, retires the REST pr-watch poll for an uncovered row only on CHIEF_WAIT_PR_WATCH_REST=0, and thread-list.sh reads worktree paths in one database query instead of a serial thread show per thread.
+# not-shown: a live inotifywait on the station (the suite stands one in); a live T3 server for thread-list.sh
+# mutate: scripts/handover/chief-kit/chief-wait.sh:1074
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+
+out="$(bash scripts/handover/chief-kit/test-chief-wait-inotify.sh 2>&1)"
+rc=$?
+echo "1. inotify suite: exit $rc, $(printf '%s\n' "$out" | grep -c '^PASS') pass, $(printf '%s\n' "$out" | grep -c '^FAIL') fail"
+[ "$rc" -eq 0 ] || fail "the inotify suite exited $rc"
+for row in \
+    '(inotify) the idle nap runs inotifywait on the inbox' \
+    '(sample) an inbox line wakes the waiter while a 30 s sample is in flight' \
+    '(sample) a second waiter on the same inbox is woken the same way' \
+    '(race) a line written after the loop-top peek and before the nap wakes at once' \
+    '(duty) an inbox line during the duty sweep does not abort it' \
+    '(rest) CHIEF_WAIT_PR_WATCH_REST=0 on an active poller makes no gh call'; do
+    printf '%s\n' "$out" | grep -qxF "PASS: $row" || fail "no pass marker: $row"
+done
+
+out="$(bash scripts/t3/test-thread-list.sh 2>&1)"
+rc=$?
+echo "2. thread-list suite: exit $rc, $(printf '%s\n' "$out" | grep -c '^ok   W1') W1 rows ok"
+[ "$rc" -eq 0 ] || fail "the thread-list suite exited $rc"
+printf '%s\n' "$out" | grep -qxF 'ok   W1 thread show runs only for the thread the database lacks' || fail "no pass marker: W1 thread show"
+
+echo "EVIDENCE-CLAIM holds"
