@@ -59,12 +59,14 @@ for s in 1 2 3; do
         "$holder" "$(proc_tree_process_identity "$holder")" "$(date +%s)" > "$w/sem/slot-$s/owner"
 done
 # shellcheck disable=SC2016
-HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" bash -c '. "$1" && suite_sem_acquire suite probe' _ "$lib" > /dev/null 2>&1
+printf '. "$1" && suite_sem_acquire suite probe\n' > "$w/probe.sh"
+HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" bash "$w/probe.sh" "$lib" > /dev/null 2>&1
 rc=$?
 echo "   fourth acquire: exit $rc"
 [ "$rc" -eq 75 ] || fail "a fourth suite was admitted past three held slots (exit $rc)"
 
-gate="$(sed -n 's/^ *"slots": \([0-9]*\),$/\1/p' "$tree/scripts/station-ops/cgroup/values.json")"
+cd "$tree/scripts/station-ops/cgroup" || fail "no cgroup values directory"
+gate="$(grep -m1 '"slots":' values.json | tr -cd '0-9')"
 echo "3. cgroup gate.slots: $gate"
 [ "$gate" = 3 ] || fail "gate.slots is $gate, not 3"
 echo "EVIDENCE-CLAIM holds"
