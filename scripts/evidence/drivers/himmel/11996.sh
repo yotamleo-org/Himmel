@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/hooks/rtk-hook-guard.sh:111
 set -u
+# not-shown: the auto-mode batch behaviour of a live model session (https://code.claude.com/docs/en/hooks); rtk is stubbed
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -27,7 +28,7 @@ answer() {
 out=$(answer 'ls')
 echo "ls: ${out:-<no rewrite>}"
 [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty')" = allow ] || fail "a plain ls rewrite carries no allow"
-for cmd in 'git push' 'head .env'; do
+for cmd in 'git push' 'head secrets.txt'; do
     out=$(answer "$cmd")
     echo "$cmd: ${out:-<no rewrite>}"
     [ -z "$out" ] || fail "an undecided rewrite of '$cmd' was forwarded"
