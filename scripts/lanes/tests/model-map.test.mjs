@@ -193,15 +193,15 @@ test('G1 each lane provider equals the egress provider its harness descriptor ho
 test('a local overlay cannot change the class, class_efforts, bounds, chains or evidence of a model', () => {
   const local = { lanes: [{ id: 'antigravity-t3', models: [
     { id: 'gemini-4-neon', model_class: 'top', class_efforts: { top: ['low'] }, chains: ['api'], evidence: 'mine' },
-    { id: 'gemini-4-hydrogen', denied_kinds: [] },
+    { id: 'gemini-helium', denied_kinds: [] },
     { id: 'mine', model_class: 'top', chains: ['impl'], evidence: 'mine' },
   ] }] };
   const merged = laneOf(mergeLocalOverlay(REG, local), 'antigravity-t3').models;
   const neon = merged.find((m) => m.id === 'gemini-4-neon');
   assert.deepEqual([neon.model_class, neon.chains, neon.evidence], ['deep', ['impl', 'think', 'chief', 'helper'], 'decision 1328']);
   assert.deepEqual(neon.class_efforts, { standard: ['medium', 'high'], deep: ['high', 'xhigh'] });
-  const hydrogen = merged.find((m) => m.id === 'gemini-4-hydrogen');
-  assert.ok(hydrogen.denied_kinds.includes('build'));
+  const helium = merged.find((m) => m.id === 'gemini-helium');
+  assert.ok(helium.denied_kinds.includes('build'));
   const mine = merged.find((m) => m.id === 'mine');
   assert.equal(mine.model_class, undefined);
   assert.equal(rankedModels(mergeLocalOverlay(REG, local), 'antigravity-t3', 'top', 'impl').length, 0);
@@ -256,7 +256,7 @@ test('multi-lane role-capability bar: standalone lanes, kind bounds, hooks leaf 
   assert.deepEqual([agyChief.lane, agyChief.model, agyChief.class, agyChief.effort], ['antigravity-t3', 'gemini-4-carbon', 'deep', 'medium']);
 
   const agyLeaf = decide(REAL, snap, { kind: 'extract', named_lane: 'antigravity-t3' }, REG);
-  assert.deepEqual([agyLeaf.lane, agyLeaf.model, agyLeaf.class, agyLeaf.effort], ['antigravity-t3', 'gemini-4-hydrogen', 'leaf', 'medium']);
+  assert.deepEqual([agyLeaf.lane, agyLeaf.model, agyLeaf.class, agyLeaf.effort], ['antigravity-t3', 'gemini-helium', 'leaf', 'medium']);
 
   const hooksLeaf = decide(REAL, snap, { kind: 'extract', files: ['.agents/hooks.json'], named_lane: 'codex-t3' }, REG);
   assert.equal(hooksLeaf.refusal, 'kind-mismatch');
