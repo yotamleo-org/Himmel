@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: pr-check-prepublish.sh check fails fast on cheap checks before any suite or ShellCheck, never runs the local CodeRabbit or the advisory ready-check, queues 60 seconds by default for a suite slot and then defers explicitly, bounds git fetch to 30 seconds before any certificate is dropped, preflights each required driver for one mutate header, writes a v2 certificate, and at verify refuses evidence ci until the default branch defines evidence-verify, checks the PR title and body hashes, and does not re-run the range gates over a certified head
+# evidence: pr-check-prepublish.sh check fails fast on cheap checks before any suite or ShellCheck, never runs the local CodeRabbit or the advisory ready-check, queues 600 seconds by default for a suite slot and then defers explicitly, bounds git fetch to 30 seconds before any certificate is dropped, preflights each required driver for one mutate header, writes a v2 certificate, and at verify refuses evidence ci until the default branch defines evidence-verify, checks the PR title and body hashes, and does not re-run the range gates over a certified head
 # verify: fix
-# mutate: scripts/cr/pr-check-prepublish.sh:372
+# mutate: scripts/cr/pr-check-prepublish.sh:203
 set -u
 # not-shown: a real busy suite semaphore and a hung network fetch, both stubbed by the suite (https://www.gnu.org/software/coreutils/)
 
@@ -14,8 +14,8 @@ tool=scripts/cr/pr-check-prepublish.sh
 echo "1. the loop no longer runs the local CodeRabbit or the advisory ready-check"
 if grep -Eq 'coderabbit-local[.]mjs|ready-check' "$tool"; then fail "the loop still names coderabbit-local.mjs or ready-check"; fi
 
-echo "2. the suite lock wait defaults to 60 seconds, not 1800"
-grep -qF "SUITE_LOCK_WAIT=\"\${SUITE_LOCK_WAIT:-60}\"" "$tool" || fail "the suite lock wait default is not 60"
+echo "2. the suite lock wait defaults to 600 seconds, not 60"
+grep -qF "SUITE_LOCK_WAIT=\"\${SUITE_LOCK_WAIT:-600}\"" "$tool" || fail "the suite lock wait default is not 600"
 
 echo "3. git fetch is bounded"
 grep -qF "timeout \"\$net_timeout\" git fetch" "$tool" || fail "git fetch has no timeout"
