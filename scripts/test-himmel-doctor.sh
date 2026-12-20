@@ -2628,6 +2628,8 @@ c141_out="$(c141_run "$t/plain")"
 if grepq "$c141_out" 'INFO C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141\|OK   C141'; then pass "C141 a root git cannot list -> INFO, never a guess about every folder"; else fail "C141 no git -> $c141_out"; fi
 c141_out="$(HIMMEL_DOCTOR_T3_SCAN_BUDGET=0 c141_run)"
 if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && grepq "$c141_out" -F 'capped'; then pass "C141 a spent size budget still counts the folders and says the scan was capped"; else fail "C141 capped -> $c141_out"; fi
+c141_out="$(HIMMEL_DOCTOR_T3_SCAN_BUDGET=09 c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && ! grepq "$c141_out" -F 'capped'; then pass "C141 a size budget with a leading zero is read as decimal"; else fail "C141 budget 09 -> $c141_out"; fi
 (cd "$c141_dir/dangling" && exec sleep 60) >/dev/null 2>&1 &
 c141_pid=$!
 sleep 1

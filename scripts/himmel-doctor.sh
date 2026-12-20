@@ -5325,6 +5325,7 @@ check_c141_unlisted_t3_worktrees() {
     local budget="${HIMMEL_DOCTOR_T3_SCAN_BUDGET:-20}" t0="$SECONDS" listed="" names="" sizes="" count=0 sized=0 total=0 capped=0
     local top="" live="" nlive=0 tab=$'\t' lead msg
     case "$budget" in ''|*[!0-9]*) budget=20 ;; esac
+    budget=$((10#$budget))
     [ -n "${HOME:-}" ] || return 0
     common="$(cd "$REPO_ROOT" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
     if [ -z "$common" ] || ! list="$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null)"; then

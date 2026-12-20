@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the doctor warns with a count and a size for T3 worktree folders git does not list, says OK when every folder is listed, and changes nothing on disk
 # verify: feature
-# mutate: scripts/himmel-doctor.sh:5932
+# mutate: scripts/himmel-doctor.sh:5933
 # not-shown: a real T3 worktrees folder with live sessions, and git worktree prune, which the check never runs (https://git-scm.com/docs/git-worktree)
 set -u
 
