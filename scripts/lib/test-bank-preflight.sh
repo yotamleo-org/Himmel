@@ -1209,7 +1209,7 @@ STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq
@@ -1226,7 +1226,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq
