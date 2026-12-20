@@ -8,6 +8,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KIT="$HERE/../handover/chief-kit"
 # shellcheck source=../lib/flock.sh
 . "$HERE/../lib/flock.sh" || exit 2
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh" || exit 2
 # shellcheck source=../lib/git-clean.sh
 . "$HERE/../lib/git-clean.sh"
 git_env_scrub
@@ -20,7 +22,7 @@ TO="${PS_TIMEOUT:-timeout}"
 command -v "$TO" >/dev/null 2>&1 || { TO=gtimeout; command -v "$TO" >/dev/null 2>&1 || TO=""; }
 bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@" 9>&-; else "$@" 9>&-; fi; }
 
-for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE PS_UNIT_DIR PS_PLIST_DIR PS_SYSTEMCTL PS_LAUNCHCTL PS_OS; do
+for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE PS_UNIT_DIR PS_PLIST_DIR PS_SYSTEMCTL PS_LAUNCHCTL PS_OS PS_PARITY_BETWEEN; do
     if [ -n "${!ps_seam:-}" ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
         echo "periodic-state: $ps_seam is honoured only under HIMMEL_TEST_FIXTURE=1" >&2
         exit 2
@@ -185,9 +187,39 @@ else
     if CADENCE_USAGE_LAUNCH='' bounded 300 "${USAGE_CMD[@]}" >>"$OUT" 2>&1 </dev/null; then usage=ok; else usage=fail; fi
 fi
 
-line="PERIODIC waiter=$waiter drain=$drain catchup=$catchup heal=$heal usage=$usage"
+parity=fail; t3parity=fail
+PARITY="$HERE/policy-parity.sh"
+SNAP="$STATE_DIR/station-policy.json"
+GEN="$STATE_DIR/peer-generation.json"
+GEN_COPY="$GEN.pass.$$"
+trap 'rm -f "$GEN_COPY"' EXIT
+if snap="$(bounded 30 bash "$PARITY" emit --repo "$PRIMARY" 2>>"$OUT" </dev/null)" && printf '%s\n' "$snap" | atomic_write "$SNAP"; then
+    have_copy=0
+    if [ -f "$GEN" ] && cp "$GEN" "$GEN_COPY" 2>>"$OUT"; then have_copy=1; fi
+    parity=emitted
+    if [ "$have_copy" -eq 1 ]; then
+        jq -c .peer_policy "$GEN_COPY" 2>>"$OUT" | bash "$PARITY" compare --local "$SNAP" - >>"$OUT" 2>&1
+        case "$?" in 0) parity=ok ;; 1) parity=fail-drift ;; *) parity=fail ;; esac
+    fi
+    [ -z "${PS_PARITY_BETWEEN:-}" ] || $PS_PARITY_BETWEEN >/dev/null 2>&1
+    if [ "$(jq -r '.t3.binding // empty' "$SNAP" 2>>"$OUT")" = mismatch ]; then
+        t3parity=fail-binding
+        node -e 'const s = require(process.argv[1]); console.log(s.BIND_HINT(s.stationId()))' "$HERE/../lib/station-id.cjs" >>"$OUT" 2>&1
+    elif paired="$(node -e 'process.stdout.write(require(process.argv[1]).peer() ? "yes" : "no")' "$HERE/../lib/station-id.cjs" 2>>"$OUT")"; then
+        if [ "$paired" = no ]; then
+            t3parity=skip-unpaired
+        elif [ "$have_copy" -eq 0 ] || [ "$(jq -r '.t3 == null' "$SNAP" 2>>"$OUT")" = true ]; then
+            t3parity=fail-missing
+        else
+            bash "$PARITY" t3-compare --local "$SNAP" "$GEN_COPY" >>"$OUT" 2>&1
+            case "$?" in 0) t3parity=ok ;; 1) t3parity=fail-drift ;; 3) t3parity=fail-stale ;; *) t3parity=fail ;; esac
+        fi
+    fi
+fi
+
+line="PERIODIC waiter=$waiter drain=$drain catchup=$catchup heal=$heal usage=$usage parity=$parity t3parity=$t3parity"
 log "$line"
 printf '%s\n' "$line"
-case "$drain$catchup$heal$usage" in *fail*) exit 1 ;; esac
+case "$drain$catchup$heal$usage$parity$t3parity" in *fail*) exit 1 ;; esac
 date +%s > "$LAST" 2>/dev/null || true
 exit 0

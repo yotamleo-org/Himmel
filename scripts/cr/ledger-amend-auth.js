@@ -22,7 +22,13 @@ const path = require("path");
 const crypto = require("crypto");
 
 const DOMAIN = "himmel-amend-v1";
+const DOMAIN2 = "himmel-amend-v2";
 const SRC = "ledger-append";
+const station = () => require("../lib/station-id.cjs");
+const badStation = (o) => {
+  if (!("station_id" in o)) return false;
+  try { return !station().isStationId(o.station_id); } catch { return true; }
+};
 
 function readKey() {
   const home = process.env.HOME;
@@ -44,8 +50,11 @@ function readKey() {
 function mac(o, key) {
   const set = o.set || {};
   const canon = Object.keys(set).sort().map((k) => [k, set[k]]);
-  const msg = DOMAIN + "|" + JSON.stringify([o.branch || "", o.target_head || "", o.finding_id || "",
-    o.artifact || "diff", o.perspective || "off", canon, o.src || ""]);
+  const fields = [o.branch || "", o.target_head || "", o.finding_id || "",
+    o.artifact || "diff", o.perspective || "off", canon, o.src || ""];
+  const v2 = "station_id" in o;
+  if (v2) fields.push(o.station_id);
+  const msg = (v2 ? DOMAIN2 : DOMAIN) + "|" + JSON.stringify(fields);
   return crypto.createHmac("sha256", key).update(msg).digest("hex");
 }
 
@@ -57,7 +66,7 @@ function lowers(set) {
 }
 
 function verified(o, key) {
-  if (typeof o.amend_mac !== "string") return false;
+  if (typeof o.amend_mac !== "string" || badStation(o)) return false;
   const want = Buffer.from(mac(o, key), "utf8");
   const got = Buffer.from(o.amend_mac, "utf8");
   return got.length === want.length && crypto.timingSafeEqual(got, want);
@@ -66,10 +75,24 @@ function verified(o, key) {
 function filterRows(rows) {
   const key = readKey();
   if (!key) return rows;
-  const cut = rows.findIndex((o) => o && o.kind === "amend" && "amend_mac" in o);
-  if (cut < 0) return rows;
-  return rows.filter((o, i) => i < cut || !o || o.kind !== "amend" || !o.set || typeof o.set !== "object"
-    || !lowers(o.set) || verified(o, key));
+  const amend = (o) => Boolean(o) && o.kind === "amend";
+  const cut = rows.findIndex((o) => amend(o) && "amend_mac" in o);
+  const cut2 = rows.findIndex((o) => amend(o) && "station_id" in o && verified(o, key));
+  let local;
+  const foreign = (o) => {
+    if (!("station_id" in o)) return false;
+    try {
+      const s = station();
+      if (local === undefined) local = s.stationId();
+      return !s.isStationId(o.station_id) || o.station_id !== local;
+    } catch { return true; }
+  };
+  return rows.filter((o, i) => {
+    if (!amend(o) || !o.set || typeof o.set !== "object" || !lowers(o.set)) return true;
+    if (foreign(o)) return verified(o, key);
+    if (cut2 >= 0 && i > cut2 && !("station_id" in o)) return false;
+    return cut < 0 || i < cut || verified(o, key);
+  });
 }
 
 function filterLines(lines) {
@@ -86,6 +109,7 @@ function isSignedAmend(o) {
 function sign(rec) {
   const key = readKey();
   if (!key) return rec;
+  if (badStation(rec)) throw new Error("station_id is not a valid station slug");
   rec.src = SRC;
   rec.amend_mac = mac(rec, key);
   return rec;
@@ -100,6 +124,8 @@ function lineageMac(row, key) {
 function signLineage(row) {
   const key = readKey();
   if (!key) return null;
+  if (row.station_id === undefined) row.station_id = station().stationId();
+  if (badStation(row)) throw new Error("station_id is not a valid station slug");
   row.lineage_id = crypto.randomBytes(16).toString("hex");
   row.lineage_mac = lineageMac(row, key);
   return row;
@@ -107,7 +133,7 @@ function signLineage(row) {
 
 function verifyLineage(row) {
   if (row?.kind !== "lineage" || typeof row.lineage_mac !== "string" ||
-      !/^[0-9a-f]{64}$/.test(row.lineage_mac)) return false;
+      !/^[0-9a-f]{64}$/.test(row.lineage_mac) || badStation(row)) return false;
   const key = readKey();
   return key !== null && crypto.timingSafeEqual(
     Buffer.from(row.lineage_mac, "hex"), Buffer.from(lineageMac(row, key), "hex"));
