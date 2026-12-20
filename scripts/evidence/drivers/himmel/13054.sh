@@ -3,6 +3,7 @@
 # tools: bun
 # mutate: scripts/telegram/chief-route.ts:686
 # evidence: The round cap follows the estimate size (S 3 full rounds, L 6), the next round is a closure check only, and one open blocker after it takes one HMAC-signed micro-closure while two do not (https://www.rfc-editor.org/rfc/rfc2104).
+# not-shown: activation across stations, pin repair and the micro edit itself; the route suite covers them (https://bun.sh/docs/cli/test)
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
