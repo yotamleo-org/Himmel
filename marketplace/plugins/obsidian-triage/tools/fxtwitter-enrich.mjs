@@ -70,6 +70,7 @@ const FM_KEYS = [
   "title",
   "harvest_flag",
   "harvest_flag_detail",
+  "article_recovery",
 ];
 
 const RESET_FM_KEYS = ["processed", "triaged_at"];
@@ -117,6 +118,7 @@ function parseArgs(argv) {
   }
   if (!out.vault) usage(1);
   if (out.apply && !out.recoverArticles) usage(1);
+  if (out.dryRun) out.apply = false;
   if (out.reflag && out.reenrichQuoteOnly) {
     console.error("--reflag and --reenrich-quote-only are separate backfills; run them one at a time");
     usage(1);
@@ -1467,16 +1469,27 @@ async function recoverOne(clipPath, vault, opts) {
   const fxtUrl = canon && fxtUrlFor(canon);
   if (!fxtUrl) return { glyph: "x", message: `${rel} -- failed (recover canonicalize)` };
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
+  const settle = async (why, detail) => {
+    const res = await writeEnrichment({
+      clipPath, rel, text, baselineSha: sha256(text), fmRaw, body, markers: { article_recovery: why },
+      section: null, statusGlyph: "o", statusMsg: `skipped (recover: ${detail}; left alone)`,
+    });
+    if (res.glyph === "o") keepCrlf(clipPath, text);
+    return res;
+  };
   const fxt = await fetchFxt(fxtUrl);
-  if (!fxt.ok) return { glyph: "~", message: `${rel} -- partial (recover fetch): ${fxt.error}` };
-  if (!fxt.tweet.article?.content) return { glyph: "~", message: `${rel} -- partial (recover): no article in the answer` };
+  if (!fxt.ok) {
+    if (/^(?:http|api)_404/.test(fxt.error)) return settle("gone", "the post is gone");
+    return { glyph: "~", message: `${rel} -- partial (recover fetch): ${fxt.error}` };
+  }
+  if (!fxt.tweet.article?.content) return settle("no-article", "no article in the answer");
 
   const tail = (section) => section.slice(section.indexOf("\n", section.indexOf("\n") + 1));
   const old = tail(renderArticleSection(fxt.tweet, { legacy: true }));
   const bodyStart = marker.index + marker[0].length;
   const rest = body.slice(bodyStart + old.length);
   if (!body.startsWith(old, bodyStart) || !/^\s*(?:$|##)/.test(rest)) {
-    return { glyph: "o", message: `${rel} -- skipped (recover: section differs from the pre-fix render; left alone)` };
+    return settle("section-differs", "section differs from the pre-fix render");
   }
   const newBody = body.slice(0, marker.index) + renderArticleSection(fxt.tweet) + rest;
   const res = await writeEnrichment({
@@ -1486,19 +1499,25 @@ async function recoverOne(clipPath, vault, opts) {
   if (res.glyph !== "v") return res;
   const failure = await flagIfInjected(clipPath, rel, text);
   if (failure) return { glyph: "x", message: failure };
-  if (text.includes("\r\n")) writeFileSync(clipPath, readFileSync(clipPath, "utf-8").replace(/\n/g, "\r\n"), { encoding: "utf-8" });
+  keepCrlf(clipPath, text);
   return res;
+}
+
+function keepCrlf(clipPath, original) {
+  if (!original.includes("\r\n")) return;
+  writeFileSync(clipPath, readFileSync(clipPath, "utf-8").replace(/\n/g, "\r\n"), { encoding: "utf-8" });
 }
 
 async function recoverArticles(args) {
   const candidates = findPoolClips(args.vault).filter((clip) => {
     const { fm, body, present } = parseFrontmatter(readFileSync(clip, "utf-8"));
-    return present && isXSource(fm.source || "") && LEGACY_ARTICLE_RE.test(body);
+    return present && !fm.article_recovery && isXSource(fm.source || "") && LEGACY_ARTICLE_RE.test(body);
   });
   const cap = args.limit > 0 ? args.limit : candidates.length;
   console.log(`fxt-enrich recover-articles: ${candidates.length} candidate(s)${args.apply ? "" : " (dry run; pass --apply to write)"}`);
   let failed = 0;
   let recovered = 0;
+  let unreachable = 0;
   for (const clip of args.apply ? candidates : candidates.slice(0, cap)) {
     if (recovered >= cap) break;
     if (!args.apply) {
@@ -1509,6 +1528,11 @@ async function recoverArticles(args) {
     const prefix = { v: "OK  ", o: "SKIP", "~": "PART" }[res.glyph] || "FAIL";
     console.log(`${prefix} ${res.message}`);
     if (res.glyph === "v") recovered++;
+    unreachable = res.glyph === "~" ? unreachable + 1 : 0;
+    if (unreachable >= 5) {
+      console.log("fxt-enrich recover-articles: 5 fetch failures in a row; stopping");
+      break;
+    }
     if (res.glyph === "x") failed++;
   }
   return failed > 0 ? 3 : 0;

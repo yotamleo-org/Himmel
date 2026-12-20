@@ -311,7 +311,9 @@ clips it rewrites):
 1. `fxtwitter-enrich.mjs --recover-articles --apply` swaps a pre-fix article
    section for one that keeps links and embeds. The old section is found by
    re-rendering it the old way; a section that differs (hand edit, or the article
-   changed upstream) is reported and left alone, and stays a candidate.
+   changed upstream) is left alone. It, a deleted post and an answer with no
+   article get an `article_recovery:` field and are not fetched again; delete the
+   field to retry. The step stops after 5 fetch failures in a row.
 2. `no-video` stamps are probed again. A clip that still has no media gets
    `media_probe_rev: 2` and is not probed again.
 3. Clips with media are downloaded and enriched. An article keeps up to 60
