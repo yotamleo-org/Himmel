@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the doctor reports the size of the Codex and Antigravity stores, warns naming the one past its limit, says "not present" for a missing one, caps its scan time and changes nothing on disk
 # verify: feature
-# mutate: scripts/himmel-doctor.sh:6015
+# mutate: scripts/himmel-doctor.sh:6016
 # not-shown: the real Codex and Antigravity folders on a station, which this driver never touches, and the history copy the remedy points to (https://man7.org/linux/man-pages/man1/du.1.html)
 set -u
 

@@ -2671,6 +2671,8 @@ c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB=0 HIMMEL_DOCTOR_CODEX_S
 if grepq "$c143_out" 'WARN C143-agent-store-sizes: Codex sessions 3.0M is over its 2.0M limit' && ! grepq "$c143_out" -F 'Codex archived sessions 1.0M is over' && grepq "$c143_out" -F 'HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB' && grepq "$c143_out" -F 'copy the history out first' && grepq "$c143_out" -F 'retention job'; then pass "C143 one store over its limit -> WARN naming that store, with the setting and the remedy"; else fail "C143 warn -> $c143_out"; fi
 c143_out="$(c143_run HIMMEL_DOCTOR_AGY_MAX_MB=1 HIMMEL_DOCTOR_CODEX_DB_MAX_MB=1)"
 if grepq "$c143_out" -F 'Codex thread database 2.0M is over its 1.0M limit' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M is over its 1.0M limit'; then pass "C143 the database and the Antigravity homes each have their own limit"; else fail "C143 db and agy -> $c143_out"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB=08)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && ! grepq "$c143_out" -F 'value too great'; then pass "C143 a limit with a leading zero is read as decimal"; else fail "C143 leading zero -> $c143_out"; fi
 rm -r "$c143_codex/archived_sessions" "$c143_codex/state_5.sqlite"
 c143_out="$(c143_run)"
 if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'not present: Codex archived sessions, Codex thread database' && grepq "$c143_out" -F 'Codex sessions 3.0M'; then pass "C143 a missing store is 'not present', not an error"; else fail "C143 missing -> $c143_out"; fi

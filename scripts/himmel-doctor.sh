@@ -5436,6 +5436,7 @@ check_c143_agent_store_sizes() {
         "Antigravity provider homes|$t3/userdata/providers/antigravity|${HIMMEL_DOCTOR_AGY_MAX_MB:-10240}"; do
         label="${row%%|*}"; dir="${row#*|}"; lim="${dir##*|}"; dir="${dir%|*}"
         case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+        lim=$((10#$lim))
         n=""; state=""
         if [ "$label" = "Codex thread database" ]; then
             f=""
