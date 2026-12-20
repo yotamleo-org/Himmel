@@ -214,12 +214,13 @@ free_deny() {
 
 seeded=""
 [ "$row" = "$base" ] || IFS= read -r seeded < "$base" || seeded=""
+[[ "$seeded" != "$KEY"$'\t'* ]] || free_route=""
 
 holder="no one"
 [ -z "${seeded:-}" ] || [[ "$seeded" == "$KEY"$'\t'* ]] || holder="no one in this worktree (${seeded%%$'\t'*} holds it in the primary register)"
 
 if [ ! -e "$row" ]; then
-    if [ ! -e "$base.grant.$KEY" ] && [[ "$seeded" != "$KEY"$'\t'* ]] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
+    if [ ! -e "$base.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
         route=any
         if bounded 2 "$scratch" /dev/null python3 -I "$HOLDS" grant-route --repo "$primary" -- "$rel"; then
             IFS= read -r route < "$scratch" || route=any

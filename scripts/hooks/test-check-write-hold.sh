@@ -499,6 +499,11 @@ hp seed --key "$K4" --label seeded --doc "$(docof "$K4")" --repo "$R" > /dev/nul
 w "$KB" "$WT/scripts/ci/held-12908.sh" "$WT"
 same "tree key: a trust path seeded by another key is still refused from a worktree" "$RC" 2
 contains "tree key: that deny names the other holder" "$ERR" "($K4 holds it in the primary register)"
+tag="%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)"
+printf '%s\tdead\t%s\tclaim\t\n' "$KB" "" > "$(rowf scripts/ci/held-12908.sh)$tag"
+python3 -I -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$(rowf scripts/ci/held-12908.sh)$tag"
+w "$K4" "$WT/scripts/ci/held-12908.sh" "$WT"
+same "tree key: the seeding key keeps its trust path over a dead worktree row" "$RC" 0
 w "$KA" "$WT/d02.txt" "$WT"
 same "a free write from a linked worktree: exit 0" "$RC" 0
 if [ -e "$(rowf d02.txt)%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)" ]; then pass "a row from a linked worktree lands in the primary's register under the tree's name"; else fail "no tree-named row for d02.txt"; fi
