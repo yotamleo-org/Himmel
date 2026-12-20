@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-briefs.py:1408
+# mutate: scripts/handover/chief-kit/gen-briefs.py:2912
 # tools: bun
 # evidence: a design row whose key is at next=closure is refused by writer_round_gate and a build row over the same key is not, and gen-briefs.py --writer-keys names the keys and specs root the gate asks the real round-status about (https://github.com/yotamleo-org/Himmel).
 # not-shown: the arm-resume.sh exit 27 refusal and the other legs gen-briefs.py refuses, which scripts/handover/test-arm-resume-closure.sh and scripts/handover/chief-kit/test-gen-briefs.sh cover (https://github.com/yotamleo-org/Himmel)
