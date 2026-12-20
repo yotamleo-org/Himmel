@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "3f6c1a2e-8b4d-4e7f-9a10-5c2d7e8f9a01",
+  "paths": ["/srv/dev/src/shop"],
+  "scope": "project-local",
+  "activated": true,
+  "modules": { "guard": true, "gate": true, "review": false, "route": false, "chief": false },
+  "modes": {},
+  "gate": { "checks": [], "exceptContexts": [] },
+  "tracker": { "backend": "local", "store": "handover", "prefix": "SHOP" },
+  "forge": { "repo": "acme/shop" },
+  "pluginChoices": { "himmel-guard": false },
+  "lowerings": []
+}

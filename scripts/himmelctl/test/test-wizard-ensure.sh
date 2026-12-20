@@ -465,6 +465,13 @@ lineCountF=$(wc -l < "$logF" | tr -d ' ')
 [ "$lineCountF" -eq 1 ] || fail "case f: 2 adopt-type reds should coalesce to EXACTLY 1 invocation (got $lineCountF); log: $(cat "$logF"); ensure output: $outF"
 echo "ok: case f — 2 adopt-type red items coalesce to exactly 1 adopt.sh invocation"
 
+cacheF2="$work/cacheF2"; mkdir -p "$cacheF2"
+printf '%s\n' '{"schemaVersion":2,"profile":"operator","devOverlay":true,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}' > "$cacheF2/install-profile.json"
+outF2=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$(winpath "$repoF")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheF2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheF2")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+    "$node_bin" "$wizard" ensure --dry-run </dev/null ) || fail "case f2: ensure --dry-run failed: $outF2"
+grepq "$outF2" -E 'DRY:.*adopt\.sh.* --with-qmd --with-jira' || fail "case f2: ensure dropped the operator opt-ins: $outF2"
+echo "ok: case f2 — ensure re-adopts an operator install with --with-qmd --with-jira"
+
 repoH="$work/repoH"; mkdir -p "$repoH/scripts/install"
 cat > "$repoH/scripts/install/manifest.json" <<'JSON'
 {

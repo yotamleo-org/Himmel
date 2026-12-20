@@ -1,0 +1,52 @@
+{
+  "stdout_words": [
+    "PROCEED",
+    "SKIPPED-BANK",
+    "SKIPPED-FLEET",
+    "NO-LAUNCH"
+  ],
+  "verdict_words": {
+    "ADMIT": "PROCEED",
+    "ADMIT-WARN": "PROCEED",
+    "SKIPPED-BANK": "SKIPPED-BANK",
+    "SKIPPED-FLEET": "SKIPPED-FLEET"
+  },
+  "roles": {
+    "builder": ["build", "implement", "ui-implement"],
+    "planner": ["spec", "design", "plan-writing"],
+    "reviewer": ["review", "critic-spec", "critic-plan"],
+    "judge": ["judge"],
+    "chief": ["chief", "chief-coordination", "chief-judgement", "chief-operator"],
+    "helper": ["extract", "edit-list", "research", "draft", "audit", "docs", "hard-call", "comment-review",
+      "ticket-audit", "browser-check", "harness-smoke", "ship-only-resume", "proof-run", "closure-round",
+      "release-manager", "relay", "consult", "docs-leg"]
+  },
+  "cross_family_roles": ["reviewer", "second_reviewer", "judge"],
+  "classes": ["leaf", "standard", "deep", "top"],
+  "rails": {
+    "anthropic:api_key": "api_7069",
+    "openai:api_key": "api_openai",
+    "openrouter:api_key": "usd_balance",
+    "anthropic:sign_in": "subscription",
+    "openai:sign_in": "subscription",
+    "antigravity:sign_in": "subscription",
+    "coderabbit:sign_in": "cooldown",
+    "coderabbit:app": "cooldown",
+    "grok:sign_in": "cooldown",
+    "grok-build:sign_in": "cooldown"
+  },
+  "delegation": {
+    "roles": ["builder", "helper"],
+    "profiles": ["worker-impl", "lane-impl"],
+    "refused_flags": ["headless", "fleet", "brake-off", "judge", "relay", "consult", "code-mode", "no-profile", "live-test"]
+  },
+  "seconds": {
+    "handoff": 600,
+    "admit_wait": 120,
+    "recovery_grace": 60,
+    "retry_memory": 21600,
+    "health_max_age": 3600,
+    "default_lifetime": 21600
+  },
+  "min_families": 2
+}

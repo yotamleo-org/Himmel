@@ -75,10 +75,10 @@
 #       outside-contributors.sh cannot be loaded, or (--pr) this copy is not the one in the
 #       anchor's primary checkout that HIMMEL_REPO names (a branch copy, a linked worktree, or
 #       HIMMEL_REPO unset), refused before any other file is sourced.
-#   5 - (--pr only) review-round.sh check or start --pr refused: the PR's author is not
-#       authorized for a no-checkout review, or the round state could not be written. The
-#       check runs before the known-findings preflight, so a refused author leaves no
-#       preflight row. Nothing was reviewed or recorded. Also: the increment diff or its whole-PR context cannot be read (the round is given back).
+#   5 - (--pr only) review-round.sh check or start --pr refused (unauthorized author, or
+#       round state unwritable; checked before the preflight, so nothing is recorded). Or the
+#       increment diff or context is unreadable (round given back). Or critic-panel.sh exit 5:
+#       findings stay on stdout, no availability row, a branch round is settled (counted).
 #   3 -the branch has no preflight row (--pr: none at --head) and the step 2.8 known-findings pass
 #       it ran first has open hits: no round was started. Close the hits and
 #       record the pass (the message names both commands), then re-run.
@@ -604,6 +604,15 @@ PINABORTRETRY
                     give_back 7
                 fi
             fi
+        fi
+        if [ "$panel_rc" -eq 5 ]; then
+            [ -z "$panel_findings" ] || printf '%s\n' "$panel_findings"
+            printf '%s\n' "$panel_avail_lines" | grep -v '^panel-availability: ' >&2
+            echo "/pr-check ABORT - critic-panel.sh exit 5: the panel could not record its result (CR-ledger append failed, or git metadata or diff computation failed). Nothing is certified; any findings above are NOT saved. Fix the cause and re-run /pr-check from step 1." >&2
+            if [ -z "$PR" ] && ! bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" settle --branch "$BRANCH" --head "$HEAD_SHA"; then
+                echo "panel-first-pass: review-round.sh settle failed (reason above); a start at another head may wait two hours for this round" >&2
+            fi
+            exit 5
         fi
         if [ "$panel_rc" -ne 0 ]; then
             if [ "$panel_rc" -eq 6 ]; then
