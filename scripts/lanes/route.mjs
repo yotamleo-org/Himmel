@@ -1381,7 +1381,7 @@ function cachedBanks(registry, env = process.env) {
   } catch { result.codex = null; }
   try {
     const cache = JSON.parse(readFileSync(defaultClaudeCachePath(env), 'utf8'));
-    result.claude = { kind: 'measured', readings: claudeCacheReadings(cache, now, env).readings };
+    result.claude = { kind: 'measured', readings: claudeCacheReadings(cache, now).readings };
   } catch { result.claude = null; }
   const banks = new Map();
   for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
