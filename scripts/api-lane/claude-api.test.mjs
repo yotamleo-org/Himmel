@@ -1027,6 +1027,32 @@ test('a launcher stopped while it buffers a stdin prompt removes the scratch fil
   assert.equal(f.called(), false);
 });
 
+test('a timer subshell is only ever signalled uncatchably, so it cannot run the launcher cleanup', () => {
+  const f = fixture();
+  const shim = join(f.dir, 'kill-shim.sh');
+  writeFileSync(shim, [
+    'kill() {',
+    '  local p',
+    '  if [ "$1" != -KILL ]; then',
+    '    for p in "$@"; do',
+    '      [ -n "$p" ] || continue',
+    '      if [ "$p" = "${READ_WD:-}" ] || [ "$p" = "${WATCHDOG_PID:-}" ]; then',
+    '        echo "$p" >> "$KILL_SHIM_LOG"; [ -z "${SCRATCH_CWD:-}" ] || rm -rf -- "$SCRATCH_CWD"',
+    '      fi',
+    '    done',
+    '  fi',
+    '  builtin kill "$@"',
+    '}',
+  ].join('\n'));
+  const log = join(f.dir, 'kill-shim.log');
+  const r = f.run(STDIN_ONLY, { ...withStdin(f), BASH_ENV: shim, KILL_SHIM_LOG: log }, { input: PROMPT });
+  assert.doesNotMatch(r.stderr, /claude-api-cwd[^\n]*No such file/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(seenStdin(f), PROMPT);
+  assert.equal(existsSync(log), false, 'a timer subshell got a catchable signal');
+  assert.doesNotMatch(r.stderr, /Killed/);
+});
+
 test('a launcher stopped during the subscription fallback still writes the fallback launch record', async () => {
   const f = fixture();
   const hold = join(f.dir, 'fb-hold'); writeFileSync(hold, '');

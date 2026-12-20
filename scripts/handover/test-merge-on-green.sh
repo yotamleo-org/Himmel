@@ -3000,9 +3000,9 @@ export USER_SLUG=u
 TP_SCOPE="u/$(basename "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" | tr "[:upper:]" "[:lower:]" | sed -E "s/[^a-z0-9]+/-/g; s/^-+//; s/-+\$//")"
 mkdir -p "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9"
 # shellcheck disable=SC2016  # literal backticks in the verdict line
-printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\n' "$GO_SHA" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md"
+printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$GO_SHA" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md"
 # shellcheck disable=SC2016  # literal backticks in the verdict line
-printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\n' "$GO_OLD" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/b.md"
+printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$GO_OLD" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/b.md"
 # A verdict counts only with write-verdict.sh's mac under the GO key.
 mkdir -p "$HOME/.config/himmel"
 [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
@@ -3056,6 +3056,10 @@ STUB_PR_FILES_JSON='[{"filename":"scripts/ci/ci-trust-paths.txt"}]' \
 assert_gh_has "3895-d: base-sourced read" "ci-trust-paths.txt?ref=main"
 STUB_PR_FILES_JSON='[{"filename":"docs/x.yml","previous_filename":".github/workflows/ci.yml"}]' \
     tp_run 21 "3895-d2: a rename out of .github/ → exit 21"
+for f in maintainer-except-contexts.txt cr-first-check-classes.tsv; do
+    STUB_PR_FILES_JSON="[{\"filename\":\"scripts/ci/fixtures/$f\"}]" \
+        tp_run 21 "13005: a PR editing the policy fixture $f → exit 21"
+done
 
 STUB_PR_FILES_JSON='[{"filename":"README.md"},{"filename":"docs/a.md"}]' \
     tp_run 0 "3895-e: non-trust PR, no GO → merged"

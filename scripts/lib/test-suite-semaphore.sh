@@ -1400,7 +1400,7 @@ sq8() {
     rq_start W 4 HIMMEL_SUITE_SLOTS=2
     rq_until rq_acquired W
     rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
-    rq_eq 'waited 0' "$(rq_field W waited)" 0
+    rq_check 'waited within the whole-second clock step' test "$(rq_field W waited)" -le 2
     rq_check 'no ticket' rq_no_tickets
     rq_end || return 1
     if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
@@ -1867,6 +1867,31 @@ if orphan_reclaim_row reap; then pass "orphan reclaim: a busy slot freed by the 
 ORC=0
 orphan_reclaim_row noop || ORC=$?
 if [ "$ORC" = 75 ]; then pass "orphan reclaim control: with nothing reaped the busy slot still refuses (rc 75)"; else fail "orphan reclaim control: expected rc 75"; fi
+
+post_deadline_row() {
+    local out="$1" rc began
+    new_sem
+    mkdir -p "$SEM/slot-1"
+    sleep 60 &
+    local live=$!
+    BG_PIDS="$BG_PIDS $live"
+    printf 'pid=%s\nidentity=\nlabel=suite\nstarted=%s\n' "$live" "$(date +%s)" > "$SEM/slot-1/owner"
+    printf '%s\n' '#!/usr/bin/env bash' "rm -rf \"$SEM/slot-1\"" 'sleep 10' "echo '$out'" > "$SCRATCH/reaper-late.sh"
+    began=$SECONDS
+    env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=2 HIMMEL_SUITE_SLOT_POLL=1 \
+        HIMMEL_REAP_ORPHAN_SCOPES="$SCRATCH/reaper-late.sh" bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
+    rc=$?
+    PD_SECS=$((SECONDS - began))
+    kill "$live" 2>/dev/null
+    return "$rc"
+}
+
+PRC=0
+post_deadline_row 'reap-orphan-scopes: stopped 1' || PRC=$?
+if [ "$PRC" = 0 ] && [ "$PD_SECS" -ge 10 ]; then pass "post-reap grant: a slot freed after the deadline is still granted"; else fail "post-reap grant: rc=$PRC after ${PD_SECS}s"; fi
+PRC=0
+post_deadline_row '' || PRC=$?
+if [ "$PRC" = 75 ]; then pass "post-reap expiry: a reaper that reports no stop still expires (rc 75)"; else fail "post-reap expiry: expected rc 75, got $PRC"; fi
 
 heavy_holder() {
     local sem="$1" tag="$2"

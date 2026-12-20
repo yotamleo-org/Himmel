@@ -98,7 +98,7 @@ d=$(mkfix rel) && (cd "$TMP" && bash "$GEN" --check --root rel >/dev/null 2>&1);
 [ "$rc" = 0 ] && ok "--root accepts a relative directory" || bad "--root with a relative directory rc=$rc"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
-for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `chief`' '`creative` exists only in `scripts/t3/antigravity-profiles.json`'; do
+for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
     grep -qF -- "$needle" "$PAGE" && ok "near-duplicates: $needle" || bad "near-duplicates: missing $needle"
 done
 HEADER='| name | kind | model | effort | tools | MCP | permission mode | launch line |'
@@ -118,9 +118,9 @@ cell_eq() {
     got=$(cells "$1" "$2")
     [ "$got" = "$3" ] && ok "exact cells: $1 $2" || bad "exact cells: $1 $2" "got:  $got | want: $3"
 }
-cell_eq agent auditor 'auditor | agent | opus | high | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
+cell_eq agent auditor 'auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
 cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
-cell_eq route audit 'audit | route | deep | high | auditor | - | -'
+cell_eq route audit 'audit | route | deep | medium | auditor | - | -'
 cell_eq route research 'research | route | standard | medium | auditor | - | -'
 cell_eq route critic-spec 'critic-spec | route | deep | high | - | - | -'
 cell_eq route chief-coordination 'chief-coordination | route | deep | medium | - | - | -'
@@ -140,6 +140,7 @@ t3_row codex Codex - no "Built-in plain Codex default (code builds, Minerva spec
 t3_row antigravity Antigravity - no "Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics)"
 t3_row claudeAgent_worker-docs Claude worker-docs no "$(purpose_in $L worker-docs)"
 t3_row claudeAgent_design Claude design yes "$(purpose_in $L design)"
+t3_row claudeAgent_creative Claude creative yes "$(purpose_in $L creative)"
 t3_row antigravity_worker Antigravity worker no "$(purpose_in $A worker)"
 t3_row antigravity_design Antigravity design yes "$(purpose_in $A design)"
 t3_row codex_design Codex design yes "$(purpose_in $C design)"

@@ -638,6 +638,22 @@ test('each design add-on profile enables its set on base, never the design core 
   }
 });
 
+test('creative is the design core plus the imagegen, motion, 3d, diagram and slides add-ons: 27 plugins, a T3 instance', () => {
+  const kit = ['design-imagegen', 'design-motion', 'design-3d', 'design-diagram', 'design-slides'];
+  const spec = REG.profiles.creative;
+  assert.ok(spec, 'profile creative missing');
+  assert.equal(spec.uiProfile, true);
+  assert.equal(spec.artifact, true);
+  const want = [...new Set([...DESIGN_CORE, ...kit.flatMap((k) => DESIGN_ADDONS[k])])];
+  assert.deepEqual([...spec.enable].sort(), [...want].sort());
+  assert.equal(new Set(spec.enable).size, spec.enable.length, 'no duplicate enable ids');
+  const on = Object.entries(resolveProfile(REG, 'creative', { installed: [] }).enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.equal(on.length, 27, on.join(' '));
+  for (const id of [...want, ...REG.base]) assert.ok(on.includes(id), `creative must enable ${id}`);
+  const list = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs'), '--list'], { encoding: 'utf8' });
+  assert.ok(list.stdout.split('\n').includes('creative'), 'provider-instances.sh derives claudeAgent_creative from --list');
+});
+
 test('no add-on id leaks into the design core and the superseded ui-ux-pro-max id is gone (PR2b)', () => {
   const addonIds = Object.values(DESIGN_ADDONS).flat().filter((i) => i !== 'playground@claude-plugins-official' && i !== 'taste-skill-core@himmel' && i !== 'builder-visual@himmel');
   for (const id of addonIds) assert.ok(!REG.profiles.design.enable.includes(id), `${id} must stay out of the design core`);
@@ -2012,16 +2028,46 @@ test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profil
   assert.ok(errs({ disableWorkflows: true }, 't3-relay').some((e) => /"t3-relay" disableWorkflows is restricted/.test(e)), 'the relay exemption covers denyTools only');
 });
 
-test('a profile list denies a tool only when every member does', () => {
-  const both = resolveProfile(REG, 'worker-impl,worker-bus', { installed: [] });
+for (const list of ['worker-impl,code', 'code,worker-impl,code-ui', 'worker-impl,design']) {
+  test(`CLI preserves worker restrictions for ${list}`, () => {
+    const home = makeTmpDir('pp-compose-');
+    const run = spawnSync(process.execPath, [CLI, list], {
+      encoding: 'utf8',
+      cwd: home,
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const settings = JSON.parse(run.stdout);
+    assert.deepEqual(settings.permissions.deny.toSorted(), TRIM_DENY.toSorted());
+    assert.equal(settings.disableWorkflows, true);
+  });
+}
+
+test('a profile list unions distinct denies and disables workflows if any member does', () => {
+  const both = resolveProfile(REG, 'worker-impl,worker-bus');
   assert.deepEqual(both.permissions.deny, TRIM_DENY);
   assert.equal(both.disableWorkflows, true);
-  const mixed = resolveProfile(REG, 'worker-impl,design', { installed: [] });
-  assert.ok(!mixed.permissions?.deny, 'design may need Artifact: one member without the deny keeps every tool');
-  assert.ok(!Object.hasOwn(mixed, 'disableWorkflows'));
+  const mixed = resolveProfileByName('t3-relay,code,signer');
+  assert.equal(mixed.disableWorkflows, true);
+  assert.deepEqual(mixed.permissions.deny.toSorted(), [...TRIM_DENY, 'WebFetch', 'WebSearch', 'Agent', 'Task'].sort());
 });
 
-const ARTIFACT_PROFILES = ['user', 'design', 'design-motion', 'design-3d', 'design-imagegen', 'design-a11y', 'design-diagram', 'design-slides', 'design-reference', 'design-trial'];
+test('a profile list removes conflicting allows in either order and preserves unrelated grants', () => {
+  const registry = {
+    gateAllow: ['Write', 'Write(src/**)', 'Read', 'Bash(git status)'],
+    profiles: {
+      granting: { gateAllow: true },
+      restricted: { disallowedTools: ['Write', 'Bash(git status)'] },
+    },
+  };
+  for (const list of ['granting,restricted', 'restricted,granting']) {
+    const { permissions } = resolveProfile(registry, list);
+    assert.deepEqual(permissions.allow, ['Read']);
+    assert.deepEqual(permissions.deny.toSorted(), ['Artifact', 'Bash(git status)', 'Write']);
+  }
+});
+
+const ARTIFACT_PROFILES = ['user', 'design', 'creative', 'design-motion', 'design-3d', 'design-imagegen', 'design-a11y', 'design-diagram', 'design-slides', 'design-reference', 'design-trial'];
 const denies = (settings, tool) => (settings.permissions?.deny ?? []).includes(tool);
 
 test('a profile without artifact: true resolves with Artifact denied, one with it does not', () => {
@@ -2045,10 +2091,13 @@ test('the default deny leaves the other denyTools and adds no duplicate', () => 
   assert.equal(worker.filter((t) => t === 'Artifact').length, 1);
 });
 
-test('a profile list keeps Artifact when any member opts in', () => {
-  assert.ok(denies(resolveProfile(REG, 'lane-impl,code', { installed: [] }), 'Artifact'), 'no member opts in: denied');
-  assert.ok(!denies(resolveProfile(REG, 'lane-impl,design', { installed: [] }), 'Artifact'), 'design opts in: kept');
-  assert.ok(!denies(resolveProfile(REG, 'worker-impl,design-motion', { installed: [] }), 'Artifact'), 'a design add-on opts in: kept');
+test('a profile list denies Artifact unless all members opt in', () => {
+  for (const list of ['lane-impl,code', 'lane-impl,design', 'design-motion,worker-impl']) {
+    assert.ok(denies(resolveProfile(REG, list), 'Artifact'), list);
+  }
+  const open = resolveProfile(REG, 'user,design');
+  assert.ok(!open.permissions?.deny);
+  assert.ok(!Object.hasOwn(open, 'disableWorkflows'));
 });
 
 test('validateRegistry accepts artifact as a boolean only', () => {
@@ -2432,11 +2481,11 @@ test('local override: the CLI --t3-role-limits prints the effective per-role lim
   assert.equal(JSON.parse(out.stdout).chief, 450000);
 });
 
-test('every committed profile carries a purpose; uiProfile marks exactly the design* profiles', () => {
+test('every committed profile carries a purpose; uiProfile marks exactly the design* and creative profiles', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
     if (spec === null) continue;
     assert.ok(typeof spec.purpose === 'string' && spec.purpose.trim().length > 0, `${name} purpose`);
-    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-'), `${name} uiProfile`);
+    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-') || name === 'creative', `${name} uiProfile`);
   }
   assert.deepEqual(validateRegistry(REG), []);
 });
