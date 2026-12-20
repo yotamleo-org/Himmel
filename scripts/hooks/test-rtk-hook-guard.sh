@@ -529,6 +529,11 @@ else
     assert_fail "expected empty rc=0 (anchored fallback), got rc=$rc: $out"
 fi
 
+live_home=$(mktemp -d "${TMPDIR:-/tmp}/rtk-guard-home.XXXXXX") || { echo "FAIL: cannot make a scratch HOME" >&2; exit 1; }
+trap 'rm -rf "$stub_dir" "$live_home"' EXIT
+mkdir -p "$live_home/.claude"
+printf '{"permissions":{"allow":["Bash"]}}\n' > "$live_home/.claude/settings.json"
+
 echo "Test 13: live installed rtk (if present) still needs suppression, and gets it"
 if real_rtk=$(command -v rtk 2>/dev/null); then
     real_ver=$("$real_rtk" -V 2>/dev/null || echo "unknown")
@@ -536,7 +541,7 @@ if real_rtk=$(command -v rtk 2>/dev/null); then
     echo "  (installed: $real_ver at $real_rtk)"
     set +e
     out=$(printf '{"tool_name":"Bash","tool_input":{"command":"find . -name \\"*.md\\" -not -path \\"*/_done/*\\""}}' \
-        | PATH="$real_dir:$PATH" bash "$hook")
+        | HOME="$live_home" PATH="$real_dir:$PATH" bash "$hook")
     rc=$?
     set -e
     if [ "$rc" -eq 0 ] && [ -z "$out" ]; then
@@ -545,7 +550,7 @@ if real_rtk=$(command -v rtk 2>/dev/null); then
         assert_fail "installed rtk ($real_ver): expected empty rc=0 for compound find, got rc=$rc: $out"
     fi
     out=$(printf '{"tool_name":"Bash","tool_input":{"command":"find . -name \\"*.md\\" -type f"}}' \
-        | PATH="$real_dir:$PATH" bash "$hook")
+        | HOME="$live_home" PATH="$real_dir:$PATH" bash "$hook")
     if grepq "$out" '"rtk find '; then
         assert_pass "installed rtk ($real_ver): simple find rewrite forwarded"
     else
@@ -588,9 +593,9 @@ HOOK
     chmod +x "$repo14/.git/hooks/pre-commit"
     off_cmd="git commit -F msg"
     commit_payload=$(jq -nc --arg cwd "$wt_cwd" --arg c "$off_cmd" '{session_id: "s", cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}')
-    on_out=$(printf '%s' "$commit_payload" | HIMMEL_CONSOLE_LEG=1 PATH="$real_dir:$PATH" bash "$hook")
+    on_out=$(printf '%s' "$commit_payload" | HIMMEL_CONSOLE_LEG=1 HOME="$live_home" PATH="$real_dir:$PATH" bash "$hook")
     on_cmd=$(printf '%s' "$on_out" | jq -r '.hookSpecificOutput.updatedInput.command // empty')
-    off_out=$(printf '%s' "$commit_payload" | PATH="$real_dir:$PATH" bash "$hook")
+    off_out=$(printf '%s' "$commit_payload" | HOME="$live_home" PATH="$real_dir:$PATH" bash "$hook")
     if [ -z "$off_out" ]; then
         assert_pass "rtk off: a non-worker worktree commit runs unwrapped"
     else
@@ -661,6 +666,65 @@ if [ "$rs_rc" -eq 0 ]; then
 else
     assert_fail "control: expected exit 0 for cat README.md, got rc=$rs_rc: $rs_err"
 fi
+
+echo "Test 16: an undecided rewrite is allowed only when strictly read-only, else suppressed"
+undecided_dir=$(mktemp -d "${TMPDIR:-/tmp}/rtk-guard-undecided.XXXXXX") || { echo "FAIL: cannot make a stub dir" >&2; exit 1; }
+cat > "$undecided_dir/rtk" <<'STUB'
+#!/usr/bin/env bash
+# rtk with no matching permission rule: updatedInput, no permissionDecision.
+[ "${1:-}" = "hook" ] && [ "${2:-}" = "claude" ] || exit 1
+# head/tail become `rtk read <file> --head-lines N`, as rtk 1.4.0 does.
+jq -c '(.tool_input.command | capture("^(?<v>head|tail) (-n )?-?(?<n>[0-9]+) (?<f>[^ ]+)$") // null) as $m
+    | {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecisionReason:"RTK auto-rewrite",updatedInput:(.tool_input + {command:
+        (if $m then "rtk read " + $m.f + " --" + $m.v + "-lines " + $m.n else "rtk " + .tool_input.command end)})}}'
+STUB
+chmod +x "$undecided_dir/rtk"
+run_undecided() {
+    jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c,description:"d"}}' \
+        | PATH="$undecided_dir:$PATH" bash "$hook"
+}
+for cmd in 'ls' 'ls -la' 'ls scripts/hooks' 'wc -l README.md' 'head -n 3 README.md' 'tail -3 README.md' \
+    'git status' 'git status -sb' 'git diff --stat origin/main..HEAD' 'git log --oneline -5' 'git diff -- README.md'; do
+    out=$(run_undecided "$cmd")
+    got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision + "|" + .updatedInput.command + "|" + .updatedInput.description' 2>/dev/null)
+    case "$cmd" in
+    'head -n 3 README.md') want='rtk read README.md --head-lines 3' ;;
+    'tail -3 README.md') want='rtk read README.md --tail-lines 3' ;;
+    *) want="rtk $cmd" ;;
+    esac
+    if [ "$got" = "allow|$want|d" ]; then
+        assert_pass "safe read allowed: $cmd"
+    else
+        assert_fail "expected allow for '$cmd', got: $out"
+    fi
+done
+# shellcheck disable=SC2016
+for cmd in 'git push' 'git push --force' 'git commit -m x' 'git branch -D x' 'rm x' 'gh pr merge 1' \
+    'cat README.md' 'grep -r a .' 'ls; rm x' 'ls && git push' 'ls | sh' 'ls > f' 'ls $(id)' 'ls `id`' $'ls\nrm x' \
+    'head .env' 'wc -l config/prod.env' 'tail secrets.txt' 'head id_rsa' 'head server.pem' 'head .ssh/config' \
+    'head /etc/passwd' 'head ../x' 'head ~/x' 'head *' 'head "x"' 'wc --files0-from=list' \
+    'git diff --output=x' 'git diff --ext-diff' 'git diff --no-index a b' 'git log -p' 'git diff .env' 'git -C x status'; do
+    out=$(run_undecided "$cmd")
+    if [ -z "$out" ]; then
+        assert_pass "not auto-allowed, rewrite suppressed: $cmd"
+    else
+        assert_fail "expected empty output for '$cmd', got: $out"
+    fi
+done
+printf '#!/usr/bin/env bash\nexit 1\n' > "$undecided_dir/jq"
+chmod +x "$undecided_dir/jq"
+cat > "$undecided_dir/rtk" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '%s' '{"hookSpecificOutput":{"updatedInput":{"command":"rtk ls"}}}'
+STUB
+out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | PATH="$undecided_dir:$PATH" bash "$hook")
+if [ -z "$out" ]; then
+    assert_pass "no jq: an undecided rewrite is suppressed"
+else
+    assert_fail "expected empty output without jq, got: $out"
+fi
+rm -rf "$undecided_dir"
 
 echo ""
 echo "rtk-hook-guard: $pass passed, $fail failed"

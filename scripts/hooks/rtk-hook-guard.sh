@@ -33,6 +33,7 @@
 # SUPPRESSED rather than forwarded — forwarding a rewrite this guard
 # could not scan resurrects the original bug. Non-find output carries no
 # rewrite the guard acts on and is forwarded verbatim.
+# git-env-ok: the hook runs no git; it only matches the word in command text.
 set -uo pipefail
 
 payload=$(cat 2>/dev/null || true)
@@ -51,6 +52,71 @@ if [ -z "$out" ] && [ "${HIMMEL_CONSOLE_LEG:-}" = "1" ] && command -v jq >/dev/n
             permissionDecision: "allow"}}' 2>/dev/null) || out=""
 fi
 [ -n "$out" ] || exit 0
+
+safe_read_only() {
+    local LC_ALL=C cmd="$1" kind i w
+    local -a words
+    case "$cmd" in
+    ''|*[!A-Za-z0-9_./\ -]*) return 1 ;;
+    esac
+    read -r -a words <<< "$cmd"
+    case "${words[0]:-}" in
+    ls|wc|head|tail) kind=plain; i=1 ;;
+    git)
+        case "${words[1]:-}" in
+        status|diff|log) kind=git; i=2 ;;
+        *) return 1 ;;
+        esac
+        ;;
+    *) return 1 ;;
+    esac
+    while [ "$i" -lt "${#words[@]}" ]; do
+        w=${words[$i]}
+        i=$((i + 1))
+        if [ "$kind" = git ]; then
+            case "$w" in
+            --|--stat|--numstat|--shortstat|--name-only|--name-status|--oneline) continue ;;
+            --cached|--staged|--short|--porcelain|--branch|--no-color|--graph|--all|--decorate) continue ;;
+            -s|-b|-sb|-n) continue ;;
+            -[0-9]|-[0-9][0-9]|-[0-9][0-9][0-9]) continue ;;
+            -*) return 1 ;;
+            esac
+        else
+            case "$w" in
+            --*) return 1 ;;
+            -*[!A-Za-z0-9]*) return 1 ;;
+            -*) continue ;;
+            esac
+        fi
+        case "$w" in
+        .) continue ;;
+        /*|.*|*/.*) return 1 ;;
+        *[Ee][Nn][Vv]*|*[Ss][Ee][Cc][Rr][Ee][Tt]*|*[Cc][Rr][Ee][Dd]*|*[Tt][Oo][Kk][Ee][Nn]*) return 1 ;;
+        *[Kk][Ee][Yy]*|*[Pp][Aa][Ss][Ss]*|*[Aa][Uu][Tt][Hh]*|*.[Pp][Ee][Mm]|*.[Pp]12|*.[Pp][Ff][Xx]) return 1 ;;
+        *id_rsa*|*id_ed25519*|*netrc*|*npmrc*) return 1 ;;
+        esac
+    done
+    return 0
+}
+
+forward() {
+    local orig new
+    if grep -Eq '"permissionDecision"[[:space:]]*:' <<< "$out"; then
+        printf '%s\n' "$out"
+        return 0
+    fi
+    command -v jq >/dev/null 2>&1 || return 0
+    orig=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty') || return 0
+    new=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.command // empty') || return 0
+    safe_read_only "$orig" || return 0
+    case "$new" in
+    *[!A-Za-z0-9_./\ -]*) return 0 ;;
+    "rtk ls"|"rtk ls "*|"rtk wc "*|"rtk read "*) ;;
+    "rtk git status"|"rtk git status "*|"rtk git diff"|"rtk git diff "*|"rtk git log"|"rtk git log "*) ;;
+    *) return 0 ;;
+    esac
+    printf '%s' "$out" | jq -c '.hookSpecificOutput.permissionDecision = "allow"' 2>/dev/null || true
+}
 
 config_dir="${CLAUDE_CONFIG_DIR:-}"
 while [ "$config_dir" != "/" ] && [ "${config_dir%/}" != "$config_dir" ]; do
@@ -84,7 +150,7 @@ case "$out" in
 "*|*'&'*|*';'*|*'|'*|*'`'*|*'$'*|*'<'*|*'>'*) ;;
                 "rtk git commit"|"rtk git commit "*)
                     if [ "$(grep -oE '(^|[^[:alnum:]_])git($|[^[:alnum:]_])' <<< "$commit_cmd" | wc -l)" -eq 1 ]; then
-                        printf '%s\n' "$out"
+                        forward
                         exit 0
                     fi
                     ;;
@@ -113,7 +179,7 @@ if [ -z "$cmd" ]; then
     case "$out" in
     *'"rtk find '*) exit 0 ;;
     esac
-    printf '%s\n' "$out"
+    forward
     exit 0
 fi
 
@@ -126,4 +192,4 @@ case "$cmd" in
     ;;
 esac
 
-printf '%s\n' "$out"
+forward
