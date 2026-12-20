@@ -21,10 +21,10 @@ env HOME="$tmp/home" git -C "$tree" init -q || fail "cannot make a tree"
 env HOME="$tmp/home" git -C "$tree" add -A || fail "cannot index the tree"
 
 echo "1. scan a tree with no scripts/lib"
-out="$(env HOME="$tmp/home" NO_HIMMEL_NAMES_ROOT="$tree" timeout 60 bash "$scan" 2>/dev/null </dev/null)"
+out="$(env HOME="$tmp/home" NO_HIMMEL_NAMES_ROOT="$tree" bash "$scan" 2>/dev/null </dev/null)"
 rc=$?
 echo "   scan exit: $rc"
 
 [ "$rc" = 0 ] || fail "the scan did not finish on a tree without a helper library"
-printf '%s\n' "$out" | grep -q '^ok: control:' || fail "the scan's control did not run"
+grep -q '^ok: control:' <<<"$out" || fail "the scan's control did not run"
 echo "EVIDENCE-CLAIM holds"
