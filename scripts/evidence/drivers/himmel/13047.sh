@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: closure-pack writer scopes are per ticket: a second ticket opens its scope while the first is live, the same ticket is still refused, and --restore closes only its own ticket's scope.
-# mutate: scripts/telegram/chief-route.ts:3006
+# mutate: scripts/telegram/chief-route.ts:3015
 # tools: bun
 # not-shown: --after-check beside a second live scope (chief-route.test.ts covers it) and two writers started at once (the unchanged lock serialises them, https://linux.die.net/man/2/flock)
 set -u

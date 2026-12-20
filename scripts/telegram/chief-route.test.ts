@@ -12149,6 +12149,7 @@ test("S1h-X01-3: a seal row stamped with a later epoch than its place does not v
 
 import { macOf, sign as signRow, verify as verifyRow } from "../jira/src/release/ledger.ts";
 import { hostname } from "node:os";
+import { rmdirSync } from "node:fs";
 
 describe("size rule", () => {
   const KEY = "ACME-1";
@@ -12950,5 +12951,385 @@ describe("size rule", () => {
       expect(res.code).not.toBe(0);
       expect(rowsIn(d)).toEqual([]);
     }
+  });
+
+  test("round-key: wrong permissions, an unreadable key and a missing key get different refusals, and only the missing one names --mint", async () => {
+    const d = await active(); await ok(fresh(d, "spec", 1));
+    const path = join(keyDir, "round-ledger.key"); const good = readFileSync(path);
+    const refusal = async () => [await text(d), (await fresh(d, "spec", 2)).err, (await inventory(d)).err].join("\n");
+    chmodSync(path, 0o644);
+    const loose = await refusal();
+    expect(loose).toContain(`the round-ledger key at ${path} has the wrong permissions; run chmod 600 on it, and do not mint a new one`);
+    expect(loose).not.toContain("--mint");
+    chmodSync(path, 0o600); writeFileSync(path, "not a key\n");
+    const broken = await refusal();
+    expect(broken).toContain(`the round-ledger key at ${path} cannot be used`);
+    expect(broken).not.toContain("--mint");
+    unlinkSync(path);
+    expect(await refusal()).toContain("round-key --mint");
+    writeFileSync(path, good, { mode: 0o600 });
+    await ok(fresh(d, "spec", 2));
+  });
+
+  const cappedDesign = async (o: Parameters<typeof freshDesign>[0] = {}) => {
+    const d = await active(o);
+    writeFileSync(d.plan, `---\ntickets: ${KEY}\n---\n# D plan\n`);
+    return d;
+  };
+  type Ret = { closure?: boolean; quotes?: string[]; extra?: string[] };
+  const reviewedLine = (d: Design) => `Reviewed: spec ${sha(readFileSync(d.spec, "utf8"))}`;
+  const ret = async (d: Design, kind: "spec" | "plan", n: number, findings: string[] = [], o: Ret = {}) => {
+    const file = fileOf(d, kind);
+    const quotes = o.quotes ?? [quote(file), ...(kind === "plan" ? [quote(d.spec)] : []), ...(emptyEpoch(d) && d.declared ? [quote(d.estimate)] : [])];
+    const res = await fresh(d, kind, n, findings, { closure: o.closure, quotes, reads: kind === "plan" ? [d.plan, d.spec] : [d.spec], extra: [reviewedLine(d), ...(o.extra ?? [])] });
+    expect(res.err).toBe("");
+    return res.v;
+  };
+  const minor = (id: string) => `- **${id}** (minor) a wording note`;
+  const run = async (d: Design, kind: "spec" | "plan", cap: number, findings: string[] = [minor(kind === "spec" ? "S1" : "P1")]) => {
+    let last = "";
+    for (let n = 1; n <= cap; n++) last = await ret(d, kind, n, n === cap ? findings : []);
+    return last;
+  };
+  const mod = () => import("./chief-route");
+  const foldV1 = async (d: Design, specReturn: string, planReturn: string) => (await mod()).cappedFold({ key: KEY, spec: d.spec, plan: d.plan, specReturn, planReturn });
+  const foldV2 = async (d: Design, specReturn: string, planReturn: string) => (await mod()).cappedFoldLedger({ keys: [KEY], spec: d.spec, plan: d.plan, specReturn, planReturn });
+  const folds = async (d: Design, s: string, p: string) => {
+    expect((await foldV1(d, s, p)).carried.length).toBeGreaterThan(0);
+    expect((await foldV2(d, s, p)).carried.length).toBeGreaterThan(0);
+  };
+  const foldRefuses = async (d: Design, s: string, p: string, why: string) => {
+    await expect(foldV1(d, s, p)).rejects.toThrow(why);
+    await expect(foldV2(d, s, p)).rejects.toThrow(why);
+  };
+  const both = async (d: Design, cap: number) => ({ s: await run(d, "spec", cap), p: await run(d, "plan", cap) });
+  const signs = (d: Design, v: string) => route(false, "ledger-verify", v, "--spec", d.spec, "--sign");
+
+  test("capped-fold: a pinned S pair at cap 3 folds under both proof versions", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await both(d, 3);
+    await folds(d, s, p);
+  });
+
+  test("capped-fold: cappedFoldLedger proves a ledger with a repin, and before the repair the fold, the signature and a seal refuse with the fault", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await both(d, 3);
+    stripPin(d);
+    await foldRefuses(d, s, p, "pin fault");
+    expect((await signs(d, s)).err).toContain("has a pin fault");
+    const refused = await fresh(d, "spec", 4, [], { closure: true });
+    expect(refused.err).toContain("has a pin fault");
+    unlinkSync(refused.v);
+    expect((await repin(d, "S", 960)).err).toBe("");
+    await folds(d, s, p);
+    expect((await signs(d, s)).err).toBe("");
+    expect((await foldV2(d, s, p)).pins.some((x: any) => x.role === "decision")).toBe(true);
+  });
+
+  test("capped-fold: a repin binds its first row, every reader refuses after that row changes, and a fresh decision repins while the first stays spent", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await both(d, 3);
+    stripPin(d);
+    expect((await repin(d, "S", 961)).err).toBe("");
+    writeFileSync(ledgerPath(d), ledgerText(d).replace('"mode":"full"', '"mode": "full"'));
+    expect((await state(d)).cap_source).toBe("unknown");
+    const refused = await fresh(d, "spec", 4, [], { closure: true });
+    expect(refused.err).toContain("has a pin fault");
+    unlinkSync(refused.v);
+    await foldRefuses(d, s, p, "pin fault");
+    expect((await repin(d, "S", 961)).err).toContain("decision 961 was already used");
+    expect((await repin(d, "S", 962)).err).toBe("");
+    await folds(d, s, p);
+  });
+
+  test("round-repin: A to B to A leaves the latest repin governing, both decisions spent, and a third repins", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await both(d, 3);
+    stripPin(d);
+    const a = ledgerText(d).split("\n")[0];
+    const swap = (from: string, to: string) => writeFileSync(ledgerPath(d), ledgerText(d).replace(from, to));
+    expect((await repin(d, "S", 963)).err).toBe("");
+    await folds(d, s, p);
+    const b = a.replace('"mode":"full"', '"mode": "full"');
+    swap(a, b);
+    expect((await repin(d, "S", 964)).err).toBe("");
+    await folds(d, s, p);
+    swap(b, a);
+    const now = await state(d);
+    expect([now.cap_source, now.invalid]).toEqual(["unknown", []]);
+    expect((await repin(d, "S", 963)).err).toContain("already used");
+    expect((await repin(d, "S", 964)).err).toContain("already used");
+    expect((await repin(d, "S", 965)).err).toBe("");
+    await folds(d, s, p);
+  });
+
+  test("capped-fold: a changed decision selection is refused", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await both(d, 3);
+    stripPin(d);
+    expect((await repin(d, "S", 966)).err).toBe("");
+    await folds(d, s, p);
+    writeFileSync(join(d.specs, "decisions", "verbatim-decision-966-other.txt"), "another\n");
+    await foldRefuses(d, s, p, "has a pin fault");
+  });
+
+  const closureHistory = async (d: Design) => {
+    await run(d, "spec", 3, [major("F1")]);
+    const s = await ret(d, "spec", 4, [minor("S2")], { closure: true });
+    const p = await ret(d, "plan", 1);
+    return { s, p };
+  };
+
+  test("pin fault: an S history with a blocker at 3 and closure 4 fits cap 3, and recovers by repin through capped-fold", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await closureHistory(d);
+    await folds(d, s, p);
+    stripPin(d);
+    expect((await repin(d, "S", 967)).err).toBe("");
+    await folds(d, s, p);
+  });
+
+  test("pin fault: the same history recovers by reset, and the new epoch folds under both versions", async () => {
+    const d = await cappedDesign();
+    await closureHistory(d);
+    stripPin(d);
+    expect((await route(true, "round-reset", KEY, ...decision(d, 968), "--specs", d.specs)).err).toBe("");
+    dropReturns(d);
+    const { s, p } = await both(d, 3);
+    await folds(d, s, p);
+  });
+
+  const microHistory = async (d: Design) => {
+    await run(d, "spec", 3, [major("F1")]);
+    await ret(d, "spec", 4, [reopened("F2", "F1")], { closure: true });
+    expect((await micro(d)).err).toBe("");
+    expect((await pack(d, "spec", "--writer")).err).toBe("");
+    edit(d.spec, 2);
+    const token = tokenLine((await pack(d, "spec")).out);
+    const s = await ret(d, "spec", 5, [minor("S3")], { closure: true, extra: [token] });
+    expect((await pack(d, "spec", "--after-check")).err).toBe("");
+    const p = await ret(d, "plan", 1);
+    return { s, p };
+  };
+
+  test("pin fault: an S history with a real micro round 5 fits cap 3 and recovers by repin through capped-fold", async () => {
+    const d = await cappedDesign();
+    const { s, p } = await microHistory(d);
+    await folds(d, s, p);
+    stripPin(d);
+    expect((await state(d)).cap_source).toBe("unknown");
+    expect((await repin(d, "S", 969)).err).toBe("");
+    expect((await state(d)).invalid).toEqual([]);
+    await folds(d, s, p);
+  });
+
+  test("pin fault: the micro history recovers by reset and the new epoch folds", async () => {
+    const d = await cappedDesign();
+    await microHistory(d);
+    stripPin(d);
+    expect((await route(true, "round-reset", KEY, ...decision(d, 970), "--specs", d.specs)).err).toBe("");
+    dropReturns(d);
+    const { s, p } = await both(d, 3);
+    await folds(d, s, p);
+  });
+
+  test("capped-fold: cappedFoldLedger proves a ledger with a superseding override", async () => {
+    const d = await cappedDesign();
+    await run(d, "spec", 3, [major("F1")]);
+    await ret(d, "spec", 4, [reopened("F2", "F1")], { closure: true });
+    expect((await micro(d)).err).toBe("");
+    expect((await pack(d, "spec", "--writer")).err).toBe("");
+    edit(d.spec, 16);
+    expect((await override(d, 971)).err).toBe("");
+    const token = tokenLine((await pack(d, "spec")).out);
+    const s = await ret(d, "spec", 5, [minor("S3")], { closure: true, extra: [token] });
+    expect((await pack(d, "spec", "--after-check")).err).toBe("");
+    const p = await ret(d, "plan", 1);
+    await folds(d, s, p);
+  });
+
+  test("capped-fold: a lost listing over a legacy history fits legacy, repins, and folds under both versions", async () => {
+    const d = await freshDesign();
+    writeFileSync(d.plan, `---\ntickets: ${KEY}\n---\n# D plan\n`);
+    const { s, p } = await both(d, 5);
+    await activate(d);
+    writeFileSync(ledgerPath(d), ledgerText(d).split("\n").filter((l) => l && !l.includes('"row":"listed"')).map((l) => `${l}\n`).join(""));
+    await foldRefuses(d, s, p, "pin fault");
+    expect((await repin(d, "legacy", 972)).err).toBe("");
+    await folds(d, s, p);
+  });
+
+  test("size caps: capped-fold reads L round 6 full before a reset to S, and refuses a full S round 4 after it", async () => {
+    const d = await cappedDesign({ range: ["L", "L"] });
+    await both(d, 6);
+    expect((await route(true, "round-reset", KEY, ...decision(d, 973), "--specs", d.specs)).err).toBe("");
+    dropReturns(d);
+    writeFileSync(d.estimate, JSON.stringify({ range: ["S", "S"] }));
+    const { s, p } = await both(d, 3);
+    await folds(d, s, p);
+    const lines = ledgerText(d).split("\n").filter(Boolean);
+    const third = JSON.parse(lines.filter((l) => l.includes('"row":"round"') && l.includes('"critic":"spec"')).at(-1)!);
+    writeFileSync(ledgerPath(d), [...lines, JSON.stringify({ ...third, round: 4, return_sha: sha("forged") })].map((l) => `${l}\n`).join(""));
+    await expect(foldV1(d, s, p)).rejects.toThrow("capped-fold");
+    await expect(foldV2(d, s, p)).rejects.toThrow("capped-fold");
+  });
+
+  test("size caps: a full S round 4 before a reset to L still refuses capped-fold after it", async () => {
+    const d = await cappedDesign({ range: ["S", "S"] });
+    await run(d, "spec", 3);
+    const lines = ledgerText(d).split("\n").filter(Boolean);
+    const third = JSON.parse(lines.filter((l) => l.includes('"row":"round"')).at(-1)!);
+    writeFileSync(ledgerPath(d), [...lines, JSON.stringify({ ...third, round: 4, return_sha: sha("forged") })].map((l) => `${l}\n`).join(""));
+    expect((await route(true, "round-reset", KEY, ...decision(d, 974), "--specs", d.specs)).err).toBe("");
+    dropReturns(d);
+    writeFileSync(d.estimate, JSON.stringify({ range: ["L", "L"] }));
+    const { s, p } = await both(d, 6);
+    await expect(foldV1(d, s, p)).rejects.toThrow("capped-fold");
+    await expect(foldV2(d, s, p)).rejects.toThrow("capped-fold");
+  });
+
+  const pinFirst = async (d: Design, first: "spec" | "plan", quotes?: string[]) => {
+    const other = first === "spec" ? "plan" : "spec";
+    const early = await ret(d, first, 1, [], quotes ? { quotes } : {});
+    const late = await run(d, other, 3);
+    return first === "spec" ? { s: early, p: late } : { s: late, p: early };
+  };
+
+  for (const first of ["spec", "plan"] as const) {
+    test(`capped-fold: a clean ${first} round 1 that pins from an estimate stays the latest ${first} return, and v1 folds with no estimate seal through edit, delete and repair`, async () => {
+      const d = await cappedDesign();
+      const { s, p } = await pinFirst(d, first);
+      expect(rowsIn(d).some((r) => r.read_path === d.estimate)).toBe(false);
+      await folds(d, s, p);
+      writeFileSync(d.estimate, JSON.stringify({ range: ["L", "L"] }));
+      await folds(d, s, p);
+      unlinkSync(d.estimate);
+      await folds(d, s, p);
+      stripPin(d);
+      expect((await repin(d, "S", first === "spec" ? 975 : 976)).err).toBe("");
+      await folds(d, s, p);
+    });
+  }
+
+  test("capped-fold: under v1 an unrelated quote on the pinning return and an estimate quote on a later return still fail", async () => {
+    const d = await cappedDesign();
+    const other = join(dirname(d.spec), "other.txt"); writeFileSync(other, "x\n");
+    const a = await pinFirst(d, "spec", [quote(d.spec), quote(d.estimate), quote(other)]);
+    await expect(foldV1(d, a.s, a.p)).rejects.toThrow("capped-fold");
+    const twice = await cappedDesign();
+    const b = await pinFirst(twice, "spec", [quote(twice.spec), quote(twice.estimate), quote(twice.estimate)]);
+    await expect(foldV1(twice, b.s, b.p)).rejects.toThrow("duplicate critic READ quotes");
+    const e = await cappedDesign();
+    const s = await run(e, "spec", 3);
+    let p = "";
+    for (let n = 1; n <= 3; n++) p = await ret(e, "plan", n, n === 3 ? [minor("P1")] : [], n === 3 ? { quotes: [quote(e.plan), quote(e.spec), quote(e.estimate)] } : {});
+    await expect(foldV1(e, s, p)).rejects.toThrow("capped-fold");
+  });
+
+  const dropReturns = (d: Design) => { for (const name of readdirSync(dirname(d.spec))) if (name.includes(".critic-")) unlinkSync(join(dirname(d.spec), name)); };
+  const snapshotOf = (d: Design, digest: string) => join(roundsDir(d.specs), KEY, digest);
+
+  test("round-repin: a plan-first pin stores the governing spec, a size repin copies the first return's quotes after the spec changed, and a corrupt snapshot refuses", async () => {
+    const d = await cappedDesign();
+    const specA = readFileSync(d.spec, "utf8"); const estimateSha = sha(readFileSync(d.estimate, "utf8"));
+    const early = await ret(d, "plan", 1);
+    stripPin(d);
+    writeFileSync(d.spec, specA.replace("# D", "# D changed")); unlinkSync(d.estimate);
+    const stored = snapshotOf(d, sha(specA));
+    expect(readFileSync(stored, "utf8")).toBe(specA);
+    writeFileSync(stored, "corrupt\n");
+    const bytes = ledgerText(d);
+    expect((await repin(d, "S", 977)).code).not.toBe(0);
+    expect(ledgerText(d)).toBe(bytes);
+    writeFileSync(stored, specA);
+    expect((await repin(d, "S", 977)).err).toBe("");
+    expect(rowsIn(d).at(-1)).toMatchObject({ first_return_sha: rowsIn(d)[0].return_sha, spec_sha: sha(specA), estimate_path: d.estimate, estimate_sha: estimateSha });
+    writeFileSync(d.spec, specA);
+    const s = await run(d, "spec", 3);
+    await folds(d, s, early);
+    writeFileSync(d.spec, specA.replace("# D", "# D changed"));
+    await expect(foldV1(d, s, early)).rejects.toThrow("capped-fold");
+  });
+
+  test("round-repin: a plan-first pin of a spec with no estimate line repairs with --size none, and v1 passes before and after", async () => {
+    const d = await cappedDesign({ noLine: true });
+    const p = await ret(d, "plan", 1);
+    const s = await run(d, "spec", 5);
+    await folds(d, s, p);
+    stripPin(d);
+    expect((await repin(d, "none", 978)).err).toBe("");
+    expect(rowsIn(d).at(-1)).toMatchObject({ rule: "size", cap: 5, cap_size: null, spec_sha: sha(readFileSync(d.spec, "utf8")), estimate_path: null, estimate_sha: null });
+    await folds(d, s, p);
+  });
+
+  const HOLD = 'const {dlopen}=require("bun:ffi");const fs=require("fs");const c=dlopen(process.platform==="darwin"?"libSystem.B.dylib":"libc.so.6",{flock:{args:["i32","i32"],returns:"i32"}});const fd=fs.openSync(process.env.HOLD_PATH,"a");c.symbols.flock(fd,2);console.log("held");process.stdin.on("data",()=>process.exit(0));process.stdin.on("end",()=>process.exit(0));';
+  const hold = async (path: string) => {
+    const child = Bun.spawn(["bun", "-e", HOLD], { env: { ...process.env, HOLD_PATH: path }, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+    const reader = child.stdout.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("held");
+    return async () => { child.stdin.end(); await child.exited; };
+  };
+  const until = async (seen: () => boolean) => { for (let i = 0; i < 400 && !seen(); i++) await Bun.sleep(25); expect(seen()).toBe(true); };
+  const settledAfter = async (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => true), Bun.sleep(ms).then(() => false)]);
+  const ledgerLock = async (d: Design, key = KEY) => join(roundsDir(d.specs), (await import("../jira/src/release/pinned.ts")).ledgerEntryNames(key).lock);
+
+  const secondLedger = async (d: Design) => {
+    const spec2 = join(dirname(d.spec), "ACME-2-d.md");
+    writeFileSync(spec2, "---\ntickets: ACME-2\n---\n# D\n\n## Invariants\n\nnone\n");
+    const v = `${spec2}.critic-spec-r1.md`; writeFileSync(v, `critic return ${++serial}\n${quote(spec2)}\nSPEC CLEAN\n`);
+    expect((await seal(v, spec2, sha(readFileSync(spec2, "utf8")))).code).toBe(0);
+  };
+  const stalledAfterFirstListing = (d: Design) => until(() => ledgerText(d).includes('"row":"listed"'));
+  test("round-key: a stalled inventory whose link fails leaves intent and a blocked root, and the rerun shows link before done with the original digest", async () => {
+    const d = await freshDesign(); await ok(fresh(d, "spec", 1));
+    const { marker, part, roots } = activationFiles(d);
+    await secondLedger(d);
+    const releaseLedger = await hold(await ledgerLock(d, "ACME-2"));
+    const first = inventory(d);
+    await stalledAfterFirstListing(d);
+    mkdirSync(marker);
+    await releaseLedger();
+    expect((await first).code).not.toBe(0);
+    rmdirSync(marker);
+    expect(existsSync(marker)).toBe(false);
+    const digest = sha(readFileSync(part, "utf8"));
+    expect(entryOf(d)).toMatchObject({ state: "intent", activation_sha: digest });
+    expect(await text(d)).toContain("has a part file but no marker");
+    expect((await fresh(d, "spec", 2)).code).not.toBe(0);
+    writeFileSync(d.estimate, JSON.stringify({ range: ["L", "L"] }));
+    const releaseRoots = await hold(join(dirname(roots), "round-ledger.roots.lock"));
+    const second = inventory(d);
+    await until(() => existsSync(marker));
+    expect(statSync(marker).ino).toBe(statSync(part).ino);
+    expect(entryOf(d).state).toBe("intent");
+    expect((await state(d)).cap_source).toBe("listed");
+    await ok(fresh(d, "plan", 1));
+    await releaseRoots();
+    expect((await second).err).toBe("");
+    expect(entryOf(d)).toMatchObject({ state: "done", activation_sha: digest });
+    expect(sha(readFileSync(marker, "utf8"))).toBe(digest);
+  });
+
+  test("activation: a first seal, a reset and a seed started while inventory holds the cutover lock wait for it", async () => {
+    const d = await freshDesign(); await ok(fresh(d, "spec", 1));
+    const spec3 = join(dirname(d.spec), "ACME-3-d.md");
+    for (const [path, key] of [[spec3, "ACME-3"]]) writeFileSync(path, `---\ntickets: ${key}\n---\n# D\n\n## Invariants\n\nnone\n`);
+    const plainReturn = (path: string) => { const v = `${path}.critic-spec-r1.md`; writeFileSync(v, `critic return ${++serial}\n${quote(path)}\nSPEC CLEAN\n`); return seal(v, path, sha(readFileSync(path, "utf8"))); };
+    await secondLedger(d);
+    const release = await hold(await ledgerLock(d, "ACME-2"));
+    const listing = inventory(d);
+    await stalledAfterFirstListing(d);
+    const sealing = plainReturn(spec3);
+    const resetting = route(true, "round-reset", KEY, ...decision(d, 980), "--specs", d.specs);
+    const seeding = route(false, "round-seed", "--all", d.specs);
+    expect(await settledAfter(Promise.race([sealing, resetting, seeding]), 1500)).toBe(false);
+    await release();
+    expect((await listing).err).toBe("");
+    expect((await sealing).err).toBe("");
+    expect((await resetting).err).toBe("");
+    expect((await seeding).code).not.toBe(0);
+    const third = ledgerRows(d.specs, "ACME-3");
+    expect([third.filter((r: any) => r.row === "round").length, third.some((r: any) => r.row === "listed"), third[0].cap]).toEqual([1, false, 5]);
+    expect(await state(d)).toMatchObject({ cap_source: "pending", invalid: [] });
   });
 });

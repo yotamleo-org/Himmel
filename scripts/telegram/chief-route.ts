@@ -865,6 +865,15 @@ const roundKeyPath = () => releaseKeyPath("round-ledger", process.env);
 function roundKey(): Buffer | null {
   try { return loadKey(roundKeyPath()); } catch { return null; }
 }
+function roundKeyFault(): string {
+  const path = roundKeyPath();
+  try { loadKey(path); return ""; } catch (e) {
+    const why = (e as Error).message;
+    if (why.includes(`no key at ${path}`)) return "no round-ledger key on this station (round-key --mint on the primary station, then copy the key file to this one)";
+    if (why.includes("must be mode 600")) return `the round-ledger key at ${path} has the wrong permissions; run chmod 600 on it, and do not mint a new one`;
+    return `the round-ledger key at ${path} cannot be used (${why}); restore it from the primary station, and do not mint a new one`;
+  }
+}
 const markerFile = (specs: string) => join(ledgerDirOf(specs), "round-activation.json");
 const partFile = (specs: string) => `${markerFile(specs)}.part`;
 const stageFile = (specs: string) => join(ledgerDirOf(specs), `round-activation.${hostname()}.stage`);
@@ -904,7 +913,7 @@ export async function activationOf(specs: string, rows: LedgerRow[], name = "led
   const out = { key, marker: null as Marker | null, activation_sha: marker?.sha ?? null };
   if (!marker && !part && !mine.length && !(roots === null && key) && !signedRowIn(rows)) return { ...out, state: "not-active", reason: null };
   const block = (reason: string): Activation => ({ ...out, state: "blocked", reason });
-  if (!key) return block(`${name}: no round-ledger key on this station (round-key --mint on the primary station, then copy the key file to this one)`);
+  if (!key) return block(`${name}: ${roundKeyFault()}`);
   const restore = `${name}: the activation marker for ${specs} is missing or does not verify; restore round-activation.json from the luna history`;
   if (marker) {
     if (!marker.value || mine.some(r => r.activation_sha !== marker.sha)) return block(restore);
@@ -2786,7 +2795,7 @@ export async function sampleBands(ledgers: Map<string, LedgerRow[]>, read: BandR
 export async function roundInventory(specsArg: string): Promise<string> {
   needConsole("round-key");
   const secret = roundKey();
-  if (!secret) throw new Error("round-key: no round-ledger key on this station (round-key --mint on the primary station)");
+  if (!secret) throw new Error(`round-key: ${roundKeyFault()}`);
   const specs = await realpath(specsArg);
   await readManifest(specs);
   return queueLedgerLock(async () => { await mkdir(ledgerDirOf(specs), { recursive: true }); return underCutoverLock(specs, "round-key", () => inventoryLocked(specs, secret)); });
