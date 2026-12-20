@@ -6,7 +6,8 @@ export HEADED_ARM_CPUSLICE=off
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-closure.XXXXXX") || {
+. "$(dirname "$ARM")/../lib/prim.sh"
+TMP=$(tmpdir) || {
     echo "ERR test-arm-resume-closure: mktemp -d failed" >&2
     exit 1
 }
