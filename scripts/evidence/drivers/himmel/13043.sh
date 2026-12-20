@@ -21,5 +21,6 @@ git -C "$fx/copy" -c user.name=e -c user.email=e@e commit -q -m copy || fail "ca
 
 out="$(cd "$fx/copy" && CASES=25e-optout-ui TMPDIR="$fx" bash "$suite" 2>&1)"
 printf '%s\n' "$out" | grep -F '25e-optout-ui'
+printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui control: 25e PASS' || fail "the named journey control did not pass"
 printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui' || fail "the unnamed journey was not refused"
 echo "EVIDENCE-CLAIM holds"
