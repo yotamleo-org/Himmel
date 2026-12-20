@@ -57,7 +57,6 @@ export function installerLockPath() {
 export function createInstallerLock({ path = installerLockPath() } = {}) {
   return {
     async run(operation, { waitMs } = {}) {
-      if (process.platform === 'win32') throw refusal('installer-lock-unsupported');
       mkdirSync(dirname(path), { recursive: true });
       const fd = openSync(path, 'a', 0o600);
       try {

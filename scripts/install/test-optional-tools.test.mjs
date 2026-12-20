@@ -184,7 +184,6 @@ test('test-scan-root-noncanonical: canonical passes, other spellings and symlink
   assert.equal(checkScanRoot(join(dir, 'absent')).ok, false);
 });
 
-const noFlock = { skip: process.platform === 'win32' && 'installer lock refuses on win32' };
 const scratchLock = (t) => createInstallerLock({ path: join(scratch(t), 'state', 'installer.lock') });
 
 const lockImport = `import { createInstallerLock } from ${JSON.stringify(new URL('./installer-lock.mjs', import.meta.url).href)};`;
@@ -207,7 +206,7 @@ function holder(t, path) {
   return { child, exited, held };
 }
 
-test('test-installer-lock: a second process excludes this one until it releases or is killed', noFlock, async (t) => {
+test('test-installer-lock: a second process excludes this one until it releases or is killed', async (t) => {
   const path = join(scratch(t), 'installer.lock');
   const lock = createInstallerLock({ path });
   const refused = () => assert.rejects(lock.run(() => assert.fail('ran while held'), { waitMs: 100 }), { code: 'installer-lock-timeout' });
@@ -237,7 +236,7 @@ test('test-installer-lock: a second process excludes this one until it releases 
   assert.equal(existsSync(path), true);
 });
 
-test('test-installer-lock: operations serialize and a waiter times out without running', noFlock, async (t) => {
+test('test-installer-lock: operations serialize and a waiter times out without running', async (t) => {
   const lock = scratchLock(t);
   const order = [];
   let finish;
@@ -256,7 +255,7 @@ test('test-installer-lock: operations serialize and a waiter times out without r
   assert.equal(await lock.run(() => 'free', { waitMs: 0 }), 'free');
 });
 
-test('test-installer-lock: a hung fetch times out, aborts and frees the lock', noFlock, async (t) => {
+test('test-installer-lock: a hung fetch times out, aborts and frees the lock', async (t) => {
   const lock = scratchLock(t);
   let aborted = false;
   const hung = lock.run(() => boundedFetch((signal) => new Promise(() => {
@@ -379,7 +378,7 @@ test('test-optional-tools: the scan-root CLI accepts a real directory and refuse
   assert.equal(cli('scan-root.mjs').status, 2);
 });
 
-test('test-optional-tools: the installer-lock CLI switches a pointer and keeps a real occupant', noFlock, (t) => {
+test('test-optional-tools: the installer-lock CLI switches a pointer and keeps a real occupant', (t) => {
   const dir = scratch(t);
   process.env.HIMMEL_INSTALLER_LOCK = join(dir, 'installer.lock');
   t.after(() => delete process.env.HIMMEL_INSTALLER_LOCK);
