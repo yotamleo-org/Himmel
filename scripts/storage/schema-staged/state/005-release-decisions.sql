@@ -1,7 +1,7 @@
--- 005-release-decisions.sql (S3). Additive. event kinds release.request, release.ruling, release.event,
 -- writer_min_version: 2
 -- min_reader: 2
 -- min_writer: 2
+-- 005-release-decisions.sql (S3). Additive. event kinds release.request, release.ruling, release.event,
 -- release.version-write, release.import, release.import-abort, release.reset. Every event-backed table carries
 -- import_source and event_id (R6-I6). line is one LF-separated segment of the legacy file as raw bytes, without its LF
 -- (prev, mac, a CR and a blank segment included); seq is its order in its file; final_newline says whether the file

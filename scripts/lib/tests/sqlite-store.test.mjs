@@ -1,7 +1,7 @@
 // Promise: the three databases are created, migrated once, opened safely and stay isolated.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -441,4 +441,18 @@ test('create over an empty file left behind by an interrupted create still sets 
     assert.equal(one(db, 'PRAGMA auto_vacuum'), 2, schema);
     db.close();
   }
+});
+
+test('an open refuses a symlink or a file others can write, and creates with mode 0600', () => {
+  const dir = root();
+  const real = pathOf(dir, 'review');
+  openStore(real, { schema: 'review', mode: 'create' }).close();
+  assert.equal(statSync(real).mode & 0o777, 0o600);
+  const link = join(dir, 'link.db');
+  symlinkSync(real, link);
+  for (const mode of ['create', 'write', 'read']) {
+    assert.throws(() => openStore(link, { schema: 'review', mode }), (e) => e.code === 'unsafe-file', `symlink ${mode}`);
+  }
+  chmodSync(real, 0o622);
+  assert.throws(() => openStore(real, { schema: 'review', mode: 'write' }), (e) => e.code === 'unsafe-file');
 });

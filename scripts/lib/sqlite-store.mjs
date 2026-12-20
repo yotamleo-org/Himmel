@@ -1,7 +1,7 @@
 // scripts/lib/sqlite-store.mjs: the shared opener and migration runner of the three Himmel SQLite databases
 // (spec himmel-3db-sqlite-storage D1, amendment 1). Foundation only: no live caller opens a database through it yet.
 // Each database reads its canonical directories only; no runner reads scripts/storage/schema-staged/.
-import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -128,6 +128,37 @@ function checkFloors(db, name, mode, dirs) {
   }
 }
 
+/** True when path is absent; a symlink, a non-file, another owner's file or one others can write is refused. */
+function checkFile(path) {
+  const st = lstatSync(path, { throwIfNoEntry: false });
+  if (!st) return true;
+  if (!st.isFile() || (process.getuid && st.uid !== process.getuid()) || (st.mode & 0o022)) {
+    throw new StoreError('unsafe-file', path);
+  }
+  return false;
+}
+
+function createFile(path) {
+  try {
+    closeSync(openSync(path, 'wx', 0o600));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    checkFile(path);
+  }
+}
+
+function setWal(db) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      db.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      if (attempt >= 50 || !/locked|busy/i.test(error.message)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
 /**
  * Open one database. mode: 'create' (create and migrate), 'write' or 'read' (read-only, query_only).
  * dirs overrides the canonical schema directories (relative to scripts/); no live caller passes it.
@@ -135,9 +166,10 @@ function checkFloors(db, name, mode, dirs) {
 export function openStore(path, { schema: name, mode = 'read', dirs } = {}) {
   const schema = schemaOf(name);
   if (!['create', 'write', 'read'].includes(mode)) throw new StoreError('bad-mode', String(mode));
-  const fresh = !existsSync(path);
+  const fresh = checkFile(path);
+  for (const side of [`${path}-wal`, `${path}-shm`]) checkFile(side);
   if (fresh && mode !== 'create') throw new StoreError('unavailable', `${path} does not exist`);
-  if (fresh) closeSync(openSync(path, 'wx', 0o600));
+  if (fresh) createFile(path);
   const db = new DatabaseSync(path, { readOnly: mode === 'read' });
   try {
     db.exec(`PRAGMA busy_timeout = ${schema.busyMs}`);
@@ -154,7 +186,7 @@ export function openStore(path, { schema: name, mode = 'read', dirs } = {}) {
       // auto_vacuum only takes on an empty database, or through VACUUM once a header page exists (https://sqlite.org/pragma.html#pragma_auto_vacuum).
       const empty = mode === 'create' && schema.autoVacuum && !db.prepare('SELECT 1 FROM sqlite_master').get();
       if (empty) db.exec(`PRAGMA auto_vacuum = ${schema.autoVacuum}; VACUUM`);
-      db.exec('PRAGMA journal_mode = WAL');
+      setWal(db);
       db.exec('PRAGMA synchronous = FULL');
     }
     if (mode === 'create') {
