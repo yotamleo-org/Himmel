@@ -48,6 +48,8 @@ fi
 for h in /home/*; do
     [ "$h" = /home/runner ] || chmod 700 "$h"
 done
+bash "$here/check25-tools.sh"
+bash "$here/check25-tools.sh" --verify
 
 curl -fsSL -o /tmp/actions-runner.tgz \
     "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz"
