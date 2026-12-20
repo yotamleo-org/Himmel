@@ -155,14 +155,14 @@ func (p Policy) limits(k Key) Limits {
 }
 
 type Lift struct {
-	Account string
-	Until   int64
+	Account  string
+	Until    int64
+	Standing bool
 }
 
-// An empty Lift is a standing lift (no account, no end); delete the map entry to clear it.
 func (p Policy) lifted(k Key, now int64) bool {
 	l, ok := p.WeeklyLifts[k.Bank]
-	return k.Window == Weekly && ok && (l.Account == "" && l.Until == 0 || l.Account == k.Account && now < l.Until)
+	return k.Window == Weekly && ok && (l.Standing || l.Account == k.Account && now < l.Until)
 }
 
 func (p Policy) ceiling(s Step, k Key, now int64) int {

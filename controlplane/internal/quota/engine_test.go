@@ -177,13 +177,13 @@ func TestWindows(t *testing.T) {
 	f.now++
 	f.sample(Weekly, 7301)
 	eq(t, f.check().Reason, "burst")
-	f.p.WeeklyLifts["claude"] = Lift{"other", f.now + 1}
+	f.p.WeeklyLifts["claude"] = Lift{Account: "other", Until: f.now + 1}
 	eq(t, f.check().Reason, "burst")
-	f.p.WeeklyLifts["claude"] = Lift{"a", f.now + 1}
+	f.p.WeeklyLifts["claude"] = Lift{Account: "a", Until: f.now + 1}
 	eq(t, f.check().Verdict, Warn)
 	f.now++
 	eq(t, f.check().Verdict, SkipBank)
-	f.p.WeeklyLifts["claude"] = Lift{}
+	f.p.WeeklyLifts["claude"] = Lift{Standing: true}
 	f.sample(FiveHour, 8400)
 	eq(t, f.check().Reason, FiveHour)
 	f.sample(FiveHour, 1000)
@@ -222,14 +222,16 @@ func TestCeilings(t *testing.T) {
 	f.step.Windows = []Window{{Name: Weekly}}
 	f.step.Below = 80
 	f.chain(f.step)
-	f.p.WeeklyLifts["claude"] = Lift{"a", f.now + 1}
+	f.p.WeeklyLifts["claude"] = Lift{Account: "a", Until: f.now + 1}
 	f.sample(Weekly, 9950)
 	eq(t, f.check().Verdict, Admit)
 	f.now++
 	eq(t, f.check().Verdict, SkipBank)
 	f.p.WeeklyLifts["claude"] = Lift{}
-	f.sample(Weekly, 10000)
+	f.sample(Weekly, 9950)
 	eq(t, f.check().Verdict, SkipBank)
+	f.p.WeeklyLifts["claude"] = Lift{Standing: true}
+	eq(t, f.check().Verdict, Admit)
 }
 
 func TestLatches(t *testing.T) {
