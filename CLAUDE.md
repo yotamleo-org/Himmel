@@ -10,6 +10,7 @@ the `Platforms tested:` and `Security reviewed:` trailers in the first commit.
 Use a follow-up commit for corrections.
 
 - Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]
+- T3's `pull_request_create`, `pull_request_review` and `pull_request_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: a chief runs `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`; its worker sends READY; else the operator merges. [enforced: guard-t3-thread-tools]
 
 Find impacted tests with `bash scripts/cr/impacted-suites.sh`.
 
