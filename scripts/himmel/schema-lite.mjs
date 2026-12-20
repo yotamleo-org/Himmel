@@ -42,7 +42,7 @@ export function validate(schema, doc) {
       if (s.items) v.forEach((x, i) => walk(s.items, x, `${at}[${i}]`));
     }
     if (t === 'object') {
-      for (const r of s.required ?? []) if (!(r in v)) errors.push(`${at}: missing ${r}`);
+      for (const r of s.required ?? []) if (!Object.hasOwn(v, r)) errors.push(`${at}: missing ${r}`);
       for (const [k, x] of Object.entries(v)) {
         if (s.propertyNames) walk(s.propertyNames, k, `${at} key ${JSON.stringify(k)}`);
         if (Object.hasOwn(s.properties ?? {}, k)) walk(s.properties[k], x, `${at}.${k}`);
