@@ -44,7 +44,8 @@ echo "1. fresh machine, bare adopt -> rc $rc; opt-in notes: $n"
 [ "$rc" = 0 ] || fail "adopt did not succeed: $(tail -n 1 <<<"$out")"
 [ "$n" = 0 ] || fail "a note was printed with nothing installed"
 
-printf 'collections:\n  himmel:\n    path: /x\n' > "$QMD_CONFIG_DIR/index.yml"
+qmd_index="${QMD_CONFIG_DIR}/index.yml"
+printf '%s\n' 'collections:' '  himmel:' '    path: /x' > "$qmd_index"
 mkdir -p "$w/himmel/scripts/jira/dist"
 : > "$w/himmel/scripts/jira/dist/index.js"
 out="$(adopt)"; rc=$?
