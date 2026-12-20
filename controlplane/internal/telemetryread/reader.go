@@ -19,9 +19,10 @@ import (
 const readTimeout = time.Second
 
 type Reader struct {
-	db       *sql.DB
-	path     string
-	snapshot os.FileInfo
+	db        *sql.DB
+	path      string
+	main      os.FileInfo
+	immutable bool
 }
 
 var errUnsafe = errors.New("unsafe telemetry path")
@@ -64,13 +65,13 @@ func Open(ctx context.Context, path string) (*Reader, error) {
 		return nil, errUnsafe
 	}
 
-	r := &Reader{path: path}
+	r := &Reader{path: path, main: main}
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: readOptions}
 	// An ordinary read-only WAL open can create sidecars on an idle
 	// database. Only use immutable when there is no WAL to ignore.
 	if wal == nil {
 		uri.RawQuery += "&immutable=1"
-		r.snapshot = main
+		r.immutable = true
 	}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
@@ -88,21 +89,29 @@ func Open(ctx context.Context, path string) (*Reader, error) {
 	return r, nil
 }
 
-const readOptions = "mode=ro&readonly_shm=1&_pragma=query_only(1)&_pragma=busy_timeout(100)&_pragma=temp_store(MEMORY)"
+const readOptions = "mode=ro&readonly_shm=1" +
+	"&_pragma=query_only(1)" +
+	"&_pragma=busy_timeout(100)" +
+	"&_pragma=temp_store(MEMORY)"
 
-// Fail closed if the owner resumed writes or replaced a checkpointed file.
-// The caller can reopen for a fresh snapshot.
+// Fail closed if the file was replaced, a live WAL pair went away, or the owner
+// resumed writes to a checkpointed file. The caller can reopen.
 func (r *Reader) unchanged() bool {
-	if r.snapshot == nil {
-		return true
+	now, err := privateFile(r.path)
+	if err != nil || !os.SameFile(now, r.main) {
+		return false
+	}
+	if !r.immutable {
+		_, walErr := privateFile(r.path + "-wal")
+		_, shmErr := privateFile(r.path + "-shm")
+		return walErr == nil && shmErr == nil
 	}
 	for _, suffix := range []string{"-wal", "-journal"} {
 		if _, err := os.Lstat(r.path + suffix); !os.IsNotExist(err) {
 			return false
 		}
 	}
-	now, err := privateFile(r.path)
-	return err == nil && os.SameFile(now, r.snapshot) && now.Size() == r.snapshot.Size() && now.ModTime().Equal(r.snapshot.ModTime())
+	return now.Size() == r.main.Size() && now.ModTime().Equal(r.main.ModTime())
 }
 
 func (r *Reader) Close() error { return r.db.Close() }

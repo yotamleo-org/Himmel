@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"syscall"
+	"time"
 	"unicode/utf8"
 )
 
@@ -27,8 +28,11 @@ type Log struct {
 var (
 	errInvalid      = errors.New("invalid or sensitive ledger record")
 	errUnsafe       = errors.New("unsafe ledger file")
+	errConfig       = errors.New("invalid ledger limits")
 	credentialField = regexp.MustCompile(`(?i)(secret|password|token|api[_-]?key|private[_-]?key|authorization|cookie|credentials?)$`)
-	sensitive       = regexp.MustCompile(`(?i)bearer\s+|sk-ant-|sk-[a-z0-9_-]{20}|gh[opusr]_|github_pat_|AIzaSy|ya29\.|xai-|AKIA[A-Z0-9]{16}|-----BEGIN .*PRIVATE KEY-----|(?:key|token|secret|password)=\S+`)
+	// Count fields end like a credential name but hold a number.
+	countField = regexp.MustCompile(`(?i)^(input|output|max)[_-]?token$`)
+	sensitive  = regexp.MustCompile(`(?i)bearer\s+|sk-ant-|\bsk-[a-z0-9_-]{20}|gh[opusr]_|github_pat_|AIzaSy|ya29\.|\bxai-|AKIA[A-Z0-9]{16}|-----BEGIN .*PRIVATE KEY-----|(?:\b|_|api|access|client)(?:key|token|secret|password)=\S+`)
 )
 
 // Check decoded strings, including escaped and duplicate keys, without
@@ -47,7 +51,7 @@ func (l Log) valid(row []byte) bool {
 		if s, ok := token.(string); ok {
 			// "api_key" is a legitimate access label, but never a safe field name.
 			key := bytes.HasPrefix(bytes.TrimLeft(row[dec.InputOffset():], " \t"), []byte(":"))
-			if key && credentialField.MatchString(s) || sensitive.MatchString(s) {
+			if key && credentialField.MatchString(s) && !countField.MatchString(s) || sensitive.MatchString(s) {
 				return false
 			}
 		}
@@ -74,8 +78,8 @@ func privateFile(path string, flags int) (*os.File, error) {
 // Append writes one JSON object without a caller-supplied terminator.
 // A stable sibling lock serializes writers even when rotation changes inodes.
 func (l Log) Append(row []byte) error {
-	if l.MaxBytes < 0 || l.Generations < 0 || (l.MaxBytes == 0) != (l.Generations == 0) {
-		return errInvalid
+	if l.MaxLineBytes <= 0 || l.MaxBytes < 0 || l.Generations < 0 || (l.MaxBytes == 0) != (l.Generations == 0) {
+		return errConfig
 	}
 	if !l.valid(row) || l.MaxBytes > 0 && int64(len(row)+1) > l.MaxBytes {
 		return errInvalid
@@ -85,10 +89,22 @@ func (l Log) Append(row []byte) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := flock(int(lock.Fd())); err != nil {
 		return err
 	}
 	return l.write(row, false)
+}
+
+// flock waits for a holder that may itself be waiting out a rotation lock.
+func flock(fd int) error {
+	deadline := time.Now().Add(2 * rotationWait)
+	for {
+		err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
+		if err != syscall.EWOULDBLOCK || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(rotationRetry)
+	}
 }
 
 // write appends row; rotating reports that the caller holds the rotation lock.

@@ -2,6 +2,7 @@
 package ledger
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -315,5 +316,117 @@ func TestAccessLabelIsNotACredential(t *testing.T) {
 	}
 	if strings.Contains(contents(t, l.Path), "canary") {
 		t.Fatal("credential persisted")
+	}
+}
+
+func shortWait(t *testing.T) {
+	t.Helper()
+	old := rotationWait
+	rotationWait = 200 * time.Millisecond
+	t.Cleanup(func() { rotationWait = old })
+}
+
+func staleRotationLock(t *testing.T, l Log) (string, os.FileInfo) {
+	t.Helper()
+	dir := l.Path + ".rot.d"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, info
+}
+
+func TestMissingLineLimitIsAConfigError(t *testing.T) {
+	l := newLog(t)
+	l.MaxLineBytes = 0
+	if err := l.Append([]byte("{}")); !errors.Is(err, errConfig) {
+		t.Fatal(err)
+	}
+}
+
+func TestReadablePIDFileIsReclaimed(t *testing.T) {
+	shortWait(t)
+	l := newLog(t)
+	l.MaxBytes, l.Generations = 3, 1
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	dir, observed := staleRotationLock(t, l)
+	pid := filepath.Join(dir, "pid")
+	if err := os.WriteFile(pid, []byte("99999999\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pid, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir, observed.ModTime(), observed.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Append([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReclaimLeavesANewerLock(t *testing.T) {
+	l := newLog(t)
+	dir, observed := staleRotationLock(t, l)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if reclaim(dir, observed) {
+		t.Fatal("reclaimed a newer lock")
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppendLockWaitIsBounded(t *testing.T) {
+	shortWait(t)
+	l := newLog(t)
+	holder, err := os.OpenFile(l.Path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if err := syscall.Flock(int(holder.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- l.Append([]byte("{}")) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("appended under a held lock")
+		}
+	case <-time.After(2 * time.Second):
+		syscall.Flock(int(holder.Fd()), syscall.LOCK_UN)
+		<-done
+		t.Fatal("append did not give up")
+	}
+}
+
+func TestCountFieldsAreNotCredentials(t *testing.T) {
+	l := newLog(t)
+	for _, s := range []string{`{"input_token":5}`, `{"max_token":5}`, `{"note":"monkey=1"}`, `{"note":"task-runner-for-quota-samples"}`} {
+		if err := l.Append([]byte(s)); err != nil {
+			t.Error(s, err)
+		}
+	}
+	for _, s := range []string{`{"bot_token":"canary"}`, `{"note":"APIKEY=canary"}`, `{"note":"?access_token=canary"}`,
+		`{"note":"API_KEY=canary"}`, `{"note":"clientsecret=canary"}`, `{"note":"key=canary"}`, `{"note":"use xai-canary"}`} {
+		if err := l.Append([]byte(s)); err == nil {
+			t.Error("accepted", s)
+		}
 	}
 }

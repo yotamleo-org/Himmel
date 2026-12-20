@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-const (
-	rotationWait  = 5 * time.Second
-	rotationRetry = 20 * time.Millisecond
-)
+const rotationRetry = 20 * time.Millisecond
+
+// rotationWait is a variable so tests need not wait it out.
+var rotationWait = 5 * time.Second
 
 // F1's other writers coordinate rotations with mkdir rather than flock.
 // Wait for a held lock; reclaim only a stale one with a dead or unrecorded holder.
@@ -34,7 +34,7 @@ func rotationLock(dir string) (func(), error) {
 			return nil, err
 		}
 		if statErr == nil && time.Since(info.ModTime()) > time.Minute && deadHolder(pidFile) {
-			if rmErr := os.Remove(pidFile); (rmErr == nil || errors.Is(rmErr, os.ErrNotExist)) && os.Remove(dir) == nil {
+			if reclaim(dir, info) {
 				continue
 			}
 		}
@@ -50,10 +50,35 @@ func rotationLock(dir string) (func(), error) {
 	return func() { os.Remove(pidFile); os.Remove(dir) }, nil
 }
 
+// reclaim removes the stale lock that was observed, never a newer one. It
+// renames first so the removal cannot hit a lock taken in the meantime.
+func reclaim(dir string, observed os.FileInfo) bool {
+	same := func(path string) bool {
+		now, err := os.Lstat(path)
+		return err == nil && os.SameFile(now, observed) && now.ModTime().Equal(observed.ModTime())
+	}
+	if !same(dir) {
+		return false
+	}
+	stale := dir + ".stale." + strconv.Itoa(os.Getpid())
+	if os.Rename(dir, stale) != nil {
+		return false
+	}
+	if !same(stale) {
+		os.Rename(stale, dir)
+		return false
+	}
+	if err := os.Remove(filepath.Join(stale, "pid")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	return os.Remove(stale) == nil
+}
+
 // deadHolder is only asked about a stale lock, so a missing, empty or corrupt
 // pid file means the holder crashed before recording itself.
 func deadHolder(pidFile string) bool {
-	holder, err := privateFile(pidFile, os.O_RDONLY)
+	// Other writers create the pid file under their own umask.
+	holder, err := os.OpenFile(pidFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return errors.Is(err, os.ErrNotExist)
 	}

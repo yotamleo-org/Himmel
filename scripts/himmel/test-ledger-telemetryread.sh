@@ -7,6 +7,7 @@ cd "$(dirname "$0")/../../controlplane" || exit 1
 if [ "${1:-}" != --evidence ]; then
     export GOTOOLCHAIN=local
     if ! awk -v have="$(cd / && go env GOVERSION 2>/dev/null)" '$1 == "go" { sub(/^go/, "", have); split(have, h, "."); split($2, n, "."); for (i = 1; i <= 3; i++) if (h[i]+0 != n[i]+0) exit !(h[i]+0 > n[i]+0) }' go.mod; then
+        command -v gcc >/dev/null || command -v clang >/dev/null || { echo "SKIP: no C compiler for go test -race"; exit 0; }
         image=docker.io/library/golang:1.27.5-alpine
         { [ "$(uname -s)" = Linux ] && podman image exists "$image" 2>/dev/null; } || { echo "SKIP: Go toolchain unavailable"; exit 0; }
         # shellcheck source=scripts/lib/prim.sh
@@ -36,7 +37,8 @@ from urllib.parse import parse_qs
 
 reader = Path("internal/telemetryread/reader.go").read_text()
 query = re.search(r"const dailySQL = `([^`]+)`", reader)[1]
-options = re.search(r'const readOptions = "([^"]+)"', reader)[1]
+literal = re.search(r'const readOptions = ((?:"[^"]*"\s*\+?\s*)+)', reader)[1]
+options = "".join(re.findall(r'"([^"]*)"', literal))
 schema = Path("../scripts/telemetry/schema/002-v2-jsonl.sql").read_text()
 
 with tempfile.TemporaryDirectory() as root:

@@ -254,3 +254,26 @@ func TestUnsafeDirectory(t *testing.T) {
 		t.Fatal("accepted exposed directory")
 	}
 }
+
+func TestLiveSnapshotExpires(t *testing.T) {
+	for name, change := range map[string]func(path string) error{
+		"wal gone": func(path string) error { return os.Remove(path + "-wal") },
+		"replaced": func(path string) error {
+			if err := os.Rename(path, path+".old"); err != nil {
+				return err
+			}
+			return os.WriteFile(path, nil, 0600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := fixture(t, true)
+			r := openFixture(t, path)
+			if err := change(path); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := r.DailyUsage(t.Context(), "2026", "2027"); !errors.Is(err, errUnsafe) || got != nil {
+				t.Fatal("stale snapshot", got, err)
+			}
+		})
+	}
+}
