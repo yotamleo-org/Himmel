@@ -21,7 +21,7 @@ export function validate(schema, doc) {
     for (const k of Object.keys(s)) if (!KNOWN.has(k)) throw new Error(`schema-lite: unsupported keyword ${k} at ${at}`);
     if (s.$ref) {
       const name = s.$ref.replace(/^#\/\$defs\//, '');
-      if (!schema.$defs?.[name]) throw new Error(`schema-lite: unresolved ${s.$ref}`);
+      if (!Object.hasOwn(schema.$defs ?? {}, name)) throw new Error(`schema-lite: unresolved ${s.$ref}`);
       walk(schema.$defs[name], v, at);
     }
     const t = typeOf(v);
@@ -45,7 +45,7 @@ export function validate(schema, doc) {
       for (const r of s.required ?? []) if (!(r in v)) errors.push(`${at}: missing ${r}`);
       for (const [k, x] of Object.entries(v)) {
         if (s.propertyNames) walk(s.propertyNames, k, `${at} key ${JSON.stringify(k)}`);
-        if (s.properties?.[k]) walk(s.properties[k], x, `${at}.${k}`);
+        if (Object.hasOwn(s.properties ?? {}, k)) walk(s.properties[k], x, `${at}.${k}`);
         else if (s.additionalProperties === false) errors.push(`${at}: unknown key ${k}`);
         else if (typeof s.additionalProperties === 'object') walk(s.additionalProperties, x, `${at}.${k}`);
       }

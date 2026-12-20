@@ -58,6 +58,7 @@ function engineForm(ws) {
   }
   const rest = [];
   while (i < ws.length && ws[i] !== ';') rest.push(ws[i++]);
+  if (rest.length === 0) return null;
   if (options.includes('--chain') || rest.length === 1) return { options, members: rest.map((w) => basename(w)) };
   return { options, members: [basename(rest[0])], args: rest.slice(1) };
 }

@@ -44,6 +44,7 @@ refused "a lowering not through the operator gate is refused" '.lowerings[0].via
 refused "a lowering with no timestamp is refused" '.lowerings[0] |= del(.at)'
 refused "an unknown top-level key is refused" '.enforcement = "native"'
 refused "an unknown chief key is refused" '.chief.goKeyFile = "x"'
+refused "an unknown key named like an object built-in is refused" '.constructor = "x"'
 refused "a record without lowerings is refused" 'del(.lowerings)'
 
 DIRECTION_CHECKS=$(cat <<'EOF'
