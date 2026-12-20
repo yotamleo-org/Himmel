@@ -194,6 +194,17 @@ out=$(PATH="$TMP/bun-nonext:$PATH" run_arm --time "$(future_time)" --handover "$
 assert_rc "c1n: a round-status with no next is refused" 27 "$rc"
 assert_contains "c1n: the refusal says no next" "printed no next" "$out"
 
+mkdir -p "$TMP/bun-hang"
+cat > "$TMP/bun-hang/bun" <<EOF
+#!/usr/bin/env bash
+[ "\$2" = round-status ] && exec sleep 20
+exec "$BUN_REAL" "\$@"
+EOF
+chmod +x "$TMP/bun-hang/bun"
+out=$(PY_ARMOR_TIMEOUT=3 PATH="$TMP/bun-hang:$PATH" run_arm --time "$(future_time)" --handover "$D1" --dry-run 2>&1); rc=$?
+assert_rc "c1h: a hung round-status is cut off and refused" 27 "$rc"
+assert_contains "c1h: the refusal says round-status failed" "round-status $KEY failed" "$out"
+
 B1=$(doc build.md build "scripts/x/ $SPECS/designs/$KEY-a.md")
 out=$(run_arm --time "$(future_time)" --handover "$B1" --dry-run 2>&1); rc=$?
 assert_rc "c2: a build-leg doc over the same key resumes" 0 "$rc"
