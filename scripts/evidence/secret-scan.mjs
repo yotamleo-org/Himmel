@@ -269,6 +269,9 @@ function scanDriver(lines, add) {
         if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; valid = false; }
     });
     if (bad) add('driver-header', 1);
+    lines.forEach((l, i) => {
+        if (/EVIDENCE_SIDE/.test(l)) add('side-read', i + 1);
+    });
     (valid ? dropScratchHome(lines) : lines).forEach((l, i) => {
         if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
     });

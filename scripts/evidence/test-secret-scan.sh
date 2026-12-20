@@ -374,6 +374,13 @@ for pat in 'ls .himmel' 'cat .env' 'cat x/.env.local' 'secret-tool lookup x' 'ke
     out="$(node "$SCAN" --driver "$F/drv$n.sh" 2>&1)"; rc=$?
     if [ "$rc" -eq 1 ] && grep -q "^driver-secret-path $F/drv$n.sh:6\$" <<< "$out"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
 done
+sv="EVIDENCE_""SIDE"
+{ cat "$DRV"; printf 'if [ "$%s" = before ]; then exit 1; fi\n' "$sv"; } > "$F/side1.sh"
+out="$(node "$SCAN" --driver "$F/side1.sh" 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grep -qx "side-read $F/side1.sh:6" <<< "$out"; then pass "(side-read) a driver naming the side variable gives side-read at its line"; else bad "(side-read) rc=$rc $out"; fi
+{ cat "$DRV"; printf 'echo "$%s"\n' "${sv}_NOT"; } > "$F/side2.sh"
+out="$(node "$SCAN" --driver "$F/side2.sh" 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && grep -q "^side-read " <<< "$out" && pass "(side-read) a longer name containing the token is refused too" || bad "(side-read) containing-token rc=$rc"
 printf '# not-shown: a\necho x\n' > "$F/h1.sh"
 printf '# evidence: a\n# evidence: b\n# not-shown: a\n' > "$F/h2.sh"
 printf '# evidence: a\n' > "$F/h3.sh"

@@ -77,6 +77,7 @@ set_driver() {
     mkdir -p "$d"
     { printf '# evidence: fixture claim\n# not-shown: nothing else\n'; [ -n "${SIZE_LINE:-}" ] && printf '%s\n' "$SIZE_LINE"; printf '%s\n' "$1"; } > "$d/$n.sh"
     printf 'v%s\n' "$RANDOM" > "$FIX/app.txt"
+    printf 'head\n' > "$FIX/head-marker"
     fg add -A && fg commit -q -m "drv $RANDOM"
     HEAD_SHA="$(fg rev-parse HEAD)"
     mkpr OPEN false ""
@@ -87,7 +88,7 @@ mkpr() {
     printf '{"state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":%s}\n' "$1" "$2" "$BASE_SHA" "$HEAD_SHA" "$merge" > "$GHF/pr.json"
     rm -f "$GHF/calls.jsonl"
 }
-BOTH='if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+BOTH='if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
 
 outd() { OUTD="$SUITE/out/$1"; rm -rf "$OUTD"; }
@@ -166,8 +167,20 @@ if [ "$sb_ok" -eq 1 ]; then
     set_driver 'echo "ENVNAMES: $(env | cut -d= -f1 | LC_ALL=C sort | tr "\n" " ")"
 '"$BOTH"
     outd a; rec after --no-media
-    want="ENVNAMES: COLUMNS EVIDENCE_REPO EVIDENCE_SIDE HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
+    want="ENVNAMES: COLUMNS EVIDENCE_REPO HOME LANG LINES LOGNAME PATH PWD SHLVL TERM TMPDIR USER _ "
     if [ "$RC" -eq 0 ] && grep -qxF "$want" "$OUTD/transcript.txt" && ! grep -q canary-caller-token "$OUTD/transcript.txt"; then pass "(a) the driver sees exactly the clean environment, without the caller canary"; else bad "(a) rc=$RC out=$ROUT env=$(grep ENVNAMES "$OUTD/transcript.txt" 2>/dev/null)"; fi
+
+    set_driver 'v="EVIDENCE_""SIDE"; echo "SIDEVARS: $(env | grep -c "^${v}=")"
+'"$BOTH"
+    outd gs; rec after --no-media
+    if [ "$RC" -eq 0 ] && grep -qx 'SIDEVARS: 0' "$OUTD/transcript.txt"; then pass "(guest-env-has-no-side) the sandboxed guest has no side variable"; else bad "(guest-env-has-no-side) rc=$RC $(grep SIDEVARS "$OUTD/transcript.txt" 2>/dev/null)"; fi
+
+    set_driver '# mutate: app.txt:1
+n="$(grep -c "^# mutate:" "$0")"; echo "MUTATE-LINES: $n"
+echo "LINE3: [$(sed -n 3p "$0")]"
+'"$BOTH"
+    outd gm; rec after --no-media
+    if [ "$RC" -eq 0 ] && grep -qx 'MUTATE-LINES: 0' "$OUTD/transcript.txt" && grep -qx 'LINE3: \[#\]' "$OUTD/transcript.txt"; then pass "(guest-driver-has-no-mutate-line) the guest copy blanks the mutate line and keeps its line number"; else bad "(guest-driver-has-no-mutate-line) rc=$RC $(grep -e MUTATE -e LINE3 "$OUTD/transcript.txt" 2>/dev/null | tr '\n' '|')"; fi
 
     printf 'canary-tmp-secret\n' > "$SUITE/canary-tmp"
     printf 'canary-home-secret\n' > "$HOME/canary-home"
@@ -299,7 +312,7 @@ mk_try "$SUITE/g5"; ln -s "$SUITE/g5" "$SUITE/g5-link"; TRY_DIR="$SUITE/g5-link"
 
 fh_dir; mkpr OPEN false ""
 set_driver 'echo "benign line"
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
+if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
 mkpr OPEN false ""
 
@@ -732,7 +745,7 @@ fi
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     seed
     set_driver '. ./lib.sh
-if [ "$EVIDENCE_SIDE" = before ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
     outd lv1; vrec before fails; rb=$RC; rbo="$ROUT"
     outd lv1a; vrec after holds

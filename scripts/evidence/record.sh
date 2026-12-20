@@ -351,6 +351,7 @@ case "$sc_rc" in
     *) refuse "scanner-error" ;;
 esac
 header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"
+awk '/^# mutate:/ { print "#"; next } { print }' "$run/ev/driver.sh" > "$run/scratch/driver.blank" && cat "$run/scratch/driver.blank" > "$run/ev/driver.sh" && rm -f "$run/scratch/driver.blank" || refuse "scratch-unavailable"
 read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
 bun_bin="" tools=""
 for t in ${tool_list[@]+"${tool_list[@]}"}; do
@@ -414,8 +415,6 @@ apply_mutant() {
     esac || refuse "mutate-invalid"
 }
 
-side_env="$side"
-[ "$side" != mutant ] || side_env=after
 guest_path=/usr/local/bin:/usr/bin:/bin
 if [ "$no_sandbox" -eq 0 ]; then
     need_sandbox
@@ -433,7 +432,7 @@ if [ "$no_sandbox" -eq 0 ]; then
         --setenv PATH "$guest_path" --setenv LANG C.UTF-8 --setenv TERM xterm-256color
         --setenv COLUMNS "$cols" --setenv LINES "$rows" --setenv HOME /home/evidence --setenv USER evidence --setenv LOGNAME evidence # leak-allow: home-path | env-literal-ok: fixed guest home
         --setenv TMPDIR /tmp
-        --setenv EVIDENCE_SIDE "$side_env" --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
+        --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
     )
     inner="stty cols $cols rows $rows; exec bash /run/evidence/driver.sh"
     cmd_str="$(printf '%q ' "$BWRAP" "${bwrap_args[@]}")bash -c $(printf '%q' "$inner")"
@@ -442,7 +441,7 @@ else
     [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
     inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
     cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
-        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
     sandbox=none
 fi

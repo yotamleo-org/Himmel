@@ -586,6 +586,54 @@ free_reaches() {
     _fr_hit="$(finding_heads "$1" | awk -v d="$2" '$0 == d { print "y"; exit }')" || return 1
     [ "$_fr_hit" = y ]
 }
+mutate_line_text() {
+    git cat-file blob "$1:$2" 2>/dev/null | awk -v n="$3" 'NR == n { print; f = 1; exit } END { exit f ? 0 : 1 }'
+}
+mutate_renumber_only_p() {
+    case "$1" in scripts/evidence/drivers/*) ;; *) return 1 ;; esac
+    _mr_diff="$(git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --no-renames "$inc_l" "$2" -- "$1" 2>/dev/null)" || return 1
+    _mr_pair="$(printf '%s\n' "$_mr_diff" | awk '
+        /^@@/ { h++; next }
+        !h { next }
+        /^-/ { m++; o = substr($0, 2); next }
+        /^\+/ { p++; n = substr($0, 2); next }
+        { bad = 1 }
+        END { if (!bad && h == 1 && m == 1 && p == 1) { print o; print n } else exit 1 }')" || return 1
+    _mr_re='^# mutate:[[:space:]]*(.+):([1-9][0-9]*)[[:space:]]*$'
+    _mr_old="${_mr_pair%%
+*}" _mr_new="${_mr_pair#*
+}"
+    [[ $_mr_old =~ $_mr_re ]] || return 1
+    _mr_po="${BASH_REMATCH[1]}" _mr_no="${BASH_REMATCH[2]}"
+    case "$_mr_po" in *::*) return 1 ;; esac
+    _mr_to="$(mutate_line_text "$inc_l" "$_mr_po" "$_mr_no")" || return 1
+    [ -n "$_mr_to" ] || return 1
+    case "$_mr_new" in
+        *::*)
+            _mr_ts="${_mr_new#'# mutate:'}"
+            _mr_ts="${_mr_ts#"${_mr_ts%%[![:space:]]*}"}"
+            _mr_pn="${_mr_ts%%::*}" _mr_tx="${_mr_ts#*::}" _mr_k=0
+            [ -n "$_mr_pn" ] && [ -n "$_mr_tx" ] || return 1
+            [ "$_mr_po" = "$_mr_pn" ] || return 1
+            _mr_kre='^(.+)::\+([1-9][0-9]*)$'
+            if [[ $_mr_tx =~ $_mr_kre ]]; then
+                _mr_tx="${BASH_REMATCH[1]}" _mr_k="${BASH_REMATCH[2]}"
+                [ "$_mr_k" -le 30 ] || return 1
+            fi
+            _mr_tn="$(git cat-file blob "$2:$_mr_pn" 2>/dev/null | awk -v t="$_mr_tx" -v k="$_mr_k" '
+                { a[NR] = $0 }
+                $0 == t { c++; at = NR }
+                END { if (c == 1 && (at + k) in a) print a[at + k]; else exit 1 }')" || return 1
+            ;;
+        *)
+            [[ $_mr_new =~ $_mr_re ]] || return 1
+            _mr_pn="${BASH_REMATCH[1]}" _mr_nn="${BASH_REMATCH[2]}"
+            [ "$_mr_po" = "$_mr_pn" ] || return 1
+            _mr_tn="$(mutate_line_text "$2" "$_mr_po" "$_mr_nn")" || return 1
+            ;;
+    esac
+    [ "$_mr_to" = "$_mr_tn" ]
+}
 increment_touches_only_open_finding_files() {
     _fx_files=""
     while IFS= read -r _fx_h; do
@@ -603,6 +651,7 @@ EOF
     while IFS= read -r _fx_p; do
         [ -n "$_fx_p" ] || continue
         if test_path_p "$_fx_p"; then continue; fi
+        if mutate_renumber_only_p "$_fx_p" "$2"; then continue; fi
         case "
 $_fx_files
 " in
