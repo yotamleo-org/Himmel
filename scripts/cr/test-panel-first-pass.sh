@@ -275,6 +275,19 @@ assert_lacks "$err" "all critics failed" "T6b exit 6 is not described as all cri
 assert_lacks "$out" "PHANTOM-FINDING-MUST-NOT-SURVIVE" "T6b findings reset to empty"
 rm -rf "$repo/.git/cr-review-rounds"
 rm -f "$CALL_LOG" "$tmp/err"
+out="$( (cd "$repo" && FAKE_RC=5 FAKE_OUT='[codex-1] f.txt:1 unsaved finding' \
+    FAKE_ERR=$'panel-availability: codex ok\ncritic-panel.sh: CR-ledger append failed; this run is NOT certified' \
+    bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
+err="$(cat "$tmp/err")"
+if [ "$rc" -eq 5 ]; then ok "T6f panel exit 5 aborts at exit 5"; else bad "T6f panel exit 5 (got $rc)"; fi
+assert_has "$out" "[codex-1] f.txt:1 unsaved finding" "T6f findings stay visible"
+assert_has "$err" "ABORT - critic-panel.sh exit 5" "T6f names the abort"
+assert_has "$err" "critic-panel.sh: CR-ledger append failed" "T6f keeps the panel's cause"
+assert_lacks "$err" "panel-availability:" "T6f emits no availability row"
+if [ ! -e "$repo/.git/cr-review-rounds/feature.start.bak" ]; then ok "T6f the round is settled"; else bad "T6f exit 5 left the round snapshot"; fi
+if [ "$(cat "$repo/.git/cr-review-rounds/feature.round" 2>/dev/null)" = 1 ]; then ok "T6f the round stays counted"; else bad "T6f .round after exit 5"; fi
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=2 FAKE_ERR='critic-panel: mktemp failed' \
     bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
 err="$(cat "$tmp/err")"
