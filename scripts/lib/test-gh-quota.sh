@@ -239,7 +239,7 @@ g=$(gate secondary)
 has "G4 Retry-After wins over the reset: about 60 s away" "75|" "$g"
 check "G4b the Retry-After distance" "yes" "$(grep -qE '\(in (5[5-9]|60)s\)' <<< "$g" && echo yes || echo "no: $g")"
 g=$(gate secondary-high)
-has "G4c a refused probe pauses even with points left above the floor" "75|QUOTA-PAUSE github graphql token=main remaining=4000 floor=200" "$g"
+has "G4c a refused probe pauses even with points left above the floor" "75|QUOTA-PAUSE github graphql token=main remaining=4000 floor=500" "$g"
 g=$(gate hung)
 check "G5 a timed-out probe pauses with the stall line" "75|GH-STALL github read timed out after 2s token=main caller=next-dispatchable nothing-was-judged" "$g"
 check "G6 a fast unreadable probe proceeds" "0|" "$(gate unreadable)"
