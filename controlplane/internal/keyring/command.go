@@ -96,7 +96,7 @@ func (r *Ring) command(ctx context.Context, op operation, name string, key []byt
 		switch {
 		case r.platform == "darwin" && status == 36: // errSecInteractionNotAllowed
 			return nil, ErrLocked
-		case lockedWord.MatchString(msg),strings.Contains(msg, "interaction is not allowed"), strings.Contains(msg, "interaction not allowed"):
+		case lockedWord.MatchString(msg), strings.Contains(msg, "interaction is not allowed"), strings.Contains(msg, "interaction not allowed"):
 			return nil, ErrLocked
 		case r.platform == "darwin" && status == 44 && op != store:
 			return nil, ErrMissing

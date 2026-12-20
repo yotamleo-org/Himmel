@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"sync"
 	"testing"
@@ -106,6 +108,36 @@ func TestInvalidAccount(t *testing.T) {
 	} {
 		if err := ValidateAccounts([]Account{tc.row}); err != tc.want {
 			t.Errorf("%+v: %v", tc.row, err)
+		}
+	}
+}
+
+func TestIdentityTablesMatchRegistry(t *testing.T) {
+	raw, err := os.ReadFile("identity/identity.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables struct {
+		Names map[string]ID
+		Lanes map[string]struct {
+			ID     ID
+			Access Access
+		}
+	}
+	if err := json.Unmarshal(raw, &tables); err != nil {
+		t.Fatal(err)
+	}
+	if len(tables.Names) == 0 || len(tables.Lanes) == 0 {
+		t.Fatal("empty identity table")
+	}
+	for name, id := range tables.Names {
+		if _, err := Lookup(id); err != nil {
+			t.Errorf("name %s: %v", name, err)
+		}
+	}
+	for name, lane := range tables.Lanes {
+		if err := ValidateAccess(lane.ID, lane.Access); err != nil {
+			t.Errorf("lane %s: %v", name, err)
 		}
 	}
 }
