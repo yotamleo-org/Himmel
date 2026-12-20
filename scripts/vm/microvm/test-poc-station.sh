@@ -11,7 +11,14 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 T="$(himmel_tmp_mkdir poc-station-test)" || exit 1
-trap 'rm -rf "$T"' EXIT
+cleanup() {
+    local p
+    for p in "$T"/case*/vmm.pid; do
+        [ ! -s "$p" ] || kill "$(cat "$p")" 2> /dev/null
+    done
+    rm -rf "$T"
+}
+trap cleanup EXIT
 
 mkdir -p "$T/bin" "$T/lib" "$T/mod"
 fake() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
@@ -32,6 +39,7 @@ sock="${3#UNIX-CONNECT:}"; SPIKE_MNT="${sock%/vsock.sock}/rootfs-tree" sh "$DISP
 }
 : > "$T/lib/libfake.so"
 : > "$T/mod/vsock.ko.zst"
+echo 'read -r _; echo "PONG rootfs=missing"' > "$T/no-rootfs.sh"
 cat > "$T/vmm" <<'STUB'
 #!/usr/bin/env bash
 echo "VMM $*" >> "$S/host.log"
@@ -203,6 +211,10 @@ for at in scp ssh-deliver; do
     [ "$rc" = 1 ] && [ "$(phases)" = first-up,spike ] && has "$out" "SPIKE FAIL code delivery failed" && [ "$(count 'poc.sh poc-scratch spike')" = 0 ] && torn && gone \
         && ok "a failed $at stops before the host spike and tears down" || bad "failed $at: rc=$rc out=$out"
 done
+echo "# local edit" >> "$repo/scripts/lib/prim.sh"
+sut
+[ "$rc" = 1 ] && [ -z "$log" ] && has "$out" "uncommitted changes" && ok "a checkout with uncommitted changes starts no worker" || bad "dirty checkout: rc=$rc out=$out"
+g checkout -q -- scripts/lib/prim.sh
 sut HOST_REV=0000000000000000000000000000000000000000
 [ "$rc" = 1 ] && [ "$(phases)" = first-up,spike ] && has "$out" "SPIKE FAIL the host did not run revision $rev" && gone \
     && ok "a host running another revision fails the spike" || bad "wrong HOST-REV: rc=$rc out=$out"
@@ -246,6 +258,9 @@ spike POC_KVM_DEV="$T/no-kvm"
 spike VMM_MODE=silent POC_SPIKE_LIMIT_MS=1000
 [ "$rc" = 1 ] && has "$out" "SPIKE FAIL no vsock answer within 1000ms" && ! has "$out" "SPIKE-BOOT" && dead \
     && ok "a silent guest times out, fails and is torn down" || bad "timeout: rc=$rc out=$out"
+spike DISPATCH="$T/no-rootfs.sh"
+[ "$rc" = 1 ] && has "$out" "SPIKE FAIL the guest answered: PONG rootfs=missing" && dead \
+    && ok "a guest without its rootfs fails at once with its answer" || bad "no rootfs: rc=$rc out=$out"
 spike VMM_MODE=exit
 [ "$rc" = 1 ] && has "$out" "SPIKE FAIL cloud-hypervisor exited" && ok "a VMM that exits fails the spike" || bad "vmm exit: rc=$rc out=$out"
 

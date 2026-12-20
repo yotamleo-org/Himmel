@@ -165,6 +165,7 @@ host_spike() {
         reply="$({ printf 'CONNECT 1024\n'; sleep 0.2; printf 'ping\n'; } 2> /dev/null | timeout 3 socat -t2 - "UNIX-CONNECT:$dir/vsock.sock" 2> /dev/null)"
         ms=$(($(date +%s%3N) - start)) # gnu-ok: host side, runs on the Ubuntu VM
         ! grep -qx 'PONG rootfs=ok' <<< "$reply" || break
+        ! grep -q '^PONG ' <<< "$reply" || spike_fail "the guest answered: $(grep -m1 '^PONG ' <<< "$reply")"
         kill -0 "$VMM" 2> /dev/null || { tail -n 5 "$dir/vmm.log"; spike_fail "cloud-hypervisor exited"; }
         [ "$ms" -lt "$SPIKE_LIMIT_MS" ] || spike_fail "no vsock answer within ${SPIKE_LIMIT_MS}ms"
         sleep 0.5
@@ -178,6 +179,7 @@ station_run() {
     local phase
     [ -n "$PROJECT" ] || die "set GCP_WORKER_PROJECT" 2
     REV="$(git -C "$HERE" rev-parse HEAD)" || die "cannot read the revision to deliver"
+    git -C "$HERE" diff --quiet HEAD || die "the checkout has uncommitted changes, which the bundle would not carry"
     mkdir -p "$SCRATCH" || die "cannot create $SCRATCH"
     LOG="$SCRATCH/station.log"
     RUN="himmel-mvm-$(date -u +%Y%m%d)-$(random_hex 2)"
@@ -200,11 +202,12 @@ station_run() {
     done
 }
 
-# shellcheck source=image/pins.env
-. "$HERE/image/pins.env" || die "cannot load image/pins.env"
 SCRATCH=${1:-}
 case "$#:${2:-}:${3:-}" in
-    3:station:run) station_run ;;
-    2:spike:) host_spike ;;
+    3:station:run) verb=station_run ;;
+    2:spike:) verb=host_spike ;;
     *) die "usage: poc.sh <scratch-dir> station run | spike" 2 ;;
 esac
+# shellcheck source=image/pins.env
+. "$HERE/image/pins.env" || die "cannot load image/pins.env"
+"$verb"
