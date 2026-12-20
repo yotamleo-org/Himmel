@@ -2538,10 +2538,13 @@ chmod +x "$tmp/armlauncher"
 setup ready
 start BYPASSD_LAUNCHER="$tmp/armlauncher" BYPASSD_SETTLE=40
 CODE=$(ask_code r)
+t12950=$SECONDS
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
-assert_contains "12950: an armed launcher is signalled without waiting out the settle cap" \
+assert_contains "12950: an armed launcher is launched" \
     "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log" 2>/dev/null)"
+assert_eq "12950: an armed launcher is signalled without waiting out the 40s settle cap" \
+    fast "$([ $((SECONDS - t12950)) -lt 20 ] && echo fast || echo "slow $((SECONDS - t12950))s")"
 stop
 
 echo "bypass-launchd: $PASS passed, $FAIL failed"
