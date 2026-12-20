@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the macOS cadence matrix and concurrency suites pass when the python3 they run cannot import yaml, as on a stock Mac
 # verify: fix
-# mutate: scripts/ci/test-macos-cadence-matrix.sh:20
+# mutate: scripts/lib/testlib-yaml-to-json.sh:11
 set -u
 # not-shown: a real Mac mini (a PATH shim hides the yaml module from python3 instead) and the Ruby reader on a host with no ruby (the yaml-to-json helper test covers that path) (https://docs.python.org/3/library/sys.html#sys.modules)
 
