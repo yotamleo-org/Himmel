@@ -84,6 +84,21 @@ if [ -L "$st/.claude" ]; then
   echo "ok: a symlinked .claude is not written for himmel-guard"
 fi
 
+nt="$work/optin-note"; mkdir -p "$nt" "$work/qmd-none" "$work/qmd-have"; HOME="$gh_home" git -C "$nt" init -q
+printf 'collections:\n  himmel:\n    path: /x\n' > "$work/qmd-have/index.yml"
+out=$(QMD_CONFIG_DIR="$work/qmd-none" g_adopt "$gh_home" "$nt") || fail "note: fresh adopt exited non-zero: $out"
+grepq "$out" -E 'add --with-(qmd|jira)' && fail "note: printed with no existing qmd or jira install: $out"
+mkdir -p "$real_jira_dist"; : > "$real_jira_dist/index.js"
+out=$(QMD_CONFIG_DIR="$work/qmd-have" g_adopt "$gh_home" "$nt") || fail "note: bare re-run exited non-zero: $out"
+grepq "$out" -F 'add --with-qmd' || fail "note: bare re-run did not name --with-qmd: $out"
+grepq "$out" -F 'add --with-jira' || fail "note: bare re-run did not name --with-jira: $out"
+grepq "$out" -F 'Wiring qmd search' && fail "note: bare re-run wired qmd without --with-qmd: $out"
+grepq "$out" -F 'Building jira CLI' && fail "note: bare re-run built jira without --with-jira: $out"
+out=$(QMD_CONFIG_DIR="$work/qmd-have" g_adopt "$gh_home" "$nt" --with-qmd --with-jira --dry-run) || fail "note: flagged re-run exited non-zero: $out"
+grepq "$out" -E 'add --with-(qmd|jira)' && fail "note: printed although the flags were passed: $out"
+rm -rf "$real_jira_dist"
+echo "ok: a bare re-run names an existing qmd or jira opt-in and leaves it alone"
+
 node_bin=$(PATH="$saved_path" command -v node) || fail "node required"
 wiz="$repo_root/scripts/himmelctl/bin.js"
 wfix="$work/wiz-fixture"; mkdir -p "$wfix/scripts"

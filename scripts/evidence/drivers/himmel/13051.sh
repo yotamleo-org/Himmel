@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: an X Article whose media sits under tweet.article is probed as photo, not no-video, and its list-form inline link and embedded chart reach the rendered markdown
-# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py:961
+# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py:963
 # not-shown: the recovery and --backfill-articles switches (covered by the test suites) and the live fxtwitter and Scrapling reads (payload is synthetic)
 set -u
 

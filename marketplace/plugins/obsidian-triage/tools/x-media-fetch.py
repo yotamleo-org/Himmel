@@ -91,7 +91,10 @@ if hasattr(sys.stdout, "reconfigure"):
 TODAY = datetime.date.today().isoformat()
 PROV_RE = re.compile(r"(?m)^<!-- media-enriched \S+ via x-media -->[ \t]*$")
 RATE_LIMIT_S = 0 if os.environ.get("X_MEDIA_NO_SLEEP") else 10
+PROBE_DELAY_S = (0 if os.environ.get("X_MEDIA_NO_SLEEP")
+                 else float(os.environ.get("X_MEDIA_REPROBE_DELAY_S") or 1))
 DEFAULT_LIMIT = 10
+RECOVERY_SPENT_S = 5
 SLIDE_CAP = 20
 ARTICLE_SLIDE_CAP = 60
 LONG_EDGE_MAX = 1600
@@ -1585,11 +1588,14 @@ def reprobe_no_video(args) -> int:
             print(f"x-media-fetch: {len(todo) - len(capped)} more no-video clip(s) "
                   f"remain (capped by --limit; pass --limit 0 for all)")
         return 0
-    restamped = kept = 0
+    restamped = kept = probed = 0
     for p, x in clip_queue.tracking(capped, lambda c: c[0]):
         relpath = p.relative_to(args.vault).as_posix()
-        if RATE_LIMIT_S > 0:
-            time.sleep(RATE_LIMIT_S)
+        if PROBE_DELAY_S > 0 and not _budget_spent():
+            time.sleep(_cap(PROBE_DELAY_S))
+        if _budget_spent():
+            break
+        probed += 1
         result, duration = _probe_logged(x, relpath)
         if args.backfill_articles and result in ("no-video", "gone"):
             text, has_crlf = read_clip(p)
@@ -1615,12 +1621,15 @@ def reprobe_no_video(args) -> int:
         else:
             kept += 1
             _log_decision(x, relpath, "skip", "marker-write-reverted")
-    print(f"x-media-fetch: reprobe-no-video: {len(capped)} re-probed, "
+    print(f"x-media-fetch: reprobe-no-video: {probed} re-probed, "
           f"{restamped} re-stamped as media, {kept} left as no-video")
+    if probed < len(capped):
+        print(f"x-media-fetch: {len(capped) - probed} not re-probed (budget "
+              f"{BUDGET_S}s spent; X_MEDIA_BUDGET_S=0 for no budget)")
     if len(todo) > len(capped):
         print(f"x-media-fetch: {len(todo) - len(capped)} more no-video clip(s) "
               f"remain (capped by --limit; pass --limit 0 for all)")
-    return 0
+    return probed
 
 
 def _article_recovery(args) -> int:
@@ -1753,7 +1762,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             else:
                 preflight(bool(scrapling))
                 files, error, backend = fetch_media(x, scrapling)
-            if error == "scrapling:download_timeout" and _budget_cut(n_selected):
+            if error == "scrapling:download_timeout" and _budget_cut(n_selected + run["shared"]):
                 print(f"- {relpath}: cut by the budget, left for the next run")
                 run["cut"] += 1
                 continue
@@ -1818,7 +1827,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             slide_embeds, slides_failed = (
                 render_slides(images, slug, args.vault, cap) if images else ([], []))
             recompress_failed = set(slides_failed)
-            if (videos_failed or slides_failed) and _budget_cut(n_selected):
+            if (videos_failed or slides_failed) and _budget_cut(n_selected + run["shared"]):
                 if not media_pre_existed:
                     shutil.rmtree(media_dir, ignore_errors=True)
                 print(f"- {relpath}: cut by the budget, left for the next run")
@@ -2164,18 +2173,24 @@ def main():
     if args.apply and not args.backfill_articles:
         print("x-media-fetch: --apply needs --backfill-articles", file=sys.stderr)
         sys.exit(1)
+    global RUN_DEADLINE
     recover_rc = 0
+    shared_budget = False
     if args.backfill_articles:
         args.include_evidence = args.include_done = True
         args.apply = args.apply and not args.dry_run
+        started_at = time.monotonic()
+        RUN_DEADLINE = started_at + BUDGET_S if args.apply and BUDGET_S > 0 else None
         recover_rc = _article_recovery(args)
         if not args.apply:
             backfill_inventory(args)
             sys.exit(1 if recover_rc else 0)
         args.live = True
-        reprobe_no_video(args)
+        reprobed = reprobe_no_video(args)
+        shared_budget = reprobed > 0 or time.monotonic() - started_at > RECOVERY_SPENT_S
     elif args.reprobe_no_video:
-        sys.exit(reprobe_no_video(args))
+        reprobe_no_video(args)
+        sys.exit(0)
     clips = find_clips(args.vault, args.include_evidence, args.include_done)
     cands = []
     for p in clips:
@@ -2219,10 +2234,9 @@ def main():
                   f"--limit 0 for all)")
         sys.exit(0)
 
-    global RUN_DEADLINE
-    if BUDGET_S > 0:
+    if BUDGET_S > 0 and RUN_DEADLINE is None:
         RUN_DEADLINE = time.monotonic() + BUDGET_S
-    run = {"probed": 0, "unstarted": 0, "cut": 0}
+    run = {"probed": 0, "unstarted": 0, "cut": 0, "shared": shared_budget}
 
     def stream():
         """Each candidate in queue order, probed only when it needs it, so a clip
@@ -2234,8 +2248,8 @@ def main():
                 run["unstarted"] = len(cands) - i
                 return
             if probe:
-                if RATE_LIMIT_S > 0:
-                    time.sleep(_cap(RATE_LIMIT_S))
+                if PROBE_DELAY_S > 0:
+                    time.sleep(_cap(PROBE_DELAY_S))
                     if _budget_spent():
                         run["unstarted"] = len(cands) - i
                         return
@@ -2247,7 +2261,7 @@ def main():
                 if _budget_spent():
                     run["unstarted"] = len(cands) - i
                     return
-            if started and _no_room_for_fetch():
+            if (started or run["shared"]) and _no_room_for_fetch():
                 run["unstarted"] = len(cands) - i
                 return
             started += 1

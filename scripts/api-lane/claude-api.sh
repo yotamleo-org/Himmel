@@ -136,6 +136,12 @@ api_runtime_exit() {
 }
 trap api_runtime_exit EXIT
 
+# A just-forked subshell still holds our traps, so end it with SIGKILL: https://www.gnu.org/software/bash/manual/bash.html#Signals
+drop_timer() {
+  [ -z "${1:-}" ] || { kill -KILL "$1" && wait "$1"; } 2>/dev/null
+  return 0
+}
+
 redact() {
   local s="$1" v
   [ -z "$KEY" ] || s="${s//"$KEY"/[key]}"
@@ -673,7 +679,7 @@ CALL_TIMEOUT_S="${HIMMEL_API_CALL_TIMEOUT_S:-3600}"
 [[ "$CALL_TIMEOUT_S" =~ ^[1-9][0-9]{0,8}$ ]] || CALL_TIMEOUT_S=3600
 if [ "$HAS_PROMPT" != 1 ]; then
   [ ! -t 0 ] || { NO_FB="there is no prompt to keep"; refuse "the prompt must be an argument or piped on stdin; stdin is a terminal"; }
-  trap 'kill "${READ_PID:-}" "${READ_WD:-}" 2>/dev/null; exit 143' TERM INT HUP
+  trap 'kill "${READ_PID:-}" 2>/dev/null; drop_timer "${READ_WD:-}"; exit 143' TERM INT HUP
   PROMPT_FILE="$(mktemp "${TMPDIR:-/tmp}/claude-api-prompt.XXXXXX")" || { PROMPT_FILE=""; refuse "no scratch file"; }
   chmod 600 "$PROMPT_FILE"
   # shellcheck disable=SC2094 # the write and read handles on one file are the point
@@ -684,9 +690,9 @@ if [ "$HAS_PROMPT" != 1 ]; then
     while kill -0 "$READ_PID" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
     [ "$SECONDS" -lt "$end" ] || kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
   READ_WD=$!
-  wait "$READ_PID" || { kill "$READ_WD" 2>/dev/null; NO_FB="the prompt could not be kept"
+  wait "$READ_PID" || { drop_timer "$READ_WD"; NO_FB="the prompt could not be kept"
     refuse "could not buffer the stdin prompt (read failed or stdin stayed open for ${CALL_TIMEOUT_S}s)"; }
-  kill "$READ_WD" 2>/dev/null
+  drop_timer "$READ_WD"
   trap - TERM INT HUP
   exec 4>&-
   [ "$(wc -c <&5)" -le 8388608 ] || { NO_FB="the prompt could not be kept"; refuse "the stdin prompt is over 8 MiB"; }
@@ -749,7 +755,7 @@ stop_call() {
 # shellcheck disable=SC2329 # invoked from the signal trap below
 on_signal() {
   trap '' TERM INT HUP
-  [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2>/dev/null
+  drop_timer "$WATCHDOG_PID"
   if stop_call; then _API_CALL_REAPED=1; fi
   sweep_scrub_stubs
   settle_dead; exit 143
@@ -783,7 +789,7 @@ WATCHDOG_PID=$!
 wait "$CALL_PID"
 RC=$?
 _API_CALL_REAPED=1
-kill "$WATCHDOG_PID" 2>/dev/null
+drop_timer "$WATCHDOG_PID"
 trap 'STOPPED=1' TERM INT HUP
 sweep_scrub_stubs
 
