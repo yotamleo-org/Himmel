@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/evidence/drivers/himmel/11679.sh:64
 # tools: bun
 # evidence: the mutation target the 11679 driver declares passes test-mutate-targets.sh, and that driver still holds (https://github.com/yotamleo-org/Himmel).
 # not-shown: the other drivers test-mutate-targets.sh replays, which its own run over the whole tree covers (https://github.com/yotamleo-org/Himmel)
