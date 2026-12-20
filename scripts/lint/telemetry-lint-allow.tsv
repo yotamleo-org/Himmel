@@ -1,3 +1,9 @@
+# Rows are tab separated. Blank lines and lines starting with # are skipped.
+# consumer  <file>  <why>: the file may import telemetry modules beyond the read API.
+# gate-edge <file>  <command text>  <targets>  <why>: names what a gate-reachable call the lint cannot classify runs.
+#   <command text> is the call's source with whitespace outside quotes squashed to single spaces, a quoted newline written as U+2424, and
+#   text over 160 characters cut to 100 characters plus " ... sha256:<16 hex>". Copy it from the UNCLASSIFIED line.
+#   <targets> is a comma list of repo paths the closure then follows, or - for none.
 consumer	scripts/config-ui/layers.ts	probes whether the store file exists
 gate-edge	scripts/eval/deps/deps.py	import judge_accuracy as ja	scripts/eval/judge-accuracy/judge_accuracy.py	import after a computed sys.path entry
 gate-edge	scripts/eval/bug-origin/bug-origin-report.py	import escapes	scripts/eval/escapes.py	import after a computed sys.path entry
