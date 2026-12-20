@@ -61,7 +61,7 @@ export interface RulingRow {
   mac?: string;
 }
 
-export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer' | 'repin' | 'repin-review';
+export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer' | 'repin' | 'repin-review' | 'allowance' | 'allowance-top-up';
 
 export type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
 import type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
@@ -113,6 +113,10 @@ export interface OperatorRow {
   verdicts?: Array<{ path: string; sha256: string }>;
   supersedes?: string | null;
   residuals?: number;
+  version?: string;
+  usd?: string;
+  proofs?: string[];
+  proof?: string;
   capped_carry?: CappedFoldProof | CappedLedgerProof;
   /**
    * kind 'spec-signer': who signs (a record with keys marks or lifts them, one without sets the station default);

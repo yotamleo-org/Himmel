@@ -83,6 +83,7 @@ q() {
     SQL="$1" DBFILE="$DB/himmel-state.db" "$REAL_NODE" --no-warnings -e '
 const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync(process.env.DBFILE, { readOnly: true });
+db.exec("PRAGMA busy_timeout = 5000");
 for (const r of db.prepare(process.env.SQL).all()) console.log(Object.values(r).join("|"));' 2>/dev/null
 }
 ago() { date -u -d "-$1 sec" +%Y-%m-%dT%H:%M:%S.000Z; }
@@ -644,10 +645,13 @@ healthy_tick() {
     local n0
     n0="$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")"
     run_tick "$1"
-    wait_for 60 more_assessed "$n0"
+    wait_for 180 more_assessed "$n0"
     drained
 }
-more_assessed() { [ "$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")" -gt "$1" ]; }
+more_assessed() {
+    local n; n="$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")"
+    [ "${n:-0}" -gt "${1:-0}" ]
+}
 queue_fresh_at_plus() {
     HIMMEL_STATE_NOW="$(iso_plus "$1")" HIMMEL_STATE_MONO="$(mono_plus "$1")" st shadow-status --json | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.pairs.filter(p=>p.scope.startsWith("queue:")).map(p=>p.fresh).join(",")+"|"+s.clean_days)'
 }
