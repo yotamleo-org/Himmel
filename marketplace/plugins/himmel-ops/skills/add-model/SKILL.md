@@ -75,7 +75,7 @@ published review metrics were measured on those pins.
   the new guide, and add a row per new behaviour claim.
 - `scripts/models/prompt-targets.json`: `checked` (and `tuned_for` if text changed). See
   `scripts/models/README.md`.
-- `docs/internals/t3-antigravity-profiles.md` and `lane-parity.md`: only where they name
+- `docs/internals/t3-antigravity-profiles.md` and `docs/internals/lane-parity.md`: only where they name
   the model or lane.
 
 ## 6. Retiring a superseded model
@@ -88,7 +88,7 @@ published review metrics were measured on those pins.
   route on that station fail. Only the operator edits that file: ask first.
 - Keep its `model-prices.tsv` row: old transcripts are still priced by it. Note the
   retirement date and what the vendor routes it to in the header.
-- A new `current` id makes the older one stale in docs: `test-docs-dropped-terms.sh`
+- A new `current` id makes the older one stale in docs: `scripts/docs/test-docs-dropped-terms.sh`
   lists each line. Update them; its `ALLOW` list is for lines that must keep the old id.
 
 ## 7. Verify
@@ -111,10 +111,9 @@ bash scripts/t3/test-t3-guard-conformance.sh
 bash scripts/handover/chief-kit/test-judge-ladder.sh
 bash scripts/docs/test-docs-dropped-terms.sh
 bash scripts/docs/check-doc-terms.sh
-bash scripts/cr/impacted-suites.sh
 ```
 
-Run any further suite `impacted-suites.sh` prints.
+Then run `bash scripts/cr/impacted-suites.sh` and run every suite it prints.
 
 A change under `marketplace/plugins/<name>/` bumps that plugin's `plugin.json` version.
 After the merge, run `scripts/t3/antigravity-profiles.sh --apply` from the primary checkout

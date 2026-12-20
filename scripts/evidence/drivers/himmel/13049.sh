@@ -8,12 +8,13 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-skill=marketplace/plugins/himmel-ops/skills/add-model/SKILL.md
+plugin=marketplace/plugins/himmel-ops
+skill="$plugin/skills/add-model/SKILL.md"
 [ -f "$skill" ] || fail "no $skill at this ref"
 command -v node >/dev/null 2>&1 || { echo "setup: node is required" >&2; exit 2; }
 
 version=$(node -p 'require("./marketplace/plugins/himmel-ops/.claude-plugin/plugin.json").version || ""') || fail "plugin.json does not load"
-[ -n "$version" ] && [ "$version" != 0.4.286 ] || fail "himmel-ops version is '$version', not a new one"
+[ "$version" = 0.4.287 ] || fail "himmel-ops version is '$version', not 0.4.287"
 echo "1. himmel-ops $version"
 
 sandbox=$(mktemp -d "${TMPDIR:-.}/add-model-ev.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox
