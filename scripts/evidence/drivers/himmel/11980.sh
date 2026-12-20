@@ -3,6 +3,7 @@
 # verify: feature
 # mutate: scripts/lanes/route.mjs:268
 set -u
+# not-shown: a live dispatch reading the agent file's effort (https://code.claude.com/docs/en/sub-agents), the arm scripts (test-arm-resume-tier.sh covers the resume effort), and the next day's usage records.
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 
