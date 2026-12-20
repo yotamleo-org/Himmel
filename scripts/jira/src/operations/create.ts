@@ -19,6 +19,7 @@ import { appendAdmission, assertAdmissionsWritable } from '../commands/admission
 import { checkIntakeGate } from '../commands/intake-gate.js';
 import { refuseTestJiraPost } from '../commands/release.js';
 import { fileArrival } from '../release/arrive.js';
+import { specGateForSize } from '../release/core.js';
 import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
@@ -95,6 +96,8 @@ export interface CreateOptions {
   area?: string;
   project?: string;
   changeClass?: string;
+  /** Size range XS..XL; its top at L or above files the ticket spec-required, M prints MINERVA-SUGGEST. */
+  size?: string;
   pointer?: BridgePointer;
   attach: string[];
 }
@@ -317,9 +320,29 @@ async function applyReadiness(
   if (ready.label !== undefined) fields['labels'] = [...new Set([...((fields['labels'] as string[] | undefined) ?? []), ready.label])];
 }
 
+/** What --size does at filing: the label to add and the lines to print after Created and after the core verdict. */
+function sizeGateOf(size: string | undefined): { labels: string[]; afterCreated: (key: string) => void; afterCore: () => void } {
+  let gate: ReturnType<typeof specGateForSize>;
+  try {
+    gate = specGateForSize(size);
+  } catch (e) {
+    throw new CreateRefused(`jira create refused, nothing was filed: ${(e as Error).message}`);
+  }
+  return {
+    labels: gate.kind === 'spec-required' ? ['spec-required'] : [],
+    afterCreated: (key) => {
+      if (gate.kind === 'suggest') console.log(`MINERVA-SUGGEST ${key} --size ${size}: a medium ticket may need a Minerva spec (himmel-ops:minerva); advisory, no label added`);
+    },
+    afterCore: () => {
+      if (gate.kind === 'spec-required') console.error(`spec-required: --size ${size}`);
+    },
+  };
+}
+
 export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
   if (!run.check) refuseTestJiraPost('create');
   checkFlagCombinations(options);
+  const sizeGate = sizeGateOf(options.size);
   const overrideReason = checkPlacementFlags(options);
   await assertProposedVersion(options);
   const project = options.project ?? projectKey();
@@ -374,7 +397,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
 
   const { parentFacts, closedParent, explicitVersion, words, rules } = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
   if (closedParent?.priority !== undefined && options.priority === undefined) fields['priority'] = { name: closedParent.priority };
-  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? [])])];
+  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels])];
   if (labels.length > 0) fields['labels'] = labels;
   const versionOptions = { ...options, fixVersion: explicitVersion ?? rules?.target };
   await applyVersions(project, versionOptions, fields, { bugDefault });
@@ -391,9 +414,11 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   const key = result.key;
   writeJiraBreadcrumb(key);
   console.log(`Created ${key}`);
+  sizeGate.afterCreated(key);
   const browse = browseLine(key);
   if (browse) console.log(browse);
   printCore(coreVerdict);
+  sizeGate.afterCore();
   if (rules) console.error(placementLine(key, rules));
   queueIntakeIfUnversioned(key, fields, title, intake, testProject);
 

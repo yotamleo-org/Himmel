@@ -11,7 +11,7 @@ vi.mock('../client.js', () => ({ request: vi.fn(), projectKey: vi.fn(() => 'HIMM
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { registerRelease } from '../commands/release.js';
-import { alternativesOf, coreMatch, deadAlternatives, loadCorePatterns, pathIndependentBypass, sizeGuard } from './core.js';
+import { alternativesOf, coreMatch, deadAlternatives, loadCorePatterns, pathIndependentBypass, sizeGuard, specGateForSize, SPEC_LABELS } from './core.js';
 import { readOperatorRecords, readSignerState } from './engine-core.js';
 import type { SignerState } from './signer.js';
 import type { IssueSnap, OperatorRow } from './types.js';
@@ -213,6 +213,8 @@ describe('core-check decides each key on its own', () => {
     { key: 'K-4', labels: ['core'] },
     { key: 'K-5' },
     { key: 'K-6' },
+    { key: 'K-7', labels: ['spec-required'] },
+    { key: 'K-8', labels: ['core', 'spec-required'] },
   ]);
 
   function releaseEnv(): string {
@@ -237,6 +239,16 @@ describe('core-check decides each key on its own', () => {
       'CORE K-4 label core',
       'NOT-CORE K-5',
     ]);
+  });
+
+  it('spec-required label with no core path reads CORE label spec-required', async () => {
+    await run('core-check', '--paths', 'src/main.py', '--mirror', m(), '--key', 'K-7');
+    expect(out).toEqual(['CORE K-7 label spec-required']);
+  });
+
+  it('core and spec-required labels together print label core', async () => {
+    await run('core-check', '--paths', 'src/main.py', '--mirror', m(), '--key', 'K-8');
+    expect(out).toEqual(['CORE K-8 label core']);
   });
 
   it('--docs-only with a core path is still CORE', async () => {
@@ -571,5 +583,23 @@ describe('the core bypass reads who signs', () => {
     expect(pathIndependentBypass('K-1', snap('K-1', { type: 'Bug' }), [])).toBe('bug issue type Bug');
     expect(pathIndependentBypass('K-6', snap('K-6'), [snapshotRow('O-3', 'K-6'), bypass('O-1', T0, 'K-6')])).toBe('grandfathered O-3 core-snapshot');
     expect(pathIndependentBypass('K-5', snap('K-5'), [bypass('O-1', T0, 'K-5')])).toBeNull();
+  });
+});
+
+describe('specGateForSize', () => {
+  it('names core and spec-required as the spec labels', () => {
+    expect(SPEC_LABELS).toEqual(['core', 'spec-required']);
+  });
+
+  it('L and above (top of the range) is spec-required; M is a suggestion; smaller or absent is unchanged', () => {
+    for (const s of ['M..L', 'L', 'L..XL', 'XL']) expect(specGateForSize(s)).toEqual({ kind: 'spec-required' });
+    for (const s of ['S..M', 'M']) expect(specGateForSize(s)).toEqual({ kind: 'suggest' });
+    for (const s of ['XS..S', 'S', 'XS', undefined]) expect(specGateForSize(s)).toEqual({ kind: 'none' });
+  });
+
+  it('refuses a malformed or inverted range', () => {
+    for (const s of ['L..M', 'XXL', '', 'M..', '..L', 'm', 'S..M..L']) {
+      expect(() => specGateForSize(s)).toThrow(/--size/);
+    }
   });
 });

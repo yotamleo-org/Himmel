@@ -1092,6 +1092,7 @@ export function registerCreate(program: Command): void {
     .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
+    .option('--size <range>', 'XS, S, M, L or XL, or a range low..high: a top at L or above adds the spec-required label (the core gate then asks for a signed spec), a top of M prints MINERVA-SUGGEST, smaller adds nothing; an inverted or unknown size is refused')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])
     .option('--check', 'Run every check create runs before its first write, then exit 0 (would file) or 1 (would be refused); sends no write request and writes no ledger row')
     .option(
