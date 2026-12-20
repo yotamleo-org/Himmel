@@ -416,7 +416,7 @@ if [ -n "$EXCEPT_ARG" ]; then
     if declare -F maintainer_except_listed >/dev/null && maintainer_except_listed "$(cd "$(dirname "$0")/.." && pwd)" "$EXCEPT_ARG"; then
         EXCEPT_CTX="$EXCEPT_ARG"
     else
-        why="this checkout's scripts/ci/fixtures/maintainer-except-contexts.txt does not list it"; declare -F maintainer_except_listed >/dev/null || why="cannot load scripts/lib/maintainer-except-contexts.sh"; echo "check-ci: note: --except-context '$EXCEPT_ARG' ignored: $why (maintainer-only)" >&2
+        why="this checkout's scripts/ci/fixtures/maintainer-except-contexts.txt does not list it"; declare -F maintainer_except_listed >/dev/null || [ ! -f "$(dirname "$0")/lib/maintainer-except-contexts.sh" ] || why="cannot load scripts/lib/maintainer-except-contexts.sh"; echo "check-ci: note: --except-context '$EXCEPT_ARG' ignored: $why (maintainer-only)" >&2
     fi
 fi
 if [ -n "$JOB_NAME" ]; then echo "check-ci: --job requires --run" >&2; exit 64; fi

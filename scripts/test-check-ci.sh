@@ -2992,7 +2992,11 @@ assert_rc 1 "T3.18-d a name the fixture does not list is not excepted: its red s
 assert_err_has "--except-context 'unit-tests' ignored" "T3.18-d the unlisted name is ignored with a note"
 _adopter="$STUBDIR/adopter-anchor"; mkdir -p "$_adopter/scripts"
 for _e in "$SCRIPT_DIR"/*; do
-    case "${_e##*/}" in ci|check-ci.sh) ;; *) ln -s "$_e" "$_adopter/scripts/${_e##*/}" ;; esac
+    case "${_e##*/}" in ci|lib|check-ci.sh) ;; *) ln -s "$_e" "$_adopter/scripts/${_e##*/}" ;; esac
+done
+mkdir -p "$_adopter/scripts/lib"
+for _e in "$SCRIPT_DIR"/lib/*; do
+    case "${_e##*/}" in maintainer-except-contexts.sh) ;; *) ln -s "$_e" "$_adopter/scripts/lib/${_e##*/}" ;; esac
 done
 cp "$SCRIPT" "$_adopter/scripts/check-ci.sh"
 _real_script="$SCRIPT"; SCRIPT="$_adopter/scripts/check-ci.sh"
@@ -3000,6 +3004,7 @@ RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE="$_gate_red"; MERGE_STATE_OVERRIDE
 run except-ctx --grace 0 --except-context "$_gate"
 assert_rc 1 "T3.18-i the maintainer fixture absent: the flag is ignored and the red gate exits 1, as with no flag"
 check_eq "T3.18-i the maintainer fixture absent: one note line names the ignored flag" 1 "$(printf '%s\n' "$ERR" | grep -cF -- "--except-context '$_gate' ignored")"
+assert_err_has "does not list it" "T3.18-i a checkout without the maintainer library says the name is not listed, not that a load failed"
 RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pass:codeowner-review-gate\npass:unit-tests'
 run except-ctx --grace 0 --except-context "$_gate"
 assert_rc 0 "T3.18-i the maintainer fixture absent: every check green still exits 0 under the ignored flag"
