@@ -18,7 +18,8 @@ nf() { env -i HOME="$w" PATH="$w/bin" OWE_NOW_EPOCH=1800000000 bash "$src" "$@";
 
 bad=""
 echo "== a first add with no flock creates the ledger"
-got="$(nf add --bucket "$w/b1" --chief c --kind ticket --text 'file the bug' 2>&1)"
+id="$(printf '%064d' 0)"
+got="$(nf add --bucket "$w/b1" --chief c --kind ticket --text 'file the bug' --identity "$id" 2>&1)"
 echo "   printed: ${got##*$'\n'}"
 [ "$got" = o1 ] || bad="$bad first-add-not-o1"
 [ -s "$w/b1/owed.jsonl" ] || bad="$bad ledger-missing"
