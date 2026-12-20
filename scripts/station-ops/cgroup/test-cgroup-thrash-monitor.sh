@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034  # pass/fail chains are single commands; CR_* and the ledger path are read by the sourced cgroup-run.sh
 # Usage: bash scripts/station-ops/cgroup/test-cgroup-thrash-monitor.sh
+# Promise: a thrashing batch cgroup, a recent thrash row or a dead suite-semaphore ticket stops being reported by doctor C144, or cgroup-run.sh stops flagging a thrashed scope.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -12,7 +13,7 @@ pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
 
-W="$(mktemp -d "${TMPDIR:-/tmp}/cgroup-thrash.XXXXXX")" || exit 2
+W="$(mktemp -d "${TMPDIR:?}/cgroup-thrash.XXXXXX")" || exit 2
 trap 'rm -rf "$W"' EXIT
 
 mkscope() {

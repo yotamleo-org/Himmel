@@ -54,7 +54,8 @@ _cg_recent_thrash() {
 
 cgroup_check_thrash_and_semaphore() {
     local id=C144-cgroup-thrash fs="${HIMMEL_CGROUP_FS:-}" ledger="${HIMMEL_CGROUP_EVENTS_LEDGER:-${HOME:-}/.himmel/cgroup-events.jsonl}"
-    local sem="${HIMMEL_SUITE_SEMAPHORE_DIR:-/tmp/himmel-suite-semaphore-$(id -u).d}" now bad=0
+    local sem="${HIMMEL_SUITE_SEMAPHORE_DIR:-}" now bad=0
+    [ -n "$sem" ] || sem=$(. "$(dirname "${BASH_SOURCE[0]}")/suite-semaphore.sh" >/dev/null 2>&1 && suite_sem_dir) || sem=""
     local remedy="set SHELLCHECK_RANGE_JOBS=1 and run fewer concurrent prepublishes (or suites) at once; stop the stuck unit: systemctl --user stop <unit>"
     now="${HIMMEL_DOCTOR_NOW:-$(date +%s)}"
 
