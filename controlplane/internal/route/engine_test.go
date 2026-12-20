@@ -422,6 +422,62 @@ func TestDelegationRecovery(t *testing.T) {
 	}
 }
 
+// The fence takes the authorization path even when no launcher ever started,
+// and a claim repeats the filters a moved provider or egress rule can fail.
+func TestDelegationFenceAndClaimFilters(t *testing.T) {
+	w, e, q, b := apiWorld(t)
+	if _, err := e.Claim("a", owner, q, b); err != nil {
+		t.Fatal(err)
+	}
+	w.now += table.Seconds.AdmitWait + table.Seconds.RecoveryGrace
+	if err := e.Sweep(); err != nil || w.receipts["a.auth"].Phase != "fenced" {
+		t.Fatalf("no authorization fence: %v %+v", err, w.receipts)
+	}
+
+	w, e, q, b = apiWorld(t)
+	w.off["anthropic"] = true
+	r, err := e.Claim("a", owner, q, b)
+	want(t, "provider off since admit", r, err, "policy_changed", "NO-LAUNCH")
+}
+
+func TestReplayedRefusalAndFingerprint(t *testing.T) {
+	w, e := newWorld(t)
+	w.used = map[string]int{"anthropic": 8500, "openai": 8500}
+	c := w.chains["*/builder"]
+	c.WhenExhausted = "refuse"
+	w.chains["*/builder"] = c
+	q := req("build")
+	first, again := admit(t, e, q, "a"), admit(t, e, q, "a")
+	if again.Word != first.Word || again.Verdict != "SKIPPED-BANK" || again.Reason != first.Reason || !again.Replayed {
+		t.Fatalf("%+v then %+v", first, again)
+	}
+	one, two := q, q
+	one.Flags, two.Flags = []string{"x", "y"}, []string{"y", "x"}
+	if one.fingerprint() != two.fingerprint() {
+		t.Fatal("flag order changes the fingerprint")
+	}
+}
+
+// A late report cannot put a long-ended job into retry memory.
+func TestLateRefusalIsReadOnly(t *testing.T) {
+	w, e := newWorld(t)
+	q := req("build")
+	handoff(t, e, q, "a", admit(t, e, q, "a").Binding)
+	if _, err := e.Started("a", owner, session); err != nil {
+		t.Fatal(err)
+	}
+	w.dead[session.PID], w.cond = true, "rate_limited"
+	if err := e.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	w.now += table.Seconds.Handoff
+	r, err := e.Refused("a", owner, true, true)
+	want(t, "late", r, err, "ended", "NO-LAUNCH")
+	if w.rows["a"].Reason != "" {
+		t.Fatal(w.rows["a"].Reason)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	w, e := newWorld(t)
 	r, err := e.Check(req("build"), "openai", "sign_in", "gpt")

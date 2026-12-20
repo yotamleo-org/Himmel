@@ -7,7 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../../controlplane" || exit 2
 export GOTOOLCHAIN=local GOWORK=off
 if ! awk -v have="$(cd / && go env GOVERSION 2>/dev/null)" '$1 == "go" { sub(/^go/, "", have); split(have, h, "."); split($2, n, "."); for (i = 1; i <= 3; i++) if (h[i]+0 != n[i]+0) exit !(h[i]+0 > n[i]+0) }' go.mod; then
-    image=docker.io/library/golang:1.27.5-alpine
+    image=docker.io/library/golang:$(awk '$1 == "go" { print $2 }' go.mod)-alpine
     podman image exists "$image" 2>/dev/null || { echo "SKIP: Go toolchain unavailable"; exit 0; }
     # shellcheck source=scripts/lib/prim.sh
     . ../scripts/lib/prim.sh || exit 1

@@ -53,6 +53,15 @@ func loadRules() rules {
 			panic("route: policy.json maps a verdict to " + word)
 		}
 	}
+	seen := map[string]bool{}
+	for _, kinds := range r.Roles {
+		for _, kind := range kinds {
+			if seen[kind] {
+				panic("route: policy.json lists a kind under two roles: " + kind)
+			}
+			seen[kind] = true
+		}
+	}
 	return r
 }
 

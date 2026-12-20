@@ -33,7 +33,7 @@ func (e *Engine) Claim(id string, owner Proc, q Request, raw []byte) (Result, er
 			return Result{}, err
 		}
 		s, found := stepAt(chain, b)
-		if code != "" || !found || table.rail(s) != "api_7069" || s.APIAccount != row.Delegate || !table.delegable(q, role) {
+		if code != "" || !found || table.rail(s) != "api_7069" || s.APIAccount != row.Delegate || !table.delegable(q, role) || e.filter(q, role, chain, s) != "" {
 			return refused("policy_changed")
 		}
 		var nonce [16]byte
@@ -109,11 +109,14 @@ func (e *Engine) outcome(row Row) (string, bool, error) {
 func (e *Engine) fence(row Row) (string, error) {
 	mark := Receipt{Correlation: row.ID, Nonce: row.Nonce, Phase: "fenced"}
 	created, err := e.Receipts.Create(row.ID, "json", mark)
-	if err != nil || created {
-		return "lost", err
+	if err != nil {
+		return "", err
 	}
 	if _, err := e.Receipts.Create(row.ID, "auth", mark); err != nil {
 		return "", err
+	}
+	if created {
+		return "lost", nil
 	}
 	outcome, ok, err := e.outcome(row)
 	if !ok {

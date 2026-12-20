@@ -60,6 +60,7 @@ func sum(b []byte) string {
 
 func (q Request) fingerprint() string {
 	q.Corpus = slices.Sorted(slices.Values(q.Corpus))
+	q.Flags = slices.Sorted(slices.Values(q.Flags))
 	b, _ := json.Marshal(q) // strings and ints only: cannot fail
 	return sum(b)
 }
@@ -236,11 +237,14 @@ func (e *Engine) Admit(q Request, id string, owner Proc) (Result, error) {
 				return Result{Verdict: "CONFLICT-REUSE"}, nil
 			}
 			// The receipt, never the binding.
-			verdict := old.State
-			if old.State == "admitted" {
+			verdict, reason := old.State, ""
+			switch old.State {
+			case "admitted":
 				verdict = old.Verdict
+			case "refused":
+				verdict, reason = old.Verdict, old.Reason
 			}
-			return Result{Verdict: verdict, State: old.State, Replayed: true}, nil
+			return Result{Verdict: verdict, Reason: reason, State: old.State, Replayed: true}, nil
 		}
 		if e.Platform == "darwin" {
 			return Result{Verdict: "UNSUPPORTED-PLATFORM"}, nil

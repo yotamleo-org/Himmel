@@ -185,5 +185,5 @@ var (
 )
 
 func req(kind string) Request {
-	return Request{Kind: kind, Repo: "himmel", Home: "/launch",Corpus: []string{"code"}, Profile: "worker-impl"}
+	return Request{Kind: kind, Repo: "himmel", Home: "/launch", Corpus: []string{"code"}, Profile: "worker-impl"}
 }

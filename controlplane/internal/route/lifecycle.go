@@ -165,7 +165,7 @@ func (e *Engine) Refused(id string, owner Proc, sessionExited, prework bool) (Re
 			return notOwner()
 		}
 		// The sweep may already have ended the row, with no reason yet.
-		open := row.State == "running" || row.State == "handed_off" || row.State == "ended" && row.Reason == ""
+		open := row.State == "running" || row.State == "handed_off" || row.State == "ended" && row.Reason == "" && now-row.Ended < table.Seconds.Handoff
 		if !open || !sessionExited || row.Session != (Proc{}) && e.Procs.Alive(row.Session) {
 			return state(row)
 		}
