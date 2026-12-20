@@ -251,6 +251,7 @@ fleet_watch() {
     I="$(new_inbox "$1")"
 }
 rm -f "$STUB/gh.calls"
+export CHIEF_WAIT_PR_WATCH_REST=1
 fleet_watch cov acme/app; poll_state; register_active "$I"
 start "$I" "$WORK/cov.out" --doc "$FD" --workers-from "$FM"
 sleep 3
