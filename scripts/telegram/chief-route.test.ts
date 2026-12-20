@@ -12154,18 +12154,18 @@ describe("size rule", () => {
   const KEY = "ACME-1";
   let keyDir = ""; let before: Record<string, string | undefined> = {};
   beforeEach(() => {
-    before = { dir: process.env.HIMMEL_RELEASE_KEY_DIR, console: process.env.HIMMEL_CONSOLE };
+    before = { dir: process.env.HIMMEL_RELEASE_KEY_DIR, chief: process.env.HIMMEL_CONSOLE };
     keyDir = makeTmpDir("round-key-"); process.env.HIMMEL_RELEASE_KEY_DIR = keyDir; delete process.env.HIMMEL_CONSOLE;
     mintKey(join(keyDir, "round-ledger.key"));
   });
   afterEach(() => {
     if (before.dir === undefined) delete process.env.HIMMEL_RELEASE_KEY_DIR; else process.env.HIMMEL_RELEASE_KEY_DIR = before.dir;
-    if (before.console === undefined) delete process.env.HIMMEL_CONSOLE; else process.env.HIMMEL_CONSOLE = before.console;
+    if (before.chief === undefined) delete process.env.HIMMEL_CONSOLE; else process.env.HIMMEL_CONSOLE = before.chief;
   });
   const secret = () => loadKey(join(keyDir, "round-ledger.key"));
-  const route = async (console: boolean, ...args: string[]) => {
+  const route = async (asChief: boolean, ...args: string[]) => {
     const env: Record<string, string | undefined> = { ...process.env };
-    if (console) env.HIMMEL_CONSOLE = "1"; else delete env.HIMMEL_CONSOLE;
+    if (asChief) env.HIMMEL_CONSOLE = "1"; else delete env.HIMMEL_CONSOLE;
     const p = Bun.spawn(["bun", ROUTE_TS, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
     return { code: await p.exited, out, err };
@@ -12202,7 +12202,7 @@ describe("size rule", () => {
     return { code: 0, err: "", v };
   };
   const ok = async (p: Promise<{ code: number; err: string }>) => { const r = await p; expect(r.err).toBe(""); expect(r.code).toBe(0); };
-  const inventory = (d: Design, console = true) => route(console, "round-key", "--inventory", "--specs", d.specs);
+  const inventory = (d: Design, asChief = true) => route(asChief, "round-key", "--inventory", "--specs", d.specs);
   const activate = async (d: Design) => expect((await inventory(d)).err).toBe("");
   const state = async (d: Design) => JSON.parse((await route(false, "round-status", KEY, "--specs", d.specs, "--json")).out);
   const text = async (d: Design) => (await route(false, "round-status", KEY, "--specs", d.specs)).out;
@@ -12228,7 +12228,7 @@ describe("size rule", () => {
     expect(JSON.parse((await route(false, "round-status", KEY, "--specs", t.specs, "--json")).out).cap).toBe(5);
   });
 
-  test("round-key: --mint needs the console, prints the key path, mints once, takes no root", async () => {
+  test("round-key: --mint needs HIMMEL_CONSOLE, prints the key path, mints once, takes no root", async () => {
     const dir = makeTmpDir("round-mint-"); process.env.HIMMEL_RELEASE_KEY_DIR = dir; const path = join(dir, "round-ledger.key");
     expect((await route(false, "round-key", "--mint")).err).toContain("HIMMEL_CONSOLE=1");
     expect(existsSync(path)).toBe(false);
@@ -12427,7 +12427,7 @@ describe("size rule", () => {
     for (const f of ["cap", "cap_size", "cap_reason", "estimate_path", "estimate_sha", "spec_sha", "mac"]) delete lines[0][f];
     writeFileSync(ledgerPath(d), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
   };
-  const repin = (d: Design, size: string, n: number, console = true) => route(console, "round-repin", KEY, "--size", size, ...decision(d, n), "--specs", d.specs);
+  const repin = (d: Design, size: string, n: number, asChief = true) => route(asChief, "round-repin", KEY, "--size", size, ...decision(d, n), "--specs", d.specs);
 
   test("pin fault: a stripped pin refuses a seal and ledger signing until round-repin restores the cap", async () => {
     const d = await active({ range: ["S", "S"] });
@@ -12486,8 +12486,8 @@ describe("size rule", () => {
     await ok(fresh(d, "spec", 4, [reopened("F2", "F1")], { closure: true }));
     return d;
   };
-  const micro = (d: Design, console = true, finding = "spec:F2", why = "one gap left", chief = "chief-session") =>
-    route(console, "round-micro", KEY, "--finding", finding, "--why", why, "--chief", chief, "--specs", d.specs);
+  const micro = (d: Design, asChief = true, finding = "spec:F2", why = "one gap left", chief = "chief-session") =>
+    route(asChief, "round-micro", KEY, "--finding", finding, "--why", why, "--chief", chief, "--specs", d.specs);
   const pack = (d: Design, kind: "spec" | "plan", ...mode: string[]) => route(false, "closure-pack", KEY, kind, "--specs", d.specs, ...mode);
   const insert = (text: string, added: string) => text.replace("\n## Invariants", () => `${added}\n## Invariants`);
   const edit = (path: string, lines: number) => writeFileSync(path, insert(readFileSync(path, "utf8"), Array.from({ length: lines }, (_, i) => `added line ${++serial} ${i}\n`).join("")));
@@ -12499,7 +12499,7 @@ describe("size rule", () => {
     return d;
   };
 
-  test("round-micro: the verb refuses no console, a blank why, a blank chief, an unknown id and a live scope with unchanged bytes", async () => {
+  test("round-micro: the verb refuses a caller without HIMMEL_CONSOLE, a blank why, a blank chief, an unknown id and a live scope with unchanged bytes", async () => {
     const d = await atMicro(); const bytes = ledgerText(d);
     expect((await micro(d, false)).err).toContain("HIMMEL_CONSOLE=1");
     expect((await micro(d, true, "spec:F2", " ")).err).toContain("--why and --chief are both required");

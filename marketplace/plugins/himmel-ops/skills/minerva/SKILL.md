@@ -329,7 +329,7 @@ or resets with `round-reset`.
 **Micro-closure.** When exactly one blocking finding is open past the closure check, one edit of at
 most 15 lines may close it, once per epoch:
 
-1. grant: `round-micro <KEY> --finding <spec|plan>:<id> --why "<line>" --chief <session> --specs <bucket>/specs` (console);
+1. grant: `round-micro <KEY> --finding <spec|plan>:<id> --why "<line>" --chief <session> --specs <bucket>/specs` (chief, `HIMMEL_CONSOLE=1`);
 2. `closure-pack --writer`: `closure-pack <KEY> <spec|plan> --specs <bucket>/specs --writer`, before the edit;
 3. edit, 15 lines or fewer across the files in scope;
 4. counted pack: `closure-pack <KEY> <spec|plan> --specs <bucket>/specs`, which ends with a `MICRO-PACK` line;
