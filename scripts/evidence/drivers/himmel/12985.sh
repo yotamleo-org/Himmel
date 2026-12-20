@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the legacy PR poller and its watchdog are gone from the tree with nothing left referring to them, and an armed station's leftover poller and watchdog user units are disabled and removed together with the stale pr-poll enabled and watchdog flag files while its other units stay
-# not-shown: a real systemd user manager stopping the timers and a live station carrying the old units; the unit directory and systemctl are fixtures
+# not-shown: a real systemd user manager stopping the timers and a live station carrying the old units; the unit directory and systemctl are fixtures (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
+# verify: feature
 # mutate: scripts/station-ops/retire-units.sh:23
 set -u
 
