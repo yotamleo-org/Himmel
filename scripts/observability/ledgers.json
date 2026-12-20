@@ -810,7 +810,7 @@
       "schema_version": 1,
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
-      "_note": "One row per suite run or cgroup event: cause scoped, unscoped, batch-uncapped, cgroup-oom, late-classified, oom-evidence-unavailable or abort. cgroup-run.sh writes scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash and oom-evidence-unavailable; cgroup-sampler.ts writes abort; the warden adds the rest in a later slice. A cgroup-oom row a reviewer marks reviewed: runaway counts as reviewed for gate 1a-enforce."
+      "_note": "One row per suite run or cgroup event: cause scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash, late-classified, oom-evidence-unavailable or abort. cgroup-run.sh writes scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash and oom-evidence-unavailable; cgroup-sampler.ts writes abort; the warden adds the rest in a later slice. A cgroup-oom row a reviewer marks reviewed: runaway counts as reviewed for gate 1a-enforce."
     },
     {
       "id": "cgroup-samples",

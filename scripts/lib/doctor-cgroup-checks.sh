@@ -31,9 +31,9 @@ _cg_scan_scopes() {
         psi=$(_cg_psi_full_avg60 "$d/memory.pressure"); psi="${psi:-0.00}"
         mib=$(( swap / 1048576 ))
         if [ $((cur + high / 50)) -ge "$high" ]; then
-            if [ "$swap" -ge 268435456 ] || _cg_ge "$psi" 15; then
+            if _cg_ge "$psi" 15 || { [ "$swap" -ge 268435456 ] && _cg_ge "$psi" 5; }; then
                 heavy="$heavy${heavy:+; }$unit memory.current=$((cur / 1048576))MiB >= memory.high=$((high / 1048576))MiB, swap=${mib}MiB, memory.pressure full avg60=$psi%"
-            elif _cg_ge "$psi" 5; then
+            elif _cg_ge "$psi" 5 || [ "$swap" -ge 268435456 ]; then
                 over="$over${over:+; }$unit over memory.high ($((cur / 1048576))MiB >= $((high / 1048576))MiB), swap=${mib}MiB, full avg60=$psi%"
             fi
         elif [ "$swap" -ge 268435456 ]; then
@@ -103,13 +103,13 @@ cgroup_check_thrash_and_semaphore() {
             emit WARN "$id" "$dead dead-PID queue ticket(s) older than ${stale_sec}s in $sem/queue" "remove the dead t.* files under $sem/queue (their pids are gone); the semaphore does not reap them yet"; bad=1
         fi
         local budget="${HIMMEL_SUITE_SLOTS:-6}" opid oid
-        _cg_num "$budget" >/dev/null || budget=6
+        case "$budget" in ''|*[!0-9]*|0) budget=6 ;; esac
         for s in "$sem"/slot-*; do
             [ -d "$s" ] || continue
             case "${s##*/slot-}" in ''|*[!0-9]*) continue ;; esac
             st=""; opid=""; oid=""
             while IFS= read -r line || [ -n "$line" ]; do
-                case "$line" in started=*) st="${line#started=}" ;; pid=*) opid="${line#pid=}" ;; id=*) oid="${line#id=}" ;; esac
+                case "$line" in started=*) st="${line#started=}" ;; pid=*) opid="${line#pid=}" ;; identity=*) oid="${line#identity=}" ;; esac
             done < "$s/owner" 2>/dev/null
             case "$st" in ''|*[!0-9]*) continue ;; esac
             case "$opid" in ''|*[!0-9]*) ;; *) rc=0; proc_tree_liveness_matches "$opid" "$oid" || rc=$?; [ "$rc" -ne 1 ] || continue ;; esac
