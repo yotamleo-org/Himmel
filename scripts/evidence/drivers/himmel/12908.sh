@@ -44,8 +44,9 @@ grep -q 'holds_narrow_check gate' "$src/scripts/lanes/worker-pr-open.sh" && fail
 
 echo "2. the same held file, written in the same tree ."
 rc=0
+k=ACME-1
 printf '{"tool_input":{"file_path":"%s"},"cwd":"%s"}' "$T/repo/scripts/a.sh" "$T/repo" \
-    | HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY=ACME-1 HIMMEL_HOLD_DOC="$T/docs/mine.md" \
+    | HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_DOC="$T/docs/mine.md" HIMMEL_HOLD_KEY="$k" \
         bash "$src/scripts/hooks/check-write-hold.sh" >/dev/null 2> "$T/werr" || rc=$?
 [ "$rc" -eq 2 ] || fail "the write was not refused (exit $rc)"
 echo "write refused: yes ."
