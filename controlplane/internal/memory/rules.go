@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 )
 
@@ -29,6 +30,9 @@ func loadRules(data []byte) (ruleTable, error) {
 	d.DisallowUnknownFields()
 	if err := d.Decode(&t); err != nil {
 		return ruleTable{}, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return ruleTable{}, errors.New("lint rules: data after the table")
 	}
 	blank := func(list []string) bool { return len(list) == 0 || slices.Contains(list, "") }
 	if blank(t.Required) || blank(t.Kinds) || len(t.States) == 0 {

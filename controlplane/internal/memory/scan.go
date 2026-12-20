@@ -26,6 +26,7 @@ type Rejection struct {
 const (
 	leavesStore = "symlink leaves the store or does not resolve"
 	notRegular  = "not a regular file"
+	unreadable  = "cannot be read"
 )
 
 // Scan reads the notes of each source and writes nothing. A missing Global or
@@ -104,22 +105,24 @@ func readStore(store Store, folder string) ([]Rejection, error) {
 		info, err := root.Stat(name)
 		reason := ""
 		switch {
-		case err != nil && e.Type()&fs.ModeSymlink != 0:
+		case err != nil && e.Type()&fs.ModeSymlink != 0 && !errors.Is(err, fs.ErrPermission):
 			reason = leavesStore
 		case err != nil:
-			return nil, err
+			reason = unreadable
 		case !info.Mode().IsRegular():
 			reason = notRegular
 		}
+		if reason == "" {
+			// One bad note is named; it must not hide the rest.
+			if data, err := readNote(root, name); err != nil {
+				reason = unreadable
+			} else {
+				store.Files[name] = data
+			}
+		}
 		if reason != "" {
 			rejected = append(rejected, Rejection{path.Join(folder, name), reason})
-			continue
 		}
-		data, err := readNote(root, name)
-		if err != nil {
-			return nil, err
-		}
-		store.Files[name] = data
 	}
 	return rejected, nil
 }

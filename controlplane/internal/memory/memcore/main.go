@@ -23,7 +23,8 @@ func main() {
 
 var tag = regexp.MustCompile(`\[enforced: ([^\]]+)\]`)
 
-// run exits 0 when clean, 1 on a lint finding or refused path, 2 on an error.
+// run exits 2 on an error and 1 on a lint finding, or on a refused path under
+// scan and lint; render only warns about a refused path.
 func run(args []string, stdout, stderr io.Writer) int {
 	code, err := command(args, stdout, stderr)
 	if err != nil {

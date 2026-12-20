@@ -126,6 +126,22 @@ func TestScanContainedAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestScanNamesAnUnreadableNote(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "locked.md"), "x")
+	put(t, filepath.Join(dir, "open.md"), "y")
+	if err := os.Chmod(filepath.Join(dir, "locked.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	stores, rejected, err := Scan(Source{Scope: Global, Path: dir})
+	if err != nil || len(rejected) != 1 || filepath.Base(rejected[0].Path) != "locked.md" || rejected[0].Reason != unreadable || stores[0].Files["open.md"] != "y" {
+		t.Fatal(stores, rejected, err)
+	}
+}
+
 func TestParseFrontmatter(t *testing.T) {
 	fields, body := parseFrontmatter("---\r\nkind: 'fact'\r\nmetadata:\r\n  type: user\r\ndescription: >-\r\n  one\r\n  two: three\r\nguardrail: {state: dismissed, body_sha256: ab}\r\n---\r\nbody\r\n")
 	if fields["kind"].value != "fact" || fields["metadata"].sub["type"] != "user" || fields["description"].value != "one two: three" ||
@@ -148,6 +164,9 @@ func TestLoadRules(t *testing.T) {
 	rules, err := loadRules(rulesJSON)
 	if err != nil || !reflect.DeepEqual(rules.Kinds, []string{"fact", "convention", "quirk", "preference", "lesson"}) {
 		t.Fatal(rules, err)
+	}
+	if _, err := loadRules([]byte(string(rulesJSON) + "{}")); err == nil {
+		t.Error("accepted data after the table")
 	}
 	lines := strings.Split(string(rulesJSON), "\n")
 	for i := 1; i <= 4; i++ {

@@ -105,7 +105,7 @@ func (idx Index) Resolve(repo, profile string) []Entry {
 	return entries
 }
 
-// Read only a top-level kind scalar. Preserve body bytes, including CRLF.
+// parseNote returns a note's kind and its body bytes, CRLF preserved.
 func parseNote(raw string) (kind, body string) {
 	fields, body := parseFrontmatter(raw)
 	return fields["kind"].value, body
