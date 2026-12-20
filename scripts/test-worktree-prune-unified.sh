@@ -18,7 +18,7 @@ is_dir() { [ -d "$1" ]; }
 is_gone() { [ ! -d "$1" ]; }
 has() { grep -qF -- "$2" <<<"$1"; }
 hasnt() { ! grep -qF -- "$2" <<<"$1"; }
-locked_in_list() { git -C "$REPO" worktree list --porcelain | grep -A5 -F "$1" | grep -q '^locked'; }
+locked_in_list() { local rec; rec=$(git -C "$REPO" worktree list --porcelain | grep -A5 -F "$1" | grep '^locked'); [ -n "$rec" ]; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:?}/himmel-wt-unified.XXXXXX") || { echo "setup: mktemp failed" >&2; exit 1; }
 SLEEPERS=()
