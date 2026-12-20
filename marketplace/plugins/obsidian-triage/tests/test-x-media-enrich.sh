@@ -1589,7 +1589,7 @@ assert "after a re-probe, the first clip needs room for a fetch too" ok "$a"
 echo "Test: fxtwitter probes pace at 1 s; the page fetch keeps its 10 s wait"
 cat > "$tmp/bin/fxt-clock" <<'STUB'
 #!/usr/bin/env bash
-python -c 'import time; print(time.time())' >>"$X_TEST_FXT_URLS"
+python3 -c 'import time; print(time.time())' >>"$X_TEST_FXT_URLS"
 cat "$X_TEST_FXT_JSON"
 STUB
 chmod +x "$tmp/bin/fxt-clock"

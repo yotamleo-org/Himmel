@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: An X article backfill's re-probe pass now stops when the run budget is spent, says how many clips it did not re-probe, and the next run probes only those.
 # verify: fix
-# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py:2182
+# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py:2183
 set -u
+# not-shown: the live API at https://api.fxtwitter.com and the 1 s probe pacing; the probe here is a slow stub.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

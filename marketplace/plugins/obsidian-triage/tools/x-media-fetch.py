@@ -94,6 +94,7 @@ RATE_LIMIT_S = 0 if os.environ.get("X_MEDIA_NO_SLEEP") else 10
 PROBE_DELAY_S = (0 if os.environ.get("X_MEDIA_NO_SLEEP")
                  else float(os.environ.get("X_MEDIA_REPROBE_DELAY_S") or 1))
 DEFAULT_LIMIT = 10
+RECOVERY_SPENT_S = 5
 SLIDE_CAP = 20
 ARTICLE_SLIDE_CAP = 60
 LONG_EDGE_MAX = 1600
@@ -1628,7 +1629,7 @@ def reprobe_no_video(args) -> int:
     if len(todo) > len(capped):
         print(f"x-media-fetch: {len(todo) - len(capped)} more no-video clip(s) "
               f"remain (capped by --limit; pass --limit 0 for all)")
-    return probed if args.backfill_articles else 0
+    return probed
 
 
 def _article_recovery(args) -> int:
@@ -2186,9 +2187,10 @@ def main():
             sys.exit(1 if recover_rc else 0)
         args.live = True
         reprobed = reprobe_no_video(args)
-        shared_budget = reprobed > 0 or time.monotonic() - started_at > 5
+        shared_budget = reprobed > 0 or time.monotonic() - started_at > RECOVERY_SPENT_S
     elif args.reprobe_no_video:
-        sys.exit(reprobe_no_video(args))
+        reprobe_no_video(args)
+        sys.exit(0)
     clips = find_clips(args.vault, args.include_evidence, args.include_done)
     cands = []
     for p in clips:
