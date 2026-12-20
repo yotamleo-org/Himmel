@@ -529,8 +529,7 @@ else
     assert_fail "expected empty rc=0 (anchored fallback), got rc=$rc: $out"
 fi
 
-live_home=$(mktemp -d "${TMPDIR:-/tmp}/rtk-guard-home.XXXXXX") || { echo "FAIL: cannot make a scratch HOME" >&2; exit 1; }
-trap 'rm -rf "$stub_dir" "$live_home"' EXIT
+live_home=$(mktemp -d "$stub_dir/home.XXXXXX") || { echo "FAIL: cannot make a scratch HOME" >&2; exit 1; }
 mkdir -p "$live_home/.claude"
 printf '{"permissions":{"allow":["Bash"]}}\n' > "$live_home/.claude/settings.json"
 
@@ -668,7 +667,7 @@ else
 fi
 
 echo "Test 16: an undecided rewrite is allowed only when strictly read-only, else suppressed"
-undecided_dir=$(mktemp -d "${TMPDIR:-/tmp}/rtk-guard-undecided.XXXXXX") || { echo "FAIL: cannot make a stub dir" >&2; exit 1; }
+undecided_dir=$(mktemp -d "$stub_dir/undecided.XXXXXX") || { echo "FAIL: cannot make a stub dir" >&2; exit 1; }
 cat > "$undecided_dir/rtk" <<'STUB'
 #!/usr/bin/env bash
 # rtk with no matching permission rule: updatedInput, no permissionDecision.
