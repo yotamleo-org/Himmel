@@ -29,16 +29,19 @@ SH
 }
 
 run_suites() {
-  local label="$1" dir="$2" s rc
-  for s in "$ROOT/scripts/ci/test-macos-cadence-matrix.sh" "$ROOT/scripts/ci/test-macos-cadence-concurrency.sh"; do
-    PATH="$dir:$PATH" bash "$s" > "$tmpd/out" 2>&1
-    rc=$?
-    echo "$label: ${s#"$ROOT"/} rc=$rc"
-    if [ "$rc" -ne 0 ]; then
+  local label="$1" dir="$2" s
+  printf '%s\n' scripts/ci/test-macos-cadence-matrix.sh scripts/ci/test-macos-cadence-concurrency.sh > "$tmpd/only"
+  (cd "$ROOT" && PATH="$dir:$PATH" SUITE_TIER_MODE=pr HIMMEL_TMP_ROOT="$tmpd/runner" \
+    bash scripts/ci/run-shell-tests.sh --only-list "$tmpd/only" scripts) > "$tmpd/out" 2>&1
+  for s in scripts/ci/test-macos-cadence-matrix.sh scripts/ci/test-macos-cadence-concurrency.sh; do
+    if grep -q "^\[PASS\] $s " "$tmpd/out"; then
+      echo "$label: $s PASS"
+    else
       bad=$((bad + 1))
-      grep -m 1 -o 'ModuleNotFoundError: .*' "$tmpd/out" | sed 's/^/    /'
+      echo "$label: $s not passed"
     fi
   done
+  grep -m 1 -o 'ModuleNotFoundError: .*' "$tmpd/out" | sed 's/^/    /'
 }
 
 probe() {
