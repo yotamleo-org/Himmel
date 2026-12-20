@@ -13,7 +13,7 @@ export HIMMEL_TMP_ROOT="${HOME:?}/himmel_tmp"
 echo "0. the tmp-path lint on T0c's lines"
 t='/t''mp' shm='/dev/s''hm'
 mkdir -p "$HIMMEL_TMP_ROOT" || fail "no scratch root"
-F=$(mktemp -d "$HIMMEL_TMP_ROOT/ev13039lint.XXXXXX") || fail "no scratch" # prim-ok: the driver runs alone and sources nothing
+F=$(mktemp -d "$HIMMEL_TMP_ROOT/ev13039.XXXXXX") || fail "no scratch" # prim-ok: the driver runs alone and sources nothing
 trap 'rm -rf "$F"' EXIT
 g() { git -C "$F" -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false "$@"; }
 mkdir -p "$F/scripts/lint" "$F/scripts/vm/microvm/image" || fail "no fixture"
