@@ -11,3 +11,5 @@ ui-deps	scripts/config-ui/tests/e2e
 ui-deps	scripts/config-ui/agui-web
 darwin	(^|/)launchd/
 darwin	\.plist$
+browser	^scripts/config-ui/
+darwin	^scripts/machine-setup/macos\.sh$
