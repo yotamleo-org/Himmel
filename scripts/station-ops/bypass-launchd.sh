@@ -1291,15 +1291,16 @@ after_go() {
     [ -f "$BUCKET/$chief.fleet.json" ] && child "$CALLT" bash "$KIT/fleet-manifest.sh" add "$BUCKET/$chief.fleet.json" "$brief" --lane native --pending >>"$LOG" 2>&1 \
         && fleet=(--fleet "$BUCKET/$chief.fleet.json")
     heartbeat
-    local armed0 ticks
+    local armed armed0 ticks
     armed0=$(grep -c ' armed: ' "$W/$base.log" 2>/dev/null)
     ticks=$(awk -v s="${BYPASSD_SETTLE:-12}" 'BEGIN{printf "%d", s*5}')
     launch_env "${DETACH[@]}" bash "$LAUNCHER" ${brake_flag[@]+"${brake_flag[@]}"} \
         --profile worker-impl ${fleet[@]+"${fleet[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" \
         >"$W/$base.launch.out" 2>&1 &
     lp=$!
-    while [ "$ticks" -gt 0 ] && kill -0 "$lp" 2>/dev/null \
-        && [ "$(grep -c ' armed: ' "$W/$base.log" 2>/dev/null)" = "$armed0" ]; do
+    while [ "$ticks" -gt 0 ] && kill -0 "$lp" 2>/dev/null; do
+        armed=$(grep -c ' armed: ' "$W/$base.log" 2>/dev/null)
+        [ "${armed:-0}" = "${armed0:-0}" ] || break
         sleep 0.2; ticks=$((ticks - 1))
     done
     heartbeat; touch "$W/sig-$base"

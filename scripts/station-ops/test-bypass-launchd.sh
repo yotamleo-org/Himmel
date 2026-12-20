@@ -2546,6 +2546,22 @@ assert_contains "12950: an armed launcher is launched" \
 assert_eq "12950: an armed launcher is signalled without waiting out the 40s settle cap" \
     fast "$([ $((SECONDS - t12950)) -lt 20 ] && echo fast || echo "slow $((SECONDS - t12950))s")"
 stop
+cat > "$tmp/refuselauncher" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --dry-run ] || exit 0
+echo "stub LAUNCH-START" >> "${@: -2:1}"
+sleep 2
+exit 2
+STUB
+chmod +x "$tmp/refuselauncher"
+setup refused
+start BYPASSD_LAUNCHER="$tmp/refuselauncher" BYPASSD_SETTLE=8
+CODE=$(ask_code r)
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCH"
+assert_contains "12950: a launcher that logs, then refuses before arming, is LAUNCH-FAILED" \
+    "LAUNCH-FAILED ACME-1-N1-sweep-pr1 rc=2" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
 
 echo "bypass-launchd: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
