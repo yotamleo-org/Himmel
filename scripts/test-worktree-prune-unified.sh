@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Hermetic test for the unified `worktree.sh prune --plan|--apply`.
+# Scratch repo and a stub gh only; it never touches the live checkout or ~/.t3.
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKTREE_SH="$SCRIPT_DIR/worktree.sh"
+QUEUE_LOCK="$SCRIPT_DIR/handover/queue-lock.sh"
+
+PASS=0
+FAIL=0
+bad() { echo "  FATAL SETUP: $1" >&2; exit 1; }
+pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
+fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
+expect() { local label="$1" out="$2"; shift 2; if "$@"; then pass "$label"; else fail "$label" "$out"; fi; }
+is_dir() { [ -d "$1" ]; }
+is_gone() { [ ! -d "$1" ]; }
+has() { grep -qF -- "$2" <<<"$1"; }
+hasnt() { ! grep -qF -- "$2" <<<"$1"; }
+locked_in_list() { git -C "$REPO" worktree list --porcelain | grep -A5 -F "$1" | grep -q '^locked'; }
+
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-unified.XXXXXX") || { echo "setup: mktemp failed" >&2; exit 1; }
+SLEEPERS=()
+# shellcheck disable=SC2317,SC2329  # invoked via trap
+cleanup() {
+    local p
+    for p in ${SLEEPERS[@]+"${SLEEPERS[@]}"}; do kill "$p" 2>/dev/null || true; done
+    [ -z "$TMP_ROOT" ] || rm -rf "$TMP_ROOT" 2>/dev/null || true
+}
+trap cleanup EXIT
+# shellcheck source=scripts/lib/canon-path.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/canon-path.sh"
+TMP_ROOT=$(canon_path "$TMP_ROOT") || bad "canon_path"
+
+REPO="$TMP_ROOT/repo"
+git init -q --initial-branch=main "$REPO"
+git -C "$REPO" config user.email t@test.com
+git -C "$REPO" config user.name t
+git -C "$REPO" config maintenance.auto false
+printf 'base\n' > "$REPO/README"
+git -C "$REPO" add README
+git -C "$REPO" commit -q -m base
+git -C "$REPO" remote add origin https://github.com/owner/repo.git
+git -C "$REPO" update-ref refs/remotes/origin/main main
+
+STUB_DIR="$TMP_ROOT/bin"
+STATES="$TMP_ROOT/pr-states.txt"
+: > "$STATES"
+mkdir -p "$STUB_DIR"
+cat > "$STUB_DIR/gh" <<'STUB'
+#!/usr/bin/env bash
+args="$*"
+if grep -q "auth status" <<<"$args"; then exit 0; fi
+if grep -q "repo view" <<<"$args"; then echo "owner/repo"; exit 0; fi
+if grep -q "api --paginate repos/owner/repo/pulls" <<<"$args"; then
+    while read -r branch state sha; do
+        [ -n "$branch" ] || continue
+        tip=$(git rev-parse "refs/heads/$branch" 2>/dev/null) || continue
+        [ "${sha:-}" != stale ] || tip=0000000000000000000000000000000000000001
+        printf 'owner/repo\t%s\t%s\t%s\n' "$branch" "$state" "$tip"
+    done < "$STATES_FILE"
+    exit 0
+fi
+exit 0
+STUB
+chmod +x "$STUB_DIR/gh"
+
+mk_wt() {
+    local path="$1" branch="$2"
+    mkdir -p "$(dirname "$path")"
+    git -C "$REPO" worktree add -q "$path" -b "$branch" >/dev/null 2>&1 || bad "worktree add $branch"
+}
+commit_in() { git -C "$1" add -A && git -C "$1" commit -q -m "$2"; }
+
+run_prune() {
+    (
+        export PATH="$STUB_DIR:$PATH" STATES_FILE="$STATES" HANDOVER_DIR="$TMP_ROOT/handover"
+        cd "$REPO" || exit 1
+        set +e
+        out=$(bash "$WORKTREE_SH" prune "$@" 2>&1)
+        rc=$?
+        printf '%s\nrc=%s\n' "$out" "$rc"
+    )
+}
+
+T3="$TMP_ROOT/.t3/worktrees/proj"
+W_T3_MERGED="$T3/t3-merged";  mk_wt "$W_T3_MERGED" feat/t3-merged
+W_T3_OPEN="$T3/t3-open";      mk_wt "$W_T3_OPEN" feat/t3-open
+W_T3_PID="$T3/t3-pid";        mk_wt "$W_T3_PID" feat/t3-pid
+W_T3_FRESH="$T3/t3-fresh";    mk_wt "$W_T3_FRESH" feat/t3-fresh
+W_T3_DIRTY="$T3/t3-dirty";    mk_wt "$W_T3_DIRTY" feat/t3-dirty
+W_T3_NM="$T3/t3-nm";          mk_wt "$W_T3_NM" feat/t3-nm
+W_T3_SRC="$T3/t3-src";        mk_wt "$W_T3_SRC" feat/t3-src
+W_TMPDIR="$TMP_ROOT/himmel_tmp/scratch/wt"; mk_wt "$W_TMPDIR" feat/tmpdir
+W_LOCK_A="$TMP_ROOT/wt-lock-a";        mk_wt "$W_LOCK_A" feat/lock-a
+W_LOCK_MISMATCH="$TMP_ROOT/wt-lock-m"; mk_wt "$W_LOCK_MISMATCH" feat/lock-m
+W_LOCK_OPEN="$TMP_ROOT/wt-lock-o";     mk_wt "$W_LOCK_OPEN" feat/lock-o
+W_LOCK_NOPR="$TMP_ROOT/wt-lock-n";     mk_wt "$W_LOCK_NOPR" feat/lock-n
+
+for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do
+    printf 'x\n' > "$w/work.txt"; commit_in "$w" "work in $(basename "$w")"
+done
+printf 'edit\n' >> "$W_T3_DIRTY/README"
+mkdir -p "$TMP_ROOT/nm-target"
+ln -s "$TMP_ROOT/nm-target" "$W_T3_NM/node_modules"
+printf 'echo\n' > "$W_T3_NM/base-suites.sh"
+printf 'log\n' > "$W_T3_NM/run.log"
+printf 'real source\n' > "$W_T3_SRC/new-module.js"
+ln -s "$TMP_ROOT/nm-target" "$W_TMPDIR/node_modules"
+for w in "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do git -C "$REPO" worktree lock "$w"; done
+
+mkdir -p "$TMP_ROOT/handover"
+doc="$TMP_ROOT/handover/doc-fresh.md"
+printf -- '---\nresume_cwd: %s\ntemplate_version: 3\n---\n\n# fixture\n' "$W_T3_FRESH" > "$doc"
+HANDOVER_DIR="$TMP_ROOT/handover" bash "$QUEUE_LOCK" acquire "$doc" "fixture-fresh-$$" >/dev/null 2>&1 || bad "queue-lock acquire"
+
+( cd "$W_T3_PID" && exec sleep 300 ) & SLEEPERS+=("$!")
+
+cat > "$STATES" <<'EOF'
+feat/t3-merged merged
+feat/t3-open open
+feat/t3-pid merged
+feat/t3-fresh merged
+feat/t3-dirty merged
+feat/t3-nm merged
+feat/t3-src merged
+feat/tmpdir merged
+feat/lock-a merged
+feat/lock-m merged stale
+feat/lock-o open
+EOF
+
+snapshot() { { git -C "$REPO" worktree list --porcelain; git -C "$REPO" for-each-ref; } | sha256sum; }
+
+echo "CASE 1: --plan changes nothing"
+before=$(snapshot)
+out=$(run_prune --plan)
+after=$(snapshot)
+expect "1: snapshot identical" "$out" test "$before" = "$after"
+expect "1: plan lists the T3 merged tree" "$out" has "$out" "would prune feat/t3-merged"
+expect "1: plan notes the stale-lock unlock" "$out" has "$out" "would prune feat/lock-a ($W_LOCK_A) after unlocking"
+expect "1: nothing removed" "$out" is_dir "$W_T3_MERGED"
+expect "1: lock still held" "$out" locked_in_list "$W_LOCK_A"
+expect "1: remote-orphan dump skipped by default" "$out" hasnt "$out" "full accounting — remote orphans"
+expect "1: skip notice" "$out" has "$out" "remote-orphan accounting skipped"
+
+echo "CASE 2: --apply and --plan conflict"
+out=$(run_prune --apply --plan)
+expect "2: rc 2" "$out" has "$out" "rc=2"
+
+echo "CASE 3: --apply"
+out=$(run_prune --apply)
+expect "3: merged T3 tree pruned" "$out" is_gone "$W_T3_MERGED"
+expect "3: himmel_tmp tree with node_modules symlink pruned" "$out" is_gone "$W_TMPDIR"
+expect "3: T3 tree with node_modules symlink and scratch strays pruned" "$out" is_gone "$W_T3_NM"
+expect "3: T3 open PR kept" "$out" is_dir "$W_T3_OPEN"
+expect "3: open PR reason line" "$out" has "$out" "KEEP clean-garden: feat/t3-open"
+expect "3: T3 live process kept" "$out" is_dir "$W_T3_PID"
+expect "3: live process reason line" "$out" has "$out" "likely in use by a live process"
+expect "3: T3 FRESH lock kept" "$out" is_dir "$W_T3_FRESH"
+expect "3: FRESH lock reason line" "$out" has "$out" "FRESH queue lock"
+expect "3: T3 tracked edit kept" "$out" is_dir "$W_T3_DIRTY"
+expect "3: tracked edit still there" "$out" grep -q edit "$W_T3_DIRTY/README"
+expect "3: untracked source file kept" "$out" is_dir "$W_T3_SRC"
+expect "3: Tier A stale lock released and pruned" "$out" is_gone "$W_LOCK_A"
+expect "3: lock with a different PR head kept" "$out" is_dir "$W_LOCK_MISMATCH"
+expect "3: lock with an open PR kept" "$out" is_dir "$W_LOCK_OPEN"
+expect "3: lock without a PR kept" "$out" is_dir "$W_LOCK_NOPR"
+expect "3: mismatch lock is still locked" "$out" locked_in_list "$W_LOCK_MISMATCH"
+expect "3: no remote-orphan dump" "$out" hasnt "$out" "full accounting — remote orphans"
+
+echo "CASE 4: --report opts in to the remote-orphan accounting"
+out=$(run_prune --plan --report)
+expect "4: dump present" "$out" has "$out" "full accounting — remote orphans"
+
+echo "CASE 5: Tier B (--include-landed) writes a backup ref first"
+seq 1 20 | sed 's/^/line /' > "$REPO/app.txt"
+git -C "$REPO" add app.txt && git -C "$REPO" commit -q -m "main gets app.txt"
+git -C "$REPO" update-ref refs/remotes/origin/main main
+W_LANDED="$TMP_ROOT/wt-landed"; mk_wt "$W_LANDED" feat/landed
+git -C "$W_LANDED" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
+seq 1 20 | sed 's/^/line /' > "$W_LANDED/app.txt"; commit_in "$W_LANDED" "same lines, different commit"
+W_UNLANDED="$TMP_ROOT/wt-unlanded"; mk_wt "$W_UNLANDED" feat/unlanded
+git -C "$W_UNLANDED" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
+seq 1 20 | sed 's/^/other /' > "$W_UNLANDED/other.txt"; commit_in "$W_UNLANDED" "unlanded work"
+out=$(run_prune --apply)
+expect "5: landed tree kept without the flag" "$out" is_dir "$W_LANDED"
+out=$(run_prune --plan --include-landed)
+expect "5: plan names the backup ref" "$out" has "$out" "refs/himmel-prune-backup/"
+expect "5: plan wrote no backup ref" "$out" test -z "$(git -C "$REPO" for-each-ref refs/himmel-prune-backup)"
+landed_tip=$(git -C "$REPO" rev-parse feat/landed)
+out=$(run_prune --apply --include-landed)
+expect "5: landed tree removed" "$out" is_gone "$W_LANDED"
+expect "5: backup ref holds the old tip" "$out" test "$(git -C "$REPO" for-each-ref --format='%(objectname)' 'refs/himmel-prune-backup/*/feat/landed')" = "$landed_tip"
+expect "5: unlanded tree kept" "$out" is_dir "$W_UNLANDED"
+
+echo "CASE 6: --max caps removals"
+for n in 1 2 3; do
+    mk_wt "$TMP_ROOT/wt-cap$n" "feat/cap$n"
+    printf 'c\n' > "$TMP_ROOT/wt-cap$n/c.txt"; commit_in "$TMP_ROOT/wt-cap$n" "cap$n"
+    printf 'feat/cap%s merged\n' "$n" >> "$STATES"
+done
+out=$(run_prune --apply --max 2)
+left=0; for n in 1 2 3; do [ ! -d "$TMP_ROOT/wt-cap$n" ] || left=$((left+1)); done
+expect "6: exactly one left over" "$out" test "$left" -eq 1
+out=$(run_prune --apply --max 2)
+left=0; for n in 1 2 3; do [ ! -d "$TMP_ROOT/wt-cap$n" ] || left=$((left+1)); done
+expect "6: the next run finishes" "$out" test "$left" -eq 0
+
+echo
+echo "worktree-prune-unified: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

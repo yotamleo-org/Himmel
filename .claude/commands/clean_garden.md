@@ -13,6 +13,15 @@ Run:
 bash scripts/clean-garden.sh $ARGUMENTS
 ```
 
+All removals go through `scripts/worktree.sh prune`; `clean.sh` and `clean-garden.sh` only forward to it. Plan first, then apply:
+
+```bash
+bash scripts/worktree.sh prune --plan
+bash scripts/worktree.sh prune --apply
+```
+
+`--plan` prints every removal, unlock and backup ref and changes nothing. A tree is removed only with a merged PR at its exact head, clean tracked files, no live process inside and no FRESH queue lock; T3 and `himmel_tmp/` trees follow the same rules. A stale lock is released only on that same proof. `--include-landed` also removes a tree with no open PR and at least 95% of its added lines already on main, after writing `refs/himmel-prune-backup/<timestamp>/<branch>`. `--max <n>` caps removals per run. `--report` adds the remote-orphan accounting dump, which is off by default so the nightly run stays fast.
+
 Common invocations:
 - `/clean_garden` — prune only (no create).
 - `/clean_garden feat/foo` — prune merged + create `feat/foo` worktree.

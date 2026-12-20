@@ -63,7 +63,19 @@ Flags:
   --no-install         Forward to _new-worktree.sh (skip jira install).
   --no-fetch            Forward to _new-worktree.sh (branch from the origin ref
                         already fetched; a many-worktree caller fetches once).
-  --dry-run             Show plan; do nothing.
+  --dry-run, --plan     Show plan; do nothing (prune: every removal, unlock and
+                        backup ref is only printed).
+  --apply               (prune) Execute the removals. This is the default; the
+                        flag only states it and conflicts with --plan/--dry-run.
+  --report              (prune) Also print the full accounting dump of remote
+                        orphan branches; off by default so the nightly prune
+                        stays fast.
+  --include-landed      (prune) Tier B: also remove a clean tree whose PR is not
+                        open and >=95% of whose added lines are already on
+                        origin/main, after writing refs/himmel-prune-backup/
+                        <timestamp>/<branch>.
+  --max <n>             (prune) Remove at most <n> worktrees this run; the rest
+                        wait for the next run (removed trees leave the list).
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
                         SWEEP-ERROR); empty output = healthy. Exit 1 on any
                         alarm. Takes no other flag; never prunes.
@@ -85,7 +97,10 @@ its tip is on origin at the same branch name or has no commits beyond main
 (a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
 first, and act only on trees under <primary>/.claude/worktrees/. A T3 thread
 worktree (/.t3/worktrees/ in its path, or under $T3CODE_HOME/worktrees/) is
-never removed. Each kept tree prints class=<c>, and a "classes" line follows the
+removed only on the same proof as any other tree (merged PR at the exact head,
+clean tracked files, no live process, no FRESH lock) and is never reclaimed
+without it. A locked tree is unlocked and removed only on that same proof;
+every other lock is kept. Each kept tree prints class=<c>, and a "classes" line follows the
 KEEP rows with the count the ceiling sees.
 
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
@@ -122,6 +137,10 @@ NO_PRUNE=0
 NO_INSTALL=0
 NO_FETCH=0
 DRY_RUN=0
+APPLY=0
+REPORT=0
+INCLUDE_LANDED=0
+MAX_REMOVALS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -150,7 +169,15 @@ while [ $# -gt 0 ]; do
         --check)      RESUME_CHECK=1; shift ;;
         --no-install) NO_INSTALL=1; shift ;;
         --no-fetch)   NO_FETCH=1; shift ;;
-        --dry-run)           DRY_RUN=1; shift ;;
+        --dry-run|--plan)    DRY_RUN=1; shift ;;
+        --apply)             APPLY=1; shift ;;
+        --report)            REPORT=1; shift ;;
+        --include-landed)    INCLUDE_LANDED=1; shift ;;
+        --max)
+            case "${2:-}" in
+                ''|*[!0-9]*) echo "ERR worktree: --max: needs a whole number" >&2; exit 2 ;;
+            esac
+            MAX_REMOVALS="$((10#$2))"; shift 2 ;;
         --health)            HEALTH=1; shift ;;
         --orphans)           ORPHANS=1; shift ;;
         --verbose|-v)        VERBOSE=1; shift ;;
@@ -228,6 +255,18 @@ fi
 if [ -n "$ONLY_TARGET" ] && { [ "$NO_PRUNE" -eq 1 ] || [ -n "$BRANCH" ]; }; then
     echo "ERR clean-garden: --only prunes one worktree; it cannot be combined with --no-prune or a create branch-name" >&2
     exit 1
+fi
+if [ "$APPLY" -eq 1 ] && [ "$DRY_RUN" -eq 1 ]; then
+    echo "ERR worktree: --apply and --plan/--dry-run are mutually exclusive" >&2
+    exit 2
+fi
+if { [ "$APPLY" -eq 1 ] || [ "$REPORT" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ]; } && [ "$SUBCMD" != "prune" ]; then
+    echo "ERR worktree: --apply, --report, --include-landed and --max belong to prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ "$INCLUDE_LANDED" -eq 1 ] && [ -n "$ONLY_TARGET" ]; then
+    echo "ERR worktree: --include-landed is a fleet prune flag; it cannot be combined with --only" >&2
+    exit 2
 fi
 if [ "$ONLY_ALLOW_UNMERGED" -eq 1 ] && [ -z "$ONLY_TARGET" ]; then
     echo "ERR clean-garden: --only-allow-unmerged requires --only" >&2
@@ -571,6 +610,34 @@ is_branch_mergeable_for_prune() {
     return 1
 }
 
+tier_a_proven() {
+    [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 1
+    [ "$PR_STATE" = "merged" ] && [ "$PR_HEAD_MATCH" -eq 1 ]
+}
+
+landed_enough() {
+    local tip="$1" base added total=0 hit=0 f out
+    [ -n "$MAIN_REF" ] || return 1
+    base=$(git -C "$PRIMARY_WORKTREE" merge-base "$MAIN_REF" "$tip" 2>/dev/null) || return 1
+    while IFS= read -r -d '' f; do
+        out=$(
+            { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
+            | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+/ { next } /^\+/ { t++; if (substr($0, 2) in m) h++ } END { print t + 0, h + 0 }') || return 1
+        total=$((total + ${out% *})); hit=$((hit + ${out#* }))
+    done < <(git -C "$PRIMARY_WORKTREE" diff --name-only -z "$base" "$tip" 2>/dev/null)
+    [ "$total" -eq 0 ] && return 0
+    added=$((hit * 100 / total))
+    [ "$added" -ge 95 ]
+}
+
+write_prune_backup() {
+    local br="$1" tip="$2" ref="refs/himmel-prune-backup/${PRUNE_TS}/$1"
+    git check-ref-format "$ref" >/dev/null 2>&1 || return 1
+    git -C "$PRIMARY_WORKTREE" update-ref "$ref" "$tip" "" 2>/dev/null || return 1
+    echo "SAVED clean-garden: backed up $br -> $ref; recover with: git branch <name> $ref"
+}
+PRUNE_TS=$(date -u +%Y%m%dT%H%M%SZ)
+
 ignorable_artifact() {
     case "$1" in
         .codex/*|*/.codex/*)                   return 0 ;;
@@ -594,7 +661,7 @@ ignorable_artifact() {
         .done|.new)                            return 4 ;;
         .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
         .commit-msg-*.tmp)                     return 4 ;;
-        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
+        base-suites.sh|*.log)                  return 4 ;;
         .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
     esac
     return 1
@@ -1746,15 +1813,15 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
-        if t3_tree "$wt"; then
+        if t3_tree "$wt" && { [ "$ONLY_ALLOW_UNMERGED" -eq 1 ] || [ -z "$br" ]; }; then
             keep_class "$wt" t3
-            if [ -n "$ONLY_TARGET" ]; then
-                echo "WARN clean-garden: $wt is a T3 thread worktree: only the T3 co-chief clears it" >&2
-            else
-                log "  keep T3 thread worktree (only the T3 co-chief clears it): $wt"
-            fi
+            echo "KEEP clean-garden: ${br:-detached} ($wt): T3 thread worktree without a merged-PR proof is never reclaimed"
             SKIPPED=$((SKIPPED+1))
             continue
+        fi
+        if [ -n "$MAX_REMOVALS" ] && [ "$PRUNED" -ge "$MAX_REMOVALS" ]; then
+            echo "clean-garden: --max $MAX_REMOVALS removals reached — the rest wait for the next run"
+            break
         fi
         if [ -z "$br" ]; then
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
@@ -1765,17 +1832,36 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             reclaim_detached "$wt" "${WT_HEADS[$i]}" "$locked"
             continue
         fi
+        unlock_pending=0
         if [ "$locked" -eq 1 ]; then
-            keep_class "$wt" live
-            echo "WARN clean-garden: $br is locked — skipped ($wt); unlock with: git worktree unlock $wt" >&2
-            SKIPPED=$((SKIPPED+1))
-            if is_branch_mergeable_for_prune "$br"; then note_stuck "$wt" "merged, but the worktree is locked"; fi
-            continue
+            if is_branch_mergeable_for_prune "$br" && tier_a_proven; then
+                unlock_pending=1
+            else
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br is locked — skipped ($wt); unlock with: git worktree unlock $wt" >&2
+                SKIPPED=$((SKIPPED+1))
+                if is_branch_mergeable_for_prune "$br"; then note_stuck "$wt" "merged, but the worktree is locked"; fi
+                continue
+            fi
         fi
 
         br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null || true)
+        tier_b=0
         if ! is_branch_mergeable_for_prune "$br"; then
+            if [ "$INCLUDE_LANDED" -eq 1 ] && [ "$locked" -eq 0 ] && [ -n "$br_tip" ] \
+                && case "$PR_STATE" in none|closed|merged) true ;; *) false ;; esac \
+                && landed_enough "$br_tip"; then
+                tier_b=1
+            fi
+        fi
+        if [ "$tier_b" -eq 0 ] && ! is_branch_mergeable_for_prune "$br"; then
             log "  keep (PR not merged): $br @ $wt"
+            if t3_tree "$wt"; then
+                keep_class "$wt" t3
+                echo "KEEP clean-garden: $br ($wt): T3 worktree, PR is ${PR_STATE:-unknown} / not merged at this head"
+                SKIPPED=$((SKIPPED+1))
+                continue
+            fi
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
                 keep_class "$wt" outside
                 continue
@@ -1828,10 +1914,13 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 SKIPPED=$((SKIPPED+1))
                 continue
             fi
+            dry_note=""
+            [ "$unlock_pending" -eq 0 ] || dry_note=" after unlocking it (merged PR at the exact head, no live process, no FRESH lock)"
+            [ "$tier_b" -eq 0 ] || dry_note="$dry_note, first writing refs/himmel-prune-backup/$PRUNE_TS/$br (Tier B: >=95% of added lines already on main)"
             if [ -n "$strays" ]; then
-                echo "DRY clean-garden: would prune $br ($wt), discarding untracked strays: $strays"
+                echo "DRY clean-garden: would prune $br ($wt)$dry_note, discarding untracked strays: $strays"
             else
-                echo "DRY clean-garden: would prune $br ($wt)"
+                echo "DRY clean-garden: would prune $br ($wt)$dry_note"
             fi
             PRUNED=$((PRUNED+1))
             continue
@@ -1860,6 +1949,12 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
+        if [ "$tier_b" -eq 1 ] && ! write_prune_backup "$br" "$br_tip"; then
+            echo "WARN clean-garden: $br backup ref could not be written — kept ($wt)" >&2
+            note_stuck "$wt" "landed, but its backup ref could not be written"
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
         if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
             note_stuck "$wt" "unmerged, and its reclaim checkpoint could not be written"
             SKIPPED=$((SKIPPED+1)); continue
@@ -1881,6 +1976,13 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
         fi
 
+        if [ "$unlock_pending" -eq 1 ]; then
+            if ! git -C "$PRIMARY_WORKTREE" worktree unlock "$wt" >/dev/null 2>&1; then
+                echo "WARN clean-garden: $br stale lock could not be released — kept ($wt)" >&2
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+            echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
+        fi
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
             if git -C "$PRIMARY_WORKTREE" branch -D "$br" >/dev/null 2>&1; then
                 echo "OK clean-garden: pruned $br ($wt)"
@@ -1897,6 +1999,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
         else
             if worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
+                [ "$unlock_pending" -eq 0 ] || git -C "$PRIMARY_WORKTREE" worktree lock "$wt" >/dev/null 2>&1 || true
                 note_stuck "$wt" "merged, but git refused the worktree removal"
                 echo "ERR clean-garden: failed to remove worktree $wt (re-dirtied? locked?) — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
             else
@@ -2179,12 +2282,16 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     echo "clean-garden: full accounting — kept worktrees"
     report_kept_worktrees
     print_classes_line
-    echo "clean-garden: full accounting — remote orphans"
-    report_remote_orphans origin
-    echo "clean-garden: accounting summary — $LOCAL_KEPT kept worktrees; remote branches: $REMOTE_MERGED_CLEAN MERGED-CLEAN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_CLOSED_UNMERGED CLOSED-UNMERGED, $REMOTE_NO_PR NO-PR"
-    ACCOUNTING_UNKNOWN=$((LOCAL_UNKNOWN + REMOTE_UNKNOWN))
-    if [ "$ACCOUNTING_UNKNOWN" -gt 0 ] || [ "$REMOTE_TIP_DIFFERS" -gt 0 ] || [ "$REMOTE_NO_PR" -gt 0 ]; then
-        echo "ALERT clean-garden: attention required — $ACCOUNTING_UNKNOWN UNKNOWN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_NO_PR NO-PR (the last two count remote branches, not worktrees)"
+    if [ "$REPORT" -eq 1 ]; then
+        echo "clean-garden: full accounting — remote orphans"
+        report_remote_orphans origin
+        echo "clean-garden: accounting summary — $LOCAL_KEPT kept worktrees; remote branches: $REMOTE_MERGED_CLEAN MERGED-CLEAN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_CLOSED_UNMERGED CLOSED-UNMERGED, $REMOTE_NO_PR NO-PR"
+        ACCOUNTING_UNKNOWN=$((LOCAL_UNKNOWN + REMOTE_UNKNOWN))
+        if [ "$ACCOUNTING_UNKNOWN" -gt 0 ] || [ "$REMOTE_TIP_DIFFERS" -gt 0 ] || [ "$REMOTE_NO_PR" -gt 0 ]; then
+            echo "ALERT clean-garden: attention required — $ACCOUNTING_UNKNOWN UNKNOWN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_NO_PR NO-PR (the last two count remote branches, not worktrees)"
+        fi
+    else
+        echo "clean-garden: remote-orphan accounting skipped (pass --report for the full dump)"
     fi
 
     report_unlanded_work() {

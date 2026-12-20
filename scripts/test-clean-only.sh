@@ -522,13 +522,13 @@ WT_PC_LOCKED=$(mk_wt3 wt-pc-locked feat/pc-locked)
 git -C "$REPO3" worktree lock "$WT_PC_LOCKED"
 PC_LOCKED_TIP=$(git -C "$WT_PC_LOCKED" rev-parse HEAD)
 printf '# nwo=owner/repo\n# scope=branch feat/pc-locked\nowner/repo\tfeat/pc-locked\tmerged\t%s\n# complete rows=1\n' "$PC_LOCKED_TIP" > "$PCF/locked.txt"
+printf '# nwo=owner/repo\n# scope=branch feat/pc-locked\nowner/repo\tfeat/pc-locked\tmerged\t%s\n# complete rows=1\n' "0000000000000000000000000000000000000001" > "$PCF/locked-stale.txt"
+out=$(run_pc prune --only "$WT_PC_LOCKED" --pr-cache "$PCF/locked-stale.txt")
+expect "11 R9 locked with a cache file at another head: refused" "$out" rc_nonzero "$out"
+expect "11 R9 locked with a cache file at another head: kept" "$out" is_dir "$WT_PC_LOCKED"
+expect "11 R9 locked with a cache file at another head: says locked" "$out" grepq "$out" "is locked"
 out=$(run_pc prune --only "$WT_PC_LOCKED" --pr-cache "$PCF/locked.txt")
-expect "11 R9 locked with a cache file: refused" "$out" rc_nonzero "$out"
-expect "11 R9 locked with a cache file: kept" "$out" is_dir "$WT_PC_LOCKED"
-expect "11 R9 locked with a cache file: says locked" "$out" grepq "$out" "is locked"
-git -C "$REPO3" worktree unlock "$WT_PC_LOCKED"
-out=$(run_pc prune --only "$WT_PC_LOCKED" --pr-cache "$PCF/locked.txt")
-expect "11 R9 locked control (unlocked prunes with the same file)" "$out" is_gone "$WT_PC_LOCKED"
+expect "11 R9 locked at the exact merged head: unlocked and pruned" "$out" is_gone "$WT_PC_LOCKED"
 if [ -d /proc/self ]; then
     WT_PC_HELD=$(mk_wt3 wt-pc-held feat/pc-held)
     PC_HELD_TIP=$(git -C "$WT_PC_HELD" rev-parse HEAD)
