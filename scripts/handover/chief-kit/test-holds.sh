@@ -49,7 +49,7 @@ open(p, 'w').write(json.dumps(d, separators=(',', ':')) + '\n')" "$1" "$2" "$3"
 hp() { python3 -I "$SUT" "$@"; }
 RC=0 OUT="" ERR=""
 run() { OUT=$("$@" 2>"$W/err"); RC=$?; ERR=$(<"$W/err"); }
-trowf() { local wt=$1; shift; printf '%s%%T%s' "$(rowf "$@")" "$(printf '%s' "$wt" | git -C / hash-object --stdin)"; }
+trowf() { local wt=$1; shift; printf '%s%%T%s' "$(rowf "$@")" "$(printf '%s' "$wt" | git -C / hash-object --stdin | cut -c1-12)"; }
 in_tree() { local wt=$1 repo=$2 f; shift 2; for f in "$@"; do mv -f "$(rowf "$f" "$repo")" "$(trowf "$wt" "$f" "$repo")"; done; }
 
 R="$W/repo"

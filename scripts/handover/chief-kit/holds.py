@@ -170,7 +170,7 @@ def tree_tag(repo, tree):
     if not tree or tree == repo:
         return ''
     b = os.fsencode(tree)
-    return TREE_MARK + hashlib.sha1(b'blob %d\0' % len(b) + b).hexdigest()
+    return TREE_MARK + hashlib.sha1(b'blob %d\0' % len(b) + b).hexdigest()[:12]
 
 
 def rows_for(d, rel):

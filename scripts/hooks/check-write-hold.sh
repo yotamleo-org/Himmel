@@ -183,7 +183,7 @@ dir="$ROOT/$slug"
 base="$dir/$name"
 tag=""
 if [ "$top" != "$primary" ]; then
-    tree=$(printf '%s' "$top" | git -C / hash-object --stdin) && tag="%T$tree"
+    tree=$(printf '%s' "$top" | git -C / hash-object --stdin) && tag="%T${tree:0:12}"
 fi
 row="$base$tag"
 
@@ -204,16 +204,19 @@ free_route=""
 free_deny() {
     case "$1" in
         chief)
-            deny "$rel is a trust path outside your brief Writes, held by no one: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I $(holds_real) grant --key $KEY --repo $q_repo --chief-doc CHIEF_DOC $q_rel . Otherwise the operator launches with WRITE_HOLD_OK=1"
+            deny "$rel is a trust path outside your brief Writes, held by $holder: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I $(holds_real) grant --key $KEY --repo $q_repo --chief-doc CHIEF_DOC $q_rel . Otherwise the operator launches with WRITE_HOLD_OK=1"
             ;;
         operator)
-            deny "$rel is a settings or CI-workflow path outside your brief Writes, held by no one. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise the operator launches with WRITE_HOLD_OK=1"
+            deny "$rel is a settings or CI-workflow path outside your brief Writes, held by $holder. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise the operator launches with WRITE_HOLD_OK=1"
             ;;
     esac
 }
 
 seeded=""
 [ "$row" = "$base" ] || IFS= read -r seeded < "$base" || seeded=""
+
+holder="no one"
+[ -z "${seeded:-}" ] || [[ "$seeded" == "$KEY"$'\t'* ]] || holder="no one in this worktree (${seeded%%$'\t'*} holds it in the primary register)"
 
 if [ ! -e "$row" ]; then
     if [ ! -e "$base.grant.$KEY" ] && [[ "$seeded" != "$KEY"$'\t'* ]] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then

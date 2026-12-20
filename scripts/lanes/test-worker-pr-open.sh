@@ -1139,7 +1139,7 @@ git -C "$TMP_ROOT/h-wt" commit -qm "worktree change"
 git -C "$TMP_ROOT/h-wt" push -q -u origin feat/acme-3031-h12
 H_DIR="$TMP_ROOT/h-wt" run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h12=$?
 assert_eq "worktree: exits 0" "0" "$rc_h12"
-h_wt_tag="%T$(printf '%s' "$(cd -P "$TMP_ROOT/h-wt" && pwd)" | git -C / hash-object --stdin)"
+h_wt_tag="%T$(printf '%s' "$(cd -P "$TMP_ROOT/h-wt" && pwd)" | git -C / hash-object --stdin | cut -c1-12)"
 assert_eq "worktree: the worker's file is the PR's row, under the tree's name" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(cat "$(hfile scripts/a.sh)$h_wt_tag" 2>/dev/null)"
 assert_eq "worktree: the unchanged seeded file is freed" "" "$(hrow scripts/c.sh)"
 assert_eq "worktree: nothing outside Writes" "outside-writes: none" "$(ow_line)"

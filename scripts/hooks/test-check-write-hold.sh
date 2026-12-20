@@ -401,7 +401,7 @@ contains "free trust path: the chief's asks list it as a chief ask" "$(hp asks -
 : > "$(rowf scripts/ci/run-shell-tests.sh).grant.$KT"
 as_worker "$KT"
 same "free trust path, granted: exit 0" "$RC" 0
-wt_row="$(rowf scripts/ci/run-shell-tests.sh)%T$(printf '%s' "$WT" | git -C / hash-object --stdin)"
+wt_row="$(rowf scripts/ci/run-shell-tests.sh)%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)"
 same "free trust path, granted: the write publishes the worker's row in the worktree's tree" "$(cut -f1 "$wt_row" 2>/dev/null)" "$KT"
 w "$KT" "$R/.github/workflows/x11544.yml"
 same "an unheld CI workflow outside Writes: exit 2" "$RC" 2
@@ -494,9 +494,14 @@ w "$KB" "$WT/scripts/d01.sh" "$WT"
 same "tree key: a file seeded in the primary is writable from a linked worktree" "$RC" 0
 w "$KA" "$WT/scripts/d01.sh" "$WT"
 same "tree key: a second key in that worktree is refused" "$RC" 2
+printf '> **Writes:** scripts/ci/held-12908.sh\n' > "$(docof "$K4")"
+hp seed --key "$K4" --label seeded --doc "$(docof "$K4")" --repo "$R" > /dev/null 2>&1
+w "$KB" "$WT/scripts/ci/held-12908.sh" "$WT"
+same "tree key: a trust path seeded by another key is still refused from a worktree" "$RC" 2
+contains "tree key: that deny names the other holder" "$ERR" "($K4 holds it in the primary register)"
 w "$KA" "$WT/d02.txt" "$WT"
 same "a free write from a linked worktree: exit 0" "$RC" 0
-if [ -e "$(rowf d02.txt)%T$(printf '%s' "$WT" | git -C / hash-object --stdin)" ]; then pass "a row from a linked worktree lands in the primary's register under the tree's name"; else fail "no tree-named row for d02.txt"; fi
+if [ -e "$(rowf d02.txt)%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)" ]; then pass "a row from a linked worktree lands in the primary's register under the tree's name"; else fail "no tree-named row for d02.txt"; fi
 
 w "$KA" "$R/d10.txt"
 touch "$WT/.single-writer"
