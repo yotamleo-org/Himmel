@@ -540,5 +540,36 @@ else
     bad "C11-no-jq-closure-writer: want exit 2 with a deny decision, got rc=$RC: $(head -c 300 "$T/err-C11")"
 fi
 
+echo "=== H: a closure helper is bound to the first ticket key it writes while that key's scope is live"
+CK2="$project-9713"
+CA2="$SPECS/designs/$CK2-c.md"
+CP2="$SPECS/plans/$CK2-c.md"
+CV2="$CA2.critic-spec-r6.md"
+printf -- '---\ntickets: %s\n---\n# C\n' "$CK2" > "$CA2"
+printf '# C plan\n' > "$CP2"
+for n in 1 2 3 4; do
+    seal_on "$CA2.critic-spec-r$n.md" "SPEC CLEAN" "" "$CA2"
+    seal_on "$CA2.critic-plan-r$n.md" "PLAN CLEAN" "" "$CP2"
+done
+seal_on "$CA2.critic-spec-r5.md" "SPEC FINDINGS 1" "- **M1** (major) still open" "$CA2"
+seal_on "$CA2.critic-plan-r5.md" "PLAN FINDINGS 1" "- **P1** (major) still open" "$CP2"
+route closure-pack "$CK2" spec --specs "$SPECS" --writer
+
+sbound() { wpayload closure-writer - Edit "$1" | jq -c '.session_id = "sess-1"'; }
+
+chain_allows H1-writer-a-ticket-a "$(wpayload closure-writer ha Edit "$CA")"
+fence_denies H2-writer-a-then-live-ticket-b "$(wpayload closure-writer ha Edit "$CA2")"
+chain_allows H3-writer-b-ticket-b "$(wpayload closure-writer hb Edit "$CA2")"
+chain_allows H4-writer-a-ticket-a-again "$(wpayload closure-writer ha Edit "$CA")"
+fence_denies H5-writer-b-then-live-ticket-a "$(wpayload closure-writer hb Edit "$CA")"
+chain_allows H6-critic-ticket-a "$(wpayload closure-critic hc Write "$CV")"
+fence_denies H7-critic-then-live-ticket-b "$(wpayload closure-critic hc Write "$CV2")"
+chain_allows H8-session-bound-writer-ticket-a "$(sbound "$CA")"
+fence_denies H9-session-bound-writer-live-ticket-b "$(sbound "$CA2")"
+fence_denies H10-no-helper-identity "$(wpayload closure-writer - Edit "$CA")"
+fence_denies H11-helper-id-with-a-path "$(wpayload closure-writer ../x Edit "$CA")"
+route closure-pack "$CK" spec --specs "$SPECS" --restore
+chain_allows H12-writer-a-ticket-b-after-ticket-a-scope-ends "$(wpayload closure-writer ha Edit "$CA2")"
+
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
