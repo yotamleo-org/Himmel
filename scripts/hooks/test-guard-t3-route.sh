@@ -509,7 +509,7 @@ for pair in 'build claudeAgent_lane-impl' 'build claudeAgent_worker-vm' 'build c
     read -r _ m e <<<"$(want "$k")"
     run "P2: $inst is allowed for $k" 0 - "$(thread "$inst" "$m" "$e" "$(msg "$k")" effort)"
 done
-run "P2: claudeAgent_signer is allowed for spec" 0 - "$(thread claudeAgent_signer claude-opus-5-5 high 'ROUTE: spec' effort)"
+run "P2: claudeAgent_signer is allowed for spec" 0 - "$(thread claudeAgent_signer claude-opus-5-5 medium 'ROUTE: spec' effort)"
 run "P2: claudeAgent_code-ui is allowed for ui-implement" 0 - "$(thread claudeAgent_code-ui claude-sonnet-5-5 medium 'ROUTE: ui-implement' effort)"
 run "P2: codex_design with a reason is allowed for ui-implement" 0 - "$(thread codex_design gpt-6.1-terra medium "$(msg ui-implement)")"
 
