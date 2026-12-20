@@ -334,7 +334,7 @@ export ND_OWE="$HERE/owe.sh" ND_READINESS="$HERE/readiness.sh"
 
 # shellcheck source=scripts/lib/gh-quota.sh
 . "$REPO/scripts/lib/gh-quota.sh"
-# shellcheck disable=SC2034  # read by the probes in gh-graphql-budget.sh
+# shellcheck disable=SC2034  # read by the probes in gh-quota.sh
 GHQ_GH_CMD="${NEXT_DISPATCH_GH_CMD:-gh}"
 nd_qtmp=""; nd_out=""; nd_flags=""; nd_pred_tmp=""; nd_pid=""; nd_pre=""
 nd_head() {
