@@ -83,6 +83,8 @@ function route(s, method, url, headers, body) {
       environmentVersion: s.environment_version,
       holdsCreatorLogins: req.noEnv !== true,
       createdByApiKey: { id: s.key_id },
+      ip: "203.0.113." + s.seq,
+      ipv6: "2001:db8::" + s.seq,
       ...(s.create_overrides || {}),
     };
     (s.sandboxes ||= []).push(box);
@@ -114,8 +116,8 @@ function route(s, method, url, headers, body) {
     const box = sandbox(m[1]);
     if (!box) return reply(404, { error: { code: "not_found" } });
     const [name, ...args] = JSON.parse(body).command.split("\n")[0].replace("# himmel:", "").split(" ");
-    const out = { stdout: "", stderr: "", exitCode: 0, ...guest(s, name, args), ...((s.guest || {})[name] || {}) };
-    return reply(200, { ok: true, type: "command.result", ...out });
+    const out = { success: true, stdout: "", stderr: "", exitCode: 0, stdoutTruncated: false, stderrTruncated: false, timedOut: false, ...guest(s, name, args), ...((s.guest || {})[name] || {}) };
+    return reply(200, { ok: true, type: "command.finished", ...out });
   }
   if (method === "GET" && /^\/sandboxes\/[^/]+\/network$/.test(p)) return reply(200, { ok: true, type: "network.info" });
   if (method === "POST" && /^\/sandboxes\/[^/]+\/stop$/.test(p)) return reply(202, { ok: true, type: "sandbox.stopping", id: p.split("/")[2], status: "archiving", operation: { id: "stop_000001", status: "pending" } });
@@ -128,6 +130,17 @@ function route(s, method, url, headers, body) {
   return reply(404, { error: { code: "not_found" } });
 }
 
+// s.command_hold: withhold each command reply until <dir>/command-release exists.
+// s.shard_barrier: withhold each shard reply until that many shard commands have arrived.
+let shardsSeen = 0;
+async function hold(s, rec) {
+  const shard = rec.body?.command?.startsWith("# himmel:shard");
+  if (shard) shardsSeen += 1;
+  const ready = () => (!s.command_hold || fs.existsSync(file("command-release"))) && (!shard || !s.shard_barrier || shardsSeen >= s.shard_barrier);
+  if (s.command_hold) fs.writeFileSync(file("command-arrived"), "");
+  for (let i = 0; i < 400 && !ready(); i++) await new Promise((r) => setTimeout(r, 50));
+  if (!ready()) fs.writeFileSync(file("barrier-missed"), "");
+}
 const server = http.createServer(async (req, res) => {
   const body = await readBody(req);
   const url = new URL(req.url, "http://127.0.0.1");
@@ -161,6 +174,7 @@ const server = http.createServer(async (req, res) => {
   } else if (!rec.bearer_ok) out = { status: 401, obj: { error: { code: "unauthorized" } } };
   else out = route(s, req.method, url, req.headers, body);
   save(s);
+  if (/\/commands$/.test(rec.path)) await hold(s, rec);
   res.writeHead(out.status, { "content-type": "application/json", ...(out.extra || {}) });
   res.end(out.raw !== undefined ? out.raw : JSON.stringify(out.obj));
 });

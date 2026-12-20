@@ -750,6 +750,34 @@ run-withdrawal-mid-wave)
     ok "exit 2" rc_is 2
     ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
     ok "with survival the owner cleans up" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+commands-overlap-lock-released)
+    run_setup
+    fake '.shard_barrier = 2'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "both shard requests were outstanding together" test ! -e "$CASE/barrier-missed" ;;
+lock-held-until-command-sent)
+    run_setup
+    fake '.command_hold = true'
+    HIMMEL_BOAT_SEND_BARRIER="$CASE" bash "$RUN_SH" run --plan trial --waves 1 --billed --log "$CASE/run.log" >"$CASE/out" 2>"$CASE/err" &
+    driver=$!
+    for _ in $(seq 400); do [ -e "$CASE/at" ] && break; sleep 0.05; done
+    ok "reached the barrier" test -e "$CASE/at"
+    flock -n "$CASE/boat-account-$ACCT.lock" true; rc=$?
+    ok "locked before the send" test "$rc" != 0
+    : >"$CASE/go"
+    for _ in $(seq 400); do [ -e "$CASE/command-arrived" ] && break; sleep 0.05; done
+    flock -w 5 "$CASE/boat-account-$ACCT.lock" true; rc=$?
+    ok "free once sent, reply still withheld" rc_is 0
+    : >"$CASE/command-release"
+    wait "$driver"; rc=$?
+    ok "run completes" rc_is 0 ;;
+e1-every-address)
+    run_setup
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "both address families, both directions" test "$(grep -c 'himmel:e1-fetch' "$CASE/requests.jsonl")" = 4
+    ok "ipv6 probed" grep -q 'himmel:e1-fetch .* 2001:db8::' "$CASE/requests.jsonl" ;;
 run-shard-failure)
     run_setup
     fake '.guest = {shard: {stdout: "[FAIL] scripts/a/test-a.sh\n FAIL: 1\n", exitCode: 1}}'

@@ -101,7 +101,7 @@ wave() {
     local n="$1" k now
     shards='[]'
     for ((k = 1; k <= n; k++)); do
-        (cd "$fx" && SUITE_LOCK=0 HIMMEL_SUITE_LEDGER="$WORK/ledger-$n-$k" bash scripts/ci/run-shell-tests.sh --only-list "$WORK/list" --shard "$k/$n" >"$WORK/shard-$k" 2>&1; echo "$?" >"$WORK/shard-$k.rc") &
+        (cd "$fx" && SUITE_LOCK=0 HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/sem" HIMMEL_SUITE_LEDGER="$WORK/ledger-$n-$k" bash scripts/ci/run-shell-tests.sh --only-list "$WORK/list" --shard "$k/$n" >"$WORK/shard-$k" 2>&1; echo "$?" >"$WORK/shard-$k.rc") &
     done
     wait
     now="$(date +%s)"

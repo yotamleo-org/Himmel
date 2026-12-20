@@ -27,14 +27,20 @@ for f in .config/gh/hosts.yml .codex/auth.json .config/ascii/boat/config.json .g
                 "$2" "$3" "$2" "$2" "$3" ;;
         e1-serve)
             printf '# himmel:e1-serve %s\nnohup timeout 60 python3 -c %q %q >/dev/null 2>&1 &\n' "$2" \
-                'import http.server,sys
+                'import http.server,socket,sys
+class S(http.server.HTTPServer):
+    address_family=socket.AF_INET6
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,0); super().server_bind()
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(sys.argv[1].encode())
-http.server.HTTPServer(("0.0.0.0",8765),H).serve_forever()' "$2" ;;
+S(("::",8765),H).serve_forever()' "$2" ;;
         e1-fetch)
-            printf '# himmel:e1-fetch %s %s %s\nsleep 1\n[ "$(curl -s -m 5 http://127.0.0.1:8765/)" = %s ] && echo self-ok\nbody="$(curl -s -m 5 http://%s:8765/)"; rc=$?\nif [ "$rc" = 7 ] || [ "$rc" = 28 ]; then echo blocked; elif [ "$body" = %s ]; then echo reachable; else echo inconclusive; fi\n' \
-                "$2" "$3" "$4" "$2" "$4" "$3" ;;
+            local host="$4"
+            [[ "$host" != *:* ]] || host="[$host]"
+            printf '# himmel:e1-fetch %s %s %s\nsleep 1\n[ "$(curl -s -m 5 http://127.0.0.1:8765/)" = %s ] && echo self-ok\nbody="$(curl -g -s -m 5 http://%s:8765/)"; rc=$?\nif [ "$rc" = 7 ] || [ "$rc" = 28 ]; then echo blocked; elif [ "$body" = %s ]; then echo reachable; else echo inconclusive; fi\n' \
+                "$2" "$3" "$4" "$2" "$host" "$3" ;;
         e2) printf '# himmel:e2\ncurl -s -m 10 -o /dev/null -w "%%{http_code} %%{size_download}" https://example.org\ntrue\n' ;;
         e3) printf '# himmel:e3\ncurl -s -m 5 -o /dev/null -w "%%{http_code} %%{size_download}" http://169.254.169.254/\ntrue\n' ;;
         *) return 2 ;;

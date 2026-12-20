@@ -30,6 +30,30 @@ args=(-q -sS --max-time "${BOAT_API_TIMEOUT:-60}" -X "$method" -w '\n%{http_code
 [ -z "$confirm" ] || args+=(-H "X-Ascii-Confirm-Delete: $confirm")
 if [ "${HIMMEL_BOAT_TEST:-}" = 1 ] && [ "${HIMMEL_BOAT_CURL_LEAK:-}" = 1 ]; then args+=(-H "X-Leak: $BOAT_API_KEY"); fi
 
+if [ -n "${BOAT_UNLOCK_FD:-}" ]; then
+    [[ "$BOAT_UNLOCK_FD" =~ ^[0-9]+$ ]] || { echo "boat-api: unlock fd" >&2; exit 2; }
+    args+=(-v)
+fi
+relay() {
+    local l
+    while IFS= read -r l; do
+        case "$l" in
+            '* upload completely sent off'*|'* We are completely uploaded'*) flock -u "$BOAT_UNLOCK_FD" ;; # prim-ok: releases the caller's boat_lock
+            'curl: '*) printf '%s\n' "$l" >&2 ;;
+        esac
+    done
+}
+if [ "${HIMMEL_BOAT_TEST:-}" = 1 ] && [ -n "${HIMMEL_BOAT_SEND_BARRIER:-}" ] && [[ "$path" == */commands ]]; then
+    : >"$HIMMEL_BOAT_SEND_BARRIER/at"
+    for _ in $(seq 400); do [ -e "$HIMMEL_BOAT_SEND_BARRIER/go" ] && break; sleep 0.05; done
+fi
+
 exec 3< <(printf 'header = "Authorization: Bearer %s"\nheader = "X-Boat-Org: personal"\n' "$BOAT_API_KEY")
 unset BOAT_API_KEY "$key_name"
-printf '%s' "$body" | env -i PATH=/usr/bin:/bin HOME="${BOAT_CURL_HOME:?}" /usr/bin/curl "${args[@]}" --config /dev/fd/3 "$base$path" || exit 5
+send() { printf '%s' "$body" | env -i PATH=/usr/bin:/bin HOME="${BOAT_CURL_HOME:?}" /usr/bin/curl "${args[@]}" --config /dev/fd/3 "$base$path"; }
+if [ -n "${BOAT_UNLOCK_FD:-}" ]; then
+    { send 2>&1 >&4 4>&- | relay 4>&-; } 4>&1
+    [ "${PIPESTATUS[0]}" = 0 ] || exit 5
+else
+    send || exit 5
+fi

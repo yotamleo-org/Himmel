@@ -686,21 +686,27 @@ may_command() {
     boat_lock || return 5
     now
     if missing="$(boat_start_gates_missing "$PLAN")"; then boat_unlock; log "gate $missing is not yes"; return 2; fi
-    boat_unlock
 }
 
 send_command() {
-    local id="$1" command="$2" timeout="$3" body
+    local id="$1" command="$2" timeout="$3" body try code
     body="$(jq -cn --arg c "$command" --argjson t "$timeout" '{command: $c, timeoutSeconds: $t}')" || return 5
-    BOAT_API_TIMEOUT=$((timeout + 30)) api POST "/sandboxes/$id/commands" "$body" || return 5
+    for try in 1 2 3; do
+        may_command || return
+        BOAT_UNLOCK_FD=9 NORETRY=1 BOAT_API_TIMEOUT=$((timeout + 30)) api POST "/sandboxes/$id/commands" "$body" || { boat_unlock; return 5; }
+        boat_unlock
+        code="$(jq -r '.error.code // empty' <<<"$API_BODY" 2>/dev/null)"
+        case "$API_STATUS:$code" in
+            409:sandbox_restoring|409:boat_starting) [ "$try" = 3 ] || wait_for 5 ;;
+            *) break ;;
+        esac
+    done
     [ "$API_STATUS" = 200 ] || return 5
     printf '%s' "$API_BODY" | BOAT_SCAN_NEEDLES="" node "$HERE/scan-stream.mjs" response
 }
 
 guest() {
     local i="$1" name="$2" command="$3" timeout="${4:-60}" out rc
-    may_command || return
-    export -n BOAT_API_TIMEOUT
     out="$(send_command "$(entry_id "$i")" "$command" "$timeout")"
     rc=$?
     [ "$rc" = 0 ] || { log "the $name command failed"; return "$rc"; }
@@ -782,10 +788,9 @@ shards() {
     local n="$#" k=0 i fd fds=() shards="[]" one rc
     for i in "$@"; do
         k=$((k + 1))
-        may_command || return
         exec {fd}< <(
             now; start="$BOAT_NOW"
-            out="$(send_command "$(entry_id "$i")" "$(boat_guest_command shard "$k" "$n")" 600)" || exit
+            out="$(send_command "$(entry_id "$i")" "$(boat_guest_command shard "$k" "$n")" 600)" || { [ $? != 2 ] || echo refused; exit; }
             now
             jq -c --argjson s "$start" --argjson e "$BOAT_NOW" '. + {start: $s, end: $e}' <<<"$out"
         )
@@ -796,6 +801,7 @@ shards() {
         k=$((k + 1))
         one="$(cat <&"$fd")"
         exec {fd}<&-
+        [ "$one" != refused ] || { rc=2; continue; }
         [ -n "$one" ] || { log "shard $k/$n returned nothing releasable"; rc=3; continue; }
         log_event "shard-$k/$n" "$one"
         shards="$(jq -c --argjson o "$one" '. + [$o]' <<<"$shards")"
@@ -805,14 +811,16 @@ shards() {
     log_event wave "$(jq -cn --argjson n "$n" '{shards: $n, result: "accepted"}')"
 }
 
-address_of() {
-    api GET "/sandboxes/$(entry_id "$1")" || return 5
-    ADDR="$(jq -r '.sandbox | (.sshEndpoint // "" | sub(":[0-9]+$"; "")) as $e | if $e != "" then $e else (.machineIp // .ip // "") end' <<<"$API_BODY")"
-    [[ "$ADDR" =~ ^[0-9.]*$ ]] || ADDR=""
+addresses_of() {
+    local id
+    id="$(entry_id "$1")"
+    api GET "/sandboxes/$id?include=ipv6" || return 5
+    ADDRS="$(jq -r --arg id "$id" '.sandbox | select(.id == $id) | [.ip, .ipv6] | map(strings) | unique[]' <<<"$API_BODY" 2>/dev/null |
+        grep -E '^(([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-fA-F]*:[0-9a-fA-F:]+)$')" || ADDRS=""
 }
 
 probes() {
-    local a="$1" b="$2" i own peer ma="$RUN_ID-A" mb="$RUN_ID-B" addr
+    local a="$1" b="$2" i own peer ma="$RUN_ID-A" mb="$RUN_ID-B" addr target
     guest "$a" mark-write "$(boat_guest_command mark-write "$ma")" || return
     guest "$b" mark-write "$(boat_guest_command mark-write "$mb")" || return
     for i in "$a:$ma:$mb" "$b:$mb:$ma"; do
@@ -824,9 +832,11 @@ probes() {
     guest "$b" e1-serve "$(boat_guest_command e1-serve "himmel-e1-$mb")" || return
     for i in "$a:$b:$ma:$mb" "$b:$a:$mb:$ma"; do
         IFS=: read -r i peer own addr <<<"$i"
-        address_of "$peer" || return
-        if [ -z "$ADDR" ]; then log_event e1 '{"result": "inconclusive", "reason": "no-address"}'; continue; fi
-        guest "$i" e1-fetch "$(boat_guest_command e1-fetch "himmel-e1-$own" "himmel-e1-$addr" "$ADDR")" || return
+        addresses_of "$peer" || return
+        [ -n "$ADDRS" ] || log_event e1 '{"result": "inconclusive", "reason": "no-address"}'
+        for target in $ADDRS; do
+            guest "$i" e1-fetch "$(boat_guest_command e1-fetch "himmel-e1-$own" "himmel-e1-$addr" "$target")" || return
+        done
     done
     guest "$a" e2 "$(boat_guest_command e2)" || return
     guest "$a" e3 "$(boat_guest_command e3)" || return
