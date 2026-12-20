@@ -285,7 +285,7 @@
 #                               branch-<name>, ref a head or unknown). No marker: only the directory
 #                               is read. A marker 24 h old is deleted with no line; while quota is
 #                               out there is no line. Quota is back when every bucket the marker names
-#                               reads state=ok at or above GH_BUDGET_FLOOR (200) on a token it rides,
+#                               reads state=ok at or above its ghq_floor on a token it rides,
 #                               observed after its first_epoch; the first waiter to see that stamps
 #                               back_epoch. 7200 s with no good reading counts too, as quota=unknown.
 #                               The owner (the head is in its readywoke, a manifest worker's newest
@@ -3549,12 +3549,11 @@ quota_field() {
     printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1
 }
 quota_back() {
-    local b t ok floor="${GH_BUDGET_FLOOR:-200}" buckets routes
-    case "$floor" in ''|*[!0-9]*) floor=200 ;; esac
+    local b t ok floor buckets routes
     buckets="$(quota_field "$1" buckets | tr ',' ' ')"; routes="$(quota_field "$1" routes | tr ',' ' ')"
     [ -n "$buckets" ] && [ -n "$routes" ] || return 1
     for b in $buckets; do
-        ok=""
+        ok="" floor=$(ghq_floor "$b")
         for t in $routes; do
             ghq_read "$t" "$b" || continue
             [ "$GHQ_STATE" = ok ] && [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -ge "$floor" ] && [ "$GHQ_OBSERVED" -gt "$2" ] && { ok=1; break; }

@@ -43,7 +43,10 @@
 _GHB_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if ! declare -F ghq_wait_graphql >/dev/null 2>&1; then
     # shellcheck source=scripts/lib/gh-quota.sh
-    . "$_GHB_HERE/gh-quota.sh"
+    . "$_GHB_HERE/gh-quota.sh" || {
+        echo "gh-graphql-budget: cannot load $_GHB_HERE/gh-quota.sh" >&2
+        return 1
+    }
 fi
 
 ghb_read() { ghq_probe_graphql "$@"; }

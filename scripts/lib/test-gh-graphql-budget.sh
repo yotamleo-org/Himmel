@@ -320,6 +320,11 @@ else
     scan_leg 0 ghp_GHBREADTOKEN read; leg_row "7o5 control: an exported LEAK_PROBE holding the fixture token is named by the scan" "LEAK_PROBE" read
 fi
 
+mkdir -p "$ROOT/alone"
+cp "$LIB" "$ROOT/alone/"
+got=$(bash -c '. "$1"; echo "rc=$?"' _ "$ROOT/alone/gh-graphql-budget.sh" 2>&1)
+if grep -q 'cannot load' <<<"$got" && grep -qx 'rc=1' <<<"$got"; then pass "8 without gh-quota.sh the wrapper says so and returns 1"; else fail "8 missing gh-quota.sh" "got [$got]"; fi
+
 echo
 echo "test-gh-graphql-budget: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

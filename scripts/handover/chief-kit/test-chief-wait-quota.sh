@@ -416,6 +416,20 @@ check "(tg) the Telegram line wakes" "WAKE telegram" "$(head -n 1 "$WORK/tg.out"
 check "(tg) within the paused-sample bound (30 s)" "yes" "$([ $((t1 - t0)) -le 30 ] && echo yes)"
 check "(tg) a paused head spent no check" "0" "$(spent_since "$lm")"
 
+back_at() {
+    (
+        unset GH_BUDGET_FLOOR GHQ_SCAN_FLOOR
+        . "$ROOT/scripts/lib/gh-quota.sh"
+        eval "$(sed -n '/^quota_field() {/,/^}/p; /^quota_back() {/,/^}/p' "$WAIT")"
+        printf 'main\t%s\t%s\t5000\t%s\t%s\tok\n' "$1" "$2" "$(($(now) + 600))" "$(now)" > "$Q/quota.tsv"
+        quota_back "$(printf 'buckets=%s\nroutes=main\n' "$1")" 0 && echo back || echo out
+    )
+}
+for b in graphql core; do
+    check "(floor) $b 499: quota is not back, as the gate still pauses" "out" "$(back_at "$b" 499)"
+    check "(floor) $b 500: quota is back" "back" "$(back_at "$b" 500)"
+done
+
 check "no row reached the live quota dir" "no" "$([ -d "$WORK/home/.himmel/state/quota" ] && echo yes || echo no)"
 
 if [ "$fails" -eq 0 ]; then echo "test-chief-wait-quota: all passed"; else echo "test-chief-wait-quota: $fails failed"; exit 1; fi

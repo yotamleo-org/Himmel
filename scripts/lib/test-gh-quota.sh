@@ -70,7 +70,7 @@ STUB
 chmod +x "$W/bin/gh"
 export PATH="$W/bin:$PATH" HOME="$W/home" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     STUB_LOG="$W/gh.log" GH_READ_ENV_ROOT="$W/root" GHQ_PROBE_TIMEOUT=2
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GHQ_GH_CMD
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GHQ_GH_CMD GH_BUDGET_FLOOR GH_BUDGET_PREFLIGHT
 : > "$STUB_LOG"
 
 # shellcheck source=scripts/lib/gh-quota.sh
