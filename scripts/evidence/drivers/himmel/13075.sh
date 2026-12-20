@@ -15,4 +15,5 @@ out="$(bash scripts/verify/test-check26.sh 2>&1)"
 printf '%s\n' "$out" | grep -E '^(ok|FAIL) - 26p'
 grep -q '^ok - 26p2: ' <<< "$out" || fail "a backend config-ui module with a driver was not judged"
 grep -q '^ok - 26p: ' <<< "$out" || fail "a real UI path is no longer unread"
+grep -q '^ok - 26p3: ' <<< "$out" || fail "a config-ui module off the backend list is no longer unread"
 echo "EVIDENCE-CLAIM holds"
