@@ -2,6 +2,7 @@
 # evidence: a ticket moved to another Jira project (Jira answers its old key with the new one) resolves as done under its old key, also when the new key is already tracked, so the jira source reads clean and the where-are-we refresh stamps its freshness marker instead of staying stale for days
 # verify: fix
 # mutate: scripts/where-are-we/collect.mjs:103
+# not-shown: the live Jira answer for a moved key, mocked here (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/), and the live digest age across 7 days
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
