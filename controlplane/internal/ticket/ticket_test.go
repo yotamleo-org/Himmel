@@ -256,7 +256,7 @@ func TestRefusalsSendNothing(t *testing.T) {
 			if _, err := s.Confirm(tc.ctx, digest, render); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
-			if paths, _ := filepath.Glob(filepath.Join(s.Dir, "*")); jira.creates != 0 || len(paths) != 0 {
+			if paths, _ := filepath.Glob(filepath.Join(s.Dir, "*.json")); jira.creates != 0 || len(paths) != 0 {
 				t.Fatalf("creates %d, records %v", jira.creates, paths)
 			}
 		})

@@ -66,14 +66,17 @@ func label(digest string) string { return "mq-guardrail-" + digest[:12] }
 // search looks in every status for the digest's label. A hit counts only when
 // its body carries the full digest.
 func (s *Service) search(ctx context.Context, digest string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
-	defer cancel()
-	out, errOut, err := s.Jira(ctx, "list", "--jql", `labels = "`+label(digest)+`" ORDER BY created ASC`, "--limit", "100")
+	read := func(args ...string) (string, string, error) {
+		ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+		defer cancel()
+		return s.Jira(ctx, args...)
+	}
+	out, errOut, err := read("list", "--jql", `labels = "`+label(digest)+`" ORDER BY created ASC`, "--limit", "100")
 	if err != nil {
 		return "", fmt.Errorf("list: %v: %s", err, errOut)
 	}
 	for _, hit := range listed.FindAllStringSubmatch(out, -1) {
-		body, errOut, err := s.Jira(ctx, "get", hit[1])
+		body, errOut, err := read("get", hit[1])
 		if err != nil {
 			return "", fmt.Errorf("get %s: %v: %s", hit[1], err, errOut)
 		}

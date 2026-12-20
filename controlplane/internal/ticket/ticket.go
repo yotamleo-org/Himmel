@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 )
 
@@ -75,11 +75,30 @@ func DefaultDir() (string, error) {
 	return filepath.Join(home, ".himmel", "state", "memory", "guardrail-sends"), err
 }
 
-var (
-	digestShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	// locks is package wide, so two Services on one directory still serialize.
-	locks sync.Map
-)
+var digestShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// lock takes the digest's file lock, which also holds off a second process: a
+// record still sending then has no job anywhere.
+func (s *Service) lock(digest string) (func(), error) {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(s.Dir, digest+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil // closing releases the lock
+}
 
 // begin checks authority and takes the digest lock. The returned context
 // ignores the request's cancellation: the job, not the request, owns the lock.
@@ -93,10 +112,11 @@ func (s *Service) begin(ctx context.Context, digest string) (context.Context, fu
 	if !digestShape.MatchString(digest) {
 		return nil, nil, ErrStale
 	}
-	v, _ := locks.LoadOrStore(filepath.Join(filepath.Clean(s.Dir), digest), new(sync.Mutex))
-	mu := v.(*sync.Mutex)
-	mu.Lock()
-	return context.WithoutCancel(ctx), mu.Unlock, nil
+	unlock, err := s.lock(digest)
+	if err != nil {
+		return nil, nil, err
+	}
+	return context.WithoutCancel(ctx), unlock, nil
 }
 
 // Confirm creates the ticket for a previewed digest, or returns the one that
