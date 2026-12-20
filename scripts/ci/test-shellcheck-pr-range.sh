@@ -1118,6 +1118,7 @@ p_ci=$(GITHUB_ACTIONS=true peak)
 c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
 [ "$c_default" -eq 2 ] && [ "$c_four" -gt 2 ] && [ "$p_default" = 1 ] && [ "$p_one" = 1 ] && [ "$p_junk" = 1 ] && [ "$p_ci" = 2 ] \
   && ok "jobs_cap: two bins run one at a time locally and together under CI; SHELLCHECK_RANGE_JOBS raises the bin cap" || bad "jobs_cap: bins default=$c_default four=$c_four peak default=$p_default one=$p_one junk=$p_junk ci=$p_ci"
+export SHELLCHECK_RANGE_JOBS=2
 
 step=$(awk '/^      - name: shellcheck \(PR range\)$/ { f = 1; print; next } f && /^      - / { exit } f' "$ROOT/.github/workflows/ci.yml")
 printf '%s\n' "$step" | grep -Fxq '          PREPUBLISH_SHELLCHECK_SCOPE: closure' && ! printf '%s\n' "$step" | grep -q -e '--touched' \
