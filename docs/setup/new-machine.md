@@ -1702,13 +1702,7 @@ Every Claude Code session is auto-captured to the Luna vault as a structured not
 
 A session under 60 s writes no note; the threshold is `min_duration_seconds` (default `60`) in the repo's `.claude/end-session-wiki.json`, which the install does not create, so set it there to change it.
 
-A vault install wires this hook for you: `adopt.sh --profile all` or `luna` (a vault install, not the way to install himmel into one project, which is [`--scope project` with the default `core` profile](install.md)), and the wizard's existing-vault step. The per-repo tiers of `/end-session-wiki-setup` write only `.claude/end-session-wiki.json`, so for those, and for a machine installed before the install wired it, add the block to `~/.claude/settings.json` yourself (back the file up first).
-
-If you re-run `adopt.sh` on a machine that uses the opt-ins, pass them again:
-`--with-qmd` (qmd search), `--with-jira` (the Jira CLI) and, with
-`--scope project` and `--profile core` or `all`, `--with-guard-plugin` (the
-`himmel-guard` plugin). A run without them leaves what is installed in place
-but does not re-run those steps. The block:
+A vault install wires this hook for you: `adopt.sh --profile all` or `luna` (a vault install, not the way to install himmel into one project, which is [`--scope project` with the default `core` profile](install.md)), and the wizard's existing-vault step. The per-repo tiers of `/end-session-wiki-setup` write only `.claude/end-session-wiki.json`, so for those, and for a machine installed before the install wired it, add the block to `~/.claude/settings.json` yourself (back the file up first):
 
 ```json
 "SessionEnd": [
@@ -1724,6 +1718,12 @@ but does not re-run those steps. The block:
   }
 ]
 ```
+
+If you re-run `adopt.sh` on a machine that uses the opt-ins, pass them again:
+`--with-qmd` (qmd search), `--with-jira` (the Jira CLI) and, with
+`--scope project` and `--profile core` or `all`, `--with-guard-plugin` (the
+`himmel-guard` plugin). A run without them leaves what is installed in place
+but does not re-run those steps.
 
 For per-repo opt-out, env-var disable, dry-run mode, and full operational reference, see [`docs/luna/end-session-wiki.md`](../luna/end-session-wiki.md).
 
