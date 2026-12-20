@@ -29,10 +29,7 @@ function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
   if (!mode.comments || all.length === 0) return [];
   const total = Math.max(issue.fields.comment?.total ?? 0, all.length);
   const shown = selectComments(all, mode.allComments ? undefined : String(RECENT_COMMENTS));
-  const head =
-    shown.length < total
-      ? `Comments: last ${shown.length} of ${total}, oldest first (--all-comments for all)`
-      : `Comments: ${total}, oldest first`;
+  const head = shown.length < total ? `Comments: last ${shown.length} of ${total}, oldest first (--all-comments for all)` : `Comments: ${total}, oldest first`;
   return [head, ...formatComments(shown).split(LINE_BREAK).map((l) => `  ${l}`)];
 }
 

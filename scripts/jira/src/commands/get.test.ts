@@ -631,7 +631,7 @@ describe('get comments', () => {
       expect(printed()).toContain('Comments: last 10 of 120, oldest first');
       expect(printed()).toContain('note 111');
       expect(printed()).toContain('note 120');
-      expect(printed()).not.toContain('note 20\n');
+      expect(printed()).not.toMatch(/note 20$/m);
       expect(printed().indexOf('note 111')).toBeLessThan(printed().indexOf('note 120'));
     });
 

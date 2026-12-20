@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: `jira get <KEY>` prints the ticket's newest comments (the last 10, with the omitted count) by default, even when the issue's embedded comment page is cut short; `--no-comments` and `--json` do not ask for them.
-# not-shown: a live Jira read (the command is fed a stand-in request layer), the batch framing with comments, and the build of dist/.
-# mutate: scripts/jira/src/commands/get.ts:122
+# not-shown: a live Jira read (the command is fed a stand-in request layer for https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/), the batch framing with comments, and the build of dist/.
+# verify: feature
+# mutate: scripts/jira/src/commands/get.ts:121
 # billed-exempt: hermetic Check 25 driver; runs the real get.ts under node's type stripping with a stand-in request layer, no model call and no network
 set -uo pipefail
 
@@ -96,6 +97,6 @@ has no-comments paths ',comment' && fail "--no-comments still asks for the comme
 has json paths ',comment' && fail "--json still asks for the comment field"
 has cut-short out 'Comments: last 10 of 120' || fail "a cut-short comment page is not reported as the last 10 of 120"
 has cut-short out 'note 120' || fail "a cut-short comment page does not show the newest comment"
-has cut-short out 'note 20\n' && fail "a cut-short comment page shows the embedded old comments"
+has cut-short out 'note 20"' && fail "a cut-short comment page shows the embedded old comments"
 
 echo "EVIDENCE-CLAIM holds"
