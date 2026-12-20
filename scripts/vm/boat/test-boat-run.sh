@@ -92,5 +92,17 @@ cat "$WORK/out"
 check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
 check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
 
+echo "== driver cases =="
+names="$(sed -n 's/^\([a-z][a-z0-9-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh")"
+check "driver cases: the list is not empty" test -n "$names"
+for name in ${BOAT_CASES:-$names}; do
+    dir="$WORK/c-$name"
+    timeout 90 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/out" 2>"$WORK/err"; rc=$?
+    grep -v '^ok ' "$WORK/out"
+    [ "$rc" -eq 0 ] || tail -n 5 "$WORK/err"
+    passed="$(grep -c '^ok ' "$WORK/out")"
+    check "$name: exit 0 ($passed assertions)" test "$rc" -eq 0 -a "$passed" -gt 0
+done
+
 echo "$((CASES - FAILED))/$CASES passed"
 [ "$FAILED" -eq 0 ]

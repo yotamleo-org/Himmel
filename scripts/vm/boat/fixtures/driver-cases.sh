@@ -1,0 +1,432 @@
+#!/usr/bin/env bash
+# driver-cases.sh — offline boat-run.sh cases, one per private network namespace.
+# Usage (inside netns.sh): driver-cases.sh <case-dir> <case-name>
+# shellcheck disable=SC2329,SC1091
+set -u
+CASE="$1" NAME="$2"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BOAT="$HERE/.."
+RUN_SH="$BOAT/boat-run.sh"
+KEY="boat""_0123456789abcdefghijklmnop"
+KEY_SHA="$(printf %s "$KEY" | sha256sum | cut -d' ' -f1)"
+ACCT=acct_1
+T0=1797768000
+bad=0
+
+ok() { local n="$1"; shift; if "$@"; then echo "ok $NAME: $n"; else echo "bad $NAME: $n (rc=${rc:-}) $(head -c 600 "$CASE/err" 2>/dev/null)"; bad=1; fi; }
+rc_is() { [ "$rc" -eq "$1" ]; }
+said() { grep -qF -- "$1" "$CASE/err"; }
+requests() { [ -f "$CASE/requests.jsonl" ] && jq -r '"\(.method) \(.path)"' "$CASE/requests.jsonl"; }
+no_requests() { [ ! -s "$CASE/requests.jsonl" ]; }
+count_req() { requests | grep -c -- "^$1" ; }
+
+gate() {
+    local file="$1" kind="$2" plan="$3" decision="$4" date="${5:-2026-12-19T09:00:00Z}" extra="${6-}"
+    [ -n "$extra" ] || extra='{}'
+    jq -cn --arg g "$kind" --arg p "$plan" --arg d "$decision" --arg date "$date" --arg a "$ACCT" --argjson x "$extra" \
+        '{gate: $g, decision: $d, account_id: $a, plan: $p, date: $date, recorded_by: "operator"} + $x' >"$CASE/evidence/gates/$file.json"
+}
+oc1_extra() {
+    jq -cn --arg s "$KEY_SHA" '{key_sha256: $s, key_id: "key_1", expires_at: "2027-01-15T00:00:00Z", trial_end: "2026-12-27T00:00:00Z", environment_id: "env_1", environment_version: 1}'
+}
+limits() {
+    jq -cn '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
+        sandboxPlanKey: "trial", subscriptionTrialEndsAt: "2026-12-27T00:00:00Z", trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
+        startLimits: {minute: {limit: 5, used: 0}, hour: {limit: 25, used: 0}, day: {limit: 75, used: 0}}}'
+}
+fake() { jq -c "$1" "$CASE/fake.json" >"$CASE/fake.tmp" && mv "$CASE/fake.tmp" "$CASE/fake.json"; }
+
+setup() {
+    mkdir -p "$CASE/evidence/gates" "$CASE/inputs" "$CASE/forge" "$CASE/stubs" "$CASE/keyring" "$CASE/state"
+    export HOME="$CASE/home-root" TMPDIR="$CASE/home-root/himmel_tmp/run.case"
+    mkdir -p "$TMPDIR"
+    printf '#!/bin/sh\necho "b false"\n' >"$CASE/stubs/busctl"
+    cat >"$CASE/stubs/secret-tool" <<EOF
+#!/bin/bash
+verb="\$1"; shift
+name="" scope=user
+while [ "\$#" -gt 0 ]; do
+    case "\$1" in
+        key) name="\$2"; shift 2 ;;
+        project) scope=project; shift 2 ;;
+        --label) shift 2 ;;
+        *) shift ;;
+    esac
+done
+f='$CASE/keyring/'"\$scope.\$name"
+case "\$verb" in
+    lookup) [ -f "\$f" ] && cat "\$f" ;;
+    store) cat >"\$f" ;;
+    search) exit 0 ;;
+    *) exit 1 ;;
+esac
+EOF
+    chmod +x "$CASE/stubs/busctl" "$CASE/stubs/secret-tool"
+    export PATH="$CASE/stubs:$PATH" XDG_RUNTIME_DIR="$CASE" HIMMEL_SECRETS_KEYRING=on
+    printf %s "$KEY" >"$CASE/keyring/user.BOAT_API_KEY"
+    printf 'scripts/a/test-a.sh\n' >"$CASE/inputs/poc-suites.txt"
+    cp "$BOAT/model-case.jsonl" "$CASE/inputs/model-case.jsonl"
+    printf 'PUBLIC\n' >"$CASE/forge/visibility"
+    printf '%040d\n' 1 >"$CASE/forge/on-main"
+    jq -cn --arg a "$ACCT" --arg c "$(printf '%040d' 1)" \
+        --arg p "$(sha256sum "$CASE/inputs/poc-suites.txt" | cut -d' ' -f1)" --arg m "$(sha256sum "$CASE/inputs/model-case.jsonl" | cut -d' ' -f1)" \
+        '{account_id: $a, plan: "trial", run_commit: $c, poc_suites_sha256: $p, model_case_sha256: $m, ticket: "T-0", run_budget_usd: 1, month_budget_usd: 20}' >"$CASE/state/config.json"
+    gate golive go-live both yes
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+    gate oc4 oc4 both yes 2026-12-19T09:00:00Z '{"cleanup_survives_withdrawal": true}'
+    gate oc5 oc5 both yes
+    echo "$T0" >"$CASE/clock"
+    jq -cn --arg a "$ACCT" --arg s "$KEY_SHA" --argjson l "$(limits)" \
+        '{account_id: $a, key_sha256: $s, key_id: "key_1", environment_id: "env_1", environment_version: 1, limits: $l, sandboxes: []}' >"$CASE/fake.json"
+    node "$HERE/fake-boat-api.mjs" "$CASE" &
+    FAKE=$!
+    trap 'kill "$FAKE" 2>/dev/null' EXIT
+    for _ in $(seq 100); do [ -s "$CASE/fake.port" ] && break; sleep 0.05; done
+    port="$(cat "$CASE/fake.port")"
+    export HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:$port/api/v1" \
+        HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" HIMMEL_BOAT_INPUTS="$CASE/inputs" \
+        HIMMEL_BOAT_CLOCK="$CASE/clock" HIMMEL_BOAT_FORGE="$CASE/forge" LAUNCH_GUEST_COST_LEDGER="$CASE/ledger/vm-cost.jsonl"
+    printf %s "$KEY" >"$CASE/observe.key"
+}
+
+boat() { bash "$RUN_SH" "$@" >"$CASE/out" 2>"$CASE/err"; rc=$?; }
+
+lib() {
+    export BOAT_STATE="$CASE/state" BOAT_ACCOUNTS_DIR="$CASE/evidence/accounts" BOAT_ACCOUNT="$ACCT" BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_NOW="$T0"
+    . "$BOAT/lib/boat-gates.sh"
+    . "$BOAT/lib/boat-ledger.sh"
+}
+
+seed_live() {
+    local survives="$1"
+    boat enroll
+    [ "$rc" = 0 ] || { echo "bad $NAME: seed enroll rc=$rc $(cat "$CASE/err")"; exit 1; }
+    lib
+    boat_append run "$(jq -cn --argjson d $((T0 + 7200)) --argjson s "$survives" '{run_id: "run1", plan: "trial", account_id: "acct_1", key_id: "key_1", cap_deadline: $d, opt_in: "flag",
+        grant: {cleanup_survives_withdrawal: $s}, entries: [{op: "create", role: "golden", state: "live", id: "sbx_000001", ttl: 3600, reservation: {wall: 3600, weighted: 1800, hours: 0.5, usd: 0.018}}]}')"
+    fake '.sandboxes = [{id: "sbx_000001", labels: {"himmel-run": "run1", "himmel-role": "golden"}, createdByApiKey: {id: "key_1"}}]
+        | .usage = {sbx_000001: {usd: 0.004, billableSeconds: 400, seconds: 800}}'
+    : >"$CASE/requests.jsonl"
+}
+entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
+ledger_rows() { grep -c . "$CASE/ledger/vm-cost.jsonl" 2>/dev/null || true; }
+
+setup
+
+case "$NAME" in
+preflight-control)
+    boat preflight
+    ok "exit 0" rc_is 0
+    ok "no request" no_requests ;;
+forbidden-env-refused)
+    for v in ANTHROPIC_API_KEY GH_TOKEN OPENROUTER_TEST_API_KEY BOAT_API_KEY; do
+        env "$v=x" bash "$RUN_SH" preflight >"$CASE/out" 2>"$CASE/err"; rc=$?
+        ok "$v exit 2" rc_is 2
+        ok "$v named" said "$v"
+    done
+    ok "no request" no_requests ;;
+slim-override-refused-live)
+    for v in HIMMEL_SLIM_UPSTREAM HIMMEL_VERIFY_DIR MAX_DAILY_USD LAUNCH_GUEST_COST_LEDGER HIMMEL_BOAT_API; do
+        env -i PATH="$PATH" HOME="$HOME" "$v=x" bash "$RUN_SH" preflight >"$CASE/out" 2>"$CASE/err"; rc=$?
+        ok "$v exit 2" rc_is 2
+        ok "$v named" said "$v"
+    done
+    ok "no request" no_requests ;;
+key-shaped-arg-refused)
+    boat teardown --run "sk-""or-v1-abc"
+    ok "exit 2" rc_is 2
+    ok "reason" said "key-shaped" ;;
+boat-key-shape-arg-refused)
+    boat teardown --run "$KEY"
+    ok "exit 2" rc_is 2
+    ok "reason" said "key-shaped" ;;
+stale-commit-refused)
+    printf '%040d\n' 2 >"$CASE/forge/on-main"
+    boat preflight
+    ok "exit 2" rc_is 2
+    ok "reason" said "origin/main" ;;
+digest-changed-refused)
+    echo extra >>"$CASE/inputs/poc-suites.txt"
+    boat preflight
+    ok "exit 2" rc_is 2
+    ok "reason" said "digest changed" ;;
+visibility-private-or-unknown-refused)
+    for v in PRIVATE ""; do
+        echo "$v" >"$CASE/forge/visibility"
+        boat preflight
+        ok "'$v' exit 2" rc_is 2
+    done ;;
+oc4-gate-required)
+    mv "$CASE/evidence/gates/oc4.json" "$CASE/oc4.saved"
+    boat preflight
+    ok "missing: exit 2" rc_is 2
+    ok "missing: named" said "oc4"
+    mv "$CASE/oc4.saved" "$CASE/evidence/gates/oc4.json"
+    boat preflight
+    ok "control" rc_is 0 ;;
+gate-negative-refused)
+    gate later go-live trial no 2026-12-20T09:00:00Z
+    boat preflight
+    ok "a later trial no beats an earlier both yes" rc_is 2
+    gate later2 go-live both yes 2026-12-20T10:00:00Z
+    boat preflight
+    ok "a later both yes beats it" rc_is 0 ;;
+gate-equal-dates-refused)
+    gate dup go-live trial yes
+    boat preflight
+    ok "exit 2" rc_is 2 ;;
+gate-malformed-refused)
+    echo '{"gate":' >"$CASE/evidence/gates/golive.json"
+    boat preflight
+    ok "exit 2" rc_is 2 ;;
+gate-recorder-refused)
+    gate golive go-live both yes 2026-12-19T09:00:00Z '{"recorded_by": "chief"}'
+    boat preflight
+    ok "chief without quote_ref" rc_is 2
+    gate golive go-live both yes 2026-12-19T09:00:00Z '{"recorded_by": "chief", "quote_ref": "note#1"}'
+    boat preflight
+    ok "control" rc_is 0 ;;
+gate-wrong-plan-refused)
+    gate golive go-live paid20 yes
+    boat preflight
+    ok "exit 2" rc_is 2 ;;
+oc3-cutoff)
+    lib
+    export BOAT_NOW=$((T0 + 8 * 86400))
+    for row in "2026-12-24T23:59:59Z:0" "2026-12-25T00:00:00Z:1" "2026-12-25T00:00:01Z:1"; do
+        gate oc3 oc3 paid20 yes "${row%:*}"
+        boat_oc3_timely; rc=$?
+        ok "${row%:*}" rc_is "${row##*:}"
+    done ;;
+oc3-timely-then-no)
+    lib
+    export BOAT_NOW=$((T0 + 8 * 86400))
+    gate oc3 oc3 paid20 yes 2026-12-21T00:00:00Z
+    gate oc3no oc3 paid20 no 2026-12-26T00:00:00Z
+    boat_oc3_timely; rc=$?
+    ok "withdrawn" rc_is 1 ;;
+billed-optin-required)
+    seed_live true
+    boat gate-check --run run1 --action model
+    ok "recorded opt-in allows" grep -qx allow "$CASE/out"
+    jq -c 'del(.opt_in)' "$CASE/state/runs/run1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/state/runs/run1.json"
+    boat gate-check --run run1 --action model
+    ok "no opt-in: exit 2" rc_is 2
+    ok "no opt-in: no allow" test ! -s "$CASE/out"
+    ok "no request" no_requests ;;
+enroll-first-use)
+    boat enroll
+    ok "exit 0" rc_is 0
+    ok "account record" test -f "$CASE/evidence/accounts/$ACCT.json"
+    ok "ledger created empty" test -f "$CASE/ledger/vm-cost.jsonl" -a ! -s "$CASE/ledger/vm-cost.jsonl"
+    ok "identity then list" test "$(requests | tr '\n' ' ')" = "GET /me GET /limits GET /sandboxes?createdByApiKeyId=key_1 "
+    ok "api-key-value-in-header" jq -es 'all(.[]; .bearer_ok and .org == "personal" and .content_type == null)' "$CASE/requests.jsonl"
+    ok "curl-exec-observed" test "$(sort -u "$CASE/exec.log")" = "argv0=/usr/bin/curl first=-q env=HOME,PATH key_in_argv=false body_in_argv=false"
+    ok "api-key-not-in-argv-or-files" test -z "$(grep -rlF "$KEY" "$CASE/state" "$CASE/evidence" "$CASE/out" "$CASE/err" "$CASE/exec.log" "$CASE/requests.jsonl" 2>/dev/null)"
+    boat enroll
+    ok "second enrollment refused" rc_is 2 ;;
+curl-argv-leak-mutant)
+    HIMMEL_BOAT_CURL_LEAK=1 boat enroll
+    ok "the fake still got a valid request" test "$rc" = 0
+    ok "the observer records the leak" grep -q key_in_argv=true "$CASE/exec.log" ;;
+resolver-missing-key-exit2)
+    mv "$CASE/keyring/user.BOAT_API_KEY" "$CASE/key.saved"
+    boat enroll
+    ok "exit 2" rc_is 2
+    ok "no request" no_requests ;;
+key-digest-mismatch-no-request)
+    printf %s "boat""_zzzzzzzzzzzzzzzzzzzzzzzz" >"$CASE/keyring/user.BOAT_API_KEY"
+    boat enroll
+    ok "exit 2" rc_is 2
+    ok "no request" no_requests ;;
+key-project-scope-preferred-refused)
+    printf %s "boat""_projectprojectproject00" >"$CASE/keyring/project.BOAT_API_KEY"
+    boat enroll
+    ok "exit 2" rc_is 2
+    ok "no request" no_requests ;;
+enroll-key-local-only)
+    rm "$CASE/keyring/user.BOAT_API_KEY"
+    printf '%s\n' "$KEY" | bash "$RUN_SH" enroll-key >"$CASE/out" 2>"$CASE/err"; rc=$?
+    ok "exit 0" rc_is 0
+    ok "digest only" test "$(cat "$CASE/out")" = "key_sha256 $KEY_SHA"
+    ok "no request" no_requests
+    printf %s "boat""_projectprojectproject00" >"$CASE/keyring/project.BOAT_API_KEY"
+    printf '%s\n' "$KEY" | bash "$RUN_SH" enroll-key >"$CASE/out" 2>"$CASE/err"; rc=$?
+    ok "shadowing project key: exit 2" rc_is 2 ;;
+enroll-needs-oc4-and-oc5)
+    for g in golive oc1 oc4 oc5; do
+        cp "$CASE/evidence/gates/$g.json" "$CASE/$g.saved"
+        rm "$CASE/evidence/gates/$g.json"
+        boat enroll
+        ok "$g missing: exit 2" rc_is 2
+        cp "$CASE/$g.saved" "$CASE/evidence/gates/$g.json"
+    done
+    ok "no request" no_requests ;;
+enroll-refuses-nonempty-account)
+    fake '.sandboxes = [{id: "sbx_000009", labels: {}}]'
+    boat enroll
+    ok "exit 2" rc_is 2
+    ok "no account record" test ! -e "$CASE/evidence/accounts/$ACCT.json" ;;
+enroll-refuses-used-starts)
+    fake '.limits.startLimits.day.used = 1'
+    boat enroll
+    ok "exit 2" rc_is 2 ;;
+wrong-principal-no-start)
+    fake '.account_id = "acct_other"'
+    boat enroll
+    ok "exit 5" rc_is 5
+    ok "only /me" test "$(requests)" = "GET /me" ;;
+team-wallet-no-start)
+    fake '.limits.teamId = "team_1"'
+    boat enroll
+    ok "exit 5" rc_is 5 ;;
+list-page-error-unreadable)
+    fake '.faults = [{method: "GET", path: "^/sandboxes", status: 500, times: -1}]'
+    boat enroll
+    ok "exit 5" rc_is 5
+    ok "no account record" test ! -e "$CASE/evidence/accounts/$ACCT.json" ;;
+admission)
+    boat enroll
+    ok "enrolled" rc_is 0
+    lib
+    r="$(boat_reservation 3600 0.5)"
+    ok "units-normalised" jq -e '.wall == 3600 and .weighted == 1800 and .hours == 0.5 and .usd == 0.018' <<<"$r"
+    adm() {
+        boat_admission trial "$(limits | jq -c "${1:-.}")" "${2:-$T0}" "$r" "${3:-{\}}" '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"
+        rc=$?
+    }
+    adm; ok "control admits" rc_is 0
+    refuses() { adm "$1" "${3:-$T0}" "${4:-{\}}"; ok "$2 refused" test "$rc:$(cat "$CASE/out")" = "4:$2"; }
+    refuses '.startLimits.minute = {limit: 12, used: 9}' remote-window-minute
+    adm '.startLimits.minute = {limit: 12, used: 8}'; ok "admission-at-8-of-12" rc_is 0
+    refuses '.activeSandboxes = 2' active-cap
+    refuses '.nextStartDollars = 0.1' next-start-paid
+    refuses '.nextStartDollars = null' next-start-paid
+    refuses 'del(.startLimits.hour.used)' missing-counter
+    refuses . stale-limits $((T0 - 31))
+    refuses '.trialComputeUsedSeconds = 71000' trial-compute
+    refuses '.subscriptionTrialEndsAt = "2026-12-20T12:30:00Z"' period-rollover
+    refuses . local-window-minute "$T0" '{"minute": 0}'
+    adm . "$T0" '{"minute": 99}'; ok "override-only-tightens control" rc_is 0
+    for i in 1 2 3 4; do boat_start_record "a$i" 60; boat_start_result "a$i" ok; done
+    export BOAT_NOW=$((T0 + 119)); refuses . local-window-minute $((T0 + 119))
+    export BOAT_NOW=$((T0 + 120)); adm . $((T0 + 120)); ok "window-minute-boundary-trial" rc_is 0
+    export BOAT_NOW=$T0
+    boat_start_record a5 60
+    refuses '.startLimits.minute.used = 3' remote-window-minute ;;
+journal-crash-tail-applied)
+    seed_live true
+    lib
+    cp "$CASE/evidence/accounts/$ACCT.json" "$CASE/record.before"
+    cp -a "$CASE/state" "$CASE/state.before"
+    boat_start_record a1 60
+    cp "$CASE/record.before" "$CASE/evidence/accounts/$ACCT.json"
+    cp "$CASE/state.before/meta.json" "$CASE/state/meta.json"
+    cp "$CASE/state.before/starts.jsonl" "$CASE/state/starts.jsonl"
+    boat_check_state; rc=$?
+    ok "one tail line applied" rc_is 0
+    ok "row present once" test "$(grep -c '"a1"' "$CASE/state/starts.jsonl")" = 1 ;;
+stale-state-copy-and-restore)
+    seed_live true
+    cp -a "$CASE/state" "$CASE/stale"
+    lib
+    boat_start_record a1 60
+    cp "$CASE/stale/meta.json" "$CASE/state/meta.json"
+    cp "$CASE/stale/starts.jsonl" "$CASE/state/starts.jsonl"
+    boat recover
+    ok "stale copy: exit 2" rc_is 2
+    ok "stale copy: zero calls" no_requests
+    boat restore
+    ok "no reconcile record: exit 2" rc_is 2
+    gate rec reconcile trial yes 2026-12-20T11:00:00Z '{"scope": {"account": "acct_1"}, "loss_date": "2026-12-20T10:00:00Z"}'
+    boat restore
+    ok "restored" rc_is 0
+    ok "restore makes no call" no_requests
+    ok "history rebuilt" grep -q '"a1"' "$CASE/state/starts.jsonl"
+    ok "old state kept" test -n "$(find "$CASE" -maxdepth 1 -name 'state.kept-*')"
+    ok "no marker published" test ! -e "$CASE/state/restore.marker"
+    boat recover
+    ok "recover proceeds" rc_is 0 ;;
+restore-broken-chain-blocked)
+    seed_live true
+    sed -i '2s/sbx_000001/sbx_000002/' "$CASE/evidence/accounts/$ACCT.journal.jsonl" # gnu-ok: Linux namespace fixture
+    gate rec reconcile trial yes 2026-12-20T11:00:00Z '{"scope": {"account": "acct_1"}, "loss_date": "2026-12-20T10:00:00Z"}'
+    boat restore
+    ok "exit 2" rc_is 2
+    ok "no call" no_requests ;;
+teardown-success)
+    seed_live true
+    boat teardown --run run1
+    ok "exit 0" rc_is 0
+    ok "settled" test "$(entry state)" = settled
+    ok "one ledger row" test "$(ledger_rows)" = 1
+    ok "usage booked" jq -e '.usd == 0.004 and .usd_source == "boat-usage" and .vm == "sbx_000001"' "$CASE/ledger/vm-cost.jsonl"
+    ok "delete-confirm-header-exact" jq -es '[.[] | select(.method == "DELETE")] | length == 1 and .[0].confirm == "sbx_000001" and .[0].content_type == null' "$CASE/requests.jsonl"
+    : >"$CASE/requests.jsonl"
+    boat teardown --run run1
+    ok "teardown-twice-idempotent: exit 2" rc_is 2
+    ok "teardown-twice-idempotent: zero calls" no_requests
+    ok "one row still" test "$(ledger_rows)" = 1 ;;
+missing-usage-worst-case)
+    seed_live true
+    fake '.usage = {}'
+    boat recover
+    ok "exit 0" rc_is 0
+    ok "worst case booked" jq -e '.usd == 0.018 and .usd_source == "boat-worst-case"' "$CASE/ledger/vm-cost.jsonl" ;;
+identity-conflict-held)
+    seed_live true
+    fake '.sandboxes[0].labels["himmel-run"] = "other"'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "held" test "$(entry cause)" = identity-conflict
+    ok "no DELETE" test "$(count_req DELETE)" = 0 ;;
+operation-blocked-held)
+    seed_live true
+    fake '.delete_status = "blocked"'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "held" test "$(entry cause)" = operation-unproven
+    boat recover
+    ok "no second DELETE" test "$(count_req DELETE)" = 1 ;;
+lost-operation-id-held)
+    seed_live true
+    fake '.faults = [{method: "DELETE", path: "^/sandboxes/", status: 500, times: 1}]'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "held" test "$(entry cause)" = lost-operation
+    boat recover
+    ok "no second DELETE" test "$(count_req DELETE)" = 1 ;;
+unrecorded-label-held)
+    seed_live true
+    fake '.sandboxes += [{id: "sbx_000077", labels: {"himmel-run": "run1"}}]'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "the stray is not deleted" test "$(count_req DELETE)" = 1
+    ok "run not clear" test "$(jq -r '.inventory // "none"' "$CASE/state/runs/run1.json")" != clear ;;
+matrix-later-no)
+    seed_live true
+    gate later go-live trial no 2026-12-20T09:00:00Z
+    boat recover
+    ok "with survival: cleanup runs, exit 0" rc_is 0 ;;
+matrix-later-no-without-survival)
+    seed_live false
+    gate later go-live trial no 2026-12-20T09:00:00Z
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "zero calls" no_requests ;;
+matrix-oc1-withdrawn)
+    seed_live true
+    gate later oc1 trial no 2026-12-20T09:00:00Z
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "zero calls" no_requests ;;
+external-teardown-locked-run)
+    seed_live true
+    exec 8>"$CASE/boat-run-run1.lock"
+    flock 8
+    boat teardown --run run1
+    ok "exit 6" rc_is 6
+    ok "zero calls" no_requests ;;
+*) echo "bad $NAME: unknown case"; bad=1 ;;
+esac
+exit "$bad"

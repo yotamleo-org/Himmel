@@ -1,0 +1,408 @@
+#!/usr/bin/env bash
+# boat-run.sh — the station's only entry point for boat.dev sandboxes.
+# standalone-cli: operator — T0 live runs and diagnosis
+# Usage: boat-run.sh preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|restore|gate-check --run <id> --action model [--hold]
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+# shellcheck source=lib/boat-gates.sh
+. "$HERE/lib/boat-gates.sh" || exit 2
+# shellcheck source=lib/boat-ledger.sh
+. "$HERE/lib/boat-ledger.sh" || exit 2
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 2
+
+log() { printf 'boat: %s\n' "$*" >&2; }
+die() { local rc="$1"; shift; log "$*"; exit "$rc"; }
+
+refusal="$(boat_env_refusal)" && die 2 "refused environment variable $refusal"
+boat_key_shaped "$@" && die 2 "refused key-shaped argument"
+
+TEST=0
+[ "${HIMMEL_BOAT_TEST:-}" = 1 ] && TEST=1
+if [ "$TEST" = 1 ]; then
+    API_BASE="${HIMMEL_BOAT_API:-}"
+    [[ "$API_BASE" =~ ^http://127\.0\.0\.1:[0-9]+/api/v1$ ]] || die 2 "test mode needs a loopback API base"
+    BOAT_STATE="${HIMMEL_BOAT_STATE:?}"
+    EVIDENCE="${HIMMEL_BOAT_EVIDENCE:?}"
+    INPUTS="${HIMMEL_BOAT_INPUTS:?}"
+else
+    API_BASE=https://boat.dev/api/v1
+    BOAT_STATE="${HOME:?}/.himmel/vm/boat"
+    EVIDENCE="$(jq -r '.evidence_dir // empty' "$BOAT_STATE/config.json" 2>/dev/null)"
+    INPUTS="$HERE"
+fi
+CONFIG="$BOAT_STATE/config.json"
+
+now() {
+    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then BOAT_NOW="$(cat "$HIMMEL_BOAT_CLOCK")"; else BOAT_NOW="$(date +%s)"; fi
+}
+now
+
+cfg() { jq -r "$1" "$CONFIG"; }
+
+load_config() {
+    jq -e 'type == "object" and (.account_id | test("^[A-Za-z0-9_-]+$")) and (.plan | IN("trial", "paid20")) and (.ticket | type) == "string"
+        and (.run_commit | test("^[0-9a-f]{40}$")) and (.poc_suites_sha256 | type) == "string"
+        and (.model_case_sha256 | type) == "string" and (.run_budget_usd | type) == "number"
+        and (.month_budget_usd | type) == "number"' "$CONFIG" >/dev/null 2>&1 || die 2 "run config missing or malformed"
+    [ -n "$EVIDENCE" ] || die 2 "run config names no evidence directory"
+    BOAT_ACCOUNT="$(cfg .account_id)"
+    PLAN="$(cfg .plan)"
+    BOAT_GATES_DIR="$EVIDENCE/gates"
+    # shellcheck disable=SC2034
+    BOAT_ACCOUNTS_DIR="$EVIDENCE/accounts"
+}
+
+sha_of() { local d; d="$(sha256sum "$1" 2>/dev/null)" && printf '%s' "${d%% *}"; }
+
+commit_on_main() {
+    if [ "$TEST" = 1 ]; then grep -qx "$1" "${HIMMEL_BOAT_FORGE:?}/on-main" 2>/dev/null
+    else git -C "$REPO_ROOT" merge-base --is-ancestor "$1" origin/main 2>/dev/null; fi
+}
+
+repo_public() {
+    local v
+    if [ "$TEST" = 1 ]; then v="$(cat "${HIMMEL_BOAT_FORGE:?}/visibility" 2>/dev/null)"
+    else v="$(cd "$REPO_ROOT" && gh repo view --json visibility --jq .visibility 2>/dev/null)"; fi
+    [ "$v" = PUBLIC ]
+}
+
+check_inputs() {
+    commit_on_main "$(cfg .run_commit)" || die 2 "run commit is not on origin/main"
+    [ "$(sha_of "$INPUTS/poc-suites.txt")" = "$(cfg .poc_suites_sha256)" ] || die 2 "poc-suites.txt digest changed"
+    [ "$(sha_of "$INPUTS/model-case.jsonl")" = "$(cfg .model_case_sha256)" ] || die 2 "model-case.jsonl digest changed"
+    repo_public || die 2 "repository is not public"
+}
+
+scratch() {
+    [ -n "${SCRATCH:-}" ] && return 0
+    local root
+    root="$(himmel_tmp_home_root)/boat" || die 5 "no scratch root"
+    mkdir -p "$root" || die 5 "no scratch root"
+    SCRATCH="$(mktemp -d "$root/run.XXXXXX")" || die 5 "no scratch directory" # prim-ok: the root comes from himmel-tmp, never /tmp
+    trap 'find "$SCRATCH" -depth -delete 2>/dev/null' EXIT
+    mkdir -p "$SCRATCH/curlhome" || die 5 "no scratch directory"
+}
+
+secrets() {
+    local verb="$1"
+    shift
+    env -u CREDENTIALS_DIRECTORY -u BOAT_API_KEY -u HIMMEL_SECRETS_OP \
+        bash "$REPO_ROOT/scripts/lib/himmel-secrets" "$verb" --root "$REPO_ROOT" "$@"
+}
+
+api() {
+    local method="$1" path="$2" body="${3:-}" idem="${4:-}" confirm="${5:-}" raw rc last tries=0 code
+    scratch
+    while :; do
+        raw="$(printf '%s' "$body" | BOAT_KEY_SHA256="$KEY_SHA" BOAT_API_BASE="$API_BASE" BOAT_CURL_HOME="$SCRATCH/curlhome" \
+            secrets exec --no-dotenv --require --keys BOAT_API_KEY -- bash "$HERE/lib/boat-api.sh" "$method" "$path" "$idem" "$confirm")"
+        rc=$?
+        case "$rc" in
+            0) ;;
+            1|2) API_STATUS=0 API_BODY=""; return 2 ;;
+            *) API_STATUS=0 API_BODY=""; return 5 ;;
+        esac
+        last="${raw##*$'\n'}"
+        API_BODY="${raw%$'\n'*}"
+        API_BODY="${API_BODY%$'\n'}"
+        API_STATUS="${last%% *}"
+        code="$(jq -r '.error.code // empty' <<<"$API_BODY" 2>/dev/null)"
+        case "$API_STATUS:$code" in
+            409:sandbox_restoring|409:idempotency_in_progress)
+                tries=$((tries + 1))
+                [ "$tries" -le 3 ] || return 0
+                wait_for "${last#* }" ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
+wait_for() {
+    local s="${1:-1}"
+    [[ "$s" =~ ^[0-9]+$ ]] && [ "$s" -le 60 ] || s=1
+    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then
+        printf '%s\n' $((BOAT_NOW + s)) >"$HIMMEL_BOAT_CLOCK"
+    else
+        sleep "$s"
+    fi
+    now
+}
+
+LIST=""
+list_all() {
+    local query="$1" cursor="" pages=0 items="[]"
+    while :; do
+        api GET "/sandboxes?$query${cursor:+&cursor=$cursor}" || return $?
+        [ "$API_STATUS" = 200 ] || return 5
+        jq -e '(.data | type) == "array" and (.pageInfo.hasMore | type) == "boolean" and all(.data[]; (.id | type) == "string")' <<<"$API_BODY" >/dev/null 2>&1 || return 5
+        items="$(jq -c --argjson a "$items" '$a + .data' <<<"$API_BODY")" || return 5
+        [ "$(jq -r .pageInfo.hasMore <<<"$API_BODY")" = true ] || break
+        cursor="$(jq -r '.pageInfo.nextCursor // empty' <<<"$API_BODY")"
+        [[ "$cursor" =~ ^[A-Za-z0-9._-]+$ ]] || return 5
+        pages=$((pages + 1))
+        [ "$pages" -lt 100 ] || return 5
+    done
+    LIST="$items"
+}
+
+identity() {
+    api GET /me || return $?
+    [ "$API_STATUS" = 200 ] || return 5
+    [ "$(jq -r '.user.id // empty' <<<"$API_BODY" 2>/dev/null)" = "$BOAT_ACCOUNT" ] || return 5
+    api GET /limits || return $?
+    [ "$API_STATUS" = 200 ] || return 5
+    jq -e 'type == "object" and (has("teamId") | not)' <<<"$API_BODY" >/dev/null 2>&1 || return 5
+    LIMITS="$API_BODY"
+}
+
+bind_oc1() {
+    OC1="$(boat_oc1 "$PLAN")" || return 1
+    KEY_SHA="$(jq -r '.key_sha256 // empty' <<<"$OC1")"
+    KEY_ID="$(jq -r '.key_id // empty' <<<"$OC1")"
+    [[ "$KEY_SHA" =~ ^[0-9a-f]{64}$ ]] && [[ "$KEY_ID" =~ ^[A-Za-z0-9._-]+$ ]]
+}
+
+witness() { BOAT_SCAN_NEEDLES="" node "$HERE/scan-stream.mjs" witness >/dev/null 2>&1; }
+
+cmd_preflight() {
+    load_config
+    check_inputs
+    local missing
+    missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    [ -x /usr/bin/curl ] || die 2 "no /usr/bin/curl"
+    echo "preflight ok"
+}
+
+cmd_enroll_key() {
+    local name=BOAT_API_KEY value="" got d want
+    [ "${1:-}" != --successor ] || name=BOAT_API_KEY_SUCCESSOR
+    if [ "$name" = BOAT_API_KEY_SUCCESSOR ]; then
+        load_config
+        jq -e -s 'any(.[]; .gate == "oc1" and .purpose == "inventory" and .decision == "yes" and ((.original_key_id // "") != ""))' \
+            "$BOAT_GATES_DIR"/*.json >/dev/null 2>&1 || die 2 "no inventory-purpose oc1 names the original key"
+    fi
+    if [ -t 0 ]; then printf 'boat API key: ' >&2; IFS= read -rs value; printf '\n' >&2; else IFS= read -r value; fi
+    [[ "$value" =~ ^(boat|box)_[A-Za-z0-9_-]{16,}$ ]] || die 2 "that is not a boat API key"
+    printf '%s' "$value" | secrets put --stdin "$name" >/dev/null || die 2 "the keyring store failed"
+    want="$(boat_digest "$value")"
+    value=""
+    got="$(secrets get --no-dotenv "$name" 2>/dev/null)" || die 2 "the stored key does not resolve"
+    d="$(boat_digest "${got#"$name"=}")"
+    got=""
+    [ "$d" = "$want" ] || die 2 "the normal lookup returns a different key"
+    printf 'key_sha256 %s\n' "$want"
+}
+
+cmd_enroll() {
+    local missing ledger rc
+    load_config
+    [ "$PLAN" = trial ] || die 2 "enrollment uses the trial gates"
+    missing="$(boat_start_gates_missing trial)" && die 2 "gate $missing is not yes"
+    bind_oc1 || die 2 "oc1 names no key digest and id"
+    check_inputs
+    boat_lock || die 2 "account lock"
+    [ ! -e "$(boat_account_record)" ] || die 2 "the account is already enrolled"
+    [ ! -e "$BOAT_STATE/meta.json" ] || die 2 "state already exists"
+    witness || die 3 "scan witness failed"
+    identity
+    rc=$?
+    [ "$rc" = 0 ] || die "$rc" "account identity check failed"
+    list_all "createdByApiKeyId=$KEY_ID" || die 5 "the sandbox list is unreadable"
+    [ "$LIST" = "[]" ] || die 2 "the account already holds sandboxes of this key"
+    [ "$(jq -r '.startLimits.day.used' <<<"$LIMITS")" = 0 ] || die 2 "the account already used starts today"
+    ledger="$(bash "$REPO_ROOT/scripts/vm/vm-cost.sh" --path)" || die 2 "no ledger path"
+    boat_enroll "$ledger" || die 2 "enrollment refused"
+    echo "enrolled"
+}
+
+cmd_restore() {
+    local rec loss missing plan
+    load_config
+    boat_lock || die 2 "account lock"
+    rec="$(boat_gate_latest reconcile ".scope.account == \"$BOAT_ACCOUNT\"")" || die 2 "no account reconcile record"
+    [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ] || die 2 "the account reconcile record is not yes"
+    loss="$(boat_epoch "$(jq -r '.loss_date // empty' <<<"$rec")")" || die 2 "the reconcile record names no loss date"
+    [ "$(jq -r .epoch <<<"$rec")" -ge "$loss" ] || die 2 "the reconcile record predates the loss"
+    plan="$(jq -r .plan <<<"$rec")"
+    case "$plan" in trial|paid20) ;; *) die 2 "the reconcile record names no plan" ;; esac
+    missing="$(boat_start_gates_missing "$plan")" && die 2 "gate $missing is not yes"
+    boat_restore "r$BOAT_NOW-$$" || die 2 "the journal cannot prove the state; the account stays blocked"
+    echo "restored"
+}
+
+cmd_gate_check() {
+    local run="" action="" hold=0 rec missing
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --run) run="${2:-}"; shift 2 ;;
+            --action) action="${2:-}"; shift 2 ;;
+            --hold) hold=1; shift ;;
+            *) die 2 "unknown argument" ;;
+        esac
+    done
+    [[ "$run" =~ ^[A-Za-z0-9-]+$ ]] && [ "$action" = model ] || die 2 "usage: gate-check --run <id> --action model [--hold]"
+    load_config
+    boat_lock || die 2 "account lock"
+    rec="$(cat "$BOAT_STATE/runs/$run.json" 2>/dev/null)" || die 2 "no such run"
+    jq -e '.opt_in | IN("flag", "env")' <<<"$rec" >/dev/null 2>&1 || die 2 "the run recorded no billed opt-in"
+    PLAN="$(jq -r .plan <<<"$rec")"
+    missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    echo allow
+    [ "$hold" = 0 ] || cat >/dev/null
+}
+
+save_run() { boat_append run "$RUN" || die 2 "the journal write failed"; }
+set_entry() {
+    RUN="$(jq -c --argjson i "$1" --argjson p "$2" '.entries[$i] += $p' <<<"$RUN")" || die 2 "run record"
+    save_run
+}
+hold_entry() { set_entry "$1" "$(jq -cn --arg c "$2" '{state: "held", cause: $c}')"; log "held: $2"; }
+
+clean_entry() {
+    local i="$1" e id state op rc usage booking row path inode count
+    e="$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")"
+    state="$(jq -r .state <<<"$e")"
+    id="$(jq -r '.id // empty' <<<"$e")"
+    [ -z "$id" ] || [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" malformed-id; return; }
+    case "$state" in
+        intent|awaiting)
+            if [ "$(jq -r .op <<<"$e")" != create ]; then hold_entry "$i" fork-source-gone
+            elif [ $((BOAT_NOW + 60 + $(jq -r .ttl <<<"$e"))) -le "$(jq -r .cap_deadline <<<"$RUN")" ]; then
+                [ "$state" = awaiting ] || set_entry "$i" '{"state":"awaiting"}'
+            else hold_entry "$i" unresolved-intent; fi ;;
+        live|archived|live-after-write-off)
+            [ "$(jq -r '.delete_intent // false' <<<"$e")" = false ] || { hold_entry "$i" lost-operation; return; }
+            api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || return
+            [ "$API_STATUS" = 200 ] || { hold_entry "$i" unreadable-sandbox; return; }
+            jq -e --arg id "$id" --arg k "$(jq -r .key_id <<<"$RUN")" --arg run "$(jq -r .run_id <<<"$RUN")" --arg role "$(jq -r .role <<<"$e")" \
+                '.id == $id and .createdByApiKey.id == $k and .labels["himmel-run"] == $run and .labels["himmel-role"] == $role' \
+                <<<"$API_BODY" >/dev/null 2>&1 || { hold_entry "$i" identity-conflict; return; }
+            set_entry "$i" '{"delete_intent":true}'
+            api DELETE "/sandboxes/$id" "" "" "$id"
+            rc=$?
+            op="$(jq -r 'select(.kind == "sandbox.delete") | .id // empty' <<<"$API_BODY" 2>/dev/null)"
+            if [ "$rc" != 0 ] || [ "$API_STATUS" != 202 ] || ! [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]]; then hold_entry "$i" lost-operation; return; fi
+            set_entry "$i" "$(jq -cn --arg o "$op" '{state: "deleting", operation: $o}')"
+            clean_entry "$i" ;;
+        deleting)
+            op="$(jq -r '.operation // empty' <<<"$e")"
+            [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" lost-operation; return; }
+            for _ in 1 2 3; do
+                api GET "/deletion-operations/$op" || return
+                if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.id == $o and .kind == "sandbox.delete" and .targetId == $id' \
+                    <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi
+                case "$(jq -r .status <<<"$API_BODY")" in
+                    completed) set_entry "$i" '{"state":"deleted"}'; clean_entry "$i"; return ;;
+                    pending|processing) wait_for 2 ;;
+                    *) hold_entry "$i" operation-unproven; return ;;
+                esac
+            done ;;
+        deleted)
+            api GET "/sandboxes/$id/usage" || return
+            usage="$(jq -ce 'select((.usd | type) == "number" and (.billableSeconds | type) == "number" and (.seconds | type) == "number")' <<<"$API_BODY" 2>/dev/null)"
+            [ "$API_STATUS" = 200 ] && [ -n "$usage" ] || usage="$(jq -c '{usd: .reservation.usd, billableSeconds: .reservation.weighted, seconds: .reservation.wall, worst: true}' <<<"$e")"
+            booking="$(jq -cn --argjson u "$usage" '{usd: $u.usd, billableSeconds: $u.billableSeconds, seconds: $u.seconds, source: (if $u.worst then "boat-worst-case" else "boat-usage" end)}')"
+            row="$(jq -cn --arg vm "$id" --arg a "$BOAT_ACCOUNT" --arg run "$(jq -r .run_id <<<"$RUN")" --arg t "$(cfg .ticket)" --argjson b "$booking" --argjson ts "$BOAT_NOW" \
+                '{ticket: $t, vm: $vm, account: $a, seconds: $b.seconds, usd: $b.usd, usd_source: $b.source, billable_seconds: $b.billableSeconds, run_id: $run, ts: ($ts | todate)}')"
+            set_entry "$i" "$(jq -cn --argjson b "$booking" --arg r "$row" '{state: "settling", booking: $b, row: $r}')"
+            clean_entry "$i" ;;
+        settling)
+            path="$(jq -r .ledger.path "$(boat_account_record)")"
+            inode="$(jq -r .ledger.inode "$(boat_account_record)")"
+            row="$(jq -r .row <<<"$e")"
+            boat_ledger_ok "$path" "$inode" || { hold_entry "$i" ledger-drift; return; }
+            count="$(jq -c --arg id "$id" 'select(.vm == $id)' "$path" | grep -c .)"
+            case "$count" in
+                0) printf '%s\n' "$row" >>"$path" || { hold_entry "$i" ledger-drift; return; } ;;
+                1) [ "$(jq -c --arg id "$id" 'select(.vm == $id)' "$path")" = "$row" ] || { hold_entry "$i" ledger-conflict; return; } ;;
+                *) hold_entry "$i" ledger-conflict; return ;;
+            esac
+            set_entry "$i" '{"state":"settled"}' ;;
+    esac
+}
+
+open_entries() { jq -r '.entries | to_entries[] | select(.value.state | IN("settled", "void", "written-off") | not) | .key' <<<"$RUN"; }
+
+final_inventory() {
+    list_all "createdByApiKeyId=$(jq -r .key_id <<<"$RUN")" || { log "the sandbox list is unreadable"; return 6; }
+    jq -e --argjson r "$RUN" '[$r.entries[].id // empty] as $ids
+        | any(.[]; (.id | IN($ids[])) or .labels["himmel-run"] == $r.run_id) | not' <<<"$LIST" >/dev/null 2>&1 || { log "sandboxes of the run are still listed"; return 6; }
+    RUN="$(jq -c '.inventory = "clear"' <<<"$RUN")"
+    save_run
+}
+
+cmd_cleanup() {
+    local target="$1" f run id open work=() remain=0 rc i fd
+    load_config
+    boat_lock || die 2 "account lock"
+    boat_check_state || die 2 "state does not match the journal; run restore"
+    for f in "$BOAT_STATE"/runs/*.json; do
+        [ -f "$f" ] || continue
+        run="$(cat "$f")"
+        id="$(jq -r .run_id <<<"$run")"
+        [ -z "$target" ] || [ "$id" = "$target" ] || continue
+        RUN="$run"
+        open="$(open_entries)"
+        [ -n "$open" ] || [ "$(jq -r '.inventory // empty' <<<"$run")" != clear ] || continue
+        remain=1
+        exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$id.lock" || die 2 "run lock"
+        flock -n "$fd" || continue # prim-ok: a held lock means a live owner, which with_lock cannot report
+        PLAN="$(jq -r .plan <<<"$run")"
+        boat_cleanup_authority "$PLAN" "$(jq -c .grant <<<"$run")" && work+=("$id")
+    done
+    if ! witness; then
+        [ "$remain" = 0 ] && die 3 "scan witness failed"
+        die 6 "scan witness failed; entries stay held"
+    fi
+    if [ "${#work[@]}" = 0 ]; then
+        [ "$remain" = 0 ] && die 2 "nothing to clean"
+        die 6 "entries in scope have no cleanup authority or a live owner"
+    fi
+    PLAN="$(jq -r .plan "$BOAT_STATE/runs/${work[0]}.json")"
+    bind_oc1 || die 6 "oc1 names no key digest and id"
+    identity
+    rc=$?
+    [ "$rc" = 0 ] || die 6 "account identity check failed ($rc); entries stay open"
+    remain=0
+    for id in "${work[@]}"; do
+        RUN="$(cat "$BOAT_STATE/runs/$id.json")"
+        for i in $(open_entries); do
+            now
+            boat_cleanup_authority "$(jq -r .plan <<<"$RUN")" "$(jq -c .grant <<<"$RUN")" || continue
+            clean_entry "$i"
+        done
+    done
+    for f in "$BOAT_STATE"/runs/*.json; do
+        [ -f "$f" ] || continue
+        RUN="$(cat "$f")"
+        id="$(jq -r .run_id <<<"$RUN")"
+        [ -z "$target" ] || [ "$id" = "$target" ] || continue
+        if [ -n "$(open_entries)" ]; then remain=1; continue; fi
+        [ "$(jq -r '.inventory // empty' <<<"$RUN")" != clear ] || continue
+        case " ${work[*]} " in
+            *" $id "*) final_inventory || remain=1 ;;
+            *) remain=1 ;;
+        esac
+    done
+    [ "$remain" = 0 ] || die 6 "teardown incomplete or held"
+    echo "clean"
+}
+
+cd "$REPO_ROOT" || exit 2
+verb="${1:-}"
+[ "$#" -eq 0 ] || shift
+case "$verb" in
+    preflight) cmd_preflight ;;
+    enroll) cmd_enroll ;;
+    enroll-key) cmd_enroll_key "$@" ;;
+    restore) cmd_restore ;;
+    gate-check) cmd_gate_check "$@" ;;
+    recover) cmd_cleanup "" ;;
+    teardown)
+        [ "${1:-}" = --run ] && [[ "${2:-}" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "usage: teardown --run <id>"
+        cmd_cleanup "$2" ;;
+    *) die 2 "usage: boat-run.sh preflight|enroll|enroll-key|recover|teardown|restore|gate-check" ;;
+esac
