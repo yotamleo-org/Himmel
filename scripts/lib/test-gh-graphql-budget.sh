@@ -29,7 +29,7 @@ BIN="$ROOT/bin"
 mkdir -p "$BIN"
 mkdir -p "$ROOT/emptyroot"; : > "$ROOT/emptyroot/.env"
 export GH_READ_ENV_ROOT="$ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY GH_BUDGET_FLOOR GHQ_SCAN_FLOOR
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 # gh stub for test-gh-graphql-budget.sh. State dir: $GHB_STUB_DIR.

@@ -184,8 +184,7 @@ _ghr_park_scan() {
     (
         . "$_GHR_HERE/gh-quota.sh" 2>/dev/null || exit 0
         [ "$(ghq_bucket_of "$@")" = core ] || exit 0
-        floor="${GHQ_SCAN_FLOOR:-500}"
-        case "$floor" in ''|*[!0-9]*) floor=500 ;; esac
+        floor=$(ghq_floor core)
         pnow=$(date +%s)
         for name in main read read2; do
             ghq_read "$name" core || continue

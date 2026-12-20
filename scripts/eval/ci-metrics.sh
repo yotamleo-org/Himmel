@@ -20,7 +20,7 @@ pool_wait() {
   now=$(date +%s)
   for t in main read read2; do
     ghq_read "$t" "$b" || continue
-    [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "${GHQ_SCAN_FLOOR:-500}" ]; } || continue
+    [ "$GHQ_STATE" = refused ] || { [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$(ghq_floor "$b")" ]; } || continue
     r="$GHQ_RESET"
     ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
     if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi

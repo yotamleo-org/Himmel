@@ -46,8 +46,8 @@
 # Tokens in quota.tsv: main, read (himmel_github_token_vm2), read2 (himmel_github_token_vm).
 #
 # Floors (ghq_floor): a scan pauses and a gate waits under the same number for a bucket.
-#   graphql  500   GH_BUDGET_FLOOR overrides it
-#   core     500   gh-read.sh parks a token under it and ghq_wait_core waits under it
+#   graphql  500   GHQ_SCAN_FLOOR moves it; GH_BUDGET_FLOOR overrides that
+#   core     500   GHQ_SCAN_FLOOR moves it; gh-read.sh parks a token under it and ghq_wait_core waits under it
 # Not floors of this gate: CHECK_CI_API_FLOOR (300, check-ci's rotation between the APIs,
 # gh-ci-cache.sh) and the measure's refusal at 1500 (gh-graphql-callers.sh run).
 #
