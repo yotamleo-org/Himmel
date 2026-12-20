@@ -26,7 +26,7 @@ mkscope() {
 }
 
 doctor() {
-    HOME="$W/home" HIMMEL_CGROUP_FS="$1" HIMMEL_CGROUP_EVENTS_LEDGER="$2" HIMMEL_SUITE_SEMAPHORE_DIR="$3" \
+    HOME="$W/home" HIMMEL_CGROUP_FS="$1" HIMMEL_CGROUP_EVENTS_LEDGER="$2" HIMMEL_SUITE_SEMAPHORE_DIR="$3" HIMMEL_SUITE_SLOTS=1 \
         bash "$DOC" --root "$REPO" --only C144 --no-color 2>&1
 }
 
@@ -41,6 +41,7 @@ printf 'pid=%s\nidentity=posix:x\n' "$dead" > "$sem/queue/t.1"
 touch -t 202001010000 "$sem/queue/t.1"
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '{"ts":"%s","cause":"cgroup-thrash","unit":"himmel-batch-suite-9-9.scope","ticket":"ABC-7"}\n' "$ts" > "$W/red-ledger.jsonl"
+printf 'torn-line-not-json\n' >> "$W/red-ledger.jsonl"
 out="$(doctor "$W/red-fs" "$W/red-ledger.jsonl" "$sem")"
 has "$out" "FAIL C144-cgroup-thrash" && has "$out" "himmel-batch-suite-1-1.scope" && has "$out" "swap=2048MiB" && has "$out" "avg60=32.50" && pass "live thrashing scope FAILs with unit, swap and PSI" || fail "scope finding: $out"
 has "$out" "SHELLCHECK_RANGE_JOBS=1" && pass "remediation names SHELLCHECK_RANGE_JOBS=1" || fail "remediation: $out"
@@ -61,6 +62,11 @@ mkscope "$W/max-fs/user.slice" himmel-batch-suite-3-3.scope $((7 * GIB)) max $((
 printf '{"ts":"2020-01-01T00:00:00Z","cause":"cgroup-thrash","unit":"u"}\n' > "$W/old-ledger.jsonl"
 out="$(doctor "$W/max-fs" "$W/old-ledger.jsonl" "$W/none")"
 has "$out" "OK   C144-cgroup-thrash" && pass "non-numeric memory.high and a 24h+ old row are ignored" || fail "quiet: $out"
+
+echo "== a scope a few KiB under memory.high with heavy pressure still FAILs =="
+mkscope "$W/near-fs/user.slice" himmel-batch-suite-4-4.scope $((6 * GIB - 4096)) $((6 * GIB)) 0 40.00
+out="$(doctor "$W/near-fs" "$W/ok-ledger.jsonl" "$W/none")"
+has "$out" "FAIL C144-cgroup-thrash" && pass "pressure just under memory.high is flagged" || fail "near-high: $out"
 
 echo "== slots held past cap with a live waiter =="
 sem="$W/cap-sem"; mkdir -p "$sem/queue" "$sem/slot-0"

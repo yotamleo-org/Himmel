@@ -30,7 +30,7 @@ _cg_scan_scopes() {
         swap=$(_cg_num "$swap") || swap=0
         psi=$(_cg_psi_full_avg60 "$d/memory.pressure"); psi="${psi:-0.00}"
         mib=$(( swap / 1048576 ))
-        if [ "$cur" -ge "$high" ]; then
+        if [ $((cur + high / 50)) -ge "$high" ]; then
             if [ "$swap" -ge 268435456 ] || _cg_ge "$psi" 15; then
                 heavy="$heavy${heavy:+; }$unit memory.current=$((cur / 1048576))MiB >= memory.high=$((high / 1048576))MiB, swap=${mib}MiB, memory.pressure full avg60=$psi%"
             elif _cg_ge "$psi" 5; then
@@ -46,8 +46,8 @@ _cg_scan_scopes() {
 _cg_recent_thrash() {
     local ledger="$1" now="$2"
     [ -r "$ledger" ] || return 0
-    jq -rs --argjson now "$now" '
-        [ .[] | select(type == "object" and .cause == "cgroup-thrash")
+    jq -nrR --argjson now "$now" '
+        [ inputs | fromjson? | select(type == "object" and .cause == "cgroup-thrash")
           | select((.ts // "" | try fromdateiso8601 catch 0) >= ($now - 86400)) ]
         | if length == 0 then empty else "\(length) \(.[-1].unit // "?") \(.[-1].ticket // "-")" end' "$ledger" 2>/dev/null
 }
@@ -81,7 +81,7 @@ cgroup_check_thrash_and_semaphore() {
     fi
 
     if [ -d "$sem" ]; then
-        local stale_sec="${HIMMEL_SEMAPHORE_STALE_TICKET_SEC:-300}" cap="${HIMMEL_SUITE_SLOT_CAP:-1200}" t line tpid tid mt dead=0 live=0 slots=0 held=0 s st
+        local stale_sec="${HIMMEL_SEMAPHORE_STALE_TICKET_SEC:-300}" cap="${HIMMEL_SUITE_SLOT_CAP:-1200}" t line tpid tid mt dead=0 live=0 held=0 s st rc
         _cg_num "$stale_sec" >/dev/null || stale_sec=300
         _cg_num "$cap" >/dev/null || cap=1200
         for t in "$sem"/queue/t.*; do
@@ -91,12 +91,10 @@ cgroup_check_thrash_and_semaphore() {
                 case "$line" in pid=*) tpid="${line#pid=}" ;; identity=*) tid="${line#identity=}" ;; esac
             done < "$t" 2>/dev/null
             case "$tpid" in ''|*[!0-9]*) tpid="" ;; esac
-            if [ -n "$tpid" ] && kill -0 "$tpid" 2>/dev/null; then
-                if [ -n "$tid" ] && declare -F proc_tree_liveness_matches >/dev/null 2>&1; then
-                    if proc_tree_liveness_matches "$tpid" "$tid"; then live=$((live+1)); continue; fi
-                else
-                    live=$((live+1)); continue
-                fi
+            if [ -n "$tpid" ]; then
+                rc=0
+                proc_tree_liveness_matches "$tpid" "$tid" || rc=$?
+                if [ "$rc" -ne 1 ]; then live=$((live+1)); continue; fi
             fi
             mt=$(_cg_mtime "$t") || continue
             [ $((now - mt)) -gt "$stale_sec" ] && dead=$((dead+1))
@@ -104,16 +102,21 @@ cgroup_check_thrash_and_semaphore() {
         if [ "$dead" -gt 0 ]; then
             emit WARN "$id" "$dead dead-PID queue ticket(s) older than ${stale_sec}s in $sem/queue" "remove the dead t.* files under $sem/queue (their pids are gone); the semaphore does not reap them yet"; bad=1
         fi
+        local budget="${HIMMEL_SUITE_SLOTS:-6}" opid oid
+        _cg_num "$budget" >/dev/null || budget=6
         for s in "$sem"/slot-*; do
             [ -d "$s" ] || continue
-            slots=$((slots+1))
-            st=""
-            while IFS= read -r line || [ -n "$line" ]; do case "$line" in started=*) st="${line#started=}" ;; esac; done < "$s/owner" 2>/dev/null
+            case "${s##*/slot-}" in ''|*[!0-9]*) continue ;; esac
+            st=""; opid=""; oid=""
+            while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in started=*) st="${line#started=}" ;; pid=*) opid="${line#pid=}" ;; id=*) oid="${line#id=}" ;; esac
+            done < "$s/owner" 2>/dev/null
             case "$st" in ''|*[!0-9]*) continue ;; esac
+            case "$opid" in ''|*[!0-9]*) ;; *) rc=0; proc_tree_liveness_matches "$opid" "$oid" || rc=$?; [ "$rc" -ne 1 ] || continue ;; esac
             [ $((now - st)) -gt "$cap" ] && held=$((held+1))
         done
-        if [ "$slots" -gt 0 ] && [ "$held" -eq "$slots" ] && [ "$live" -gt 0 ]; then
-            emit WARN "$id" "all $slots suite slot(s) have been held past ${cap}s with $live waiter(s) queued" "check the holders in $sem/slot-*/owner; a thrashing suite holds every waiter: see the C144 cgroup finding"; bad=1
+        if [ "$held" -gt 0 ] && [ "$held" -ge "$budget" ] && [ "$live" -gt 0 ]; then
+            emit WARN "$id" "all $held suite slot(s) have been held past ${cap}s with $live waiter(s) queued" "check the holders in $sem/slot-*/owner; a thrashing suite holds every waiter: see the C144 cgroup finding"; bad=1
         fi
     fi
 
