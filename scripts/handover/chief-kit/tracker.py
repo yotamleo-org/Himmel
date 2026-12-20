@@ -1603,7 +1603,11 @@ def operator_owed(handover_dir, chief_doc, version, opn, mir):
                 except (OSError, ValueError, IndexError):
                     unread.append(os.path.basename(f))
                     continue
-                if k and int(k.group(1)) in opn and int(k.group(1)) not in signed_ticket_numbers and spec_id(spec) not in signed and (last == 'SPEC CLEAN' or rnd >= status['cap']):
+                cap = st.get('cap', status['cap'])
+                if cap is None and last != 'SPEC CLEAN':
+                    unread.append(os.path.basename(f))
+                    continue
+                if k and int(k.group(1)) in opn and int(k.group(1)) not in signed_ticket_numbers and spec_id(spec) not in signed and (last == 'SPEC CLEAN' or rnd >= cap):
                     n = int(k.group(1))
                     critical = operator_critical(spec, f, critical_re, unread)
                     ctx = '%s: latest critic round %d reads %s, no spec row in operator.jsonl' % (
