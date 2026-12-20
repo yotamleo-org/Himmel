@@ -35,7 +35,7 @@ cat > "$STUB/gh.sh" <<'EOF'
 printf '%s\n' "$*" >> "$STUB/gh.calls"
 case "$*" in
     *reviews*) printf '[]\n' ;;
-    *) printf '{"head":{"sha":"%s"},"comments":1,"review_comments":0,"state":"open","merged":false}\n' "$(printf 'b%.0s' $(seq 1 40))" ;;
+    *) printf '{"head":{"sha":"%s"},"comments":1,"review_comments":0,"state":"%s","merged":%s}\n' "$(printf 'b%.0s' $(seq 1 40))" "${PR_STATE:-open}" "${PR_MERGED:-false}" ;;
 esac
 EOF
 chmod +x "$STUB/gh.sh"
@@ -265,7 +265,7 @@ check "(skip) an unconfirmed inbox polls every row as today" "WAKE pr-watch 7 re
 stop_waiter "$WPID"
 rm -f "$STUB/gh.calls"
 fleet_watch adopter acme/other; poll_state; register_active "$I"
-CHIEF_WAIT_PR_WATCH_REST=1 start "$I" "$WORK/adopter.out" --doc "$FD" --workers-from "$FM"
+start "$I" "$WORK/adopter.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(skip) a repo the poller does not poll is still polled" "WAKE pr-watch 7 repo=acme/other head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/adopter.out" | head -n 1)"
 stop_waiter "$WPID"
@@ -279,7 +279,7 @@ stop_waiter "$WPID"
 rm -f "$STUB/gh.calls"
 fleet_watch notopen acme/app; poll_state; register_active "$I"
 printf '{"v":1,"open":{"acme/app":{"8":{"head":"x"}}}}\n' > "$PR_POLL_STATE_DIR/state.json"
-CHIEF_WAIT_PR_WATCH_REST=1 start "$I" "$WORK/notopen.out" --doc "$FD" --workers-from "$FM"
+start "$I" "$WORK/notopen.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(skip) a PR not yet in the poller's open set is still polled" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/notopen.out" | head -n 1)"
 stop_waiter "$WPID"
@@ -308,7 +308,7 @@ rm -f "$STUB/gh.calls"
 fleet_watch foreign acme/app; poll_state; register_active "$I"
 printf '{"v":1,"open":{"acme/app":{"7":{"head":"%s","routed":"n2","routed_epoch":1}}}}\n' "$HEAD40" > "$PR_POLL_STATE_DIR/state.json"
 printf '{"v":1,"chiefs":{"n1":{"nwo":"acme/app","mode":"native-waiter","inbox":"%s","state":"active","epoch":1,"press":"chief","primary":false,"token_sha256":"x"},"n2":{"nwo":"acme/app","mode":"native-waiter","inbox":"%s/other.md","state":"active","epoch":1,"press":"chief","primary":true,"token_sha256":"y"}}}\n' "$I" "$WORK" > "$CP_STATE_DIR/chief-target.json"
-CHIEF_WAIT_PR_WATCH_REST=1 start "$I" "$WORK/foreign.out" --doc "$FD" --workers-from "$FM"
+start "$I" "$WORK/foreign.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(route) a row the poller routes to another chief's inbox is still polled by this waiter" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/foreign.out" | head -n 1)"
 stop_waiter "$WPID"
@@ -327,18 +327,29 @@ stop_waiter "$WPID"
 rm -f "$STUB/gh.calls"
 fleet_watch nopollhead acme/app; poll_state; register_active "$I"
 printf '{"v":1,"open":{"acme/app":{"7":{"routed":"n1","routed_epoch":1}}}}\n' > "$PR_POLL_STATE_DIR/state.json"
-CHIEF_WAIT_PR_WATCH_REST=1 start "$I" "$WORK/nopollhead.out" --doc "$FD" --workers-from "$FM"
+start "$I" "$WORK/nopollhead.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(head) a covered row whose poller head is missing falls back to the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/nopollhead.out" | head -n 1)"
 stop_waiter "$WPID"
 rm -f "$STUB/gh.calls"
 fleet_watch shorthead acme/app; poll_state; register_active "$I"
 printf '{"v":1,"open":{"acme/app":{"7":{"head":"abc123","routed":"n1","routed_epoch":1}}}}\n' > "$PR_POLL_STATE_DIR/state.json"
-CHIEF_WAIT_PR_WATCH_REST=1 start "$I" "$WORK/shorthead.out" --doc "$FD" --workers-from "$FM"
+start "$I" "$WORK/shorthead.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
 check "(head) a covered row whose poller head is not 40 hex falls back to the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/shorthead.out" | head -n 1)"
 check "(head) and the manifest holds the REST head, never the short one" "$HEADB" "$(jq -r '.watch[0].head // "unreadable"' "$FM")"
 stop_waiter "$WPID"
+
+for end in merged:true closed:false; do
+    word="${end%:*}"
+    rm -f "$STUB/gh.calls"
+    fleet_watch "gone$word" acme/app; poll_state; register_active "$I"
+    printf '{"v":1,"open":{"acme/app":{}}}\n' > "$PR_POLL_STATE_DIR/state.json"
+    PR_STATE=closed PR_MERGED="${end#*:}" start "$I" "$WORK/gone$word.out" --doc "$FD" --workers-from "$FM"
+    wait_exit "$WPID" 60
+    check "(gone) a $word watched PR out of the live poller's open set still wakes" "1" "$(grep -c "^WAKE pr-watch 7 .*state open→$word" "$WORK/gone$word.out")"
+    stop_waiter "$WPID"
+done
 
 [ -x "$TARGET" ] || [ -f "$TARGET" ] || fail "chief-target.sh is missing"
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failure(s)"; exit 1; fi

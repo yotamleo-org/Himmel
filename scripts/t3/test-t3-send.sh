@@ -18,7 +18,7 @@ expect_in() { if grep -q -- "$2" "$3"; then ok "$1"; else bad "$1 (missing: $2)"
 cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "thread list") cat "$STUB_LIST" ;;
+  "thread list") [ -z "${STUB_LIST_SLEEP:-}" ] || sleep "$STUB_LIST_SLEEP"; cat "$STUB_LIST" ;;
   "thread send") echo "$*" >> "$STUB_LOG"; cat > "$STUB_STDIN"
                  [ -z "${STUB_SEND_HOOK:-}" ] || bash -c "$STUB_SEND_HOOK"
                  [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
@@ -167,7 +167,7 @@ printf '#!/bin/sh\nexit 1\n' > "$T/nobin/timeout"; cp "$T/nobin/timeout" "$T/nob
 chmod +x "$T/capbin/timeout" "$T/nobin/timeout" "$T/nobin/gtimeout"
 cap_of() { sed -n 's/^-k 5 \([0-9]*\) .* thread send .*/\1/p' "$T/timeout.log"; }
 if [ -n "$_TIMEOUT_BIN" ]; then
-    for v in unset:20 7:7 0:20 junk:20; do
+    for v in unset:20 7:7 05:5 0:20 junk:20; do
         rm -f "$T/ledger.jsonl" "$T/timeout.log"
         if [ "${v%:*}" = unset ]; then env PATH="$T/capbin:$PATH" bash "$SEND" id-a "$T/msg" >/dev/null 2>&1
         else env PATH="$T/capbin:$PATH" T3_SEND_TIMEOUT="${v%:*}" bash "$SEND" id-a "$T/msg" >/dev/null 2>&1; fi
@@ -179,6 +179,12 @@ fi
 rm -f "$T/ledger.jsonl"; start_s=$SECONDS
 expect_rc "C2 with no GNU timeout a stuck send is still capped, exit 1" 1 env PATH="$T/nobin:$PATH" STUB_SEND_SLEEP=8 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
 if [ $((SECONDS - start_s)) -lt 7 ]; then ok "C2 it returned before the stuck send did"; else bad "C2 waited $((SECONDS - start_s))s"; fi
+for bin in capbin nobin; do
+    rm -f "$T/ledger.jsonl"; : > "$T/log"; start_s=$SECONDS
+    expect_rc "C5 $bin: a stuck thread lookup is capped, exit 1" 1 env PATH="$T/$bin:$PATH" STUB_LIST_SLEEP=8 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
+    if [ $((SECONDS - start_s)) -lt 7 ]; then ok "C5 $bin: it returned before the lookup did"; else bad "C5 $bin: waited $((SECONDS - start_s))s"; fi
+    expect_eq "C5 $bin: nothing was sent" "$(grep -c '^thread send' "$T/log")" 0
+done
 rm -f "$T/ledger.jsonl"; : > "$T/log"
 expect_rc "C3 with no GNU timeout a normal send succeeds" 0 env PATH="$T/nobin:$PATH" bash "$SEND" id-a "$T/wake"
 expect_eq "C3 the message went in on stdin" "$(cat "$T/stdin")" "wake"
