@@ -710,6 +710,13 @@ for cmd in 'git push' 'git push --force' 'git commit -m x' 'git branch -D x' 'rm
         assert_fail "expected empty output for '$cmd', got: $out"
     fi
 done
+out=$(jq -nc --arg cwd "$wt_cwd" '{cwd:$cwd,tool_name:"Bash",tool_input:{command:"git commit -F msg"}}' \
+    | HIMMEL_CONSOLE_LEG=1 PATH="$undecided_dir:$PATH" bash "$hook")
+if [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput | .updatedInput.command + "|" + (has("permissionDecision") | tostring)')" = 'rtk git commit -F msg|false' ]; then
+    assert_pass "undecided worker commit keeps its rtk wrap, with no decision added"
+else
+    assert_fail "expected the undecided worker commit rewrite unchanged, got: $out"
+fi
 printf '#!/usr/bin/env bash\nexit 1\n' > "$undecided_dir/jq"
 chmod +x "$undecided_dir/jq"
 cat > "$undecided_dir/rtk" <<'STUB'

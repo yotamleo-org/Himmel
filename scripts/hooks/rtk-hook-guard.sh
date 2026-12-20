@@ -17,7 +17,7 @@
 # drops (-prune), it suppresses the rewrite — empty output means the
 # original command runs unmodified through the normal permission flow.
 # Other rewrites are forwarded if decided (claudex git is dropped); undecided
-# ones get "allow" only for a plain read-only command, else are dropped.
+# ones get "allow" if plain read-only, else drop (worker commits pass as is).
 #
 # Rejected-token set verified against rtk 0.40.0 (see
 # test-rtk-hook-guard.sh). -prune is included although rtk only warns
@@ -150,7 +150,7 @@ case "$out" in
 "*|*'&'*|*';'*|*'|'*|*'`'*|*'$'*|*'<'*|*'>'*) ;;
                 "rtk git commit"|"rtk git commit "*)
                     if [ "$(grep -oE '(^|[^[:alnum:]_])git($|[^[:alnum:]_])' <<< "$commit_cmd" | wc -l)" -eq 1 ]; then
-                        forward
+                        printf '%s\n' "$out"
                         exit 0
                     fi
                     ;;
