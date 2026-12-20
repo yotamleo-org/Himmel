@@ -36,7 +36,7 @@ cat > "$STUB/gh.sh" <<'EOF'
 printf '%s\n' "$*" >> "$STUB/gh.calls"
 case "$*" in
     *reviews*) printf '[]\n' ;;
-    *) printf '{"head":{"sha":"%s"},"comments":1,"review_comments":0,"state":"open","merged":false}\n' "$(printf 'b%.0s' $(seq 1 40))" ;;
+    *) printf '{"head":{"sha":"%s"},"comments":1,"review_comments":0,"state":"%s","merged":%s}\n' "$(printf 'b%.0s' $(seq 1 40))" "${PR_STATE:-open}" "${PR_MERGED:-false}" ;;
 esac
 EOF
 chmod +x "$STUB/gh.sh"
@@ -156,6 +156,17 @@ wait_exit "$WPID" 60
 check "(rest) leftover poller coverage state and the retired PR_WATCH_REST=0 do not stop the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/cov.out" | head -n 1)"
 check "(rest) and the manifest holds the REST head" "$(printf 'b%.0s' $(seq 1 40))" "$(jq -r '.watch[0].head // "unreadable"' "$FM")"
 stop_waiter "$WPID"
+
+for end in merged:true closed:false; do
+    word="${end%:*}"
+    rm -f "$STUB/gh.calls"
+    fleet_watch "gone$word" acme/app; poll_state; register_active "$I"
+    printf '{"v":1,"open":{"acme/app":{}}}\n' > "$PR_POLL_STATE_DIR/state.json"
+    PR_STATE=closed PR_MERGED="${end#*:}" start "$I" "$WORK/gone$word.out" --doc "$FD" --workers-from "$FM"
+    wait_exit "$WPID" 60
+    check "(gone) a $word watched PR out of the live poller's open set still wakes" "1" "$(grep -c "^WAKE pr-watch 7 .*state open→$word" "$WORK/gone$word.out")"
+    stop_waiter "$WPID"
+done
 
 [ -x "$TARGET" ] || [ -f "$TARGET" ] || fail "chief-target.sh is missing"
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failure(s)"; exit 1; fi

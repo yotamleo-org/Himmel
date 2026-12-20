@@ -710,7 +710,7 @@ recorded included. An ask on settings or `.github/`
     1. List the threads naming the ticket: `bash <repo>/scripts/t3/waiting-threads.sh --doc <your doc> --siblings <TICKET>`.
     2. Read the last ten messages of the woken thread and of each sibling: `t3 thread show <id> --messages 10`.
     3. Read the predecessor chief doc's bullets that name the ticket.
-    4. If the thread waits on a chief answer, answer it with `t3-send.sh <threadId> <msg-file>`.
+    4. If the thread waits on a chief answer, answer it with `t3-send.sh <threadId> <msg-file>`. Its first thread lookup and its `thread send` are each capped at `T3_SEND_TIMEOUT` seconds (default 20); after a timed-out send it prints `WRITE_STATE: sent|none|unknown`, so check that line before resending.
     5. If the thread's own messages show it finished, retire that run: `bash <repo>/scripts/t3/waiting-threads.sh --doc <your doc> --retire <threadId> <runId>`, `<runId>` taken from the wake's `run=`, so no later chief wakes on it again
        (when unsure, leave it). On exit 5, re-read the thread: it has run again or is no longer waiting.
 
