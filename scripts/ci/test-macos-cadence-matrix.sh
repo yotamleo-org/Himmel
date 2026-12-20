@@ -3,8 +3,8 @@
 # .github/workflows/macos-cadence.yml fans out as one job per suite (a plan job
 # splits the input, a `suite` matrix runs one --only-list call per job, each job
 # uploads its own failed-log artifact), the summary stays red when any of them
-# is red, and an empty input keeps the eight-shard `shell` path. Parses the
-# workflow with PyYAML (python3 -I) and RUNS the plan job's script. No network.
+# is red, and an empty input keeps the eight-shard `shell` path. Parses it via
+# scripts/lib/testlib-yaml-to-json.sh and RUNS the plan job's script. No network.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,11 +16,14 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 tmpd="$(mktemp -d -t macos-matrix.XXXXXX)" || exit 1
 trap 'rm -rf "$tmpd"' EXIT
 
-check_wf() {
-  python3 -I - "$1" <<'PY'
-import sys, yaml
+to_json() { bash "$ROOT/scripts/lib/testlib-yaml-to-json.sh" "$1" > "$2" || { echo "yaml-to-json could not read $1"; return 1; }; }
 
-doc = yaml.safe_load(open(sys.argv[1]))
+check_wf() {
+  to_json "$1" "$tmpd/wf.json" || return 1
+  python3 -I - "$tmpd/wf.json" <<'PY'
+import json, sys
+
+doc = json.load(open(sys.argv[1]))
 jobs = doc.get("jobs") or {}
 bad = []
 
@@ -135,9 +138,10 @@ else
   esac
 fi
 
-python3 -I - "$WF" "$tmpd/plan.sh" <<'PY'
-import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1]))
+to_json "$WF" "$tmpd/wf.json" >&2
+python3 -I - "$tmpd/wf.json" "$tmpd/plan.sh" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
 step = next((s for s in (doc["jobs"].get("plan") or {}).get("steps", []) if s.get("run")), None)
 open(sys.argv[2], "w").write(step["run"] if step else "exit 99\n")
 PY

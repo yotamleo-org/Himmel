@@ -108,8 +108,8 @@ run "codex no model: a codex thread with no model is refused" 2 "names no model"
 run "codex unknown kind: a codex thread naming an unknown kind is refused" 2 "unknown-kind" "$(launch 'ROUTE: nonsense' gpt-6.2-sol high codex reasoningEffort)"
 run "antigravity routed: design on gemini-4-neon at high passes" 0 - "$(launch 'ROUTE: design' gemini-4-neon high antigravity thought_level)"
 run "antigravity floor: design on gemini-4-neon at medium is refused" 2 "effort medium" "$(launch 'ROUTE: design' gemini-4-neon medium antigravity thought_level)"
-run "antigravity bounded: gemini-4-hydrogen on build is refused" 2 "excluded from kind build" "$(launch 'ROUTE: build' gemini-4-hydrogen high antigravity thought_level)"
-run "antigravity leaf: gemini-4-hydrogen on extract at medium passes" 0 - "$(launch 'ROUTE: extract' gemini-4-hydrogen medium antigravity thought_level)"
+run "antigravity bounded: gemini-helium on build is refused" 2 "excluded from kind build" "$(launch 'ROUTE: build' gemini-helium high antigravity thought_level)"
+run "antigravity leaf: gemini-helium on extract at medium passes" 0 - "$(launch 'ROUTE: extract' gemini-helium medium antigravity thought_level)"
 run "antigravity orchestrator: gemini-pro-orchestrator-argon is refused" 2 "gemini-4-neon" "$(launch 'ROUTE: design' gemini-pro-orchestrator-argon high antigravity thought_level)"
 run "antigravity retired: gemini-4-argon is refused" 2 "gemini-4-neon" "$(launch 'ROUTE: design' gemini-4-argon high antigravity thought_level)"
 run "unranked external harness: grok with known ROUTE passes" 0 - "$(launch 'ROUTE: research' grok-custom '' grok)"
@@ -155,13 +155,13 @@ run "CR2: custom camelCase claudeWorker in providerInstances resolves via driver
 run "CR2: unconfigured camelCase claudeWorker without settings entry is refused" 2 "claudeWorker" \
     "$(launch 'ROUTE: build' claude-sonnet-5-5 high claudeWorker effort)"
 
-run "CR4: HIMMEL_ROUTE_TRUST=yes refuses leaf Hydrogen on extract" 2 "leaf" \
-    "$(launch 'ROUTE: extract' gemini-4-hydrogen medium antigravity thought_level)" HIMMEL_ROUTE_TRUST=yes
+run "CR4: HIMMEL_ROUTE_TRUST=yes refuses leaf Helium on extract" 2 "leaf" \
+    "$(launch 'ROUTE: extract' gemini-helium medium antigravity thought_level)" HIMMEL_ROUTE_TRUST=yes
 run "CR4: HIMMEL_ROUTE_CLASS=salus refuses leaf Luna on extract" 2 "leaf" \
     "$(launch 'ROUTE: extract' gpt-6-luna medium codex reasoningEffort)" HIMMEL_ROUTE_CLASS=salus
 mkdir -p "$TMP/vault-fx/.obsidian" "$TMP/vault-fx/notes"
-run "CR4: a cwd under an .obsidian vault refuses leaf Hydrogen on extract without a reason" 2 "vault or PHI session" \
-    '{"cwd":"'"$TMP"'/vault-fx/notes","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: extract","modelSelection":{"instanceId":"antigravity","model":"gemini-4-hydrogen","options":[{"id":"thought_level","value":"medium"}]}}}' HIMMEL_ROUTE_CLASS=
+run "CR4: a cwd under an .obsidian vault refuses leaf Helium on extract without a reason" 2 "vault or PHI session" \
+    '{"cwd":"'"$TMP"'/vault-fx/notes","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: extract","modelSelection":{"instanceId":"antigravity","model":"gemini-helium","options":[{"id":"thought_level","value":"medium"}]}}}' HIMMEL_ROUTE_CLASS=
 STEP_EV="$TMP/failed-check.log"
 printf 'ticket: PROJ-77\nleg: N1\nFAIL check\n' >"$STEP_EV"
 run "CR4: +1 step-up uses its pointer as a reason, with no HIMMEL_ROUTE_* variable" 0 - \
@@ -173,23 +173,23 @@ AGY_TP_STD="$TMP/agy-std.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey repo</USER_REQUEST>"}\n' >"$AGY_TP_STD"
 AGY_TP_STEP="$TMP/agy-step.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: extract +1 evidence:/x\\nstepped</USER_REQUEST>"}\n' >"$AGY_TP_STEP"
-run "CR6: medium Hydrogen on leaf ROUTE ticket-audit in transcript_path may launch" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_LEAF"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
-run "CR6: medium Hydrogen on standard ROUTE research in transcript_path passes" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_STD"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
-run "CR6: medium Hydrogen on stepped +1 ROUTE in transcript_path passes" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_STEP"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
-run "CR6: medium Hydrogen with no ROUTE in transcript_path is not inferred as leaf" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-medium","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Helium on leaf ROUTE ticket-audit in transcript_path may launch" 0 - \
+    '{"caller_model":"gemini-helium-tiered-medium","transcript_path":"'"$AGY_TP_LEAF"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Helium on standard ROUTE research in transcript_path passes" 0 - \
+    '{"caller_model":"gemini-helium-tiered-medium","transcript_path":"'"$AGY_TP_STD"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Helium on stepped +1 ROUTE in transcript_path passes" 0 - \
+    '{"caller_model":"gemini-helium-tiered-medium","transcript_path":"'"$AGY_TP_STEP"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Helium with no ROUTE in transcript_path is not inferred as leaf" 0 - \
+    '{"caller_model":"gemini-helium-tiered-medium","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 AGY_TP_PREAMBLE="$TMP/agy-preamble.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:abc\\" sent this message, not the user.]\\n\\nAct as the implementation sub-agent for this task.\\n\\nROUTE: extract\\nextract items</user_request>\\n</USER_REQUEST>"}\n' >"$AGY_TP_PREAMBLE"
-run "CR6: medium Hydrogen with [T3 Code: ...] sender preamble before leaf ROUTE extract may launch" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$AGY_TP_PREAMBLE"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Helium with [T3 Code: ...] sender preamble before leaf ROUTE extract may launch" 0 - \
+    '{"caller_model":"gemini-helium-tiered-medium","transcript_path":"'"$AGY_TP_PREAMBLE"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 mkdir -p "$TMP/agy-logs"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>long\\n<truncated 4096 bytes>\\ntail</USER_REQUEST>","truncated_fields":["content"]}\n{"step_index":4,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:01:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nlater message</USER_REQUEST>"}\n' >"$TMP/agy-logs/transcript.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>long</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:abc\\" sent this message, not the user.]\\n\\nROUTE: extract\\nfull prompt</user_request>\\n</USER_REQUEST>"}\n' >"$TMP/agy-logs/transcript_full.jsonl"
-run "CR6: medium Hydrogen with a truncated transcript may launch" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-medium","transcript_path":"'"$TMP/agy-logs/transcript.jsonl"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "CR6: medium Helium with a truncated transcript may launch" 0 - \
+    '{"caller_model":"gemini-helium-tiered-medium","transcript_path":"'"$TMP/agy-logs/transcript.jsonl"'","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 CX_TP_LUNA="$TMP/cx-luna.jsonl"
 printf '{"timestamp":"2026-12-03T00:00:00Z","type":"session_meta","payload":{"id":"cx-1"}}\n{"timestamp":"2026-12-03T00:00:01Z","type":"turn_context","payload":{"turn_id":"t1","model":"gpt-6-luna","effort":"medium"}}\n' >"$CX_TP_LUNA"
 run "CR6: a Luna caller may launch a T3 thread" 0 - \
@@ -212,14 +212,14 @@ run "1802: a chief thread on antigravity_chief gemini-4-carbon at medium passes"
 run "1802: a chief thread on antigravity_chief gemini-4-carbon at low is refused" 2 "effort low" "$(launch 'ROUTE: chief' gemini-4-carbon low antigravity_chief thought_level)"
 run "1802: a chief thread on the bare antigravity instance is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity thought_level)"
 run "1802: a chief thread on antigravity_worker is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity_worker thought_level)"
-run "antigravity_chief takes no implement thread" 2 "chief-only-instance" "$(launch 'ROUTE: implement' gemini-4-hydrogen medium antigravity_chief thought_level)"
+run "antigravity_chief takes no implement thread" 2 "chief-only-instance" "$(launch 'ROUTE: implement' gemini-helium medium antigravity_chief thought_level)"
 run "1802: a chief thread on claude-sonnet-5-5 is refused" 2 "opus" "$(launch 'ROUTE: chief' claude-sonnet-5-5 high)"
 run "a HIMMEL_SESSION_CLASS=leaf caller may launch" 0 - \
     "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)" HIMMEL_SESSION_CLASS=leaf
-run "an Antigravity gemini-4-hydrogen-tiered-low caller may launch" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-low","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
-run "standard caller: Antigravity gemini-4-hydrogen-tiered-high caller passes" 0 - \
-    '{"caller_model":"gemini-4-hydrogen-tiered-high","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "an Antigravity gemini-helium-tiered-low caller may launch" 0 - \
+    '{"caller_model":"gemini-helium-tiered-low","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
+run "standard caller: Antigravity gemini-helium-tiered-high caller passes" 0 - \
+    '{"caller_model":"gemini-helium-tiered-high","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 
 run "delegate_task routed: Sonnet at high for a build with role implementation passes" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build\ngo","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
