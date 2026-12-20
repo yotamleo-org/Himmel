@@ -50,6 +50,7 @@ type Row struct {
 	PolicyRef                   string
 	Position                    int
 	Account, BindingSHA         string
+	Reported                    bool
 	Owner, Session, Claimant    Proc
 	Created, Expires            int64
 	HandedOff, Ended, ClaimedAt int64
@@ -57,8 +58,9 @@ type Row struct {
 	OpenHolds                   int
 }
 
-// Tx is one serialised store transaction. Open lists every retained row that
-// is not terminal; listing more is harmless.
+// Tx is one serialised store transaction. Open lists every row that can still
+// move: admitted, handed_off, running, overlong, delegated with no Outcome,
+// and ended while it has open holds. Listing more is harmless.
 type Tx interface {
 	Head() (int64, error)
 	Get(id string) (Row, bool, error)

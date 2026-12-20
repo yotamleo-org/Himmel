@@ -53,6 +53,11 @@ func loadRules() rules {
 			panic("route: policy.json maps a verdict to " + word)
 		}
 	}
+	s := r.Seconds
+	if min(s.Handoff, s.AdmitWait, s.RecoveryGrace, s.RetryMemory, s.HealthMaxAge, s.DefaultLifetime) <= 0 ||
+		len(r.Classes) == 0 || r.MinFamilies < 1 {
+		panic("route: policy.json needs every timing, the classes and min_families")
+	}
 	seen := map[string]bool{}
 	for _, kinds := range r.Roles {
 		for _, kind := range kinds {

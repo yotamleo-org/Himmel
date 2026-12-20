@@ -165,10 +165,11 @@ func (e *Engine) Refused(id string, owner Proc, sessionExited, prework bool) (Re
 			return notOwner()
 		}
 		// The sweep may already have ended the row, with no reason yet.
-		open := row.State == "running" || row.State == "handed_off" || row.State == "ended" && row.Reason == "" && now-row.Ended < table.Seconds.Handoff
-		if !open || !sessionExited || row.Session != (Proc{}) && e.Procs.Alive(row.Session) {
+		open := row.State == "running" || row.State == "handed_off" || row.State == "ended" && now-row.Ended < table.Seconds.Handoff
+		if !open || row.Reported || !sessionExited || row.Session != (Proc{}) && e.Procs.Alive(row.Session) {
 			return state(row)
 		}
+		row.Reported = true
 		verdict := "account_refusal_ambiguous"
 		if condition != "" && prework {
 			verdict, row.Reason = "provider_refused", condition
@@ -201,7 +202,11 @@ func (e *Engine) sweep(tx Tx, now int64) error {
 	for _, row := range rows {
 		switch {
 		case row.State == "admitted" && (!e.Procs.Alive(row.Owner) || now >= min(row.Created+table.Seconds.Handoff, row.Expires)):
-			err = cancel(tx, row, row.Reason)
+			reason := "handoff_lapsed"
+			if !e.Procs.Alive(row.Owner) {
+				reason = "owner_gone"
+			}
+			err = cancel(tx, row, reason)
 		case (row.State == "running" || row.State == "overlong") && !e.Procs.Alive(row.Session):
 			row.State, row.Ended = "ended", now
 			err = tx.Put(row)

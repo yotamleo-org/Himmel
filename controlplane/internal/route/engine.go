@@ -332,8 +332,11 @@ func (e *Engine) Admit(q Request, id string, owner Proc) (Result, error) {
 					Warnings: got.Warnings, Trace: trace}, tx.Reserve(id, got.Holds, row.Expires)
 			case "SKIPPED-FLEET":
 				return refuse(tx, row, got.Verdict, got.Reason, trace)
+			case "SKIPPED-BANK":
+				last, reason = got.Verdict, got.Reason
+			default:
+				last, reason = "quota_unknown", "quota_unknown"
 			}
-			last, reason = "SKIPPED-BANK", got.Reason
 		}
 		switch chain.WhenExhausted {
 		case "wait", "ask":

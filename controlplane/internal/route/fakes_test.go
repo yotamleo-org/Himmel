@@ -25,6 +25,7 @@ type world struct {
 	identity map[string]string // home + "/" + account id
 	used     map[string]int    // provider -> centi-points
 	cond     string
+	verdict  string
 	dead     map[int]bool
 	receipts map[string]Receipt
 	events   []Event
@@ -116,6 +117,9 @@ func (w *world) Proof(Account) error { return nil }
 
 // Evaluate allows one 100 cp job while used + open holds + 100 fits 8500.
 func (w *world) Evaluate(tx Tx, a Ask) (Reading, error) {
+	if w.verdict != "" {
+		return Reading{Verdict: w.verdict}, nil
+	}
 	held := 0
 	for _, hs := range tx.(*memTx).holds {
 		for _, h := range hs {

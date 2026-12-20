@@ -478,6 +478,27 @@ func TestLateRefusalIsReadOnly(t *testing.T) {
 	}
 }
 
+func TestUnknownQuotaVerdictAndRepeatReport(t *testing.T) {
+	w, e := newWorld(t)
+	c := w.chains["*/builder"]
+	c.WhenExhausted = "refuse"
+	w.chains["*/builder"] = c
+	w.verdict = "BANK-STALE"
+	want(t, "unknown quota verdict", admit(t, e, req("build"), "a"), nil, "quota_unknown", "NO-LAUNCH")
+
+	w.verdict = ""
+	q := req("build")
+	q.Ticket = "second"
+	handoff(t, e, q, "b", admit(t, e, q, "b").Binding)
+	w.dead[session.PID] = true
+	if _, err := e.Refused("b", owner, true, true); err != nil {
+		t.Fatal(err)
+	}
+	w.cond = "rate_limited"
+	r, err := e.Refused("b", owner, true, true)
+	want(t, "second report", r, err, "handed_off", "NO-LAUNCH")
+}
+
 func TestCheck(t *testing.T) {
 	w, e := newWorld(t)
 	r, err := e.Check(req("build"), "openai", "sign_in", "gpt")
