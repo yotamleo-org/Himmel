@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: t3-send.sh caps its first thread lookup and its send at 20 s by default with or without GNU timeout, and normalises a padded or junk T3_SEND_TIMEOUT; the chief waiter still wakes on a merged or closed watched PR outside the live poller's open set and reads a covered row from the poller, not over REST.
+# evidence: t3-send.sh caps its first thread lookup and its send at 20 s by default with or without GNU timeout, and normalises a padded or junk T3_SEND_TIMEOUT; the chief waiter still wakes on a merged or closed watched PR, read over REST.
 # not-shown: a live T3 server or a live GitHub (https://docs.github.com/en/rest/pulls), which stubs stand in; the inotifywait wake and the thread list query, merged earlier
 # verify: fix
 # mutate: scripts/t3/t3-send.sh:57
@@ -66,7 +66,6 @@ esac
 EOF
 chmod +x "$W/gh.sh"
 HEADA="$(printf 'a%.0s' $(seq 1 40))"
-HEADB="$(printf 'b%.0s' $(seq 1 40))"
 
 waiter() {
     local name="$1" open="$2" merged="$3" d="$W/$1" pid n=0
@@ -100,7 +99,6 @@ stuck s-look-gnu capbin LIST_SLEEP &
 stuck s-look-bare nobin LIST_SLEEP &
 waiter merged '{}' true &
 waiter closed '{}' false &
-waiter covered "{\"7\":{\"head\":\"$HEADB\",\"routed\":\"n1\",\"routed_epoch\":1}}" false &
 wait
 
 cap_of() { sed -nE 's/^-k 5 ([^ ]+) .* thread (list|send) .*/\2=\1s/p' "$W/$1.caps" 2>/dev/null | head -n 2 | tr '\n' ' '; }
@@ -126,10 +124,5 @@ for word in merged closed; do
     echo "3. $word PR: ${line:-no wake}"
     [ -n "$line" ] || fail "a $word watched PR did not wake the waiter"
 done
-
-line="$(grep -m 1 '^WAKE pr-watch 7 .*head aaaaaaa→bbbbbbb' "$W/covered/out")"
-calls="$(wc -l 2>/dev/null < "$W/covered/gh.calls" || echo 0)"
-echo "4. covered row: ${line:-no wake}, $((calls)) REST calls"
-[ -n "$line" ] && [ "$((calls))" -eq 0 ] || fail "the covered row was not read from the poller alone"
 
 echo "EVIDENCE-CLAIM holds"

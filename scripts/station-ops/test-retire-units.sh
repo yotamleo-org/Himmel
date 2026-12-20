@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: retire-units.sh disables and removes the station PR-poller user units (himmel-pr-poll and himmel-pr-poll-watchdog, service and timer) that an already-armed station still carries after their source files were deleted, clears their failed state, leaves every other unit alone, and is a no-op once they are gone.
+# Promise: retire-units.sh stops, disables and removes the station PR-poller user units (himmel-pr-poll and himmel-pr-poll-watchdog, service and timer) that an already-armed station still carries after their source files were deleted, clears their failed state, leaves every other unit alone, and is a no-op once they are gone.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +16,9 @@ CALLS="$W/calls"; : > "$CALLS"
 cat > "$W/systemctl" <<'EOF'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$RU_T_CALLS"
+if [ "$2" = stop ]; then
+    for u in "${@:3}"; do [ ! -e "$PS_UNIT_DIR/$u" ] || echo "stop-with-file $u" >> "$RU_T_CALLS"; done
+fi
 exit "${RU_T_RC:-0}"
 EOF
 chmod +x "$W/systemctl"
@@ -44,6 +47,8 @@ check "1 poller timer wants link removed" "$([ -L "$UD/timers.target.wants/himme
 check "1 watchdog timer wants link removed" "$([ -L "$UD/timers.target.wants/himmel-pr-poll-watchdog.timer" ] && echo present || echo gone)" gone
 contains "1 poller timer disabled and stopped" "$calls" "systemctl --user disable --now himmel-pr-poll.timer"
 contains "1 watchdog timer disabled and stopped" "$calls" "systemctl --user disable --now himmel-pr-poll-watchdog.timer"
+contains "1 the poller service is stopped while its unit file still exists" "$calls" "stop-with-file himmel-pr-poll.service"
+contains "1 the watchdog service is stopped while its unit file still exists" "$calls" "stop-with-file himmel-pr-poll-watchdog.service"
 contains "1 failed state cleared" "$calls" "systemctl --user reset-failed himmel-pr-poll.service himmel-pr-poll-watchdog.service"
 contains "1 manager reloaded" "$calls" "systemctl --user daemon-reload"
 lacks "1 the periodic cadence is not touched" "$calls" "himmel-station-periodic"
