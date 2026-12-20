@@ -69,7 +69,7 @@ test('gate_1a_passes_on_48h_of_rows_and_prints_its_numbers_on_one_line', () => {
   const r = ctl(h, ['gate', '--stage', '1a']);
   assert.equal(r.code, 0, r.all);
   assert.equal(r.out.trim().split('\n').length, 1);
-  assert.match(r.out, new RegExp(`^PASS .*scoped=120 .*suite_cap=${8 * G} slots=6`));
+  assert.match(r.out, new RegExp(`^PASS .*scoped=120 .*suite_cap=${8 * G} slots=3`));
 });
 
 test('gate_1a_prints_a_larger_suite_cap_and_fewer_slots_for_a_large_peak', () => {
@@ -261,11 +261,11 @@ test('gate_1c_fails_when_the_warden_has_stopped_classifying', () => {
 });
 
 test('gate_1c_allows_an_extra_suite_unit_for_each_stopped_worker_and_no_more', () => {
-  const extra = (stopped) => ({ edit: (r, i) => { if (i === 100) r.counts = { batch_suite_units: 7, stopped_workers: stopped }; } });
+  const extra = (stopped) => ({ edit: (r, i) => { if (i === 100) r.counts = { batch_suite_units: 4, stopped_workers: stopped }; } });
   assert.equal(gate1c(extra(1)).code, 0);
   const r = gate1c(extra(0));
   assert.equal(r.code, 1, r.all);
-  assert.match(r.out, /^FAIL 7 live batch suite units with 6 slots/);
+  assert.match(r.out, /^FAIL 4 live batch suite units with 3 slots/);
 });
 
 const grow = (counter) => ({ edit: (r, i) => { if (i > 5) r.groups['himmel-batch.slice'] = Object.assign({ cgroup_id: 1, current: G, oom_kill: 0, oom_group_kill: 0, high: 0 }, { [counter]: 1 }); else r.groups['himmel-batch.slice'].high = 0; } });

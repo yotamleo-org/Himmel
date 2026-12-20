@@ -1098,8 +1098,9 @@ rm -rf "$CACHE"
 c_default=$(STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
 c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
 c_junk=$(SHELLCHECK_RANGE_JOBS=bogus STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
-[ "$c_default" -le 2 ] && [ "$c_four" -gt "$c_default" ] && [ "$c_junk" -eq "$c_default" ] \
-  && ok "jobs_cap: SHELLCHECK_RANGE_JOBS raises the bin cap, a junk value keeps 2 ($c_default/$c_four/$c_junk)" || bad "jobs_cap: bins default=$c_default four=$c_four junk=$c_junk"
+c_ci=$(GITHUB_ACTIONS=true STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
+[ "$c_default" -eq 1 ] && [ "$c_ci" -eq 2 ] && [ "$c_four" -gt "$c_default" ] && [ "$c_junk" -eq "$c_default" ] \
+  && ok "jobs_cap: SHELLCHECK_RANGE_JOBS raises the bin cap, local default 1, CI default 2, a junk value keeps the default ($c_default/$c_ci/$c_four/$c_junk)" || bad "jobs_cap: bins default=$c_default ci=$c_ci four=$c_four junk=$c_junk"
 
 step=$(awk '/^      - name: shellcheck \(PR range\)$/ { f = 1; print; next } f && /^      - / { exit } f' "$ROOT/.github/workflows/ci.yml")
 printf '%s\n' "$step" | grep -Fxq '          PREPUBLISH_SHELLCHECK_SCOPE: closure' && ! printf '%s\n' "$step" | grep -q -e '--touched' \

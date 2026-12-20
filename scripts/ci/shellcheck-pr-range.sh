@@ -116,11 +116,12 @@ stage_t() {
   t_stage=$SECONDS
 }
 sweep_plan() {
-  local plan cap
+  local plan cap dflt=1
   n=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null) || n=1 # swallow-ok: no CPU count means no parallelism, the serial sweep runs
   [ "${n:-1}" -gt 1 ] 2>/dev/null || serial_sweep
-  cap=${SHELLCHECK_RANGE_JOBS:-2}
-  case "$cap" in '' | *[!0-9]* | 0) cap=2 ;; esac
+  [ -z "${GITHUB_ACTIONS:-}" ] || dflt=2
+  cap=${SHELLCHECK_RANGE_JOBS:-$dflt}
+  case "$cap" in '' | *[!0-9]* | 0) cap=$dflt ;; esac
   if [ "$n" -gt "$cap" ]; then n=$cap; fi
   # prim-ok: ci.yml runs a BASE-commit copy extracted to RUNNER_TEMP with no scripts/lib, so it cannot source prim.sh
   sd=$(mktemp -d "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || serial_sweep
