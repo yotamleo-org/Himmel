@@ -3,6 +3,7 @@ package replay
 import (
 	"bytes"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,24 +16,23 @@ import (
 )
 
 // ParityRequired and GoOnlyRequired are the classes each frozen set must
-// carry. The committed required.txt of each set must equal these lists, so a
-// shortened manifest cannot hide a lost class.
-var ParityRequired = []string{
-	"proceed-basic", "skipped-five-hour-over", "skipped-seven-day-over", "stale-age",
-	"unknown-no-primary", "unknown-account-mismatch", "lift-on-burst", "lift-off-burst",
-	"burst-ignored-with-five-hour", "weekly-only", "weekly-only-burst", "weekly-only-burst-lift",
-	"openrouter-unknown-empty", "openrouter-funded", "openrouter-below-floor",
-	"claudex-funded", "claudex-spent", "claudex-unmeasurable", "darwin-platform",
-}
+// carry, read from the embedded required.json (the Go-only list is E.1's
+// outcomes with no legacy input). The committed required.txt of each set must
+// equal these lists, so a shortened manifest cannot hide a lost class.
+var ParityRequired, GoOnlyRequired = loadRequired()
 
-// GoOnlyRequired lists the outcomes with no legacy input (E.1, Go-only set).
-var GoOnlyRequired = []string{
-	"CONFLICT-REUSE", "LOCKED", "BUSY", "UNPROVISIONED", "DELEGATE", "ALREADY-CLAIMED",
-	"DELEGATION-EXPIRED", "provider_refused", "target_unresolved", "delegation_open",
-	"request_incomplete", "role_unresolved", "target_not_in_policy", "target_ambiguous",
-	"account_refusal_ambiguous", "CLAUDE-FLOOR", "ASK", "NOT-OWNER", "ALREADY-HANDED-OFF",
-	"binding_unavailable", "binding_mismatch", "policy_changed", "receipt_mismatch",
-	"identity_mismatch", "zero_hold_admission", "missing_window_order", "sum_80_01_plus_4_99_vs_85",
+//go:embed required.json
+var requiredJSON []byte
+
+func loadRequired() (parity, goonly []string) {
+	var r struct {
+		Parity []string `json:"parity"`
+		GoOnly []string `json:"goonly"`
+	}
+	if err := json.Unmarshal(requiredJSON, &r); err != nil {
+		panic("replay: required.json: " + err.Error())
+	}
+	return r.Parity, r.GoOnly
 }
 
 // Snapshot is one parity input and its expected legacy outcome.

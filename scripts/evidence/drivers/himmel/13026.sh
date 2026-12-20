@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the offline route replay carries every required class in both its frozen parity set and its Go-only set, and each manifest equals the required list in fixtures.go, so a lost fixture class turns the replay red before a cutover.
+# evidence: the offline route replay carries every required class in both its frozen parity set and its Go-only set, and each manifest equals the required list in required.json, so a lost fixture class turns the replay red before a cutover.
 # verify: feature
-# mutate: controlplane/internal/route/replay/fixtures.go:30
+# mutate: controlplane/internal/route/replay/required.json:5
 # not-shown: the Go race tests (https://go.dev/doc/articles/race_detector), the pinned pre-cutover program runs and the report diff, which need a Go toolchain; scripts/himmel/test-route-replay.sh runs them, and macOS
 # billed-exempt: reads committed fixture files only; no model call is made
 set -u
@@ -21,17 +21,17 @@ check_set() {
         total=$((total + 1))
         grep -qF "{\"class\":\"$class\"," "$fixtures" || missing="$missing $class"
     done < "$manifest"
-    golist=$(sed -n "/^var $var = /,/^}/p" "$replay/fixtures.go" | grep -o '"[^"]*"' | tr -d '"' | sort)
-    [ "$golist" = "$(sort "$manifest")" ] || { missing="$missing manifest-differs-from-$var"; }
+    golist=$(sed -n "/\"$var\": \[/,/\]/p" "$replay/required.json" | grep -o "\"[^\"]*\"" | grep -vx "\"$var\"" | tr -d "\"" | sort)
+    [ "$golist" = "$(sort "$manifest")" ] || { missing="$missing manifest-differs-from-required.json-$var"; }
     echo "$name: $total required classes, missing:${missing:- none}"
     [ "$total" -gt 0 ] || bad="$bad $name-empty-manifest"
     [ -z "$missing" ] || bad="$bad $name-missing:${missing# }"
 }
 
 echo "1. the parity set carries every required class"
-check_set parity "$replay/testdata/parity/required.txt" "$replay/testdata/parity/snapshots.jsonl" ParityRequired
+check_set parity "$replay/testdata/parity/required.txt" "$replay/testdata/parity/snapshots.jsonl" parity
 echo "2. the Go-only set carries every required class"
-check_set goonly "$replay/testdata/goonly/required.txt" "$replay/testdata/goonly/cases.jsonl" GoOnlyRequired
+check_set goonly "$replay/testdata/goonly/required.txt" "$replay/testdata/goonly/cases.jsonl" goonly
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
