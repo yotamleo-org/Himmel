@@ -87,7 +87,7 @@ boat_ledger_ok() {
     [ -f "$path" ] && [ "$(stat -c '%d:%i' "$path")" = "$dev_ino" ] || return 2 # gnu-ok: Linux station only
     [ -w "$path" ] && ( : >>"$path" ) 2>/dev/null || return 2
     [ -s "$path" ] || return 0
-    [ -z "$(tail -c 1 "$path")" ] || return 2
+    [ -z "$(tail -c 1 "$path")" ] || return 2 # read-sink-ok: the ledger path bound in the account record, inode checked above
     jq -R 'fromjson' "$path" >/dev/null 2>&1 || return 2
 }
 

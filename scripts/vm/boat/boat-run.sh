@@ -40,7 +40,7 @@ fi
 CONFIG="$BOAT_STATE/config.json"
 
 now() {
-    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then BOAT_NOW="$(cat "$HIMMEL_BOAT_CLOCK")"; else BOAT_NOW="$(date +%s)"; fi
+    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then BOAT_NOW="$(cat "$HIMMEL_BOAT_CLOCK")"; else BOAT_NOW="$(date +%s)"; fi # read-sink-ok: the clock file is read only in test mode
 }
 now
 
@@ -98,7 +98,7 @@ scratch() {
     local root
     root="$(himmel_tmp_home_root)/boat" || die 5 "no scratch root"
     mkdir -p "$root" || die 5 "no scratch root"
-    SCRATCH="$(mktemp -d "$root/run.XXXXXX")" || die 5 "no scratch directory" # prim-ok: the root comes from himmel-tmp, never /tmp
+    SCRATCH="$(mktemp -d "$root/run.XXXXXX")" || die 5 "no scratch directory" # prim-ok: the root comes from himmel-tmp
     mkdir -p "$SCRATCH/curlhome" || die 5 "no scratch directory"
 }
 

@@ -160,7 +160,7 @@ model_check() {
 
 model_accept() {
     local receipt="$1" guest="$2" lines usd reason
-    lines="$(node "$HERE/scan-stream.mjs" text <"$receipt")" || { model_fail receipt-withheld; return 5; }
+    lines="$(node "$HERE/scan-stream.mjs" text <"$receipt")" || { model_fail receipt-withheld; return 5; } # read-sink-ok: the receipt in this run's own scratch directory
     lines="$(jq -cs . <<<"$lines" 2>/dev/null)" || { model_fail receipt-unreadable; return 5; }
     log_event receipt "$(jq -cn --argjson l "$lines" '{lines: $l}')"
     reason="$(jq -r '

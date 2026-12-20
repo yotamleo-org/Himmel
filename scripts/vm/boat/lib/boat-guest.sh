@@ -13,7 +13,7 @@ for f in .config/gh/hosts.yml .codex/auth.json .config/ascii/boat/config.json .g
 [ ! -d "$HOME/.claude" ] || echo "claude-dir present"' ;;
         recipe)
             printf '# himmel:recipe\nexport BOAT_COMMIT=%q BOAT_REPO_URL=%q\n' "$2" "$3"
-            cat "$4" ;;
+            cat "$4" ;; # read-sink-ok: the caller passes the golden-recipe.sh beside the driver
         preflight)
             printf '# himmel:preflight\ncd "$HOME/himmel" || exit 1\necho "head $(git rev-parse HEAD)"\nfor f in %s %s; do echo "sha $f $(sha256sum "$f" | cut -d" " -f1)"; done\nbash scripts/ci/run-shell-tests.sh --list --only-list %s\n' \
                 "$BOAT_LIST_PATH" "$BOAT_CASE_PATH" "$BOAT_LIST_PATH" ;;

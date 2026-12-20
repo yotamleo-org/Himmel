@@ -15,10 +15,11 @@ git remote remove origin
 pins=scripts/station-ops/gcp-worker.sh
 bun_version="$(sed -n 's/^BUN_VERSION=//p' "$pins")"
 bun_sha="$(sed -n 's/^BUN_SHA256=//p' "$pins")"
-curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v${bun_version:?}/bun-linux-x64.zip"
-printf '%s  /tmp/bun.zip\n' "${bun_sha:?}" | sha256sum -c --quiet
-unzip -q -o /tmp/bun.zip -d /tmp/bun
-sudo install -m 0755 /tmp/bun/bun-linux-x64/bun /usr/local/bin/bun
+dl="$HOME/bun-download" && mkdir -p "$dl"
+curl -fsSL -o "$dl/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v${bun_version:?}/bun-linux-x64.zip"
+printf '%s  %s\n' "${bun_sha:?}" "$dl/bun.zip" | sha256sum -c --quiet
+unzip -q -o "$dl/bun.zip" -d "$dl"
+sudo install -m 0755 "$dl/bun-linux-x64/bun" /usr/local/bin/bun
 
 printf 'bun_sha %s\ncommit %s\nkernel %s\n' "$bun_sha" "$BOAT_COMMIT" "$(uname -r)"
 dpkg-query -W -f='package ${Package} ${Version}\n' git curl jq shellcheck python3 nodejs npm unzip ca-certificates bubblewrap openssh-client iproute2
