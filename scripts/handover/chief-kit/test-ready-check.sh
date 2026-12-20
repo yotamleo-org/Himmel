@@ -8,7 +8,7 @@
 # failing case per check (1..6).
 #
 # Platform guard: POSIX bash 3.2+.
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154
+# shellcheck disable=SC2015,SC2030,SC2031,SC2034,SC2153,SC2154
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
@@ -2009,6 +2009,132 @@ rc=0; out="$(run)" || rc=$?
 check "declared claude floor, no artifact: exit 1" "$rc" "1"
 contains "declared claude floor, no artifact: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
 unset CR_FLOOR_KEY_DIR HIMMEL_POLICY_FOLLOWS_HOME RUN_HOME
+seed_ledger_ok
+
+reset_stubs
+rs_home="$tmp/rs-home"; rs_mk="$tmp/rs-mac-keys"; rs_ok="$tmp/rs-ov-keys"; rs_mac="$tmp/rs-mac"
+mkdir -p "$rs_home/.himmel" "$rs_mac" || exit 1
+FL="$HERE/../../cr/claude-floor.mjs"; LAR="$HERE/../../cr/ledger-append.sh"
+export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TEST_FIXTURE=1
+rs_st() { printf '{"station":{"id":"%s"},"policy":{%s}}\n' "$1" "${2:-}" > "$rs_home/.himmel/config.json"; }
+rs_st overlord
+HOME="$rs_home" CR_FLOOR_KEY_DIR="$rs_ok" node "$FL" init-key >/dev/null || exit 1
+rs_st mac-mini; HOME="$rs_home" CR_FLOOR_KEY_DIR="$rs_mk" node "$FL" init-key >/dev/null || exit 1
+rs_st overlord
+mkdir -p "$rs_ok/trusted"; cp "$rs_mk/signing.pub" "$rs_ok/trusted/mac-mini.pub"
+export CR_FLOOR_KEY_DIR="$rs_ok"
+RUN_HOME="$rs_home"
+rs_git="$REPO/.git"
+rs_clear() { rm -rf "$rs_git/cr-station" "$rs_git/cr-station.readers" "$rs_git/cr-station.import.lock" "$rs_git/cr-floor" "$rs_mac"; mkdir -p "$rs_mac"; : > "$LEDGER"; }
+rs_row() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"%s","status":"ok"%s}\n' "$1" "$2" "$3" "${4:+,\"station_id\":\"$4\"}"; }
+rs_export() {
+    rs_st mac-mini
+    HOME="$rs_home" CR_FLOOR_KEY_DIR="$rs_mk" node "$FL" bundle-export "$1" "$2" "$rs_mac/cr-critic-scores.jsonl" "$rs_mac/$3" 2>/dev/null || { echo "FAIL - export $3"; fails=$((fails+1)); }
+    rs_st overlord
+}
+rs_import() { (cd "$REPO" && HOME="$rs_home" CR_LEDGER="$LEDGER" bash "$LAR" station-import --bundle "$rs_mac/$1" >"$tmp/rs-imp.out" 2>&1); }
+rs_key() { jq -r .stamp.key_id "$rs_mac/$1"; }
+BR=feat/"$kp"-100-thing
+
+rs_clear; { rs_row "$BR" "$SHA" codex overlord; rs_row "$BR" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef glm mac-mini; } > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "uncovered branch-only foreign row: exit 1" "$rc" "1"
+contains "uncovered foreign row: check 4 names the station and cause" "$out" "mac-mini: 1 row(s), no stored bundle"
+notcontains "uncovered foreign row: no item-4 PASS" "$out" "[PASS] 4."
+contains "uncovered foreign row: item 5 still prints" "$out" "] 5."
+
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+rs_row "$BR" "$SHA" glm mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" a.bundle; rs_import a.bundle || { echo "FAIL - import a: $(cat "$tmp/rs-imp.out")"; fails=$((fails+1)); }
+rc=0; out="$(run)" || rc=$?
+check "covered plain rows: exit 0" "$rc" "0"
+contains "covered plain rows: both stations named" "$out" "[PASS] 4. CR ledger: 2 row(s) for $SHA with status=ok; stations: overlord 1, mac-mini 1 (imported bundle, key $(rs_key a.bundle))"
+echo '{"kind":"avail","branch":"x","head":"'"$SHA"'","model":"q","status":"ok","station_id":"mac-mini"}' >> "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a hand-appended foreign row is cause 4" "$out" "not in any verified bundle"
+
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+rs_row "$BR" "$SHA" glm mac-mini >> "$LEDGER"
+mv "$rs_ok/trusted/mac-mini.pub" "$tmp/rs-pub"
+rc=0; out="$(run)" || rc=$?
+contains "no trust file is cause 1" "$out" "mac-mini: 1 row(s), no trust file"
+mv "$tmp/rs-pub" "$rs_ok/trusted/mac-mini.pub"
+rs_row "$BR" "$SHA" glm Bad_ID > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "invalid station_id fails" "$out" "1 row(s) with an invalid station_id"
+
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+mkdir -p "$rs_git/cr-station.import.lock"
+rc=0; out="$(run)" || rc=$?
+contains "import lock held: check 4 fails in progress" "$out" "[FAIL] 4. CR ledger: a station import is in progress"
+notcontains "import lock held: no PASS 4" "$out" "[PASS] 4."
+contains "import lock held: item 5 still prints" "$out" "] 5."
+rmdir "$rs_git/cr-station.import.lock"; mkdir -p "$rs_git/cr-station"; echo '{"digest":"abcdef0123456789","phase":"publish"}' > "$rs_git/cr-station/.pending.json"
+rc=0; out="$(run)" || rc=$?
+contains "pending import: check 4 fails pending" "$out" "[FAIL] 4. CR ledger: a station import of bundle abcdef01 is pending; rerun bundle-import with it"
+rm -rf "$rs_git/cr-station"
+rc=0; out="$(run)" || rc=$?
+contains "after the journal is gone item 4 passes" "$out" "; stations: overlord 1"
+check "no reader marker is left" "$(find "$rs_git/cr-station.readers" -type f | wc -l | tr -d ' ')" "0"
+rs_row "$BR" "$SHA" codex > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a legacy row is local" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok; stations: local 1"
+
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"; rs_row "$BR" "$SHA" glm mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" p.bundle
+mkfifo "$tmp/rs-go" "$tmp/rs-out"
+( READY_CHECK_DEADLINE=0 RC_ITEM4_PAUSE="$tmp/rs-go" run > "$tmp/rs-out" 2>&1 ) &
+rs_bg=$!
+exec 7< "$tmp/rs-out"
+while IFS= read -r rs_line <&7; do [ "$rs_line" != item4-paused ] || break; done
+rs_import p.bundle; check "a paused item 4 blocks the import" "$?" "2"
+contains "a paused item 4 names the reason" "$(cat "$tmp/rs-imp.out")" "item-4 evaluation in progress"
+echo go > "$tmp/rs-go"
+rs_rest="$(cat <&7)"; exec 7<&-; wait "$rs_bg"
+contains "the paused run printed its verdict" "$rs_rest" "[PASS] 4."
+check "its marker is gone" "$(find "$rs_git/cr-station.readers" -type f | wc -l | tr -d ' ')" "0"
+rs_import p.bundle; check "and the import then succeeds" "$?" "0"
+
+rs_clear
+rs_anc=1111111111111111111111111111111111111111
+rs_carry() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"%s}\n' "$BR" "$SHA" "$1" "${2:+,\"station_id\":\"$2\"}"; }
+for pair in ":" "overlord:overlord" "overlord:"; do
+    { rs_row "$BR" "$rs_anc" codex "${pair#*:}"; rs_carry "$rs_anc" "${pair%:*}"; } > "$LEDGER"
+    rc=0; out="$(run)" || rc=$?
+    contains "trivial descendant ($pair) passes and names the local station" "$out" "; stations: overlord (via reviewed ancestor 11111111)"
+done
+{ rs_row b "$rs_anc" codex mac-mini; rs_carry "$rs_anc" overlord; } > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a foreign ancestor review is not counted" "$out" "[FAIL] 4."
+rs_anc2=2222222222222222222222222222222222222222
+{ rs_row b "$rs_anc2" codex overlord; rs_carry "$rs_anc" overlord; rs_carry "$rs_anc2" overlord; } > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "two carries, one reviewed: count 1 and its prefix" "$out" "1 row(s) for $SHA with status=ok; stations: overlord (via reviewed ancestor 22222222)"
+
+rs_clear
+rs_art() {
+    local base diff
+    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main); diff=$(git -C "$REPO" diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin)
+    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s","dispatch_id":"d","model":"claude-floor","family":"claude","findings":[]}\n' "$SHA" "$base" "$diff" > "$tmp/rs-a.json"
+    printf '{"id":"d","status":"completed","outcome":{"is_error":false,"session_id":"s"}}\n' > "$tmp/rs-r.json"
+    HOME="$rs_home" CR_FLOOR_KEY_DIR="$1" node "$FL" sign "$tmp/rs-a.json" "$tmp/rs-r.json"
+}
+mkdir -p "$rs_mac/cr-floor"
+rs_st mac-mini; rs_art "$rs_mk" > "$rs_mac/cr-floor/$SHA.json"
+rs_row "$BR" "$SHA" claude-floor mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" f.bundle
+rs_import f.bundle || { echo "FAIL - import f: $(cat "$tmp/rs-imp.out")"; fails=$((fails+1)); }
+rs_st overlord '"CR_SINGLE_FAMILY":"claude"'
+rc=0; out="$(run)" || rc=$?
+contains "imported declared floor names station and key" "$out" "ON THE DECLARED SINGLE-FAMILY FLOOR (same-model, NOT cross-model); floor: mac-mini (imported bundle, key $(rs_key f.bundle))"
+rs_art "$rs_ok" > "$tmp/rs-swap.json"
+rc=0; out="$(RC_FLOOR_SWAP="$tmp/rs-swap.json" run)" || rc=$?
+contains "a swapped live artifact does not change the label" "$out" "; floor: mac-mini (imported bundle"
+rs_art "$rs_ok" > "$rs_git/cr-floor/$SHA.json"; rs_row "$BR" "$SHA" claude-floor overlord > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a local declared floor names this station" "$out" "; floor: overlord"
+rs_clear
+unset CR_FLOOR_KEY_DIR HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_TEST_FIXTURE RUN_HOME
 seed_ledger_ok
 
 echo "---"
