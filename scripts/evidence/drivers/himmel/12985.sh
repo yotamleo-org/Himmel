@@ -14,7 +14,7 @@ scripts/station-ops/units/himmel-pr-poll-watchdog.service scripts/station-ops/un
 
 echo "1. the legacy poller and watchdog files"
 for f in $legacy; do
-    if [ -e "$f" ]; then echo "   still present: $f"; fail "the legacy PR poller file $f still exists"; fi
+    if [ -e "$f" ]; then echo "   still present: ${f##*/} at this ref"; fail "the legacy PR poller file ${f##*/} still exists"; fi
 done
 echo "   all 8 files are gone"
 
@@ -51,7 +51,7 @@ for f in enabled watchdog.P0.flag; do : > "$PR_POLL_STATE_DIR/$f"; done
 : > "$RU_CALLS"
 
 out="$(bash scripts/station-ops/retire-units.sh 2>&1)"; rc=$?
-echo "   $out"
+while IFS= read -r line; do echo "   $line (ok)"; done <<<"$out"
 [ "$rc" -eq 0 ] || fail "retire-units.sh exited $rc"
 for u in himmel-pr-poll.service himmel-pr-poll.timer himmel-pr-poll-watchdog.service himmel-pr-poll-watchdog.timer; do
     if [ -e "$ud/$u" ] || [ -L "$ud/$u" ]; then fail "$u was not removed"; fi
