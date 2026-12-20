@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: the optional-tools lint refuses a copy id with two owners and a retired copy id that returns, and accepts the committed registry.
+# evidence: the optional-tools lint refuses a copy id with two owners and a retired copy id that returns, and accepts the committed registry; a symlinked scan root is refused and a locked pointer switch keeps the occupant.
 # mutate: scripts/install/optional-tools-lint.mjs:77
 set -u
 # not-shown: a live installer run, the station cache, a live control or telemetry database, and the installer's use of fs.rename (https://nodejs.org/api/fs.html#fspromisesrenameoldpath-newpath) during a real activation
@@ -15,7 +15,7 @@ trap 'rm -rf "$w"' EXIT
 cat >"$w/probe.mjs" <<'JS'
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 
 const repo = process.argv[2];
 const lint = await import(pathToFileURL(join(repo, 'scripts/install/optional-tools-lint.mjs')));
@@ -35,14 +35,23 @@ const twice = registry(['a'], []);
 twice.tools = [{ ...real.tools[0], provides: { plugins: [], skills: ['a'], mcp: [] } }];
 const codes = (r) => lint.lintRegistry({ registry: r, named }).map((e) => e.split(':')[0]).join(',') || 'accepted';
 const got = [committed.length ? 'committed-refused' : 'committed-accepted', `two owners: ${codes(twice)}`, `returning id: ${codes(registry(['a'], ['skills:a']))}`];
+const scan = await import(pathToFileURL(join(repo, 'scripts/install/scan-root.mjs')));
+const lock = await import(pathToFileURL(join(repo, 'scripts/install/installer-lock.mjs')));
+const scratch = realpathSync(process.argv[3]);
+mkdirSync(join(scratch, 'root'));
+symlinkSync(join(scratch, 'root'), join(scratch, 'alias'));
+got.push(`plain root: ${scan.checkScanRoot(join(scratch, 'root')).ok}`, `linked root: ${scan.checkScanRoot(join(scratch, 'alias')).ok}`);
+mkdirSync(join(scratch, 'installed'));
+await lock.createInstallerLock({ path: join(scratch, 'installer.lock') }).run(() => lock.switchPointer(join(scratch, 'installed'), join(scratch, 'root'), scratch));
+got.push(`occupant kept: ${readdirSync(join(scratch, 'bad')).length === 1}`, `pointer linked: ${lstatSync(join(scratch, 'installed')).isSymbolicLink()}`);
 console.log(got.join('\n'));
-process.exit(got.join(' ') === 'committed-accepted two owners: duplicate-owner returning id: retired-resurrected' ? 0 : 1);
+process.exit(got.join(' ') === 'committed-accepted two owners: duplicate-owner returning id: retired-resurrected plain root: true linked root: false occupant kept: true pointer linked: true' ? 0 : 1);
 JS
 
-echo "== the lint over the committed registry, a doubly owned id and a returning retired id"
-if node "$w/probe.mjs" "$repo" 2>&1; then
+echo "== the registry lint, the scan-root check and a locked pointer switch"
+if node "$w/probe.mjs" "$repo" "$w" 2>&1; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
 fi
-echo "EVIDENCE-CLAIM fails: lint-verdicts"
+echo "EVIDENCE-CLAIM fails: verdicts"
 exit 1
