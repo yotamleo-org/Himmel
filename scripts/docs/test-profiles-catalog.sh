@@ -118,9 +118,9 @@ cell_eq() {
     got=$(cells "$1" "$2")
     [ "$got" = "$3" ] && ok "exact cells: $1 $2" || bad "exact cells: $1 $2" "got:  $got | want: $3"
 }
-cell_eq agent auditor 'auditor | agent | opus | high | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
+cell_eq agent auditor 'auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
 cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
-cell_eq route audit 'audit | route | deep | high | auditor | - | -'
+cell_eq route audit 'audit | route | deep | medium | auditor | - | -'
 cell_eq route research 'research | route | standard | medium | auditor | - | -'
 cell_eq route critic-spec 'critic-spec | route | deep | high | - | - | -'
 cell_eq route chief-coordination 'chief-coordination | route | deep | medium | - | - | -'

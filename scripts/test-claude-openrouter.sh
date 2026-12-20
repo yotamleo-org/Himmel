@@ -66,6 +66,8 @@ case "$last" in */key) f=key.json ;; *) f=credits.json ;; esac
 cat "$(dirname "$0")/$f"
 CURLSTUB
   chmod +x "$BIN/curl"
+  printf '#!/bin/sh\nexit 1\n' > "$BIN/secret-tool"
+  chmod +x "$BIN/secret-tool"
   export MOCK_ENV_OUT="$WORK/child-env.txt"
   export MOCK_ARGV_OUT="$WORK/claude-argv.txt"
 }
@@ -438,5 +440,82 @@ t "seed on first launch under declared cell" 0
 [ -f "$FAKEHOME/.claude-openrouter/plugins/installed_plugins.json" ] || { echo "FAIL: plugin registry not seeded"; FAILS=$((FAILS+1)); }
 [ ! -f "$FAKEHOME/.claude-openrouter/.credentials.json" ] || { echo "FAIL: credentials copied"; FAILS=$((FAILS+1)); }
 grep -R "or-test-123" "$FAKEHOME/.claude-openrouter" >/dev/null 2>&1 && { echo "FAIL: key leaked into config dir"; FAILS=$((FAILS+1)); }
+
+pe() {
+  local name="$1" want="$2"; shift 2
+  ( cd "$WORK" && env -u CLAUDE_CODE_EXTRA_BODY -u CREDENTIALS_DIRECTORY HOME="$FAKEHOME" PATH="${PE_PATH:-$BIN:$PATH}" \
+      OPENROUTER_API_KEY="${KEY-}" CLAUDE_OPENROUTER_DOTENV_ROOT="${PE_ROOT:-$WORK}" \
+      CLAUDE_OPENROUTER_EGRESS_MATRIX="${MATRIX:-$REAL_MATRIX}" OPENROUTER_API_BASE="$API_BASE" \
+      "$@" bash "$LAUNCHER" --print-env >"$WORK/stdout.txt" 2>"$WORK/stderr.txt" )
+  local got=$?
+  if [ "$got" -ne "$want" ]; then
+    echo "FAIL: $name (exit $got, want $want)"; cat "$WORK/stderr.txt"; FAILS=$((FAILS+1))
+  else
+    echo "ok: $name"
+  fi
+}
+check() { local what="$1"; shift; if "$@"; then echo "ok: $what"; else echo "FAIL: $what"; FAILS=$((FAILS+1)); fi; }
+empty_stdout() { check "$1: nothing on stdout" test ! -s "$WORK/stdout.txt"; }
+dotfile_sentinel() { printf 'OPENROUTER_API_KEY=sentinel-key-never-read\n' > "$1/.env"; }  # gitleaks:allow
+
+setup; KEY="or-env-only-321"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+ATIME_DIR="$(mktemp -d /dev/shm/or-atime.XXXXXX 2>/dev/null || mktemp -d -t or-atime.XXXXXX)" || exit 1
+dotfile_sentinel "$ATIME_DIR"
+touch -a -t 200101010000 "$ATIME_DIR/.env"
+NOCLAUDE="$(mktemp -d -t or-noclaude.XXXXXX)" || exit 1
+cp "$BIN/curl" "$BIN/secret-tool" "$BIN/credits.json" "$BIN/key.json" "$NOCLAUDE/"
+for tool in bash env node git awk sed grep cat dirname basename tr head tail mkdir rm cp mv date stat find touch sleep flock uname mktemp chmod sort cut wc ln readlink; do
+  found="$(command -v "$tool")" && ln -sf "$found" "$NOCLAUDE/$tool"
+done
+check "the print-env PATH has no claude" test ! -e "$NOCLAUDE/claude"
+PE_ROOT="$ATIME_DIR" PE_PATH="$NOCLAUDE" pe "print-env with an env-only key and no claude on PATH" 0 OPENROUTER_NO_SEED=1
+after_run="$(find "$ATIME_DIR/.env" -amin -5)"
+cp "$ATIME_DIR/.env" "$WORK/probe.copy"
+if [ -n "$(find "$ATIME_DIR/.env" -amin -5)" ]; then
+  check "print-env never opened the key file (atime)" test -z "$after_run"
+else
+  echo "skip: this filesystem records no atime"
+fi
+rm -rf "$ATIME_DIR"
+for line in \
+  "ANTHROPIC_BASE_URL=https://openrouter.ai/api" \
+  "ANTHROPIC_API_KEY=" \
+  "ANTHROPIC_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
+  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.5 (OpenRouter)" \
+  'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' \
+  "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
+  "CLAUDE_CODE_AUTO_MODE_SERVER=0"; do
+  check "print-env prints $line" grep -qxF "$line" "$WORK/stdout.txt"
+done
+check "print-env prints no key" test -z "$(grep -E 'or-env-only-321|sentinel-key-never-read' "$WORK/stdout.txt" "$WORK/stderr.txt")"
+check "print-env prints no path" test -z "$(grep -E '^[A-Z_]+=(/|~)|^CLAUDE_CONFIG_DIR=' "$WORK/stdout.txt")"
+check "print-env prints only KEY=value lines" test -z "$(grep -vE '^[A-Z_]+=' "$WORK/stdout.txt")"
+check "OPENROUTER_NO_SEED writes no config dir" test ! -e "$FAKEHOME/.claude-openrouter"
+pe "print-env with claude on PATH" 0 OPENROUTER_NO_SEED=1
+check "print-env does not exec claude" test ! -e "$WORK/child-env.txt"
+pe_extra() { ( cd "$WORK" && env HOME="$FAKEHOME" PATH="$BIN:$PATH" OPENROUTER_API_KEY="$KEY" bash "$LAUNCHER" --print-env extra >"$WORK/stdout.txt" 2>/dev/null ); [ $? -eq 2 ]; }
+check "print-env refuses a trailing argument" pe_extra
+check "a refused print-env does not exec claude" test ! -e "$WORK/child-env.txt"
+rm -rf "$NOCLAUDE"
+
+setup; KEY=""
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+dotfile_sentinel "$WORK"
+pe "print-env refuses without a key in the environment" 2 OPENROUTER_NO_SEED=1; empty_stdout "no key"
+
+setup; KEY="or-test-123"
+pe "print-env refuses a denied cwd" 3 OPENROUTER_NO_SEED=1; empty_stdout "denied cwd"
+
+setup; KEY="or-test-123"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+pe "print-env refuses an invalid slug" 2 OPENROUTER_NO_SEED=1 OPENROUTER_OPUS=not-a-slug; empty_stdout "invalid slug"
+printf '{"data":{"limit":10,"limit_remaining":1}}' > "$BIN/key.json"
+pe "print-env refuses a key limit under the floor with ample credit" 5 OPENROUTER_NO_SEED=1; empty_stdout "low key"
+rm -f "$BIN/key.json"
+pe "print-env refuses an unknown key balance" 5 OPENROUTER_NO_SEED=1; empty_stdout "unknown key balance"
 
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

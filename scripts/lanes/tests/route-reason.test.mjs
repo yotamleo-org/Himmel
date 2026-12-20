@@ -83,9 +83,9 @@ test('7 H9, J1 and self-declared matching calls need no reason', () => {
   verify(helper('hard-call', 'opus', 'high', reason), 'deviation');
   const legacy = 'tier-line:design: the spec splits two rulings';
   assert.equal(verify(helper('hard-call ' + legacy, 'fable', 'high'), 'ask').row.reason, legacy);
-  verify(helper('judge', 'opus', 'high'), 'ask');
-  for (const [kind, model] of [['design', 'opus'], ['hard-call', 'fable']]) {
-    const { a, row } = verify(helper(kind, model, 'high', '--agent-type', 'Explore'), 'ask');
+  verify(helper('judge', 'opus', 'medium'), 'ask');
+  for (const [kind, model, effort] of [['design', 'opus', 'medium'], ['hard-call', 'fable', 'high']]) {
+    const { a, row } = verify(helper(kind, model, effort, '--agent-type', 'Explore'), 'ask');
     assert.ok(a.warnings.includes('self-declared'));
     assert.equal(row.kind_source, 'self-declared');
   }

@@ -73,6 +73,7 @@
     {
       "name": "telegram-himmel",
       "source": "./plugins/telegram-himmel",
+      "version": "0.0.27",
       "description": "[yotamleo fork] Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. Forked from telegram@claude-plugins-official v0.0.6 — see marketplace/plugins/telegram-himmel/README.md.",
       "author": {
         "name": "Anthropic (upstream) / yotamleo (fork)"
