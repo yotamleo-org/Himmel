@@ -1032,7 +1032,7 @@ def finish(args, results):
     return 0
 
 
-BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/[^/]+\.(ts|cjs|mjs|sh)$')
+BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(?!(server|setup|cost|board)\.ts$)[^/]+\.(ts|cjs|mjs|sh)$')
 
 
 def run_cmd(args):
