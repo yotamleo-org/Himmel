@@ -292,6 +292,6 @@ idempotent, and also runs at the end of every full `himmel-update.sh`.
 
 `bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`).
 
-The chief-thread scripts (`t3-send.sh`, `keepalive.sh`, `chief-threads-check.sh`) are
+The chief-thread scripts (`t3-send.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests
-are `scripts/t3/test-t3-send.sh`, `test-keepalive.sh` and `test-chief-threads-check.sh`.
+are `scripts/t3/test-t3-send.sh` and `test-chief-threads-check.sh`.

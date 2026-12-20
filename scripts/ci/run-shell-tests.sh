@@ -981,7 +981,7 @@ suite_lock_queue_is_our_turn() {
   [ -n "$suite_lock_ticket_dir" ] || return 0
   suite_lock_queue_prune
 
-  local my_started_raw my_started
+  local my_started_raw my_started _bs
   my_started_raw=$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" started)
   case "$my_started_raw" in
     ''|*[!0-9]*)
@@ -1001,8 +1001,8 @@ suite_lock_queue_is_our_turn() {
       esac
       ;;
     *)
-      _suite_lock_queue_brand "$suite_lock_ticket_dir" "$my_started_raw" \
-        "$(_suite_lock_queue_resolve_stale_after "$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" stale_after)")"
+      [ "$SECONDS" -lt "${suite_lock_brand_due:-0}" ] || { _bs="$(_suite_lock_queue_resolve_stale_after "$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" stale_after)")"; suite_lock_brand_due=$(( SECONDS + (_bs / 3 < 15 ? _bs / 3 : 15) ))
+        _suite_lock_queue_brand "$suite_lock_ticket_dir" "$my_started_raw" "$_bs"; }
       ;;
   esac
   my_started=$(( 10#$(_suite_lock_ts_ns "$my_started_raw") ))
@@ -1399,7 +1399,7 @@ suite_lock_acquire_waiting() {
     return 2
   fi
 
-  local start now waited=0 deadline nap _slw_remaining
+  local start now waited=0 deadline nap _slw_remaining _slw_last=''
   start=$(date +%s)
   deadline=$(( start + SUITE_LOCK_WAIT ))
 
@@ -1422,8 +1422,8 @@ suite_lock_acquire_waiting() {
       break
     fi
     [ "$now" -ge "$deadline" ] && break
-    _suite_lock_report_wait "$waited"
-    nap="$SUITE_LOCK_WAIT_INTERVAL"
+    if [ -z "$_slw_last" ] || [ $(( now - _slw_last )) -ge "$SUITE_LOCK_WAIT_INTERVAL" ]; then _suite_lock_report_wait "$waited"; _slw_last="$now"; fi
+    nap=1
     _slw_remaining=$(( deadline - now ))
     [ "$nap" -gt "$_slw_remaining" ] && nap="$_slw_remaining"
     sleep "$nap"

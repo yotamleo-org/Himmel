@@ -355,6 +355,7 @@ _vm_lock_queue_dir() { printf '%s.q' "$(_vm_lock_path "$1")"; }
 
 HIMMEL_VM_QUEUE_TICKET_DIR=""
 HIMMEL_VM_QUEUE_TICKET_STARTED=""
+HIMMEL_VM_QUEUE_BRAND_DUE=0
 HIMMEL_VM_QUEUE_BLOCKER_PID=""
 HIMMEL_VM_QUEUE_BLOCKER_HOST=""
 
@@ -466,7 +467,7 @@ vm_lock_queue_is_our_turn() {
     [ -n "$HIMMEL_VM_QUEUE_TICKET_DIR" ] || return 0
     vm_lock_queue_prune "$1"
 
-    local my_started
+    local my_started stale
     my_started=$(_vm_lock_owner_field "$HIMMEL_VM_QUEUE_TICKET_DIR/owner" started)
     case "$my_started" in
         ''|*[!0-9]*)
@@ -483,8 +484,11 @@ vm_lock_queue_is_our_turn() {
             esac
             ;;
         *)
-            _vm_lock_queue_brand "$HIMMEL_VM_QUEUE_TICKET_DIR" "$my_started" \
-                "$(_vm_lock_queue_resolve_stale_after "$(_vm_lock_owner_field "$HIMMEL_VM_QUEUE_TICKET_DIR/owner" stale_after)")"
+            if [ "$SECONDS" -ge "${HIMMEL_VM_QUEUE_BRAND_DUE:-0}" ]; then
+                stale=$(_vm_lock_queue_resolve_stale_after "$(_vm_lock_owner_field "$HIMMEL_VM_QUEUE_TICKET_DIR/owner" stale_after)")
+                HIMMEL_VM_QUEUE_BRAND_DUE=$(( SECONDS + (stale / 3 < 15 ? stale / 3 : 15) ))
+                _vm_lock_queue_brand "$HIMMEL_VM_QUEUE_TICKET_DIR" "$my_started" "$stale"
+            fi
             ;;
     esac
 
@@ -546,7 +550,7 @@ vm_lock_acquire_waiting() {
         return 2
     fi
 
-    local start deadline now waited nap remaining
+    local start deadline now waited nap remaining reported=''
     start=$(date +%s)
     deadline=$(( start + 10#$HIMMEL_VM_LOCK_WAIT ))
     vm_lock_queue_join "$name"
@@ -563,8 +567,11 @@ vm_lock_acquire_waiting() {
         now=$(date +%s)
         [ "$HIMMEL_VM_LOCK_PERMANENT" -eq 1 ] && break
         [ "$now" -ge "$deadline" ] && break
-        echo "WAITING: vm-lock '$name' still contended (waited $(( now - start ))s of ${HIMMEL_VM_LOCK_WAIT}s budget)..." >&2
-        nap="$HIMMEL_VM_LOCK_WAIT_INTERVAL"
+        if [ -z "$reported" ] || [ $(( now - reported )) -ge "$HIMMEL_VM_LOCK_WAIT_INTERVAL" ]; then
+            echo "WAITING: vm-lock '$name' still contended (waited $(( now - start ))s of ${HIMMEL_VM_LOCK_WAIT}s budget)..." >&2
+            reported="$now"
+        fi
+        nap=1
         remaining=$(( deadline - now ))
         [ "$nap" -gt "$remaining" ] && nap="$remaining"
         sleep "$nap"

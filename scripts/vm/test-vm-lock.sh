@@ -70,6 +70,40 @@ else
     fail_case "T4 — $out"
 fi
 
+d=$(next_dir t4b)
+(
+    HIMMEL_VM_LOCK_DIR="$d" bash -c '. "'"$LOCKLIB"'"; vm_lock_acquire_waiting x >/dev/null; sleep 4; vm_lock_release x'
+) &
+holder_pid=$!
+sleep 0.5
+HIMMEL_VM_LOCK_DIR="$d" HIMMEL_VM_LOCK_WAIT=90 \
+    bash -c '. "'"$LOCKLIB"'"; echo stale=$HIMMEL_VM_QUEUE_STALE_AFTER; vm_lock_acquire_waiting x; echo rc=$?; vm_lock_release x' > "$d/out" 2>&1 &
+waiter_pid=$!
+sleep 1.5
+seen1=$(grep -h '^seen=' "$d"/himmel-vm-lock-x*/[0-9]*/owner 2>/dev/null)
+sleep 1.5
+seen2=$(grep -h '^seen=' "$d"/himmel-vm-lock-x*/[0-9]*/owner 2>/dev/null)
+t4b_start=$(date +%s)
+wait "$holder_pid" 2>/dev/null || true
+wait "$waiter_pid" 2>/dev/null || true
+t4b_elapsed=$(( $(date +%s) - t4b_start ))
+out=$(cat "$d/out")
+if grep -q '^rc=0$' <<< "$out" && [ "$t4b_elapsed" -lt 5 ]; then
+    pass "T4b on the default interval a freed lock is taken at once (${t4b_elapsed}s)"
+else
+    fail_case "T4b — ${t4b_elapsed}s: $out"
+fi
+if grep -q '^stale=180$' <<< "$out" && [ "$(grep -c '^WAITING:' <<< "$out")" -eq 1 ]; then
+    pass "T4c fast retries keep queue staleness at 180s and one WAITING line per 60s"
+else
+    fail_case "T4c — $out"
+fi
+if [ -n "$seen1" ] && [ "$seen1" = "$seen2" ]; then
+    pass "T4d the queue ticket is not rewritten on every retry"
+else
+    fail_case "T4d — seen '$seen1' then '$seen2'"
+fi
+
 d=$(next_dir t5)
 (
     HIMMEL_VM_LOCK_DIR="$d" bash -c '. "'"$LOCKLIB"'"; vm_lock_acquire_waiting x >/dev/null; sleep 6; vm_lock_release x'

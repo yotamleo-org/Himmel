@@ -266,6 +266,17 @@ out=$(run --name t8 --corpus-root "$C8" --corpus-class himmel-code); rc=$?
   && pass "T9 lock respected" || fail "T9 (rc=$rc): $out"
 rm -rf "$C8/graphify-out/.promote.lock"
 
+echo "T9b: a promote lock freed mid-wait is taken within a few seconds"
+C9B="$WS/c9b"; new_corpus "$C9B"
+mkdir -p "$C9B/graphify-out/.promote.lock"; echo other > "$C9B/graphify-out/.promote.lock/owner"
+( sleep 2; rm -rf "$C9B/graphify-out/.promote.lock" ) &
+rel9b=$!
+start9b=$SECONDS
+out=$(GRAPHIFY_SEMANTIC_LOCK_WAIT=30 run --name t9b --corpus-root "$C9B" --corpus-class himmel-code); rc=$?
+took9b=$((SECONDS - start9b))
+wait "$rel9b"
+[ "$rc" -eq 0 ] && [ "$took9b" -lt 5 ] && pass "T9b freed lock taken (${took9b}s)" || fail "T9b (rc=$rc, ${took9b}s): $out"
+
 echo "T10: graphify fails -> exit 2, graph + manifest untouched"
 out=$(GRAPHIFY_STUB_RC=7 run --name t8 --corpus-root "$C8" --corpus-class himmel-code); rc=$?
 [ "$rc" -eq 2 ] && [ "$before" = "$(cat "$C8/graphify-out/graph.json")" ] && [ ! -e "$C8/graphify-out/semantic-manifest.json" ] \
