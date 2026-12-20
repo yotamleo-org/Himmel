@@ -202,7 +202,7 @@ shell_batch() {
     done < "$tmp/passed"
     SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
         env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
-    if [ "$rc" = 5 ]; then
+    if [ "$rc" = 5 ] || [ "$rc" = 75 ]; then
         cat "$tmp/results"
         suite_deferred=1
         return 1
@@ -276,38 +276,90 @@ nonshell_worker() {
         done < "$unit"
     done
 }
-nonshell_batch() {
-    local suite jobs dir key wave i=0 w rc bad=0
-    rm -rf "$tmp/ns" && mkdir "$tmp/ns" && : > "$tmp/ns/installing" || return 1
-    awk 'FILENAME==ARGV[1] {seen[$0];next} !/\.sh$/ && !($0 in seen) {print; seen[$0]}' "$tmp/passed" "$1" > "$tmp/ns/list" || return 1
-    jobs=$(nonshell_jobs)
-    while IFS= read -r suite; do
-        i=$((i + 1)) wave=b key=$i dir=${suite%/*}
-        while [ "$dir" != "${dir%/*}" ] && [ ! -f "$dir/package.json" ]; do dir=${dir%/*}; done
-        case "$suite" in
-            marketplace/plugins/claude-hud/*) key=claude-hud ;;
-            marketplace/plugins/luna-mcp/*) key=luna-mcp ;;
-        esac
-        if [ -f "$tmp/ns/a-$key" ]; then wave=a
-        elif [ -f "$dir/package.json" ] && [ ! -d "$dir/node_modules" ] && ! grep -Fxq -- "$dir" "$tmp/ns/installing"; then
-            wave=a
-            printf '%s\n' "$dir" >> "$tmp/ns/installing" || return 1
-        fi
-        printf '%s\n' "$i" >> "$tmp/ns/$wave-$key" || return 1
-    done < "$tmp/ns/list"
+ns_barrier() {
+    local spec=${PREPUBLISH_NS_SPAWN_BARRIER:-} dir t
+    [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || return 0
+    case "$spec" in "$1:$2:$3:"/*) dir=${spec#"$1:$2:$3:"} ;; *) return 0 ;; esac
+    : > "$dir/paused"
+    for ((t = 0; t < 300; t++)); do
+        [ ! -e "$dir/go" ] || return 0
+        sleep 0.1
+    done
+}
+# shellcheck disable=SC2329  # invoked from the recording trap strings
+ns_note() {
+    ns_sig=$1
+    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${PREPUBLISH_NS_SPAWN_BARRIER:-}" ]; then
+        : > "${PREPUBLISH_NS_SPAWN_BARRIER#*:*:*:}/sig"
+    fi
+}
+ns_traps() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
-    for wave in a b; do
+}
+ns_wave() {
+    local wave=$1 jobs=$2 w
+    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then echo "wave $wave start" >&2; fi
+    if compgen -G "$tmp/ns/$wave-*" >/dev/null; then
         set -m
-        for ((w = 0; w < jobs; w++)); do
+        for ((w = 1; w <= jobs; w++)); do
+            ns_sig=""
+            trap 'ns_note 130' INT
+            trap 'ns_note 143' TERM
+            trap 'ns_note 129' HUP
             nonshell_worker "$wave" &
+            ns_barrier before "$wave" "$w"
             ns_pids+=("$!")
+            ns_barrier after "$wave" "$w"
+            ns_traps
+            [ -z "$ns_sig" ] || exit "$ns_sig"
         done
         set +m
         wait
         ns_pids=()
-    done
+    fi
+    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then echo "wave $wave end" >&2; fi
+}
+nonshell_batch() {
+    local suite jobs dir key n i=0 ready bad=0
+    rm -rf "$tmp/ns" && mkdir "$tmp/ns" && : > "$tmp/ns/installing" && : > "$tmp/ns/pending" || return 1
+    awk 'FILENAME==ARGV[1] {seen[$0];next} !/\.sh$/ && !($0 in seen) {print; seen[$0]}' "$tmp/passed" "$1" > "$tmp/ns/list" || return 1
+    jobs=$(nonshell_jobs)
+    while IFS= read -r suite; do
+        i=$((i + 1)) key=$i
+        dir=$(bash "$impact" --pkg-dir "$suite") || dir=""
+        case "$suite" in
+            marketplace/plugins/claude-hud/*) key=claude-hud ;;
+            marketplace/plugins/luna-mcp/*) key=luna-mcp ;;
+        esac
+        if [ -f "$tmp/ns/a-$key" ]; then
+            printf '%s\n' "$i" >> "$tmp/ns/a-$key" || return 1
+        elif [ -n "$dir" ] && [ ! -d "$dir/node_modules" ] && ! cut -f1 "$tmp/ns/installing" | grep -Fxq -- "$dir"; then
+            printf '%s\t%s\n' "$dir" "$key" >> "$tmp/ns/installing" || return 1
+            printf '%s\n' "$i" >> "$tmp/ns/a-$key" || return 1
+        else
+            printf '%s\t%s\t%s\n' "$i" "$key" "$dir" >> "$tmp/ns/pending" || return 1
+        fi
+    done < "$tmp/ns/list"
+    ns_traps
+    ns_wave a "$jobs"
+    : > "$tmp/ns/cold"
+    n=0
+    while IFS=$'\t' read -r dir key; do
+        n=$((n + 1)) ready=1
+        [ -d "$dir/node_modules" ] || ready=0
+        while read -r i; do
+            [ "$(cat "$tmp/ns/$i.rc" 2>/dev/null)" = 0 ] || ready=0  # swallow-ok: a missing rc file is not ready
+        done < "$tmp/ns/a-$key"
+        [ "$ready" = 1 ] || printf '%s\t%s\n' "$dir" "$n" >> "$tmp/ns/cold" || return 1
+    done < "$tmp/ns/installing"
+    while IFS=$'\t' read -r i key dir; do
+        n=$(awk -F '\t' -v d="$dir" 'd != "" && $1 == d {print $2}' "$tmp/ns/cold") || return 1
+        [ -z "$n" ] || key=cold-$n
+        printf '%s\n' "$i" >> "$tmp/ns/b-$key" || return 1
+    done < "$tmp/ns/pending"
+    ns_wave b "$jobs"
     trap - INT TERM HUP
     i=0
     while IFS= read -r suite; do
