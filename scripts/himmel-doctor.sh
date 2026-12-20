@@ -5397,12 +5397,12 @@ check_c141_unlisted_t3_worktrees() {
 }
 
 c143_scan() {
-    local dir="$1" out="$2" budget="$3" pid t0="$SECONDS"
+    local dir="$1" out="$2" deadline="$3" pid
     : > "$out"
     find "$dir" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
-        if [ $((SECONDS - t0)) -ge "$budget" ]; then
+        if [ "$SECONDS" -ge "$deadline" ]; then
             pkill -P "$pid" 2>/dev/null
             kill "$pid" 2>/dev/null
             wait "$pid" 2>/dev/null
@@ -5420,6 +5420,7 @@ check_c143_agent_store_sizes() {
     local over="" parts="" absent="" partial=""
     case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
     budget=$((10#$budget))
+    local deadline=$((SECONDS + budget))
     [ -n "${HOME:-}" ] || return 0
     [ -n "$codex" ] || codex="$HOME/.codex"
     [ -n "$t3" ] || t3="$HOME/.t3"
@@ -5453,7 +5454,7 @@ check_c143_agent_store_sizes() {
             n=""
         else
             if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
-            c143_scan "$dir/" "$scratch/out" "$budget" || state="partial"
+            c143_scan "$dir/" "$scratch/out" "$deadline" || state="partial"
             kb="$(awk '{ s += $1; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
             n="${kb#* } files"; kb="${kb% *}"
             if [ "$label" = "Antigravity provider homes" ]; then
@@ -6015,7 +6016,7 @@ run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
 run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
-run_check C143 check_c143_agent_store_sizes
+run_heavy C143 check_c143_agent_store_sizes C143-agent-store-sizes
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
