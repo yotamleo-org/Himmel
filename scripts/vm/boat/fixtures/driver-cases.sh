@@ -914,7 +914,7 @@ evidence-claims)
     fake '.create_overrides = {holdsCreatorLogins: false}'
     echo '$ boat-run.sh run --plan trial --waves 2 --billed --log <log>'
     boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
-    echo "exit $rc: $(grep -v '^scan-stream' "$CASE/out" | head -n 1)"
+    echo "exit $rc: $(grep -v '^scan-stream' "$CASE/out" | head -n 1 | sed 's/run r[0-9a-f-]* /run <id> /')"
     creates="$(jq -r 'select(.method == "POST" and .path == "/sandboxes") | .method' "$CASE/requests.jsonl" | grep -c .)"
     forks="$(jq -r 'select(.method == "POST" and (.path | endswith("/fork"))) | .method' "$CASE/requests.jsonl" | grep -c .)"
     echo "EVIDENCE-OBSERVED create=$creates fork=$forks"

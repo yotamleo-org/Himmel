@@ -413,7 +413,7 @@ if grep -q 'test-mapped' "$LOG.verdicts"; then fail "failing suite got a verdict
 printf 'boat run r1 complete: OK: all 20 run suites passed skipped=0 on %s\n' "$(git rev-parse HEAD)" > .git/boat-report.txt
 : > "$LOG"
 RED=1 check 1
-grep -q '^ran mapped$' "$LOG" || fail "boat-result-no-prepublish-pass: the red suite was reused"
+grep -q '^ran scripts/sample/test-mapped.sh$' "$LOG" || fail "boat-result-no-prepublish-pass: the red suite was reused"
 grep -Fxq "$(git rev-parse HEAD) scripts/sample/test-mapped.sh 1" "$cert.suites" || fail "boat-result-no-prepublish-pass: no status-1 row"
 if grep -Fxq "$(git rev-parse HEAD) scripts/sample/test-mapped.sh 0" "$cert.suites"; then fail "boat-result-no-prepublish-pass: a status-0 row"; fi
 [ ! -e "$cert" ] || fail "boat-result-no-prepublish-pass: a certificate"
