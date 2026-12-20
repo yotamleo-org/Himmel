@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # evidence: check-ci.sh --except-context is honoured only where the checkout holds the maintainer fixture that lists the name: with the fixture the flag is taken silently, and a checkout without it ignores the flag with one note.
-# not-shown: the exit status against a real PR's checks and merge state, and the other files the change edits (cr-first-release classes, the outside-security audit, comment wording)
+# verify: feature
 # mutate: scripts/check-ci.sh:415
 set -u
+# not-shown: the exit status against a real PR's required status checks and merge state (https://docs.github.com/rest/checks), and the other files the change edits (cr-first-release classes, the outside-security audit, comment wording)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+ROOT="${EVIDENCE_REPO:-$PWD}"
+cd "$ROOT" || fail "no checkout"
 [ -f scripts/check-ci.sh ] || fail "no check-ci.sh at this ref"
 
 tmp="$(mktemp -d "${TMPDIR:?}/ev-except.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
