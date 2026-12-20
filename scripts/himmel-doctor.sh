@@ -5472,7 +5472,9 @@ check_c143_agent_store_sizes() {
     [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
     [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
     if [ -n "$over" ]; then
-        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first (docs/setup/session-history.md), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the named store folder elsewhere and check the copy (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+    elif [ -n "$partial" ]; then
+        emit INFO C143-agent-store-sizes "$parts; a partial size is a lower bound, so its limit was not judged"
     else
         emit OK C143-agent-store-sizes "$parts"
     fi

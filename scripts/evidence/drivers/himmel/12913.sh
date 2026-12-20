@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the doctor reports the size of the Codex and Antigravity stores, warns naming the one past its limit, says "not present" for a missing one, caps its scan time and changes nothing on disk
 # verify: feature
-# mutate: scripts/himmel-doctor.sh:6016
+# mutate: scripts/himmel-doctor.sh:6018
 # not-shown: the real Codex and Antigravity folders on a station, which this driver never touches, and the history copy the remedy points to (https://man7.org/linux/man-pages/man1/du.1.html)
 set -u
 
@@ -47,6 +47,6 @@ echo "-- 100,000 empty files and a spent time cap"
 mkdir -p "$agy/home-a/many"
 (cd "$agy/home-a/many" && seq 1 100000 | xargs touch)
 out="$(run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=0)"
-case "$out" in *'(partial)'*'scan time cap'*) ;; *) printf '%s\n' "$out"; fail "a capped scan was not reported as partial" ;; esac
-echo "reported (partial), naming the scan time cap; how far the scan got differs from run to run"
+case "$out" in *'INFO C143-agent-store-sizes'*'(partial)'*'scan time cap'*) ;; *) printf '%s\n' "$out"; fail "a capped scan was not reported as partial" ;; esac
+echo "INFO, reported (partial), naming the scan time cap; how far the scan got differs from run to run"
 echo 'EVIDENCE-CLAIM holds'

@@ -2668,7 +2668,7 @@ after="$(c143_snap)"
 if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)' && grepq "$c143_out" -F 'Codex archived sessions 1.0M' && grepq "$c143_out" -F 'Codex thread database 2.0M' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M (2 homes, 2 files)' && ! grepq "$c143_out" 'not present'; then pass "C143 stores under their limits -> OK with each size"; else fail "C143 ok -> $c143_out"; fi
 if [ "$before" = "$after" ]; then pass "C143 changes nothing on disk (listing identical before and after)"; else fail "C143 changed the disk: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"; fi
 c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB=0 HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB=2)"
-if grepq "$c143_out" 'WARN C143-agent-store-sizes: Codex sessions 3.0M is over its 2.0M limit' && ! grepq "$c143_out" -F 'Codex archived sessions 1.0M is over' && grepq "$c143_out" -F 'HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB' && grepq "$c143_out" -F 'copy the history out first' && grepq "$c143_out" -F 'retention job'; then pass "C143 one store over its limit -> WARN naming that store, with the setting and the remedy"; else fail "C143 warn -> $c143_out"; fi
+if grepq "$c143_out" 'WARN C143-agent-store-sizes: Codex sessions 3.0M is over its 2.0M limit' && ! grepq "$c143_out" -F 'Codex archived sessions 1.0M is over' && grepq "$c143_out" -F 'HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB' && grepq "$c143_out" -F 'copy the history out first' && grepq "$c143_out" -F 'retention job' && grepq "$c143_out" -F 'covers Claude Code only'; then pass "C143 one store over its limit -> WARN naming that store, with the setting and the remedy"; else fail "C143 warn -> $c143_out"; fi
 c143_out="$(c143_run HIMMEL_DOCTOR_AGY_MAX_MB=1 HIMMEL_DOCTOR_CODEX_DB_MAX_MB=1)"
 if grepq "$c143_out" -F 'Codex thread database 2.0M is over its 1.0M limit' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M is over its 1.0M limit'; then pass "C143 the database and the Antigravity homes each have their own limit"; else fail "C143 db and agy -> $c143_out"; fi
 c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB=08)"
@@ -2681,7 +2681,7 @@ c143_big="$c143_agy/home-a/many"; mkdir -p "$c143_big"
 c143_t0=$SECONDS
 c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=0)"
 c143_dt=$((SECONDS - c143_t0))
-if grepq "$c143_out" -F 'Antigravity provider homes' && grepq "$c143_out" -F '(partial)' && grepq "$c143_out" -F 'scan time cap' && [ "$c143_dt" -lt 15 ]; then pass "C143 100,000 empty files stop at the time cap and report the size as partial (${c143_dt}s)"; else fail "C143 cap (${c143_dt}s) -> $c143_out"; fi
+if grepq "$c143_out" 'INFO C143-agent-store-sizes' && grepq "$c143_out" -F 'Antigravity provider homes' && grepq "$c143_out" -F '(partial)' && grepq "$c143_out" -F 'scan time cap' && [ "$c143_dt" -lt 15 ]; then pass "C143 100,000 empty files stop at the time cap and report the size as partial (${c143_dt}s)"; else fail "C143 cap (${c143_dt}s) -> $c143_out"; fi
 c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=300)"
 if grepq "$c143_out" -F '100002 files' && ! grepq "$c143_out" -F 'partial'; then pass "C143 a scan within its cap counts all 100,002 files and is not partial"; else fail "C143 full -> $c143_out"; fi
 rm -r "$t"
