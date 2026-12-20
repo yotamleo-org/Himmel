@@ -16,7 +16,7 @@ mkdir -p "$HOME" "$w/bin"
 
 repo="$w/repo"
 git init -q --initial-branch=main "$repo" || fail "git init"
-git -C "$repo" config user.email t@test.com
+git -C "$repo" config user.email ev
 git -C "$repo" config user.name t
 git -C "$repo" config maintenance.auto false
 printf 'base\n' > "$repo/README"
@@ -58,7 +58,9 @@ git -C "$repo" worktree lock "$exact"
 git -C "$repo" worktree lock "$moved"
 
 echo "1. worktree.sh prune over a scratch repo: one merged T3 tree, two stale-locked trees"
-(cd "$repo" && PATH="$w/bin:$PATH" bash "$ROOT/scripts/worktree.sh" prune </dev/null 2>&1) | grep -E '^(OK|WARN|KEEP|NOTE|clean-garden: prune summary)' | sed "s|$w|SCRATCH|g"
+(cd "$repo" && PATH="$w/bin:$PATH" bash "$ROOT/scripts/worktree.sh" prune </dev/null >/dev/null 2>&1)
+state() { if [ -d "$2" ]; then echo "   $1: kept"; else echo "   $1: pruned"; fi; }
+state t3 "$t3"; state exact "$exact"; state moved "$moved"
 
 [ ! -d "$t3" ] || fail "the merged T3 thread worktree was skipped"
 [ ! -d "$exact" ] || fail "the stale-locked worktree with a merged PR at its exact head was skipped"
