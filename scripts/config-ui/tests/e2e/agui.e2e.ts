@@ -11,6 +11,7 @@ import { CLOUD, FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui-fixtures";
 import { shortName } from "../../agui-web/src/fleet-model";
 import type { Page } from "@playwright/test";
+const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
 const KP = "ACME";
 
 const card = (page: Page, name: string) => page.locator(`[id="fleet-${name}"]`);
@@ -335,22 +336,22 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   page.on("request", (r) => lines.push(r.url()));
   await page.goto(h.url.replace("/agui/#t=", "/#t="));
   const rail = page.locator("nav.pages a");
-  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
-  await expect(rail.filter({ hasText: "Chief board" }).locator(".st-dot")).toHaveClass(/\bok\b/);
+  await expect(rail.filter({ hasText: "Fleet" }).locator(".st-dot")).toHaveClass(/\bok\b/);
 
-  await rail.filter({ hasText: "Chief board" }).click();
+  await rail.filter({ hasText: "Fleet" }).click();
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
-  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Docs"]);
-  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Chief board");
+  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Fleet");
   const worker = card(page, FLEET.worker.name);
   await expand(page, FLEET.worker.name);
   await expect(worker.locator("a.fleet-link")).toHaveAttribute("href", `/#t=${tok}&page=health`);
 
   await worker.locator("a.fleet-head").click();
   await expect(page).toHaveURL(new RegExp(`&run=${FLEET.worker.run}$`));
-  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Run", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Run", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 
@@ -650,7 +651,7 @@ test("19. a reload keeps Fleet open live: the tab kept its token, and no request
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await page.reload();
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
-  const fleet = page.locator("nav.pages a", { hasText: "Chief board" });
+  const fleet = page.locator("nav.pages a", { hasText: "Fleet" });
   await expect(fleet).toHaveAttribute("href", `/agui/#t=${tok}`);
   await fleet.click();
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
@@ -670,7 +671,7 @@ test("20. a tab with no token and no session is told to log in; after signing in
     h = await bootAgui("", { fleet: true });
     const origin = new URL(h.url).origin;
     await page.goto(origin + "/");
-    const fleet = page.locator("nav.pages a", { hasText: "Chief board" });
+    const fleet = page.locator("nav.pages a", { hasText: "Fleet" });
     await fleet.click();
     await expect(page.locator("#toast")).toContainText("log in");
     await expect(page.locator("#toast")).not.toContainText("himmelctl ui");

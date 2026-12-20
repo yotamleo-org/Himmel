@@ -623,12 +623,12 @@
 # --bucket (the chief doc's directory), --doc and --workers-from. A proof-wake line never wakes the chief.
 # CHIEF_WAIT_INTERVAL tick interval in seconds (default 180);
 # CHIEF_WAIT_POLL_SEC inbox poll (default 1); CHIEF_WAIT_IDLE_PASSES (default 10) and
-# CHIEF_WAIT_IDLE_POLL_SEC (default 1, never below the poll; a value that is not a plain decimal number is the
-# default): in stream mode the loop sleeps the idle poll
+# CHIEF_WAIT_IDLE_POLL_SEC (default 5 with inotifywait, else 1; never below the poll; a non-decimal value is the default; CHIEF_WAIT_INOTIFY=0 ignores inotifywait; a nap on it, outside the stream
+# service, lasts at most CHIEF_WAIT_INOTIFY_MAX_SEC (default 15) and CHIEF_WAIT_LIVENESS_SEC (default 5)): in stream mode the loop sleeps the idle poll
 # instead of the poll after that many passes in a row that offered nothing, attempted nothing and ran no tick,
 # and the first pass with an event or work puts the poll back; CHIEF_WAIT_TICK_TIMEOUT
 # seconds a tick may run before it counts as failed (default 120), so a hung
-# tick cannot freeze the Telegram path; CHIEF_WAIT_FAIL_WAKE consecutive
+# tick cannot freeze the Telegram path (CHIEF_WAIT_SAMPLE_WATCH=0: no inbox/cp wake check during that tick; CHIEF_WAIT_PR_WATCH_REST=0: no pr-watch gh reads while the inbox poller is active); CHIEF_WAIT_FAIL_WAKE consecutive
 # failed samples before a tick-fail wake (default 3); CHIEF_WAIT_TICK / CHIEF_WAIT_USAGE
 # replace tick.sh / the bank verdict command (tests); CHIEF_WAIT_PAGE_CMD
 # replaces the Telegram sender (called as `$CMD <text>`, tests) and
@@ -752,9 +752,18 @@ hb_file="$inbox.wait"
 key_file="$inbox.wait.state"
 interval="${CHIEF_WAIT_INTERVAL:-180}"
 poll="${CHIEF_WAIT_POLL_SEC:-1}"
-idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-1}"
+inotify_bin=""
+[ "${CHIEF_WAIT_INOTIFY:-1}" = 0 ] || inotify_bin="$(command -v inotifywait 2>/dev/null)" || inotify_bin=""  # swallow-ok: no inotifywait means the sleep-poll fallback
+inotify_max="${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}"
+case "$inotify_max" in ''|0|*[!0-9]*) inotify_max=15 ;; esac
+liveness_sec="${CHIEF_WAIT_LIVENESS_SEC:-5}"
+case "$liveness_sec" in ''|0|*[!0-9]*) liveness_sec=5 ;; esac
+cp_p1_wait=0
+idle_poll_default=1
+[ -z "$inotify_bin" ] || idle_poll_default=5
+idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-$idle_poll_default}"
 idle_poll_re='^([0-9]+\.?[0-9]*|\.[0-9]+)$'
-[[ $idle_poll =~ $idle_poll_re ]] || idle_poll=1
+[[ $idle_poll =~ $idle_poll_re ]] || idle_poll="$idle_poll_default"
 idle_runs="${CHIEF_WAIT_IDLE_PASSES:-10}"
 case "$idle_runs" in ''|0|*[!0-9]*) idle_runs=10 ;; esac
 awk -v a="$idle_poll" -v b="$poll" 'BEGIN { exit !(a + 0 > b + 0) }' || idle_poll="$poll"
@@ -1015,11 +1024,67 @@ stoppable() {
     shift 2
     "$@" > "$out" 2> "$err" 9>&- &
     child_pid=$!
+    if [ "${sample_watch:-}" = 1 ] && [ "$BASHPID" = "$$" ] && [ "${CHIEF_WAIT_SAMPLE_WATCH:-1}" = 1 ] && [ -n "${inbox:-}" ]; then
+        local ticks=0 tick_fd
+        if exec {tick_fd}<> <(:); then
+            while kill -0 "$child_pid" 2>/dev/null; do
+                read -r -t 0.1 -u "$tick_fd" _
+                ticks=$((ticks + 1))
+                [ $((ticks % 10)) -eq 0 ] || continue
+                sample_wake_check
+            done
+            exec {tick_fd}<&-
+        fi
+    fi
     wait "$child_pid"; rc=$?
     child_pid=""
+    [ "${sample_watch:-}" != 1 ] || rm -f "$sample_abort_stamp"
     return "$rc"
 }
+sample_abort_stamp="$inbox.wait.sample-aborted"
+sample_wake_check() {
+    local prc
+    [ ! -e "$sample_abort_stamp" ] || return 1
+    bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; prc=$?
+    if [ "$prc" -eq 0 ]; then
+        : > "$sample_abort_stamp"
+        child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
+        printf 'WAKE telegram\n'
+        bash "$HERE/inbox-follow.sh" --once "$inbox" 9>&- || { exit_reason='inbox-error'; exit 1; }
+        exit_reason='wake-telegram'; exit 0
+    fi
+    if cp_events_wake || cp_flag_wake; then
+        : > "$sample_abort_stamp"
+        child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
+        exit_reason='wake-cp-pr'; exit 0
+    fi
+    return 1
+}
+nap_sig_top=""
+nap_sig() { stat -c '%s %Y' -- "$inbox" "$cp_events_dir" "$cp_flag_file" 2>/dev/null; }  # gnu-ok: Linux-only kit; swallow-ok: a path that does not exist yet just drops out of the signature
+nap_dir="${inbox%/*}"; [ "$nap_dir" != "$inbox" ] || nap_dir=.
+nap_include="/($(printf '%s' "${inbox##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')|[^/]*\.evt|watchdog\.P0\.flag)\$"
 nap() {
+    local nrc nap_paths
+    if [ -n "$inotify_bin" ]; then
+        case "$1" in ''|0|*[!0-9]*) ;; *)
+            nap_paths=("$nap_dir")
+            [ ! -d "$cp_events_dir" ] || nap_paths+=("$cp_events_dir")
+            [ ! -d "${cp_flag_file%/*}" ] || nap_paths+=("${cp_flag_file%/*}")
+            "$inotify_bin" -qq -t "$1" -e modify,create,close_write,moved_to --include "$nap_include" "${nap_paths[@]}" >/dev/null 2>&1 9>&- &
+            child_pid=$!
+            if [ "$(nap_sig)" != "$nap_sig_top" ]; then
+                kill "$child_pid" 2>/dev/null
+                wait "$child_pid" 2>/dev/null
+                child_pid=""
+                return 0
+            fi
+            wait "$child_pid"; nrc=$?
+            child_pid=""
+            [ "$nrc" -eq 0 ] || [ "$nrc" -eq 2 ] || { sleep "$poll" 9>&- & child_pid=$!; wait "$child_pid"; child_pid=""; }
+            return 0 ;;
+        esac
+    fi
     sleep "$1" 9>&- &
     child_pid=$!
     wait "$child_pid"
@@ -1390,7 +1455,7 @@ sample() {
     local f v raw bank rc owed_n t0 t1 extract
     key=""; cap_val=""; fail_step=""
     tick_stamp; t0="$ts"
-    stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
+    sample_watch=1 stoppable "$hb_file.tickout" "$hb_file.tickerr" timeout -k 5 "$tick_timeout" env TICK_BOARD_RENDER=1 "TICK_ORPHAN_CMD=${TICK_ORPHAN_CMD-$HERE/orphan-scan.sh}" ${cw_tick_repo:+"REPO=$cw_tick_repo"} bash "$tick_cmd" "$@"; rc=$?  # gnu-ok: Linux-only kit
     raw="$(<"$hb_file.tickout")"
     tick_stamp; t1="$ts"
     tick_log_add "$rc" "$t0" "$t1"
@@ -3671,7 +3736,7 @@ cp_events_wake() {
             printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
             return 1
         fi
-        [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || return 1
+        [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || { cp_p1_wait=$((p1_age_from + p1_dsecs - now)); return 1; }
     fi
     printf 'WAKE cp-pr %s\n' "$all_kinds"
     printf '%s\n' "$out" | cap_lines "$wake_cap" "... +" " more cp-pr lines in $cp_events_dir"
@@ -3712,6 +3777,7 @@ pr_watch_wake() {
             printf 'WAKE pr-watch %s%s head %s→%s\n' "$pr" "$repo_tag" "${head:0:7}" "${cp_cov_head:0:7}"
             return 0
         fi
+        [ "${CHIEF_WAIT_PR_WATCH_REST:-1}" != 0 ] || ! cp_inbox_active || continue
         pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
         rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"  # swallow-ok: an unparsed reply fails the checks below
@@ -4579,6 +4645,8 @@ while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
     renudge_sampled=""
+    cp_p1_wait=0
+    [ -z "$inotify_bin" ] || nap_sig_top="$(nap_sig)"
     inbox_fence || { exit_reason='inbox-error'; exit 1; }
     bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; rc=$?
     if [ "$rc" -eq 0 ]; then
@@ -4995,6 +5063,14 @@ while :; do
     idle_passes=$(( idle_passes + 1 ))
     if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] && [ "$idle_passes" -gt "$idle_runs" ]; then
         nap "$idle_poll"
+    elif [ -n "$inotify_bin" ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ]; then
+        nap_room=$(( next_tick - $(date +%s) ))
+        [ "$nap_room" -ge 1 ] || nap_room=1
+        [ "$nap_room" -le "$inotify_max" ] || nap_room="$inotify_max"
+        [ "$nap_room" -le "$liveness_sec" ] || nap_room="$liveness_sec"
+        if [ -n "$succession" ] || [ -s "$inbox.relay-on-live" ]; then [ "$nap_room" -le 2 ] || nap_room=2; fi
+        if [ "$cp_p1_wait" -gt 0 ] && [ "$nap_room" -gt "$cp_p1_wait" ]; then nap_room="$cp_p1_wait"; fi
+        nap "$nap_room"
     else
         nap "$poll"
     fi

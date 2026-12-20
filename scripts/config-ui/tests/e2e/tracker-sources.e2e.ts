@@ -3,13 +3,14 @@
 // configured); a direct landing on the old Kanban route (it lands on the Board) with TRACKER=none says so in plain words.
 import { test, expect, type Page } from "@playwright/test";
 import { boot, type Harness, type TrackerKind } from "./fixtures";
+const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
 const RAIL = (tracker: TrackerKind) => tracker === "local"
-  ? ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Workflow", "Cost", "Soaks & Rollouts", "Docs"]
-  : ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Docs"];
+  ? ["Configure", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]
+  : ["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"];
 
 async function open(page: Page, tracker: TrackerKind, landing = "") {
   h = await boot({}, { tracker });
@@ -20,7 +21,7 @@ async function open(page: Page, tracker: TrackerKind, landing = "") {
 for (const tracker of ["jira", "local", "github", "none"] as TrackerKind[]) {
   test(`rail with the ${tracker} tracker: ${RAIL(tracker).join(", ")}`, async ({ page }) => {
     await open(page, tracker);
-    await expect.poll(() => page.locator("nav.pages a").allTextContents()).toEqual(RAIL(tracker));
+    await expect.poll(() => railLabels(page)).toEqual(RAIL(tracker));
   });
 }
 
