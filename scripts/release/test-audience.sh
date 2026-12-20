@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # scripts/release/test-audience.sh - audience.json rows are well formed, match tracked files and leave guard scripts to the registry
-#
 # Platform guard: POSIX bash 3.2+, node, jq, git.
 set -uo pipefail
 
