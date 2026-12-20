@@ -489,7 +489,7 @@ run_test "(18b) an identity flip DURING the OAuth fetch discards the fetched num
 '
 
 run_test "(18c) a forced refresh after an account swap ignores the session pin and writes the new account with an empty five_hour; stdin rates stay pinned" '
-  W=$(mktemp -d) || exit 1;export HOME="$W/home"; mkdir -p "$HOME";
+  W=$(mktemp -d -t usage-cache-producer-18c.XXXXXX) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   . "$STATUSLINE_DIR/../lib/usage-cache-identity.sh";
   stub="$W/stub.sh"; export USAGE_OAUTH_CMD="$stub";
