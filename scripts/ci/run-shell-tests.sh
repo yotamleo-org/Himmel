@@ -154,7 +154,7 @@
 #   SUITE_LOCK_WAIT_INTERVAL
 #                      seconds between those WAITING: lines (default 60)
 #   SUITE_QUEUE_TTL    seconds since a queued waiter's ticket was last SEEN
-#                      (refreshed on every poll) before it
+#                      (polls every 1s, refreshed at most every 15s) before it
 #                      is presumed abandoned — NOT since it first arrived, and
 #                      NOT overridden by a confirmed-alive pid: a waiter that
 #                      is alive but has stopped refreshing (stopped, wedged,
