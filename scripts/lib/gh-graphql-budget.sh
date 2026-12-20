@@ -49,7 +49,7 @@ if ! declare -F ghq_wait_graphql >/dev/null 2>&1; then
     }
 fi
 
-ghb_read() { ghq_probe_graphql "$@"; }
+ghb_read() { ghq_probe_graphql "${1:-}"; }
 ghb_reset_sane() { ghq_reset_sane "$@"; }
 ghb_is_rate_limited() { ghq_is_rate_limited "$@"; }
 ghb_wait_for_budget() { ghq_wait_graphql "$@"; }
