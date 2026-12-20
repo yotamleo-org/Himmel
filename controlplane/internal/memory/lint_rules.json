@@ -1,0 +1,6 @@
+{
+  "required": ["kind"],
+  "states": {"creating": ["prompt_digest", "body_sha256", "claimed_at"], "unresolved": ["prompt_digest", "body_sha256"], "ticket": ["ticket", "prompt_digest", "body_sha256"], "dismissed": ["body_sha256"]},
+  "kinds": ["fact", "convention", "quirk", "preference", "lesson"],
+  "transitions": {"none": ["creating", "dismissed"], "creating": ["none", "ticket", "unresolved"], "unresolved": ["ticket"], "ticket": ["creating"], "dismissed": ["creating"]}
+}

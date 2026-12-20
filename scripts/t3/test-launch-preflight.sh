@@ -200,20 +200,20 @@ check "unreadable gh warns, does not refuse" "$rc" 0
 has "unreadable gh warned" "WARN PREREQ" "$out"
 
 b="$(brief route '> **Writes:** scripts/t3/x.sh')"
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium
 check "matching route passes" "$rc" 0
 run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
 check "mismatched route refuses" "$rc" 1
 has "route named" "PREFLIGHT ROUTE build" "$out"
 b="$(brief noroute)"
 sed -i.bak '1d' "$b" && rm -f "$b.bak"
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium
 check "route without kind refuses" "$rc" 1
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high --kind build
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium --kind build
 check "route with --kind passes" "$rc" 0
 b="$(brief noroutereason '> **Reason:** the brief needs the deeper model for this diff')"
 sed -i.bak '1d' "$b" && rm -f "$b.bak"
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium
 check "a reason covers a missing ROUTE line" "$rc" 0
 b="$(brief reasoned '> **Reason:** the brief needs the deeper model for this diff')"
 run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low

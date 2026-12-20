@@ -76,8 +76,8 @@ silent "comment-sicko + effort high -> allowed silently" "$(agent_e comment-sick
 silent "opus brief-drafter + effort high, no lines -> allowed silently" "$(agent_e brief-drafter opus high 'x')"
 silent "opus general-purpose + effort xhigh + TIER, no EFFORT line -> allowed silently" "$(agent_e general-purpose opus xhigh "$TIERMARK")"
 silent "opus Explore + no effort at all -> allowed silently" "$(agent Explore opus 'x')"
-silent "judge + effort high (its own frontmatter effort) -> no output" "$(agent_e judge '' high "$JBX")"
-silent "judge-ro + opus + effort high (its own frontmatter effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
+silent "judge + effort high (this hook reads no effort) -> no output" "$(agent_e judge '' high "$JBX")"
+silent "judge-ro + opus + effort high (this hook reads no effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
 silent "non-string effort -> no output" '{"tool_name":"Agent","tool_input":{"model":"sonnet","effort":7,"prompt":"x"}}'
 silent "effort high on a non-Agent tool -> no output" '{"tool_name":"Write","tool_input":{"effort":"high"}}'
 check "fable + effort high, no reason -> allowed here" allow "$(agent_e general-purpose fable high 'x')"
@@ -380,7 +380,8 @@ HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nESC
 both "general-purpose + fable + ROUTE hard-call + ESCALATION (the one-call remedy) -> both guards allow" allow "$(agent general-purpose fable "$HC")"
 both "the same fable call with no ROUTE line and no reason -> refused" block "$(agent general-purpose fable 'x')"
 subonly "an untyped Opus call with no ROUTE line is denied once, by guard-subagent-model.sh only" "$(agent '' opus 'x')"
-both "a call opening ROUTE: audit on opus at high passes both hooks" allow "$(agent_e general-purpose opus high $'ROUTE: audit\nx')"
+both "a call opening ROUTE: audit on opus at medium passes both hooks" allow "$(agent_e general-purpose opus medium $'ROUTE: audit\nx')"
+subonly "the same ROUTE: audit call on opus at high is refused by guard-subagent-model.sh only" "$(agent_e general-purpose opus high $'ROUTE: audit\nx')"
 both "a console-judge call with no ROUTE line passes both hooks on opus" allow "$(agent console-judge opus 'x')"
 both "a console-judge call on sonnet is still refused: guard-agent-model.sh keeps its judge pin" block "$(agent console-judge sonnet 'x')"
 both "judge-ro + sonnet + DELTA-JUDGE (finding delta) -> both guards allow" allow "$(agent judge-ro sonnet "$DM40")"

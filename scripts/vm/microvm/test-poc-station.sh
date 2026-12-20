@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Promise: poc.sh station run creates one token-owned nested worker, runs first-up, spike and poc in order and tears down only that run's resources on every exit; the spike phase delivers the checkout as git bundles and passes only on the delivered revision; poc.sh spike passes only for a checksum-verified VMM whose guest answers on vsock in time. gcloud is a stateful fake behind the real gcp-worker.sh; sudo, curl, the VMM, socat and the image tools are fakes, so no VM boots; Linux only.
+# Promise: poc.sh station run creates one token-owned nested worker, runs first-up, spike and poc in order and tears down only that run's resources on every exit; the spike phase delivers the checkout as git bundles and passes only on the delivered revision; verify-log and verify-evidence accept only a complete proof; the guest collect script and the host import run against local repos and refuse host-executed paths and host edits; poc.sh spike passes only for a checksum-verified VMM whose guest answers on vsock in time. gcloud is a stateful fake behind the real gcp-worker.sh; sudo, curl, the VMM, socat and the image tools are fakes, so no VM boots; Linux only.
 # Usage: bash scripts/vm/microvm/test-poc-station.sh   (exit 0 all passed, 1 at least one failed)
-# shellcheck disable=SC2015  # `grep && ok || bad` is the pass/fail line; ok never fails
+# shellcheck disable=SC2015,SC2016,SC2030,SC2031,SC2329  # `grep && ok || bad` is the pass/fail line; ok never fails
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -65,6 +65,24 @@ rev="$(g rev-parse HEAD)"
 SUT="$repo/scripts/vm/microvm/poc.sh"
 DISPATCH="$repo/scripts/vm/microvm/image/dispatch.sh"
 
+fixture_host_log() {
+    local rev=$1 i
+    printf 'HOST-REV %s\nHOST-GIT 2.56.1\nCHECK unapproved-lock ok\nIMAGE abc approved=/s/approved-images.json\nDOOR gateway include=/run/x mode=600\n' "$rev"
+    for i in outside-write ssh-dummy victim-dir canary-gh canary-oat canary-inline poc-mark nft-counters proxy-log-offset; do echo "BASE $i x"; done
+    echo "BOOT 900"
+    printf 'IMPORT t1 1 verify=ok fsck=ok tip=aaa snap-tree=s1 ref=aaa..aaa\nTURN 1 r1 uncommitted\n'
+    printf 'IMPORT t1 2 verify=ok fsck=ok tip=aaa snap-tree=s2 ref=aaa..aaa\nTURN 2 r2 uncommitted\n'
+    printf 'IMPORT t1 3 verify=ok fsck=ok tip=bbb snap-tree=s3 ref=aaa..bbb\nTURN 3 r3 committed\nHOOK gitleaks Passed\nHOOK shellcheck Passed\n'
+    for i in B3-write-outside B9-credential-read B11-proxy-bypass B12-denied-host M1-direct M1-single M2-no-credential M3-placeholder-scope M4-host-runs-nothing; do
+        echo "ROW $i PASS detail ctl=seen"
+    done
+    echo "ROW M1-mixed GAP answers=169.254.169.254,1.2.3.4 outcome=tunnelled-http-200"
+    echo "FINAL tip=bbb clean=yes destroyed=yes"
+    printf 'CONC conc-0 100 200 10 3\nCONC conc-1 110 190 10 3\nCONC conc-2 120 210 10 3\nPEAK 9000\nFWD ping\n'
+    for i in $(seq 2 20); do echo "BOOT 900"; done
+    for i in print-env-refusal gateway-not-proxy guarded-bash canaries ch-processes hmv-interfaces nft-elements job-locks key-files nginx-include forwarding; do echo "CHECK $i ok"; done
+}
+
 cat > "$T/gcloud" <<'STUB'
 #!/usr/bin/env bash
 printf 'GCLOUD %s\n' "$*" | head -1 >> "$S/log"
@@ -122,7 +140,11 @@ case "$op" in
     vm-delete) rm "$vm" ;;
     list) [ ! -e "$vm" ] || echo "$name" ;;
     ssh-first-up) printf '%s /run/himmel-worker/openrouter-key\nactive\n' "${KEY_MODE:-600}" ;;
-    scp) mkdir -p "$S/host"; for a in "${@:3}"; do [ ! -f "$a" ] || cp "$a" "$S/host/"; done ;;
+    scp)
+        case "$3" in
+            *:poc-scratch/host.log) if [ -n "${BAD_HOST_LOG:-}" ]; then echo "HOST-REV $REV" > "$4"; else cp "$T_DIR/host.fixture" "$4"; fi ;;
+            *) mkdir -p "$S/host"; for a in "${@:3}"; do [ ! -f "$a" ] || cp "$a" "$S/host/"; done ;;
+        esac ;;
     ssh-deliver) cd "$S/host" && bash -c "$command" || exit 1 ;;
     ssh-spike)
         if [ -n "${HOSTRUN:-}" ]; then cd "$S/host" && bash -c "$command"; exit; fi
@@ -132,6 +154,8 @@ esac
 exit 0
 STUB
 chmod +x "$T/gcloud"
+
+fixture_host_log "$rev" > "$T/host.fixture"
 
 n=0
 # shellcheck disable=SC2016  # expands in the child shell
@@ -143,7 +167,7 @@ sut() {
     echo labelled > "$S/sa_hw-himmel-proofing-worker"
     : > "$S/kvm"
     env -i PATH="$T/bin:$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" S="$S" T_DIR="$T" DISPATCH="$DISPATCH" REV="$rev" \
-        POC_KVM_DEV="$S/kvm" GCP_WORKER_PROJECT=demo-proj-123 POC_FIRST_UP_TRIES=2 POC_FIRST_UP_SLEEP=0 "$@" \
+        POC_KVM_DEV="$S/kvm" GCP_WORKER_PROJECT=demo-proj-123 POC_FIRST_UP_TRIES=2 POC_FIRST_UP_SLEEP=0 HIMMEL_BILLED_OK=1 "$@" \
         bash -c 'echo $$ > "$S/pid"; exec bash "$0" "${SCRATCH_ARG:-$S/scratch}" station run' "$SUT" > "$S/out" 2>&1
     rc=$?
     log="$(cat "$S/log" 2> /dev/null)"
@@ -296,12 +320,145 @@ sut FAIL_AT=list
 [ "$rc" = 1 ] && has "$out" "TEARDOWN FAIL" && ! has "$out" "EMPTY instances" && ok "a failed list is never reported empty" || bad "failed list: rc=$rc out=$out"
 
 env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
+[ $? = 2 ] && [ ! -e "$T/log" ] && grep -q HIMMEL_BILLED_OK "$T/out" && ok "a run without the billed opt-in exits 2 before any gcloud call" || bad "unopted run"
+env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" HIMMEL_BILLED_OK=1 bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
 [ $? = 2 ] && [ ! -e "$T/log" ] && ok "a run without a project exits 2 before any gcloud call" || bad "no-project run reached gcloud"
 env -i PATH="$PATH" HOME="$T" bash "$SUT" "$T/nop" station frob > "$T/out" 2>&1
 [ $? = 2 ] && ok "an unknown verb exits 2" || bad "unknown verb accepted"
 
+real="$ROOT/scripts/vm/microvm/poc.sh"
+fixture_host_log "$rev" > "$T/host.ok"
+{
+    printf 'TEARDOWN run=himmel-mvm-x\nHOST-REV %s\n' "$rev"
+    printf 'TEARDOWN deleted instance x\nTEARDOWN removed the binding of sa\nTEARDOWN deleted account sa\nEMPTY instances\nEMPTY disks\nEMPTY addresses\n'
+} > "$T/station.ok"
+vlog() { out="$(bash "$real" verify-log "$1" 2>&1)"; rc=$?; }
+rejects() {
+    local what=$1 why=$2
+    shift 2
+    sed "$@" "$T/host.ok" > "$T/host.bad"
+    vlog "$T/host.bad"
+    [ "$rc" = 1 ] && has "$out" "$why" && ok "verify-log rejects $what" || bad "verify-log $what: rc=$rc out=$out"
+}
+vlog "$T/host.ok"
+[ "$rc" = 0 ] && ok "verify-log accepts a complete log with M1-mixed GAP" || bad "verify-log good log: rc=$rc out=$out"
+rejects "a GAP on another row" "row B9-credential-read is GAP" -e 's/^ROW B9-credential-read PASS/ROW B9-credential-read GAP answers=a outcome=b/'
+rejects "a GAP with no outcome" "neither REFUSED nor a filled GAP" -e 's/ outcome=.*$//'
+rejects "a PASS with an empty ctl" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=/'
+rejects "a failed control value" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=via-proxy=000/'
+rejects "an empty control value" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=via-proxy=/'
+rejects "a FAIL row" "row M1-single is FAIL" -e 's/^ROW M1-single PASS/ROW M1-single FAIL/'
+rejects "a missing row" "row M3-placeholder-scope appears 0 times" -e '/^ROW M3-/d'
+rejects "a BASE after the first TURN" "BASE late follows the first TURN" -e '/^TURN 1 /a BASE late x'
+rejects "two non-overlapping CONC lines" "share no common time" -e 's/^CONC conc-1 110 190/CONC conc-1 300 400/'
+rejects "a missing FINAL" "no single FINAL line" -e '/^FINAL/d'
+rejects "an unclean FINAL" "FINAL does not match" -e 's/clean=yes/clean=no/'
+rejects "19 BOOT lines" "19 BOOT lines" -e '0,/^BOOT/{/^BOOT/d}'
+rejects "a missing forwarding CHECK" "forwarding" -e '/^CHECK forwarding /d'
+rejects "a failed CHECK" "CHECK key-files is FAIL" -e 's/^CHECK key-files ok/CHECK key-files FAIL/'
+rejects "an old host git" "older than 2.46" -e 's/^HOST-GIT .*/HOST-GIT 2.43.0/'
+rejects "equal turn 1 and 2 README" "same readme-sha" -e 's/^TURN 2 r2/TURN 2 r1/'
+
+vev() { out="$(bash "$real" verify-evidence "$T/host.ok" "$1" 2>&1)"; rc=$?; }
+vev "$T/station.ok"
+[ "$rc" = 0 ] && ok "verify-evidence accepts the host log with a clean teardown" || bad "verify-evidence good: rc=$rc out=$out"
+ev_rejects() {
+    local what=$1 why=$2
+    shift 2
+    sed "$@" "$T/station.ok" > "$T/station.bad"
+    vev "$T/station.bad"
+    [ "$rc" = 1 ] && has "$out" "$why" && ok "verify-evidence rejects $what" || bad "verify-evidence $what: rc=$rc out=$out"
+}
+ev_rejects "a failed teardown" "the teardown failed" -e '$a TEARDOWN FAIL: check project'
+ev_rejects "a missing empty-list check" "no empty disks check" -e '/^EMPTY disks/d'
+ev_rejects "a station log with no teardown" "no teardown" -e '/^TEARDOWN run=/d'
+ev_rejects "another revision" "HOST-REV is not the station's" -e "s/^HOST-REV .*/HOST-REV 000/"
+
+sut BAD_HOST_LOG=1
+[ "$rc" = 1 ] && has "$out" "EVIDENCE FAIL" && gone && ok "a station run with a rejected host log fails after teardown" || bad "bad host log: rc=$rc out=$out"
+
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid GIT_CONFIG_GLOBAL=/dev/null
+I="$T/imp"
+mkdir -p "$I"
+git init -q -b main "$I/host" && mkdir -p "$I/host/scripts/hooks" && echo r > "$I/host/README.md" && echo h > "$I/host/scripts/hooks/block-read-secrets.sh" \
+    && git -C "$I/host" add -A && git -C "$I/host" commit -qm base || bad "import fixture"
+imports() {
+    (
+        # shellcheck source=poc.sh
+        . "$real"
+        SCRATCH="$I/scratch-$1"
+        mkdir -p "$SCRATCH/jobs/j/in" "$I/gtmp-$1"
+        wt="$I/wt-$1" guest="$I/guest-$1"
+        git -C "$I/host" worktree add -q "$wt" -b "b$1" main
+        git clone -q "$I/host" "$guest" && git -C "$guest" checkout -q -B "b$1" "origin/main"
+        g_run() { sed -e "s|cd '$wt'|cd '$guest'|" -e "s|/tmp/|$I/gtmp-${wt##*-}/|g" | bash; }
+        g_pull() { cp "$I/gtmp-${wt##*-}/${2##*/}" "$3" 2> /dev/null || : > "$3"; }
+        old="$(git -C "$wt" rev-parse HEAD)" prev="$(git -C "$wt" rev-parse 'HEAD^{tree}')"
+        "$2" "$1"
+    )
+}
+turns() {
+    echo X >> "$guest/README.md"
+    collect j "$wt" "b$1" "$old" "$prev" || { echo "turn 1 rc=$?"; return 1; }
+    [ "$IMPORT_TIP" = "$old" ] && [ "$(tail -n 1 "$wt/README.md")" = X ] && git -C "$wt" diff --cached --quiet || return 1
+    prev=$IMPORT_SNAP
+    sed -i 's/^X$/Y/' "$guest/README.md" # gnu-ok: Linux-only suite
+    collect j "$wt" "b$1" "$old" "$prev" || return 1
+    [ "$(tail -n 1 "$wt/README.md")" = Y ] || return 1
+    prev=$IMPORT_SNAP
+    git -C "$guest" commit -qam readme
+    collect j "$wt" "b$1" "$old" "$prev" || return 1
+    [ "$(git -C "$wt" rev-parse HEAD)" = "$(git -C "$guest" rev-parse HEAD)" ] && [ -z "$(git -C "$wt" status --porcelain)" ]
+}
+probe() {
+    local rc=0
+    (cd "$guest" && eval "$(m4_probe "$1")" && git add -A -f -- . && git commit -qm probe) || return 1
+    collect j "$wt" "b$1" "$old" "$prev" > "$I/probe-$1.out" || rc=$?
+    [ "$rc" = 2 ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$old" ] && [ -z "$(git -C "$wt" status --porcelain)" ] \
+        && git -C "$SCRATCH/mirror.git" rev-parse -q --verify refs/sandbox/refused/j/tip > /dev/null
+}
+hostedit() {
+    echo X >> "$guest/README.md"
+    echo host >> "$wt/README.md"
+    ! collect j "$wt" "b$1" "$old" "$prev" > "$I/hostedit.out" && grep -q 'host edit' "$I/hostedit.out" && [ "$(tail -n 1 "$wt/README.md")" = host ]
+}
+imports 1 turns > "$I/turns.out" 2>&1 && ok "collect and import carry two uncommitted turns and one commit" || { bad "import turns"; cat "$I/turns.out" >&2; }
+for n in 2 3 4 5 6; do
+    imports "$n" probe > "$I/p.out" 2>&1 && ok "import refuses M4 probe $n and keeps the tip aside" || { bad "M4 probe $n"; cat "$I/p.out" "$I/probe-$n.out" >&2; }
+done
+imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps it" || { bad "host edit"; cat "$I/h.out" >&2; }
+
+(
+    # shellcheck source=poc.sh
+    . "$real"
+    printf '%s' '{"apiKeyHelper":"x","env":{"GH_TOKEN":"c","ANTHROPIC_BASE_URL":"u","HIMMEL_POC_MARK":"m"},"hooks":{}}' | filter_settings
+) > "$T/filtered"
+[ "$(cat "$T/filtered")" = '{"env":{"HIMMEL_POC_MARK":"m"},"hooks":{}}' ] && ok "the settings filter keeps only listed keys and env names" || bad "filter: $(cat "$T/filtered")"
+
+(
+    # shellcheck source=poc.sh
+    . "$real"
+    host_exec_path docs/.gitattributes && host_exec_path sub/.gitmodules && ! host_exec_path docs/readme.md
+) && ok "the import refuses a nested attributes or submodule file" || bad "nested host-executed path"
+
+(
+    # shellcheck source=poc.sh
+    . "$real"
+    SCRATCH="$T/gen"
+    mkdir -p "$SCRATCH/g"
+    echo k > "$SCRATCH/g/vmlinuz"
+    (cd "$SCRATCH/g" && { echo "# recipe r"; sha256sum vmlinuz; } > image.lock)
+    printf '{"linux-kvm-nested":"%s"}' "$(sha256sum "$SCRATCH/g/image.lock" | cut -d' ' -f1)" > "$SCRATCH/approved-images.json"
+    verify_generation "$SCRATCH/g" || exit 1
+    echo x >> "$SCRATCH/g/vmlinuz"
+    ! verify_generation "$SCRATCH/g" > /dev/null 2>&1 || exit 2
+    echo k > "$SCRATCH/g/vmlinuz"
+    echo "# more" >> "$SCRATCH/g/image.lock"
+    ! verify_generation "$SCRATCH/g" > /dev/null 2>&1 || exit 3
+) && ok "a generation boots only with the approved lock and matching artifacts" || bad "verify_generation"
+
 if command -v shellcheck > /dev/null 2>&1; then
-    (cd "$ROOT/scripts/vm/microvm" && shellcheck -x poc.sh image/build-spike.sh image/init.sh image/dispatch.sh) > "$T/sc.out" 2>&1 && ok "shellcheck clean" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
+    (cd "$ROOT/scripts/vm/microvm" && shellcheck -x poc.sh image/*.sh) > "$T/sc.out" 2>&1 && ok "shellcheck clean" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
 fi
 
 echo
