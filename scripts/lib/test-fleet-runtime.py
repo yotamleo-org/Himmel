@@ -3253,7 +3253,7 @@ class KeyHeld(unittest.TestCase):
         doc = self.bucket / doc_name
         doc.write_text('---\ndescription: fixture brief\n---\n%s\n' % title)
         anchor = self.bucket / 'fleet-control.json'
-        control = {'family': 'fam', 'attempts': {'a1': {'attempt_id': 'a1', 'doc': str(doc.resolve()), 'name': 'w1', 'owner': owner}}}
+        control = {'family': 'fam', 'attempts': {'a1': {'attempt_id': 'a1', 'doc': str(doc.resolve()), 'name': 'w1', 'owner': owner, 'session': owner}}}
         anchor.write_text(json.dumps(control))
         (self.bucket / 'chief.fleet.json').write_text(json.dumps(
             {'workers': [{'doc': str(doc.resolve()), 'label': 'w1'}], 'control': {'family': 'fam', 'anchor': str(anchor)}}))
@@ -3331,6 +3331,37 @@ class KeyHeld(unittest.TestCase):
             self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
         self.assertEqual(self.cli('TEST-8', '--bucket', self.bucket).returncode, 1)
 
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
+    def test_a_dead_owner_with_no_session_record_is_held_by_a_live_claude(self):
+        claude = self.bucket / 'claude'
+        shutil.copy(shutil.which('bash'), claude)
+        gone = subprocess.Popen([sys.executable, '-c', 'pass'])
+        ghost = dict(self.fr.identity(os.getpid()), pid=gone.pid)
+        gone.wait()
+        doc = self.fixture(ghost)
+        name = 'w-%s' % self.bucket.name
+        anchor = self.bucket / 'fleet-control.json'
+        control = json.loads(anchor.read_text())
+        control['attempts']['a1'].update(name=name, session=None, phase='launched', began_ticks=0)
+        anchor.write_text(json.dumps(control))
+        env = dict(self.env, WORKER_SESSION_DOC=str(doc.resolve()), WORKER_SESSION_ATTEMPT_ID='a1')
+        child = subprocess.Popen([str(claude), '-c', 'echo; read -r _', '-n', name], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(child.communicate)
+        self.addCleanup(child.kill)
+        child.stdout.readline()
+        for manifest in (True, False):
+            if not manifest:
+                (self.bucket / 'chief.fleet.json').unlink()
+            p = self.cli(self.KEY, '--bucket', self.bucket)
+            self.assertEqual(p.returncode, 0, (manifest, p.stderr))
+            holder = json.loads(p.stdout)
+            self.assertEqual((holder['holder'], holder['pid']), ('session', child.pid), manifest)
+            with mock.patch.object(self.fr, 'session_scan', return_value=(None, False)), self.assertRaises(self.fr.Refused):
+                self.fr.key_held(self.bucket, self.KEY)
+        child.communicate(b'\n')
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 1, p.stderr)
+
     def test_a_doc_titled_for_the_key_holds_it(self):
         self.fixture(self.OWNER, doc_name='N2-worker.md', title='# TEST-7 worker')
         with mock.patch.object(self.fr, 'process_state', return_value='live'):
@@ -3346,7 +3377,7 @@ class KeyHeld(unittest.TestCase):
         if attempt_owner:
             anchor = self.bucket / 'fleet-control.json'
             control = json.loads(anchor.read_text())
-            control['attempts'][doc.stem] = {'attempt_id': doc.stem, 'doc': str(doc.resolve()), 'name': doc.stem, 'owner': attempt_owner}
+            control['attempts'][doc.stem] = {'attempt_id': doc.stem, 'doc': str(doc.resolve()), 'name': doc.stem, 'owner': attempt_owner, 'session': attempt_owner}
             anchor.write_text(json.dumps(control))
 
     def test_a_row_with_no_attempt_record_is_never_free_unless_ended(self):
