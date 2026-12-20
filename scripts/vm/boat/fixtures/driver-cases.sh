@@ -876,6 +876,35 @@ integration-paid20)
     ok "the third proof start is refused locally" grep -q guard-refused-as-expected "$CASE/run.log"
     ok "all deleted" all_deleted
     ok "one ledger row per sandbox" test "$(ledger_rows)" = 12 ;;
+evidence-claims)
+    echo "EVIDENCE-SETUP ok"
+    run_setup
+    first() { grep -v '^scan-stream' "$1" | head -n 1 | cut -c1-120; }
+    echo '$ GH_TOKEN=<set> boat-run.sh preflight'
+    env GH_TOKEN=x bash "$RUN_SH" preflight >"$CASE/out" 2>"$CASE/err"; rc=$?
+    echo "exit $rc: $(first "$CASE/err")"
+    ok "claim-1: a forbidden variable is refused before any call" test "$rc:$(requests)" = 2:
+    echo '$ boat-run.sh teardown --run <openrouter-shaped key>'
+    boat teardown --run "sk-""or-v1-0123456789abcdefghij"
+    echo "exit $rc: $(first "$CASE/err")"
+    ok "claim-2: a key-shaped argument is refused before any call" test "$rc:$(requests)" = 2:
+    fake '.create_overrides = {holdsCreatorLogins: false}'
+    echo '$ boat-run.sh run --plan trial --waves 2 --billed --log <log>'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    echo "exit $rc: $(grep -v '^scan-stream' "$CASE/out" | head -n 1)"
+    creates="$(jq -r 'select(.method == "POST" and .path == "/sandboxes") | .method' "$CASE/requests.jsonl" | grep -c .)"
+    forks="$(jq -r 'select(.method == "POST" and (.path | endswith("/fork"))) | .method' "$CASE/requests.jsonl" | grep -c .)"
+    echo "EVIDENCE-OBSERVED create=$creates fork=$forks"
+    ok "claim-3: noEnv true and no env on every create and fork" test true = "$(jq -s '[.[] | select(.method == "POST" and (.path == "/sandboxes" or (.path | endswith("/fork"))))]
+        | length >= 2 and all(.[]; .body.noEnv == true and (.body.keys | index("env") | not))' "$CASE/requests.jsonl")"
+    leak="sk-""or-v1-abcdefghijklmnopqrstuvwxyz012345"
+    fake ".guest = {inventory: {stdout: \"env $leak\\n\"}}"
+    echo '$ boat-run.sh run ... (a sandbox returns a key-shaped line)'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run2.log"
+    echo "exit $rc: $(grep 'withheld' "$CASE/err" | head -n 1)"
+    ok "claim-4: key-shaped output is withheld" test "$rc" != 0 -a -z "$(grep -lF "$leak" "$CASE/out" "$CASE/err" "$CASE/run2.log" 2>/dev/null)"
+    echo "sandboxes created: $(jq '.sandboxes | length' "$CASE/fake.json"), still present: $(jq '[.sandboxes[] | select(.deleted | not)] | length' "$CASE/fake.json")"
+    ok "claim-5: every recorded sandbox is deleted on exit" test true = "$(jq '.sandboxes | length > 0 and all(.deleted)' "$CASE/fake.json")" ;;
 commands-overlap-lock-released)
     run_setup
     fake '.shard_barrier = 2'

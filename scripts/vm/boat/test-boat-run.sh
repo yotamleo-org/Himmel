@@ -157,6 +157,18 @@ printf '%s\n' "$report" "pkg 2.0.0 passed on boat" >"$hx/root/boat-report.txt"
 held 1.0.0; check "boat-result-holds-stay-held: after a report" grep -q 'pkg 1.0.0 .*: HELD' "$WORK/out"
 held 0.9.0; check "boat-result-holds-stay-held: a changed current reads BEHIND" grep -q 'pkg 1.0.0 .*: BEHIND' "$WORK/out"
 
+echo "== evidence transcript checker =="
+ev() { printf '%b' "$2" >"$WORK/$1"; }
+ev base 'EVIDENCE-CLAIM fails: no-boat-run\n'
+ev head 'EVIDENCE-SETUP ok\nEVIDENCE-CLAIM holds\n'
+ev mutant 'EVIDENCE-SETUP ok\nEVIDENCE-OBSERVED create=1 fork=2\nEVIDENCE-CLAIM fails: claim-3\n'
+ev broken 'EVIDENCE-CLAIM fails: setup-netns-rc-97\n'
+checker() { bash "$HERE/fixtures/check-evidence-transcripts.sh" "$WORK/$1" "$WORK/$2" "$WORK/$3" 2>"$WORK/err"; rc=$?; }
+checker base head mutant; check "evidence-transcripts: the three expected pass" rc_is 0
+checker base broken mutant; check "evidence-isolation-fault-rejected: on the head" rc_is 1
+checker base head broken; check "evidence-isolation-fault-rejected: on the mutant" rc_is 1
+checker base head head; check "evidence-transcripts: a mutant that holds is rejected" rc_is 1
+
 echo "== fixture self-checks =="
 selfcase="$WORK/selfcheck"
 timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
