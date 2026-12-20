@@ -38,11 +38,11 @@ sweep() {
 }
 
 sweep skipped
-printf '%s\n' "$out" | tail -n 3
 [ -f "$w/closed" ] || fail "the green sweep left the issue open"
+echo "1. green sweep with skipped sentinels: issue closed"
 
 sweep failure
-printf '%s\n' "$out" | grep '^- failed:'
 [ ! -f "$w/closed" ] || fail "a failed sentinel closed the issue"
 [[ $out == *"- failed: bwk-awk-mktemp-gate"$'\n'"- failed: jira-cli-smoke"* ]] || fail "the failed sentinels were not recorded under their static names"
+echo "2. failed sentinels: issue kept open, static names recorded"
 echo "EVIDENCE-CLAIM holds"
