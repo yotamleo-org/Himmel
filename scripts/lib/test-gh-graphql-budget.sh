@@ -219,8 +219,8 @@ else
     calls=$(grep -c -- '-i' "$CASE_DIR/calls.log"); if [ "$calls" -eq 1 ]; then pass "7b exactly ONE preflight call"; else fail "7b call count" "$calls preflight calls"; fi
 
     new_case
-    export GHB_STUB_REMAINING=200; unit 900; rc=$?
-    if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/unit-sleeps.log" ]; then pass "7c remaining == floor (200): no wait"; else fail "7c floor edge" "rc=$rc"; fi
+    export GHB_STUB_REMAINING=500; unit 900; rc=$?
+    if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/unit-sleeps.log" ]; then pass "7c remaining == floor (500): no wait"; else fail "7c floor edge" "rc=$rc"; fi
     unset GHB_STUB_REMAINING
     echo "$(( $(date +%s) + 40 ))" > "$CASE_DIR/exhausted"
     unit 900; rc=$?

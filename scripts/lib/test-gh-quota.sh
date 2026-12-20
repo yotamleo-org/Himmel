@@ -228,12 +228,12 @@ gate() {
 check "G1 healthy: proceed, no line" "0|" "$(gate ok)"
 g=$(gate low)
 check "G2 under the floor: rc 75" "75" "${g%%|*}"
-has "G2b the line names the bucket, token, remaining, floor and caller" "QUOTA-PAUSE github graphql token=main remaining=100 floor=200 reset=" "$g"
+has "G2b the line names the bucket, token, remaining, floor and caller" "QUOTA-PAUSE github graphql token=main remaining=100 floor=500 reset=" "$g"
 has "G2c and says nothing was judged" "caller=next-dispatchable nothing-was-judged" "$g"
 has "G2d a future reset is named with its distance" "Z (in " "$g"
 for m in reset-past reset-absent reset-absurd; do
     g=$(gate "$m")
-    has "G3 $m: paused with reset=unknown" "75|QUOTA-PAUSE github graphql token=main remaining=0 floor=200 reset=unknown" "$g"
+    has "G3 $m: paused with reset=unknown" "75|QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown" "$g"
 done
 g=$(gate secondary)
 has "G4 Retry-After wins over the reset: about 60 s away" "75|" "$g"
@@ -281,9 +281,9 @@ core_all() {
     unset STUB_MAIN STUB_REM
     printf '%s %s %s' "$s" "$l" "$w"
 }
-check "A1 graphql 199: scan pauses and the budget waits" "75 1" "$(graphql_both 199)"
-check "A2 graphql 200: both proceed" "0 0" "$(graphql_both 200)"
-check "A3 graphql 201: both proceed" "0 0" "$(graphql_both 201)"
+check "A1 graphql 499: scan pauses and the budget waits" "75 1" "$(graphql_both 499)"
+check "A2 graphql 500: both proceed" "0 0" "$(graphql_both 500)"
+check "A3 graphql 501: both proceed" "0 0" "$(graphql_both 501)"
 check "A4 GH_BUDGET_FLOOR moves both, just under" "75 1" "$(GH_BUDGET_FLOOR=400 graphql_both 399)"
 check "A5 GH_BUDGET_FLOOR moves both, at" "0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 400)"
 check "A6 GH_BUDGET_FLOOR moves both, just over" "0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 401)"

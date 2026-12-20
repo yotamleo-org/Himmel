@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the GraphQL scan gate (gh-quota.sh) and the budget wait (gh-graphql-budget.sh) pause under one floor, 200, and the core scan gate pauses under 500.
+# evidence: the GraphQL scan gate (gh-quota.sh) and the budget wait (gh-graphql-budget.sh) pause under one floor, 500, and so does the core scan gate.
 # verify: fix
-# mutate: scripts/lib/gh-quota.sh:89
+# mutate: scripts/lib/gh-quota.sh:321
 # not-shown: a real GitHub rate limit (gh is a stub), the env overrides of the floor, and the floors callers outside these libraries still write themselves, 300 in check-ci and 200 in chief-wait (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 set -u
 
@@ -38,9 +38,9 @@ row() {
     echo "$1 remaining $2: $got (want $3)"
     [ "$got" = "$3" ] || bad="$bad $1-$2"
 }
-row graphql 199 "scan=75 waited=1"
-row graphql 200 "scan=0 waited=0"
-row graphql 201 "scan=0 waited=0"
+row graphql 499 "scan=75 waited=1"
+row graphql 500 "scan=0 waited=0"
+row graphql 501 "scan=0 waited=0"
 row core 499 "scan=75"
 row core 500 "scan=0"
 row core 501 "scan=0"

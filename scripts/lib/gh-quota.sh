@@ -46,7 +46,7 @@
 # Tokens in quota.tsv: main, read (himmel_github_token_vm2), read2 (himmel_github_token_vm).
 #
 # Floors (ghq_floor): a scan pauses and a gate waits under the same number for a bucket.
-#   graphql  200
+#   graphql  500   GH_BUDGET_FLOOR overrides it
 #   core     500   gh-read.sh parks a token under it and ghq_wait_core waits under it
 # Not floors of this gate: CHECK_CI_API_FLOOR (300, check-ci's rotation between the APIs,
 # gh-ci-cache.sh) and the measure's refusal at 1500 (gh-graphql-callers.sh run).
@@ -76,12 +76,9 @@ GHB_REMAINING=""; GHB_RESET=""; GHB_LIMIT=""; GHB_STATE=""; GHB_WAITED=0
 _ghq_dir() { printf '%s' "${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}"; }
 
 ghq_floor() {
-    local v def
-    case "${1:-}" in
-        graphql) def=200; v="${GH_BUDGET_FLOOR:-${GHQ_SCAN_FLOOR:-200}}" ;;
-        *) def=500; v="${GHQ_SCAN_FLOOR:-500}" ;;
-    esac
-    case "$v" in ''|*[!0-9]*) v=$def ;; esac
+    local v="${GHQ_SCAN_FLOOR:-500}"
+    [ "${1:-}" != graphql ] || v="${GH_BUDGET_FLOOR:-$v}"
+    case "$v" in ''|*[!0-9]*) v=500 ;; esac
     printf '%s' "$v"
 }
 
@@ -393,6 +390,7 @@ ghq_wait_graphql() {
     echo "gh-budget: GitHub GraphQL budget exhausted (remaining=$GHB_REMAINING, floor=$floor); sleeping ${wait_s}s + ${jitter}s jitter until the reset at $human" >&2
     "$sleep_cmd" "$wait_s"
     [ "$jitter" -gt 0 ] && "$sleep_cmd" "$jitter"
+    # shellcheck disable=SC2034  # read by the ghb_* callers
     GHB_WAITED=1
     return 0
 }

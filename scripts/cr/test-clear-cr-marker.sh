@@ -3157,7 +3157,7 @@ GHB_LIB_SRC="$SCRIPT_DIR/../lib/gh-graphql-budget.sh"
 stub_budget() {
     local tmp="$1"
     mkdir -p "$tmp/scripts/lib"
-    cp "$GHB_LIB_SRC" "$tmp/scripts/lib/gh-graphql-budget.sh"
+    cp "$GHB_LIB_SRC" "${GHB_LIB_SRC%/*}/gh-quota.sh" "${GHB_LIB_SRC%/*}/prim.sh" "$tmp/scripts/lib/"
     [ -n "${2:-}" ] && echo "$(( $(date +%s) + $2 ))" > "$tmp/exhausted"
     cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
