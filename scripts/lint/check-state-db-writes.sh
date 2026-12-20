@@ -327,7 +327,7 @@ class Shell:
             delim, quoted, dash, command = self.pending.pop(0)
             start = self.i
             body = []
-            while True:
+            while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
                 if self.i >= self.n:
                     raise ParseError("unterminated heredoc " + delim)
                 j = self.s.find("\n", self.i)
@@ -420,7 +420,7 @@ class Shell:
     def double(self, w):
         self.i += 1
         w.parts.append(("lit", ""))
-        while True:
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
             if self.i >= self.n:
                 raise ParseError("unterminated double quote")
             c = self.s[self.i]
@@ -537,7 +537,7 @@ class Shell:
                 self.commands.append(cur)
             cur = Command()
 
-        while True:
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
             self.skip_blank()
             if self.i >= self.n:
                 flush()
@@ -630,7 +630,7 @@ class Shell:
 
     def array(self):
         self.i += 1
-        while True:
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
             self.skip_blank()
             if self.i >= self.n:
                 raise ParseError("unterminated array")
@@ -645,7 +645,7 @@ class Shell:
                 raise ParseError("bad array")
 
     def double_bracket(self):
-        while True:
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
             self.skip_blank()
             if self.i >= self.n:
                 raise ParseError("unterminated [[")
@@ -664,7 +664,7 @@ class Shell:
     def case(self):
         self.skip_blank()
         self.word()
-        while True:
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
             self.skip_blank()
             if self.peek() == "\n":
                 self.newline()
@@ -672,7 +672,7 @@ class Shell:
             break
         if self.word().raw != "in":
             raise ParseError("case without in")
-        while True:
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
             self.skip_blank()
             if self.i >= self.n:
                 raise ParseError("unterminated case")
@@ -684,7 +684,7 @@ class Shell:
                 return
             if self.peek() == "(":
                 self.i += 1
-            while True:
+            while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
                 self.skip_blank()
                 if self.peek() == ")":
                     self.i += 1
