@@ -2647,6 +2647,43 @@ c141_dt=$((SECONDS - c141_t0))
 if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 200 folders' && [ "$c141_dt" -lt 20 ]; then pass "C141 200 unlisted folders -> WARN with count 200 in ${c141_dt}s"; else fail "C141 200 folders (${c141_dt}s) -> $(printf '%s' "$c141_out" | head -3)"; fi
 rm -rf "$t"
 
+echo "== C143: the doctor reports how large the Codex and Antigravity stores are =="
+mkdir -p "$HOME/himmel_tmp/c143-store-sizes"
+t="$(mktemp -d "$HOME/himmel_tmp/c143-store-sizes/c143.XXXXXX")" || { fail "C143: mktemp -d failed"; exit 1; }
+mkdir -p "$t/home" "$t/claude"
+c143_codex="$t/home/.codex"; c143_agy="$t/home/.t3/userdata/providers/antigravity"
+c143_run() { env CODEX_HOME= T3CODE_HOME= CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --root "$REPO_ROOT" --only C143 --no-color 2>&1; }
+c143_snap() { { find "$t/home" -print | LC_ALL=C sort; ls -lRA "$t/home"; } 2>&1; }
+c143_out="$(c143_run)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'not present: Codex sessions, Codex archived sessions, Codex thread database, Antigravity provider homes' && ! grepq "$c143_out" 'WARN C143\|FAIL C143'; then pass "C143 no store at all -> OK, each one 'not present'"; else fail "C143 none -> $c143_out"; fi
+mkdir -p "$c143_codex/sessions/2026" "$c143_codex/archived_sessions" "$c143_agy/home-a" "$c143_agy/home-b"
+head -c 3145728 /dev/zero > "$c143_codex/sessions/2026/one"
+head -c 1048576 /dev/zero > "$c143_codex/archived_sessions/old"
+head -c 2097152 /dev/zero > "$c143_codex/state_5.sqlite"
+head -c 1048576 /dev/zero > "$c143_agy/home-a/f"
+head -c 1048576 /dev/zero > "$c143_agy/home-b/f"
+before="$(c143_snap)"
+c143_out="$(c143_run)"
+after="$(c143_snap)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)' && grepq "$c143_out" -F 'Codex archived sessions 1.0M' && grepq "$c143_out" -F 'Codex thread database 2.0M' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M (2 homes, 2 files)' && ! grepq "$c143_out" 'not present'; then pass "C143 stores under their limits -> OK with each size"; else fail "C143 ok -> $c143_out"; fi
+if [ "$before" = "$after" ]; then pass "C143 changes nothing on disk (listing identical before and after)"; else fail "C143 changed the disk: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB=0 HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB=2)"
+if grepq "$c143_out" 'WARN C143-agent-store-sizes: Codex sessions 3.0M is over its 2.0M limit' && ! grepq "$c143_out" -F 'Codex archived sessions 1.0M is over' && grepq "$c143_out" -F 'HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB' && grepq "$c143_out" -F 'copy the history out first' && grepq "$c143_out" -F 'retention job'; then pass "C143 one store over its limit -> WARN naming that store, with the setting and the remedy"; else fail "C143 warn -> $c143_out"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_AGY_MAX_MB=1 HIMMEL_DOCTOR_CODEX_DB_MAX_MB=1)"
+if grepq "$c143_out" -F 'Codex thread database 2.0M is over its 1.0M limit' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M is over its 1.0M limit'; then pass "C143 the database and the Antigravity homes each have their own limit"; else fail "C143 db and agy -> $c143_out"; fi
+rm -r "$c143_codex/archived_sessions" "$c143_codex/state_5.sqlite"
+c143_out="$(c143_run)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'not present: Codex archived sessions, Codex thread database' && grepq "$c143_out" -F 'Codex sessions 3.0M'; then pass "C143 a missing store is 'not present', not an error"; else fail "C143 missing -> $c143_out"; fi
+c143_big="$c143_agy/home-a/many"; mkdir -p "$c143_big"
+(cd "$c143_big" && seq 1 100000 | xargs touch)
+c143_t0=$SECONDS
+c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=0)"
+c143_dt=$((SECONDS - c143_t0))
+if grepq "$c143_out" -F 'Antigravity provider homes' && grepq "$c143_out" -F '(partial)' && grepq "$c143_out" -F 'scan time cap' && [ "$c143_dt" -lt 15 ]; then pass "C143 100,000 empty files stop at the time cap and report the size as partial (${c143_dt}s)"; else fail "C143 cap (${c143_dt}s) -> $c143_out"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=300)"
+if grepq "$c143_out" -F '100002 files' && ! grepq "$c143_out" -F 'partial'; then pass "C143 a scan within its cap counts all 100,002 files and is not partial"; else fail "C143 full -> $c143_out"; fi
+rm -r "$t"
+
 echo "== C106: the doctor lists untracked files in the Codex and Antigravity discovery folders =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c106.XXXXXX")" || { fail "C106: mktemp -d failed"; exit 1; }
 mkdir -p "$t/repo" "$t/home" "$t/claude" "$t/plain"

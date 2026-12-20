@@ -5396,6 +5396,87 @@ check_c141_unlisted_t3_worktrees() {
     emit WARN C141-unlisted-t3-worktrees "$msg" "compare each folder with its branch (git branch -a, then git -C <folder> status) before removing it: git cannot say whether one holds unsaved work, so do not delete blindly"
 }
 
+c143_scan() {
+    local dir="$1" out="$2" budget="$3" pid t0="$SECONDS"
+    : > "$out"
+    find "$dir" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ $((SECONDS - t0)) -ge "$budget" ]; then
+            pkill -P "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 1
+        fi
+        sleep 0.1
+    done
+    wait "$pid" 2>/dev/null
+    return 0
+}
+
+check_c143_agent_store_sizes() {
+    local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
+    local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
+    local over="" parts="" absent="" partial=""
+    case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
+    budget=$((10#$budget))
+    [ -n "${HOME:-}" ] || return 0
+    [ -n "$codex" ] || codex="$HOME/.codex"
+    [ -n "$t3" ] || t3="$HOME/.t3"
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh" && scratch="$(tmpdir)"
+    if [ -z "$scratch" ]; then
+        emit INFO C143-agent-store-sizes "the store sizes were not checked: no scratch folder"
+        return 0
+    fi
+    for row in \
+        "Codex sessions|$codex/sessions|${HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB:-5120}" \
+        "Codex archived sessions|$codex/archived_sessions|${HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB:-5120}" \
+        "Codex thread database|$codex|${HIMMEL_DOCTOR_CODEX_DB_MAX_MB:-1024}" \
+        "Antigravity provider homes|$t3/userdata/providers/antigravity|${HIMMEL_DOCTOR_AGY_MAX_MB:-10240}"; do
+        label="${row%%|*}"; dir="${row#*|}"; lim="${dir##*|}"; dir="${dir%|*}"
+        case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+        n=""; state=""
+        if [ "$label" = "Codex thread database" ]; then
+            f=""
+            for db in "$dir"/state_*.sqlite "$dir"/state_*.sqlite-wal "$dir"/state_*.sqlite-shm; do
+                if [ -f "$db" ] && [ ! -L "$db" ]; then f="$f$db"$'\n'; fi
+            done
+            if [ -z "$f" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            kb=0
+            while IFS= read -r db; do
+                [ -n "$db" ] || continue
+                n="$(du -k "$db" 2>/dev/null | awk '{print $1; exit}')"
+                kb=$((kb + ${n:-0}))
+            done <<< "$f"
+            n=""
+        else
+            if [ ! -d "$dir" ] || [ -L "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            c143_scan "$dir" "$scratch/out" "$budget" || state="partial"
+            kb="$(awk '{ s += $1; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
+            n="${kb#* } files"; kb="${kb% *}"
+            if [ "$label" = "Antigravity provider homes" ]; then
+                n_homes=0
+                for home in "$dir"/*/; do [ -d "$home" ] && n_homes=$((n_homes+1)); done
+                n="$n_homes homes, $n"
+            fi
+        fi
+        parts="$parts${parts:+; }$label $(c141_human_kb "$kb")${state:+ ($state)}${n:+ ($n)}"
+        [ -z "$state" ] || partial="$partial${partial:+, }$label"
+        if [ "$lim" -gt 0 ] && [ "$kb" -gt $((lim * 1024)) ]; then
+            over="$over${over:+, }$label $(c141_human_kb "$kb") is over its $(c141_human_kb $((lim * 1024))) limit"
+        fi
+    done
+    rm -rf "$scratch"
+    [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
+    [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
+    if [ -n "$over" ]; then
+        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first (docs/setup/session-history.md), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+    else
+        emit OK C143-agent-store-sizes "$parts"
+    fi
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -5931,6 +6012,7 @@ run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
 run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
+run_check C143 check_c143_agent_store_sizes
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
