@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: owe.sh without flock on the PATH (stock macOS) still creates the ledger on a first add, writes the row, and carries stdin metadata through its locked re-run.
+# verify: fix
 # mutate: scripts/handover/chief-kit/owe.sh:89
-# not-shown: a real macOS host; the PATH is rebuilt from the system tools minus flock, so the fallback lock path runs on any host
 set -u
 
 w="$(mktemp -d -t ev-12714.XXXXXX)" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
