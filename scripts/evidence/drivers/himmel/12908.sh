@@ -18,7 +18,7 @@ export HOME="$T/home" HOLDS_GH=false GIT_CONFIG_NOSYSTEM=1
 unset WRITE_HOLD_OK HIMMEL_HOLD_LABEL
 mkdir -p "$HOME" "$T/repo/scripts" "$T/docs" || fail "no fixture"
 cd "$T/repo" || fail "no fixture repo"
-g() { git -c user.email=t@t.t -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
+g() { git -c user.email=evidence-c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
 g init || fail "no fixture repo"
 echo base > scripts/a.sh
 g add -A || fail "no base add"
