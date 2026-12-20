@@ -7,6 +7,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+export HIMMEL_TMP_ROOT="${HOME:?}/himmel_tmp"
 
 echo "1. a nested create renders the lifetime flags"
 out=$(env -u GCP_WORKER_PROJECT bash scripts/station-ops/gcp-worker.sh --dry-run --nested --machine n2-standard-4 up 2>&1) || fail "gcp-worker has no nested up: $(head -n 1 <<< "$out")"
