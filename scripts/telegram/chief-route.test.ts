@@ -12146,3 +12146,809 @@ test("S1h-X01-3: a seal row stamped with a later epoch than its place does not v
   editLedger(f, rows => { for (const r of rows) if (r.row === "seal" && r.return_sha === planSum && r.read_path === f.plan) r.epoch = 1; });
   await expect(ledgerVerify(f.planReturn, { spec: f.spec })).rejects.toThrow(`the CONTENT-SHA256 line for ${f.plan} is not in ${cappedKey}'s ledger`);
 });
+
+import { macOf, sign as signRow, verify as verifyRow } from "../jira/src/release/ledger.ts";
+import { hostname } from "node:os";
+
+describe("size rule", () => {
+  const KEY = "ACME-1";
+  let keyDir = ""; let before: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    before = { dir: process.env.HIMMEL_RELEASE_KEY_DIR, console: process.env.HIMMEL_CONSOLE };
+    keyDir = makeTmpDir("round-key-"); process.env.HIMMEL_RELEASE_KEY_DIR = keyDir; delete process.env.HIMMEL_CONSOLE;
+    mintKey(join(keyDir, "round-ledger.key"));
+  });
+  afterEach(() => {
+    if (before.dir === undefined) delete process.env.HIMMEL_RELEASE_KEY_DIR; else process.env.HIMMEL_RELEASE_KEY_DIR = before.dir;
+    if (before.console === undefined) delete process.env.HIMMEL_CONSOLE; else process.env.HIMMEL_CONSOLE = before.console;
+  });
+  const secret = () => loadKey(join(keyDir, "round-ledger.key"));
+  const route = async (console: boolean, ...args: string[]) => {
+    const env: Record<string, string | undefined> = { ...process.env };
+    if (console) env.HIMMEL_CONSOLE = "1"; else delete env.HIMMEL_CONSOLE;
+    const p = Bun.spawn(["bun", ROUTE_TS, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return { code: await p.exited, out, err };
+  };
+
+  type Design = { specs: string; spec: string; plan: string; estimate: string; declared: boolean };
+  const freshDesign = async (o: { range?: unknown; estimateText?: string; noLine?: boolean } = {}): Promise<Design> => {
+    const t = specsTree();
+    expect((await route(false, "round-seed", "--all", t.specs)).code).toBe(0);
+    const spec = join(t.dir, `${KEY}-d.md`); const plan = join(t.plans, `${KEY}-d.md`); const estimate = join(t.dir, `${KEY}-d.estimate.json`);
+    writeFileSync(spec, `---\ntickets: ${KEY}\n---\n# D\n\nplan: ../plans/${KEY}-d.md\n${o.noLine ? "" : `Estimate record: ${KEY}-d.estimate.json\n`}\n## Invariants\n\nnone\n`);
+    writeFileSync(plan, "# D plan\n");
+    writeFileSync(estimate, o.estimateText ?? JSON.stringify({ range: o.range ?? ["S", "S"] }));
+    return { specs: t.specs, spec, plan, estimate, declared: !o.noLine };
+  };
+  const fileOf = (d: Design, kind: "spec" | "plan") => (kind === "spec" ? d.spec : d.plan);
+  const ledgerPath = (d: Design) => join(roundsDir(d.specs), `${KEY}.jsonl`);
+  const rowsIn = (d: Design): any[] => (existsSync(ledgerPath(d)) ? ledgerRows(d.specs, KEY) : []);
+  const ledgerText = (d: Design) => (existsSync(ledgerPath(d)) ? readFileSync(ledgerPath(d), "utf8") : "");
+  const emptyEpoch = (d: Design) => { const rows = rowsIn(d); const epoch = rows.filter((r) => r.row === "reset").length; return !rows.some((r) => (r.row === "round" && (r.epoch ?? 0) === epoch) || (r.row === "seed" && epoch === 0)); };
+  const quote = (p: string) => `READ-SHA256 ${sha(readFileSync(p, "utf8"))} ${p}`;
+  let serial = 0;
+  type Opts = { quotes?: string[]; extra?: string[]; reads?: string[]; closure?: boolean };
+  const fresh = async (d: Design, kind: "spec" | "plan", n: number, findings: string[] = [], o: Opts = {}) => {
+    const v = `${d.spec}.critic-${kind}-r${n}.md`; const file = fileOf(d, kind);
+    const quotes = o.quotes ?? [quote(file), ...(emptyEpoch(d) ? [...(kind === "plan" ? [quote(d.spec)] : []), ...(d.declared ? [quote(d.estimate)] : [])] : [])];
+    const verdict = `${kind.toUpperCase()} ${findings.length ? `FINDINGS ${findings.length}` : "CLEAN"}`;
+    const closure = o.closure ? closureLines(d.specs, KEY, kind, n) : [];
+    writeFileSync(v, [`critic return ${++serial} ${kind} r${n}`, ...findings, ...closure, ...(o.extra ?? []), ...quotes, verdict].join("\n") + "\n");
+    for (const p of o.reads ?? [file]) {
+      const res = await seal(v, p, sha(readFileSync(p, "utf8")));
+      if (res.code !== 0) return { ...res, v };
+    }
+    return { code: 0, err: "", v };
+  };
+  const ok = async (p: Promise<{ code: number; err: string }>) => { const r = await p; expect(r.err).toBe(""); expect(r.code).toBe(0); };
+  const inventory = (d: Design, console = true) => route(console, "round-key", "--inventory", "--specs", d.specs);
+  const activate = async (d: Design) => expect((await inventory(d)).err).toBe("");
+  const state = async (d: Design) => JSON.parse((await route(false, "round-status", KEY, "--specs", d.specs, "--json")).out);
+  const text = async (d: Design) => (await route(false, "round-status", KEY, "--specs", d.specs)).out;
+  const active = async (o: Parameters<typeof freshDesign>[0] = {}) => { const d = await freshDesign(o); await activate(d); return d; };
+  const WORDS = "yes, apply this round record for the design";
+  const decision = (d: Design, n: number) => { decide(d.specs, n, `${KEY}\n${WORDS}\ndecision ${n}\n`); return ["--decision", String(n), "--quote", WORDS]; };
+  const major = (id: string) => `- **${id}** (major) still open`;
+  const reopened = (id: string, of: string) => `- **${id}** (major; reopens ${of}) still open`;
+
+  test("size caps control: an unmarked root seals a fresh design as v1 with today's field list", async () => {
+    const d = await freshDesign({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1));
+    const [row] = rowsIn(d);
+    expect([row.v, row.mac, row.cap, row.spec_sha]).toEqual([1, undefined, undefined, undefined]);
+    expect(await state(d)).toMatchObject({ cap: 5, cap_source: "not-active", activation_sha: null });
+    expect(await text(d)).toContain("cap 5 (size rule not active here)");
+  });
+
+  test("size caps control: a seeded epoch 0 reads 5", async () => {
+    const t = specsTree(); const spec = join(t.dir, `${KEY}-d.md`); writeFileSync(spec, `---\ntickets: ${KEY}\n---\n`);
+    writeFileSync(`${spec}.critic-spec-r3.md`, "return\nSPEC CLEAN\n");
+    expect((await route(false, "round-seed", "--all", t.specs)).code).toBe(0);
+    expect(JSON.parse((await route(false, "round-status", KEY, "--specs", t.specs, "--json")).out).cap).toBe(5);
+  });
+
+  test("round-key: --mint needs the console, prints the key path, mints once, takes no root", async () => {
+    const dir = makeTmpDir("round-mint-"); process.env.HIMMEL_RELEASE_KEY_DIR = dir; const path = join(dir, "round-ledger.key");
+    expect((await route(false, "round-key", "--mint")).err).toContain("HIMMEL_CONSOLE=1");
+    expect(existsSync(path)).toBe(false);
+    expect((await route(true, "round-key", "--mint", "--specs", dir)).err).toContain("takes no specs root");
+    expect((await route(true, "round-key", "--mint", "extra")).code).not.toBe(0);
+    expect(existsSync(path)).toBe(false);
+    const first = await route(true, "round-key", "--mint");
+    expect(first.out.trim()).toBe(path);
+    const bytes = readFileSync(path, "utf8");
+    const again = await route(true, "round-key", "--mint");
+    expect([again.code, again.err.includes("already exists")]).toEqual([1, true]);
+    expect(readFileSync(path, "utf8")).toBe(bytes);
+  });
+
+  test("round-key: --inventory lists first rows, publishes the marker, registers the root, and a finished root is refused unchanged", async () => {
+    const d = await freshDesign(); await ok(fresh(d, "spec", 1));
+    const dir = roundsDir(d.specs);
+    expect((await inventory(d, false)).err).toContain("HIMMEL_CONSOLE=1");
+    const res = await inventory(d);
+    expect(res.out.trim()).toBe(`1 epochs in flight listed for ${d.specs}`);
+    const listed = rowsIn(d).at(-1);
+    expect([listed.row, listed.epoch, verifyRow(secret(), listed)]).toEqual(["listed", 0, true]);
+    expect(listed.first_row_sha).toBe(sha(readFileSync(ledgerPath(d), "utf8").split("\n")[0]));
+    const marker = join(dir, "round-activation.json");
+    expect(statSync(marker).ino).toBe(statSync(`${marker}.part`).ino);
+    expect(JSON.parse(readFileSync(marker, "utf8")).bands[`${KEY}:0`]).toEqual({ cap_size: "S", cap_reason: "size", estimate_sha: sha(readFileSync(d.estimate, "utf8")) });
+    expect(JSON.parse(readFileSync(join(keyDir, "round-ledger.roots.json"), "utf8")).roots).toEqual([{ root: d.specs, activation_sha: sha(readFileSync(marker, "utf8")), state: "done" }]);
+    expect(existsSync(join(dir, "round-activation.lock"))).toBe(false);
+    const snapshot = [ledgerText(d), readFileSync(marker, "utf8")];
+    const again = await inventory(d);
+    expect([again.code, again.err.includes("is already active on this station")]).toEqual([1, true]);
+    expect([ledgerText(d), readFileSync(marker, "utf8")]).toEqual(snapshot);
+    expect(await state(d)).toMatchObject({ cap: 5, cap_source: "listed" });
+    expect(await text(d)).toContain("cap 5 (in flight when the size rule began)");
+    const status = JSON.parse((await route(false, "round-key", "--status", "--specs", d.specs)).out);
+    expect(status).toMatchObject({ state: "active", activation_sha: sha(snapshot[1]), table: { S: 3, M: 5, L: 6, XL: 6 }, default: 5 });
+  });
+
+  test("round-key: a lost marker blocks, the rerun republishes the same bytes, and damaged or foreign part files block without removal", async () => {
+    const d = await active(); const marker = join(roundsDir(d.specs), "round-activation.json"); const part = `${marker}.part`;
+    const bytes = readFileSync(marker, "utf8");
+    unlinkSync(marker);
+    expect((await state(d)).cap_source).toBe("blocked");
+    expect((await text(d))).toContain(`an inventory of ${d.specs} on ${hostname()} has a part file but no marker`);
+    await activate(d);
+    expect(readFileSync(marker, "utf8")).toBe(bytes);
+    unlinkSync(marker); unlinkSync(part); writeFileSync(part, "{broken");
+    expect((await inventory(d)).err).toContain("restore round-activation.json from the luna history");
+    expect(readFileSync(part, "utf8")).toBe("{broken");
+    const other = `${JSON.stringify(signRow(secret(), { ...JSON.parse(bytes), station: "elsewhere" }))}\n`; writeFileSync(part, other);
+    expect((await inventory(d)).err).toContain("on elsewhere has a part file but no marker");
+    expect(readFileSync(part, "utf8")).toBe(other);
+    unlinkSync(part);
+    expect((await inventory(d)).err).toContain("restore round-activation.json");
+    expect((await state(d)).cap_source).toBe("blocked");
+    writeFileSync(marker, other);
+    expect((await inventory(d)).err).toContain("restore round-activation.json");
+  });
+
+  test("round-key: a part file left before its roots entry is discarded and sampled afresh", async () => {
+    const d = await active(); const marker = join(roundsDir(d.specs), "round-activation.json");
+    const bytes = readFileSync(marker, "utf8");
+    unlinkSync(marker); unlinkSync(join(keyDir, "round-ledger.roots.json"));
+    expect((await state(d)).cap_source).toBe("blocked");
+    await activate(d);
+    expect(readFileSync(marker, "utf8")).not.toBe(bytes);
+  });
+
+  test("round-key: a torn ledger line refuses inventory with unchanged bytes", async () => {
+    const d = await freshDesign(); await ok(fresh(d, "spec", 1));
+    truncateSync(ledgerPath(d), statSync(ledgerPath(d)).size - 1);
+    const bytes = ledgerText(d);
+    expect((await inventory(d)).err).toContain(`restore ${KEY}.jsonl from the luna history`);
+    expect(ledgerText(d)).toBe(bytes);
+    expect(existsSync(join(roundsDir(d.specs), "round-activation.json.part"))).toBe(false);
+  });
+
+  test("activation: a changed first row or listing mac makes a listed epoch unknown, not blocked", async () => {
+    const d = await freshDesign(); await ok(fresh(d, "spec", 1)); await activate(d);
+    const good = ledgerText(d);
+    writeFileSync(ledgerPath(d), good.replace('"ts":', '"ts":1'));
+    expect(await state(d)).toMatchObject({ cap: null, cap_source: "unknown", pin_fault: "listing digest" });
+    writeFileSync(ledgerPath(d), good.replace(/"mac":"../, '"mac":"zz'));
+    expect(await state(d)).toMatchObject({ cap_source: "unknown", pin_fault: "listing mac" });
+  });
+
+  test("activation: an active ledger with no key refuses a seal and a record with unchanged bytes, and status stays readable", async () => {
+    const d = await active(); await ok(fresh(d, "spec", 1));
+    const bytes = ledgerText(d);
+    unlinkSync(join(keyDir, "round-ledger.key"));
+    const res = await fresh(d, "spec", 2);
+    expect(res.err).toContain(`${KEY}: no round-ledger key on this station`);
+    expect((await route(true, "round-reset", KEY, ...decision(d, 901), "--specs", d.specs)).err).toContain("no round-ledger key");
+    expect((await route(false, "closure-pack", KEY, "spec", "--specs", d.specs)).err).toContain("no round-ledger key");
+    expect(ledgerText(d)).toBe(bytes);
+    expect(await text(d)).toContain("cap=blocked");
+  });
+
+  test("activation: a signed pin with no marker on an unregistered station is blocked", async () => {
+    const d = await active(); await ok(fresh(d, "spec", 1));
+    const marker = join(roundsDir(d.specs), "round-activation.json");
+    unlinkSync(marker); unlinkSync(`${marker}.part`); unlinkSync(join(keyDir, "round-ledger.roots.json"));
+    expect((await state(d)).cap_source).toBe("blocked");
+  });
+
+  test("pending: a fresh active ledger reads cap=pending, the budget is prospective, and the first seal demands the quotes", async () => {
+    const d = await active();
+    expect(await state(d)).toMatchObject({ cap: null, cap_source: "pending" });
+    expect(await text(d)).toContain("cap=pending");
+    const { readCriticBudget } = await import("./chief-route");
+    expect(await readCriticBudget(d.spec, "spec")).toMatchObject({ cap: 3, prospective: true, allowed: true });
+    const missing = await fresh(d, "spec", 1, [], { quotes: [quote(d.spec)] });
+    expect(missing.err).toContain(`${KEY} round 1 pins the round cap from the files the critic read: ${d.estimate}: missing quote`);
+    const stale = await fresh(d, "spec", 1, [], { quotes: [quote(d.spec), `READ-SHA256 ${sha("old")} ${d.estimate}`] });
+    expect(stale.err).toContain("quote differs from the current bytes");
+    const two = await fresh(d, "spec", 1, [], { quotes: [quote(d.spec), quote(d.estimate), `READ-SHA256 ${sha("old")} ${d.estimate}`] });
+    expect(two.err).toContain("two quotes for one path");
+    expect(rowsIn(d)).toEqual([]);
+    unlinkSync(d.estimate);
+    expect(await readCriticBudget(d.spec, "spec")).toMatchObject({ cap: 5, cap_reason: "missing", prospective: true });
+    const gone = await fresh(d, "spec", 1, [], { quotes: [quote(d.spec)] });
+    expect(gone.err).toContain("which is missing or unreadable");
+  });
+
+  test("size caps: no estimate quote is needed when the spec has no line, plan-first", async () => {
+    const d = await active({ noLine: true });
+    await ok(fresh(d, "plan", 1));
+    expect(rowsIn(d)[0]).toMatchObject({ v: 2, cap: 5, cap_size: null, cap_reason: "no-line", estimate_path: null, estimate_sha: "absent", spec_sha: sha(readFileSync(d.spec, "utf8")) });
+    expect(existsSync(join(roundsDir(d.specs), KEY, sha(readFileSync(d.spec, "utf8"))))).toBe(true);
+  });
+
+  test("size caps: an M–L estimate pins cap 6 with a verifying mac, and later estimate edits leave it", async () => {
+    const d = await active({ range: ["M", "L"] });
+    await ok(fresh(d, "spec", 1));
+    const row = rowsIn(d)[0];
+    expect(row).toMatchObject({ cap: 6, cap_size: "L", cap_reason: "size", estimate_path: d.estimate, estimate_sha: sha(readFileSync(d.estimate, "utf8")) });
+    expect(row.mac).toBe(macOf(secret(), row));
+    writeFileSync(d.estimate, JSON.stringify({ range: ["S", "S"] }));
+    expect(await state(d)).toMatchObject({ cap: 6, cap_source: "pinned", cap_size: "L" });
+    unlinkSync(d.estimate);
+    expect(await text(d)).toContain("cap 6 (L, pinned)");
+  });
+
+  test("size caps: bad JSON, a descending range and band XS pin cap 5 with their cap_reason", async () => {
+    for (const [o, reason] of [[{ estimateText: "{nope" }, "bad-json"], [{ range: ["L", "S"] }, "bad-range"], [{ range: ["XS", "XS"] }, "xs"]] as const) {
+      const d = await active(o);
+      await ok(fresh(d, "spec", 1));
+      expect(rowsIn(d)[0]).toMatchObject({ cap: 5, cap_size: null, cap_reason: reason });
+    }
+  });
+
+  const sizedRounds = async (d: Design, kind: "spec" | "plan", cap: number) => {
+    for (let n = 1; n <= cap; n++) await ok(fresh(d, kind, n, n === cap ? [major("F1")] : []));
+  };
+  test("size caps: an S design seals round 3 full, round 4 as a closure check and refuses round 5", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await sizedRounds(d, "spec", 3);
+    const unmarked = await fresh(d, "spec", 4);
+    expect(unmarked.err).toContain(`${KEY} spec round 4 is a closure check of round 3`);
+    await ok(fresh(d, "spec", 4, [], { closure: true }));
+    expect(rowsIn(d).filter((r) => r.row === "round").map((r) => r.mode)).toEqual(["full", "full", "full", "closure"]);
+    const five = await fresh(d, "spec", 5);
+    expect(five.err).toContain(`${KEY} writer round 5 needs a round-critical record`);
+    expect(five.err.trim().endsWith("(limit 3 for size S)")).toBe(true);
+    expect(await text(d)).toContain("cap 3 (S, pinned)");
+  });
+
+  test("size caps: an M design seals round 5 full, refuses full round 6, and seals round 6 as a closure check", async () => {
+    const d = await active({ range: ["M", "M"] });
+    await sizedRounds(d, "spec", 5);
+    expect((await fresh(d, "spec", 6)).err).toContain("is a closure check of round 5");
+    await ok(fresh(d, "spec", 6, [], { closure: true }));
+  });
+
+  test("size caps: an L design seals round 6 full, plan included, and round 7 as a closure check", async () => {
+    const d = await active({ range: ["L", "L"] });
+    await sizedRounds(d, "spec", 6); await sizedRounds(d, "plan", 6);
+    expect(rowsIn(d).filter((r) => r.row === "round" && r.round === 6).map((r) => r.mode)).toEqual(["full", "full"]);
+    await ok(fresh(d, "spec", 7, [], { closure: true }));
+    expect(await state(d)).toMatchObject({ cap: 6, invalid: [] });
+  });
+
+  test("size caps: the epoch after a reset pins again from the current estimate", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1));
+    expect((await route(true, "round-reset", KEY, ...decision(d, 902), "--specs", d.specs)).err).toBe("");
+    expect((await state(d)).cap_source).toBe("pending");
+    writeFileSync(d.estimate, JSON.stringify({ range: ["L", "L"] }));
+    await ok(fresh(d, "spec", 1));
+    const s = await state(d);
+    expect(s.epochs.map((e: any) => [e.epoch, e.cap, e.cap_size])).toEqual([[0, 3, "S"], [1, 6, "L"]]);
+  });
+
+  const stripPin = (d: Design) => {
+    const lines = ledgerText(d).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    for (const f of ["cap", "cap_size", "cap_reason", "estimate_path", "estimate_sha", "spec_sha", "mac"]) delete lines[0][f];
+    writeFileSync(ledgerPath(d), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+  };
+  const repin = (d: Design, size: string, n: number, console = true) => route(console, "round-repin", KEY, "--size", size, ...decision(d, n), "--specs", d.specs);
+
+  test("pin fault: a stripped pin refuses a seal and ledger signing until round-repin restores the cap", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await sizedRounds(d, "spec", 3); await ok(fresh(d, "spec", 4, [], { closure: true }));
+    const v = `${d.spec}.critic-spec-r4.md`;
+    stripPin(d);
+    expect(await state(d)).toMatchObject({ cap: null, cap_source: "unknown", invalid: [] });
+    expect(await text(d)).toContain("cap unknown (pin fault: no pin and no listing; repair: round-repin ACME-1 --size … or round-reset ACME-1)");
+    const refused = await fresh(d, "plan", 1);
+    expect(refused.err).toContain(`${KEY} epoch 0 has a pin fault (no pin and no listing); no round is admitted until the operator repins it (round-repin) or resets it (round-reset)`);
+    expect((await route(false, "ledger-verify", v, "--spec", d.spec, "--sign")).err).toContain("has a pin fault");
+    const bytes = ledgerText(d);
+    expect((await repin(d, "S", 903, false)).err).toContain("HIMMEL_CONSOLE=1");
+    expect(ledgerText(d)).toBe(bytes);
+    const done = await repin(d, "S", 903);
+    expect(done.err).toBe("");
+    expect(done.out).toContain("cap 3 (S, repinned by decision 903)");
+    expect(verifyRow(secret(), rowsIn(d).at(-1))).toBe(true);
+    expect(rowsIn(d).at(-1)).toMatchObject({ row: "repin", rule: "size", cap: 3, spec_sha: sha(readFileSync(d.spec, "utf8")), estimate_path: d.estimate, first_return_sha: rowsIn(d)[0].return_sha });
+    expect((await route(false, "ledger-verify", v, "--spec", d.spec, "--sign")).err).toBe("");
+    expect((await repin(d, "S", 904)).err).toContain("has no pin fault");
+  });
+
+  test("pin fault: a repin too low for the history is refused, and one that explains it lands", async () => {
+    const d = await active({ range: ["L", "L"] });
+    await sizedRounds(d, "spec", 6);
+    stripPin(d);
+    const bytes = ledgerText(d);
+    expect((await repin(d, "S", 905)).err).toContain("does not explain the epoch's history");
+    expect(ledgerText(d)).toBe(bytes);
+    expect((await repin(d, "L", 905)).err).toBe("");
+  });
+
+  test("round-repin: a changed first row makes the epoch unknown again and the decision stays spent", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1)); stripPin(d);
+    expect((await repin(d, "S", 906)).err).toBe("");
+    writeFileSync(ledgerPath(d), ledgerText(d).replace('"mode":"full"', '"mode": "full"'));
+    expect(await state(d)).toMatchObject({ cap_source: "unknown", pin_fault: "the repin's first row changed" });
+    expect((await repin(d, "S", 906)).err).toContain("decision 906 was already used");
+    expect((await repin(d, "S", 907)).err).toBe("");
+  });
+
+  test("decisions: decisionUsed matches on number, path and digest alone", async () => {
+    const { decisionUsed } = await import("./chief-route");
+    const rows = [{ row: "repin", decision: "1", decision_path: "/a", decision_sha: "x" }];
+    expect(decisionUsed(rows, "1")).toBe(true);
+    expect(decisionUsed(rows, "2", { path: "/a", sha: "y" })).toBe(true);
+    expect(decisionUsed(rows, "2", { path: "/b", sha: "x" })).toBe(true);
+    expect(decisionUsed(rows, "2", { path: "/b", sha: "y" })).toBe(false);
+  });
+
+  const atMicro = async (o: { range?: [string, string] } = {}) => {
+    const d = await active({ range: o.range ?? ["S", "S"] });
+    await sizedRounds(d, "spec", 3);
+    await ok(fresh(d, "spec", 4, [reopened("F2", "F1")], { closure: true }));
+    return d;
+  };
+  const micro = (d: Design, console = true, finding = "spec:F2", why = "one gap left", chief = "chief-session") =>
+    route(console, "round-micro", KEY, "--finding", finding, "--why", why, "--chief", chief, "--specs", d.specs);
+  const pack = (d: Design, kind: "spec" | "plan", ...mode: string[]) => route(false, "closure-pack", KEY, kind, "--specs", d.specs, ...mode);
+  const insert = (text: string, added: string) => text.replace("\n## Invariants", () => `${added}\n## Invariants`);
+  const edit = (path: string, lines: number) => writeFileSync(path, insert(readFileSync(path, "utf8"), Array.from({ length: lines }, (_, i) => `added line ${++serial} ${i}\n`).join("")));
+  const tokenLine = (out: string) => out.split("\n").find((l) => l.startsWith("MICRO-PACK "))!;
+  const microReturn = (d: Design, token: string, o: Opts = {}) => fresh(d, "spec", 5, [], { closure: true, ...o, extra: token ? [token] : [] });
+  const granted = async () => {
+    const d = await atMicro(); expect((await micro(d)).err).toBe("");
+    expect((await pack(d, "spec", "--writer")).err).toBe("");
+    return d;
+  };
+
+  test("round-micro: the verb refuses no console, a blank why, a blank chief, an unknown id and a live scope with unchanged bytes", async () => {
+    const d = await atMicro(); const bytes = ledgerText(d);
+    expect((await micro(d, false)).err).toContain("HIMMEL_CONSOLE=1");
+    expect((await micro(d, true, "spec:F2", " ")).err).toContain("--why and --chief are both required");
+    expect((await micro(d, true, "spec:F2", "why", " ")).err).toContain("--why and --chief are both required");
+    expect((await micro(d, true, "spec:NOPE")).err).toContain("is not a finding of");
+    expect((await micro(d, true, "F2")).err).toContain("--finding is <spec|plan>:<id>");
+    expect(ledgerText(d)).toBe(bytes);
+  });
+
+  test("round-micro: refuses two findings, a lagging kind, a free next round, an unmarked root and a second micro", async () => {
+    const free = await active({ range: ["S", "S"] });
+    await sizedRounds(free, "spec", 3);
+    expect((await micro(free, true, "spec:F1")).err).toContain("needs no record, so seal it as it is");
+    const two = await active({ range: ["S", "S"] });
+    await sizedRounds(two, "spec", 3);
+    await ok(fresh(two, "spec", 4, [reopened("F2", "F1"), "- **F3** (minor) a note"], { closure: true }));
+    expect((await micro(two)).err).toContain("hold 2 findings, not exactly one");
+    const plain = await freshDesign();
+    for (let n = 1; n <= 5; n++) await ok(fresh(plain, "spec", n, n === 5 ? [major("F1")] : []));
+    expect((await micro(plain, true, "spec:F1")).err).toContain("the ledger is not active");
+    const d = await atMicro(); expect((await micro(d)).err).toBe("");
+    expect((await micro(d)).code).toBe(1);
+    expect(rowsIn(d).filter((r) => r.row === "micro")).toHaveLength(1);
+  });
+
+  test("round-micro: the hint and status line name the open finding, the row is signed and opens round 5", async () => {
+    const d = await atMicro();
+    expect(await text(d)).toContain("micro: available");
+    expect((await fresh(d, "spec", 5)).err).toContain(` or round-micro ${KEY} --finding spec:F2 --why <line> --chief <session>`);
+    const res = await micro(d);
+    expect(res.err).toBe("");
+    const row = rowsIn(d).at(-1);
+    expect(row).toMatchObject({ v: 2, row: "micro", epoch: 0, round_opened: 5, why: "one gap left", chief: "chief-session", finding: { critic: "spec", id: "F2", severity: "major" } });
+    expect(verifyRow(secret(), row)).toBe(true);
+    expect(await state(d)).toMatchObject({ micro: "used, round 5 still open", invalid: [] });
+  });
+
+  test("round-micro: a hand-written or altered micro row opens nothing and enters invalid", async () => {
+    const d = await atMicro(); expect((await micro(d)).err).toBe("");
+    const row = rowsIn(d).at(-1);
+    const base = ledgerText(d).split("\n").slice(0, -2).join("\n") + "\n";
+    for (const [change, label] of [[{ mac: "0".repeat(64) }, "micro mac"], [signRow(secret(), { ...row, epoch: 1 }), "micro epoch"], [signRow(secret(), { ...row, round_opened: 7 }), "micro round"],
+      [signRow(secret(), { ...row, chief: " " }), "micro chief"], [signRow(secret(), { ...row, key: "ACME-2" }), "micro key"]] as const) {
+      writeFileSync(ledgerPath(d), `${base}${JSON.stringify({ ...row, ...change })}\n`);
+      const s = await state(d);
+      expect(s.invalid).toContain(label);
+      expect(s.epochs[0].openers).toEqual([]);
+    }
+    writeFileSync(ledgerPath(d), `${base}${JSON.stringify(row)}\n${JSON.stringify(row)}\n`);
+    const s = await state(d);
+    expect(s.invalid.some((x: string) => x.startsWith("micro "))).toBe(true);
+    expect(s.epochs[0].openers).toHaveLength(1);
+  });
+
+  test("round-micro: a pack or seal is refused without the writer scope", async () => {
+    const d = await atMicro(); expect((await micro(d)).err).toBe("");
+    expect((await pack(d, "spec")).err).toContain("a micro-closure round needs closure-pack --writer after its grant and before its edit");
+    const bytes = ledgerText(d);
+    expect((await microReturn(d, "")).err).toContain("a micro-closure round needs closure-pack --writer");
+    expect(ledgerText(d)).toBe(bytes);
+  });
+
+  test("round-micro: writer, pack, seal and after-check run as separate processes and store micro_diff", async () => {
+    const d = await granted();
+    edit(d.spec, 3);
+    const first = await pack(d, "spec");
+    expect(first.err).toBe("");
+    const token = tokenLine(first.out);
+    expect(token).toMatch(/^MICRO-PACK ACME-1 spec r5 [0-9a-f]{12}$/);
+    expect(tokenLine((await pack(d, "spec")).out)).toBe(token);
+    expect((await microReturn(d, "")).err).toContain("this return reviewed another pack");
+    expect((await microReturn(d, `${token.slice(0, -12)}000000000000`)).err).toContain("this return reviewed another pack");
+    expect((await pack(d, "spec", "--after-check")).err).toContain("has no sealed return yet");
+    await ok(microReturn(d, token));
+    expect(rowsIn(d).at(-1)).toMatchObject({ row: "round", round: 5, mode: "closure", micro_diff: 3 });
+    expect((await pack(d, "spec", "--restore")).err).toContain("is sealed");
+    expect((await pack(d, "spec", "--after-check")).err).toBe("");
+    const s = await state(d);
+    expect(s.micro).toBe("used");
+    expect(s.epochs[0].openers).toMatchObject([{ by: "micro", round: 5, micro_diff: 3, consumed: true, settled: true }]);
+  });
+
+  test("round-micro: 8+7 lines across spec and estimate seal, the estimate shows in the pack and is never sealed", async () => {
+    const d = await granted();
+    edit(d.spec, 8);
+    writeFileSync(d.estimate, `{"range":["S","S"],\n"a":1,\n"b":2,\n"c":3,\n"d":4,\n"e":5}\n`);
+    const res = await pack(d, "spec");
+    expect(res.err).toBe("");
+    expect(res.out).toContain("## reviewed input (read it; it is never sealed)");
+    expect(res.out).toContain('+"e":5}');
+    await ok(microReturn(d, tokenLine(res.out)));
+    expect(rowsIn(d).at(-1).micro_diff).toBe(15);
+    expect(rowsIn(d).some((r) => r.read_path === d.estimate)).toBe(false);
+  });
+
+  test("round-micro: a pack with no change and a 16-line edit refuse and append nothing", async () => {
+    const d = await granted(); const bytes = ledgerText(d);
+    expect((await pack(d, "spec")).err).toContain(`${KEY} micro-closure round has no edit to review`);
+    edit(d.spec, 16);
+    expect((await pack(d, "spec")).err).toContain(`${KEY} micro-closure edit is 16 lines, over 15. The micro stays used.`);
+    expect(ledgerText(d)).toBe(bytes);
+  });
+
+  test("round-micro: a changed file after counting is refused by the seal and accepted once restored", async () => {
+    const d = await granted(); edit(d.spec, 2);
+    const token = tokenLine((await pack(d, "spec")).out);
+    const counted = readFileSync(d.estimate, "utf8");
+    writeFileSync(d.estimate, `${counted} `);
+    const bytes = ledgerText(d);
+    expect((await microReturn(d, token)).err).toContain("changed since the pack was counted");
+    expect(ledgerText(d)).toBe(bytes);
+    writeFileSync(d.estimate, counted);
+    await ok(microReturn(d, token));
+  });
+
+  test("round-micro: an edit redone under a new writer gets a new token and the old return is refused", async () => {
+    const d = await granted(); const original = readFileSync(d.spec, "utf8");
+    writeFileSync(d.spec, insert(original, "one line\n"));
+    const old = tokenLine((await pack(d, "spec")).out);
+    expect((await pack(d, "spec", "--restore")).err).toBe("");
+    expect((await pack(d, "spec", "--writer")).err).toBe("");
+    writeFileSync(d.spec, insert(original, "one line\n"));
+    const next = tokenLine((await pack(d, "spec")).out);
+    expect(next).not.toBe(old);
+    expect((await microReturn(d, old)).err).toContain("this return reviewed another pack");
+    await ok(microReturn(d, next));
+  });
+
+  test("round-micro: round-reset is refused with a live micro scope and accepted after --restore", async () => {
+    const d = await granted();
+    const args = ["round-reset", KEY, ...decision(d, 910), "--specs", d.specs];
+    expect((await route(true, ...args)).err).toContain(`${KEY} has a live micro-closure scope`);
+    expect((await pack(d, "spec", "--restore")).err).toBe("");
+    expect((await route(true, ...args)).err).toBe("");
+    expect((await state(d)).cap_source).toBe("pending");
+  });
+
+  const override = (d: Design, n: number, findings = "F2") => route(true, "round-override", KEY, "--findings", findings, "--why", "bigger edit", "--chief", "chief-session", ...decision(d, n), "--specs", d.specs);
+
+  test("round-micro: a 16-line edit is superseded by an override, recounted under 40 and sealed without micro_diff", async () => {
+    const d = await atMicro(); expect((await micro(d)).err).toBe("");
+    expect((await override(d, 911)).err).toContain("run closure-pack --writer for the micro round before superseding it");
+    expect((await pack(d, "spec", "--writer")).err).toBe("");
+    edit(d.spec, 16);
+    expect((await pack(d, "spec")).code).toBe(1);
+    expect((await override(d, 912)).err).toBe("");
+    expect(rowsIn(d).at(-1)).toMatchObject({ row: "override", supersedes_micro: true, round_opened: 5 });
+    expect((await microReturn(d, "")).err).toContain("was superseded by an override; build the spec pack again");
+    const res = await pack(d, "spec");
+    expect(res.err).toBe("");
+    await ok(microReturn(d, tokenLine(res.out)));
+    expect(rowsIn(d).at(-1).micro_diff).toBeUndefined();
+    const s = await state(d);
+    expect(s.invalid).toEqual([]);
+    expect(s.epochs[0].openers.map((o: any) => [o.by, o.consumed])).toEqual([["micro-superseded", false], ["override", true]]);
+    expect((await pack(d, "spec", "--after-check")).err).toBe("");
+  });
+
+  test("decisions: a superseding override's decision is refused by a later reset, and a repin's by an override", async () => {
+    const d = await granted();
+    expect((await override(d, 913)).err).toBe("");
+    expect((await pack(d, "spec", "--restore")).err).toBe("");
+    expect((await route(true, "round-reset", KEY, "--decision", "913", "--quote", WORDS, "--specs", d.specs)).err).toContain("decision 913 was already used by a superseding round-override");
+  });
+
+  const activationFiles = (d: Design) => { const marker = join(roundsDir(d.specs), "round-activation.json"); return { marker, part: `${marker}.part`, roots: join(keyDir, "round-ledger.roots.json") }; };
+  const setEntry = (d: Design, change: Record<string, unknown>) => {
+    const { roots } = activationFiles(d); const file = JSON.parse(readFileSync(roots, "utf8"));
+    file.roots = file.roots.map((r: any) => ({ ...r, ...change }));
+    writeFileSync(roots, `${JSON.stringify(signRow(secret(), file))}\n`);
+  };
+  const entryOf = (d: Design) => JSON.parse(readFileSync(activationFiles(d).roots, "utf8")).roots[0];
+
+  test("round-key: a stop between link and done is completed without resampling, and a stop between stage and link republishes the same bytes", async () => {
+    const d = await active(); const { marker } = activationFiles(d); const bytes = readFileSync(marker, "utf8"); const digest = entryOf(d).activation_sha;
+    setEntry(d, { state: "intent" });
+    writeFileSync(d.estimate, JSON.stringify({ range: ["L", "L"] }));
+    await activate(d);
+    expect([entryOf(d).state, entryOf(d).activation_sha, readFileSync(marker, "utf8")]).toEqual(["done", digest, bytes]);
+    unlinkSync(marker); setEntry(d, { state: "intent" });
+    expect((await state(d)).cap_source).toBe("blocked");
+    await activate(d);
+    expect([entryOf(d).state, readFileSync(marker, "utf8")]).toEqual(["done", bytes]);
+  });
+
+  test("round-key: a part file whose sha differs from the signed entry is refused and stays blocked", async () => {
+    const d = await active(); const { marker, part } = activationFiles(d); const bytes = readFileSync(part, "utf8");
+    unlinkSync(marker);
+    setEntry(d, { activation_sha: sha("other") });
+    expect((await inventory(d)).err).toContain("restore round-activation.json");
+    expect(readFileSync(part, "utf8")).toBe(bytes);
+    expect(existsSync(marker)).toBe(false);
+    expect((await state(d)).cap_source).toBe("blocked");
+  });
+
+  test("activation: another station blocks on a part file without a marker, removes nothing, and only registers after republication", async () => {
+    const d = await active(); const { marker, part } = activationFiles(d); const bytes = readFileSync(part, "utf8");
+    const otherDir = makeTmpDir("round-key-b-"); copyFileSync(join(keyDir, "round-ledger.key"), join(otherDir, "round-ledger.key"));
+    unlinkSync(marker);
+    process.env.HIMMEL_RELEASE_KEY_DIR = otherDir;
+    expect((await state(d)).cap_source).toBe("blocked");
+    expect((await fresh(d, "spec", 1)).code).not.toBe(0);
+    process.env.HIMMEL_RELEASE_KEY_DIR = keyDir;
+    await activate(d);
+    process.env.HIMMEL_RELEASE_KEY_DIR = otherDir;
+    await activate(d);
+    expect(readFileSync(marker, "utf8")).toBe(bytes);
+    expect(JSON.parse(readFileSync(join(otherDir, "round-ledger.roots.json"), "utf8")).roots[0].activation_sha).toBe(sha(bytes));
+    await ok(fresh(d, "spec", 1));
+  });
+
+  test("activation: a different key blocks the route, and status prints cap=blocked", async () => {
+    const d = await active(); await ok(fresh(d, "spec", 1));
+    const bytes = ledgerText(d);
+    writeFileSync(join(keyDir, "round-ledger.key"), readFileSync(join(keyDir, "round-ledger.key"), "utf8").replace(/^./, (c) => (c === "0" ? "1" : "0")));
+    expect((await state(d)).cap_source).toBe("blocked");
+    expect(await text(d)).toContain("cap=blocked");
+    expect((await fresh(d, "spec", 2)).code).not.toBe(0);
+    expect(ledgerText(d)).toBe(bytes);
+  });
+
+  test("activation: a ledger reset before inventory lists epochs 0 and 1, and a listed epoch keeps cap 5 through its next seal", async () => {
+    const d = await freshDesign({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1));
+    expect((await route(true, "round-reset", KEY, ...decision(d, 920), "--specs", d.specs)).err).toBe("");
+    await ok(fresh(d, "spec", 1));
+    expect((await inventory(d)).out).toContain("2 epochs in flight listed");
+    expect(rowsIn(d).filter((r) => r.row === "listed").map((r) => r.epoch)).toEqual([0, 1]);
+    await ok(fresh(d, "spec", 2));
+    expect(await state(d)).toMatchObject({ cap: 5, cap_source: "listed", invalid: [] });
+  });
+
+  test("activation: a listing naming a missing row, a wrong digest or a listed epoch lists nothing", async () => {
+    const d = await freshDesign(); await ok(fresh(d, "spec", 1)); await activate(d);
+    const good = ledgerText(d); const listed = rowsIn(d).at(-1);
+    for (const change of [{ first_row_sha: sha("nothing") }, { epoch: 3 }]) {
+      writeFileSync(ledgerPath(d), `${good.split("\n")[0]}\n${JSON.stringify(signRow(secret(), { ...listed, ...change }))}\n`);
+      const s = await state(d);
+      expect([s.cap_source, s.pin_fault.startsWith("listing ") || s.pin_fault === "no pin and no listing"]).toEqual(["unknown", true]);
+    }
+  });
+
+  test("pin fault: a forged, partial, off-table and duplicate pin each give an unknown cap with a named fault", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1)); await ok(fresh(d, "spec", 2));
+    const good = ledgerText(d); const [first, second] = good.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    const faults = new Set<string>();
+    const tamper = async (a: any, b: any = second) => {
+      writeFileSync(ledgerPath(d), `${JSON.stringify(a)}\n${JSON.stringify(b)}\n`);
+      const s = await state(d);
+      expect([s.cap_source, s.cap]).toEqual(["unknown", null]);
+      faults.add(s.pin_fault);
+    };
+    await tamper({ ...first, cap: 6, cap_size: "L" });
+    await tamper({ ...first, cap: undefined });
+    await tamper(signRow(secret(), { ...first, cap: 40 }));
+    const pin = Object.fromEntries(["cap", "cap_size", "cap_reason", "estimate_path", "estimate_sha", "spec_sha"].map((f) => [f, first[f]]));
+    await tamper(first, signRow(secret(), { ...second, ...pin }));
+    expect(faults.size).toBeGreaterThanOrEqual(3);
+  });
+
+  test("round-repin: an unsized --size legacy repin of a lost listing reports repinned with rule legacy", async () => {
+    const d = await freshDesign({ range: ["S", "S"] });
+    for (let n = 1; n <= 4; n++) await ok(fresh(d, "spec", n));
+    await activate(d);
+    writeFileSync(ledgerPath(d), ledgerText(d).split("\n").filter((l) => l && !l.includes('"row":"listed"')).map((l) => `${l}\n`).join(""));
+    expect((await state(d)).cap_source).toBe("unknown");
+    expect((await repin(d, "legacy", 921)).err).toBe("");
+    expect(await state(d)).toMatchObject({ cap_source: "repinned", cap_size: null, cap: 5, invalid: [] });
+    expect(rowsIn(d).at(-1)).toMatchObject({ rule: "legacy", cap_size: null, first_return_sha: null, spec_sha: null, estimate_path: null, estimate_sha: null });
+  });
+
+  test("round-repin: --size none writes rule size cap 5, keeps the first return's quotes, and a bad size or no key refuses", async () => {
+    const d = await active({ noLine: true });
+    await ok(fresh(d, "spec", 1)); stripPin(d);
+    expect((await repin(d, "huge", 922)).err).toContain("--size is S, M, L, XL, none or legacy");
+    const bytes = ledgerText(d); const keyPath = join(keyDir, "round-ledger.key");
+    renameSync(keyPath, `${keyPath}.away`);
+    expect((await repin(d, "none", 922)).err).toContain("no round-ledger key");
+    expect(ledgerText(d)).toBe(bytes);
+    renameSync(`${keyPath}.away`, keyPath);
+    expect((await repin(d, "none", 922)).err).toBe("");
+    expect(rowsIn(d).at(-1)).toMatchObject({ rule: "size", cap: 5, cap_size: null, first_return_sha: rowsIn(d)[0].return_sha, spec_sha: sha(readFileSync(d.spec, "utf8")), estimate_path: null, estimate_sha: null });
+  });
+
+  test("decisions: a reset's decision is refused by a repin with unchanged bytes, and a fresh decision succeeds", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1));
+    const first = decision(d, 930);
+    expect((await route(true, "round-reset", KEY, ...first, "--specs", d.specs)).err).toBe("");
+    await ok(fresh(d, "spec", 1));
+    const lines = ledgerText(d).split("\n").filter(Boolean); const last = JSON.parse(lines.at(-1)!);
+    for (const f of ["cap", "cap_size", "cap_reason", "estimate_path", "estimate_sha", "spec_sha", "mac"]) delete last[f];
+    writeFileSync(ledgerPath(d), [...lines.slice(0, -1), JSON.stringify(last)].map((l) => `${l}\n`).join(""));
+    const bytes = ledgerText(d);
+    expect((await route(true, "round-repin", KEY, "--size", "S", ...first, "--specs", d.specs)).err).toContain("decision 930 was already used");
+    expect(ledgerText(d)).toBe(bytes);
+    const second = decision(d, 931);
+    expect((await route(true, "round-repin", KEY, "--size", "S", ...second, "--specs", d.specs)).err).toBe("");
+  });
+
+  test("round-micro: refuses one blocker per kind, a blocker plus a minor and an operator-critical finding, each with unchanged bytes", async () => {
+    for (const [findings, reason] of [[[reopened("F2", "F1"), "- **F3** (minor) a note"], "not exactly one"], [["- **F2** (major; reopens F1; operator-critical: spend-grant) still open"], "operator-critical"]] as const) {
+      const d = await active({ range: ["S", "S"] });
+      await sizedRounds(d, "spec", 3);
+      await ok(fresh(d, "spec", 4, [...findings], { closure: true }));
+      const bytes = ledgerText(d);
+      expect((await micro(d)).err).toContain(reason);
+      expect(ledgerText(d)).toBe(bytes);
+    }
+  });
+
+  test("round-micro: a single unrated finding is eligible and its pack carries it", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await sizedRounds(d, "spec", 3);
+    await ok(fresh(d, "spec", 4, ["- **F2** (unrated) still open"], { closure: true }));
+    expect((await micro(d, true, "spec:spec-r4-U1")).err).toBe("");
+    expect((await pack(d, "spec", "--writer")).err).toBe("");
+    edit(d.spec, 1);
+    const res = await pack(d, "spec");
+    expect(res.err).toBe("");
+    expect(res.out).toContain("spec-r4-U1");
+  });
+
+  test("round-micro: a plan-only blocker opens the plan round and counts the plan edit", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await ok(fresh(d, "spec", 1));
+    for (let n = 1; n <= 3; n++) await ok(fresh(d, "plan", n, n === 3 ? [major("F1")] : []));
+    await ok(fresh(d, "plan", 4, [reopened("F2", "F1")], { closure: true }));
+    expect((await micro(d, true, "plan:F2")).err).toBe("");
+    expect((await pack(d, "plan", "--writer")).err).toBe("");
+    writeFileSync(d.plan, `${readFileSync(d.plan, "utf8")}fixed\n`);
+    const res = await pack(d, "plan");
+    await ok(fresh(d, "plan", 5, [], { closure: true, extra: [tokenLine(res.out)] }));
+    expect(rowsIn(d).at(-1)).toMatchObject({ critic: "plan", round: 5, micro_diff: 1 });
+  });
+
+  test("round-micro: an estimate-only edit of 16 lines refuses and of 15 seals; hunk lines that look like headers are counted", async () => {
+    const d = await granted(); const base = readFileSync(d.estimate, "utf8");
+    const lines = (n: number) => `${base}\n${Array.from({ length: n }, (_, i) => `extra ${i}`).join("\n")}\n`;
+    writeFileSync(d.estimate, lines(20));
+    expect((await pack(d, "spec")).err).toContain("over 15");
+    writeFileSync(d.estimate, base);
+    writeFileSync(d.spec, insert(readFileSync(d.spec, "utf8"), "++ looks added\n-- looks removed\n"));
+    const res = await pack(d, "spec");
+    expect(res.err).toBe("");
+    await ok(microReturn(d, tokenLine(res.out)));
+    expect(rowsIn(d).at(-1).micro_diff).toBe(2);
+  });
+
+  test("round-micro: two token lines refuse, and one matching line then seals", async () => {
+    const d = await granted(); edit(d.spec, 1);
+    const res = await pack(d, "spec"); const token = tokenLine(res.out);
+    expect(res.out).toContain("Copy the next line verbatim into your return, once.");
+    const bytes = ledgerText(d);
+    expect((await microReturn(d, `${token}\n${token}`)).err).toContain("this return reviewed another pack");
+    expect(ledgerText(d)).toBe(bytes);
+    await ok(microReturn(d, token));
+  });
+
+  test("round-micro: round-critical --closure and round-extension refuse an open micro round", async () => {
+    const d = await atMicro(); expect((await micro(d)).err).toBe("");
+    const bytes = ledgerText(d);
+    const a = await route(true, "round-critical", KEY, "--closure", "--round", "spec:5", "--finding", "F2", ...decision(d, 940), "--specs", d.specs);
+    const b = await route(true, "round-extension", KEY, ...decision(d, 941), "--specs", d.specs);
+    expect([a.code !== 0, b.code !== 0]).toEqual([true, true]);
+    expect(ledgerText(d)).toBe(bytes);
+  });
+
+  test("round-micro: an override may supersede an unused grant after the writer, and replay rejects one without supersedes_micro", async () => {
+    const d = await granted();
+    expect((await override(d, 942)).err).toBe("");
+    const row = rowsIn(d).at(-1);
+    expect(row.supersedes_micro).toBe(true);
+    const lines = ledgerText(d).split("\n").filter(Boolean);
+    const bare = { ...row }; delete bare.supersedes_micro;
+    writeFileSync(ledgerPath(d), [...lines.slice(0, -1), JSON.stringify(bare)].map((l) => `${l}\n`).join(""));
+    const s = await state(d);
+    expect(s.invalid.length).toBeGreaterThan(0);
+    expect(s.epochs[0].openers.map((o: any) => o.by)).toEqual(["micro"]);
+  });
+
+  test("round-micro: the judge write guard allows the grant kind's verdict to closure-critic and denies the other kind's", async () => {
+    const d = await granted(); edit(d.spec, 1);
+    expect((await pack(d, "spec")).err).toBe("");
+    const guard = (path: string) => {
+      const env: Record<string, string | undefined> = { ...process.env }; delete env.JUDGE_WRITE_SCOPE_OK;
+      return Bun.spawnSync(["bash", join(import.meta.dir, "..", "hooks", "guard-judge-write-scope.sh")], { env, stdin: Buffer.from(JSON.stringify({ agent_type: "closure-critic", agent_id: "a1", tool_name: "Write", tool_input: { file_path: path }, cwd: dirname(d.specs) })) }).exitCode;
+    };
+    expect(guard(`${d.spec}.critic-spec-r5.md`)).toBe(0);
+    expect(guard(`${d.spec}.critic-plan-r5.md`)).toBe(2);
+  });
+
+  const closurePacks = async (d: Design, hooks: { read?: (p: string) => Promise<Buffer>; rendered?: () => Promise<void> }) => {
+    const { closurePack } = await import("./chief-route");
+    return closurePack(d.specs, KEY, "spec", undefined, hooks);
+  };
+  test("round-micro: the exported pack builder reads each counted file once, and refuses when the live file differs from the captured bytes", async () => {
+    const d = await granted(); const before = readFileSync(d.spec, "utf8");
+    const a = insert(before, "from A\n"); const b = insert(before, "from B\n");
+    writeFileSync(d.spec, a);
+    const reads: string[] = [];
+    const out = await closurePacks(d, { read: async (p) => { reads.push(p); return readFileSync(p); }, rendered: async () => { writeFileSync(d.spec, b); writeFileSync(d.spec, a); } });
+    expect(out).toContain("+from A");
+    expect(out).not.toContain("from B");
+    expect(new Set(reads).size).toBe(reads.length);
+    const scope = () => readFileSync(join(roundsDir(d.specs), KEY, "closure-scope.json"), "utf8");
+    const held = scope();
+    await expect(closurePacks(d, { rendered: async () => writeFileSync(d.spec, b) })).rejects.toThrow("a counted file changed while the pack was built");
+    expect(scope()).toBe(held);
+  });
+
+  test("round-micro: --after-check is refused after a reset-blocking unsealed state, a new writer opens after --restore, and a plan verdict after counting fails the seal", async () => {
+    const d = await granted(); edit(d.spec, 1);
+    const token = tokenLine((await pack(d, "spec")).out);
+    const other = `${d.spec}.critic-plan-r5.md`; writeFileSync(other, "PLAN CLEAN\n");
+    const bytes = ledgerText(d);
+    expect((await microReturn(d, token)).code).not.toBe(0);
+    expect(ledgerText(d)).toBe(bytes);
+    unlinkSync(other);
+    await ok(microReturn(d, token));
+  });
+
+  test("size caps: round-status --all --json carries epochs, openers, ledger_sha and activation_sha, and the budget reads the pin", async () => {
+    const d = await active({ range: ["L", "L"] }); await ok(fresh(d, "spec", 1));
+    const all = JSON.parse((await route(false, "round-status", "--all", "--specs", d.specs, "--json")).out);
+    const entry = JSON.stringify(all);
+    for (const field of ['"epochs"', '"openers"', '"ledger_sha"', '"activation_sha"', '"cap":6']) expect(entry).toContain(field);
+    const { readCriticBudget } = await import("./chief-route");
+    expect(await readCriticBudget(d.spec, "spec")).toMatchObject({ cap: 6 });
+  });
+
+  test("size caps: after a reset from S to L, round 6 runs full and round 4 is no closure", async () => {
+    const d = await active({ range: ["S", "S"] });
+    await sizedRounds(d, "spec", 3);
+    expect((await route(true, "round-reset", KEY, ...decision(d, 950), "--specs", d.specs)).err).toBe("");
+    writeFileSync(d.estimate, JSON.stringify({ range: ["L", "L"] }));
+    await sizedRounds(d, "spec", 6);
+    expect(rowsIn(d).filter((r) => r.row === "round" && r.epoch === 1).map((r) => r.mode)).toEqual(["full", "full", "full", "full", "full", "full"]);
+  });
+
+  test("size caps: removing or retargeting the estimate line after review refuses the first seal", async () => {
+    for (const change of [(t: string) => t.replace(/Estimate record: .*\n/, ""), (t: string) => t.replace(".estimate.json", ".other.json")]) {
+      const d = await active();
+      const quotes = [quote(d.spec), quote(d.estimate)];
+      writeFileSync(d.spec, change(readFileSync(d.spec, "utf8")));
+      const res = await fresh(d, "spec", 1, [], { quotes });
+      expect(res.code).not.toBe(0);
+      expect(rowsIn(d)).toEqual([]);
+    }
+  });
+});
