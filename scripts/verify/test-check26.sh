@@ -459,7 +459,7 @@ reset_sides
 pr_begin; put scripts/config-ui/server.ts "export const a = 1"; drv 9001 fix; pr_end
 fix_sides
 run
-has "26p3: a config-ui module off the backend list with a driver is still unread" "$OUT" "unread ui-not-judged"
+has "26p3: a config-ui module not on the backend allowlist is still unread even with a driver" "$OUT" "unread ui-not-judged"
 
 reset_sides
 pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 macos-only; pr_end
