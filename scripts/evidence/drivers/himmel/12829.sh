@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a suite run by the bwrap sandbox reads a non-zero session id from ps, where it read 0 before
-# verify: refactor
-# mutate: scripts/ci/run-shell-tests.sh:2506
+# mutate: scripts/ci/run-shell-tests.sh:2415
+# not-shown: the VM lease and launch-guest suites that read the session id; a one-line probe suite stands in (https://man7.org/linux/man-pages/man2/setsid.2.html)
+# not-shown: the VM lease and launch-guest suites that read the session id; a one-line probe suite stands in
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
