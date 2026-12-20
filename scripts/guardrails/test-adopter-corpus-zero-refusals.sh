@@ -32,9 +32,9 @@ if base=$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null) \
 fi
 
 RUN=$(cat <<'EOF'
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 const [root, repo, tmp, corpusPath, listPath, baseList] = process.argv.slice(1);
 const out = [];
 const check = (name, bad) => out.push(bad.length ? `FAIL ${name}: ${bad.slice(0, 6).join(' | ')}` : `ok   ${name}`);
@@ -81,13 +81,17 @@ const run = (g, c) => new Promise((resolve) => {
   p.stdin.on('error', () => {});
   p.stdin.end(JSON.stringify({ session_id: 'corpus', transcript_path: '', cwd: repo, hook_event_name: 'PreToolUse', tool_name: c.tool_name, tool_input: c.tool_input }));
 });
-const jobs = guards.filter((g) => g.path).flatMap((g) => corpus.filter((c) => g.all.some((m) => matcherMatches(m, c.tool_name))).map((c) => [g, c]));
+const plugins = 'marketplace/plugins';
+const shipped = readdirSync(join(root, plugins), { recursive: true }).filter((p) => p.endsWith('.sh') && !p.includes('node_modules'));
+const copies = guards.filter((g) => g.path).flatMap((g) => shipped.filter((p) => basename(p) === basename(g.script) && join(root, plugins, p) !== g.path)
+  .map((p) => ({ ...g, path: join(root, plugins, p), pluginRoot: join(root, plugins, p.split('/')[0]) })));
+const jobs = [...guards.filter((g) => g.path), ...copies].flatMap((g) => corpus.filter((c) => g.all.some((m) => matcherMatches(m, c.tool_name))).map((c) => [g, c]));
 const results = [];
 for (let i = 0; i < jobs.length; i += 8) results.push(...await Promise.all(jobs.slice(i, i + 8).map(([g, c]) => run(g, c))));
 const refused = results.filter((r) => r.why);
 for (const r of refused) out.push(`#    refused ${r.entry} by ${r.guard} (${r.why}): ${r.text.slice(0, 160)}`);
 const listed = new Set(list.map((r) => `${r[0]}\t${r[1]}`));
-check(`every corpus entry not in known-refusals.txt passes every adopter guard (${jobs.length} runs, ${guards.length} guards, ${corpus.length} entries)`, refused.filter((r) => !listed.has(`${r.entry}\t${r.guard}`)).map((r) => `${r.entry} by ${r.guard} (${r.why})`));
+check(`every corpus entry not in known-refusals.txt passes every adopter guard (${jobs.length} runs, ${guards.length} guards, ${copies.length} shipped copies, ${corpus.length} entries)`, refused.filter((r) => !listed.has(`${r.entry}\t${r.guard}`)).map((r) => `${r.entry} by ${r.guard} (${r.why})`));
 check('every known-refusals.txt row is still refused by its guard (a fix removes its line)', list.filter((r) => !refused.some((x) => x.entry === r[0] && x.guard === r[1])).map((r) => `${r[0]} ${r[1]}`));
 const WRITE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'];
 check('every adopter PreToolUse guard that matches a read tool saw at least one corpus entry', guards.filter((g) => g.path && !jobs.some(([x]) => x.id === g.id)
