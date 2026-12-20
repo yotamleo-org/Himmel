@@ -1713,37 +1713,6 @@ check_c124_vm_orphan() {
     fi
 }
 
-check_c125_pr_poll() {
-    local dir="${PR_POLL_STATE_DIR:-${HOME:-}/.himmel/state/pr-poll}" hb ts cad now age timer_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
-    if [ ! -f "$dir/enabled" ]; then
-        emit INFO C125-pr-poll "the station PR poller is not enabled (shadow or dark)"
-        return 0
-    fi
-    hb="$dir/heartbeat.json"
-    ts="$(jq -r 'if (.ts | type) == "number" then .ts else empty end' "$hb" 2>/dev/null)" || ts=""
-    cad="$(jq -r 'if (.cadence_s | type) == "number" and .cadence_s > 0 then .cadence_s else empty end' "$hb" 2>/dev/null)" || cad=""
-    now="$(date +%s)"
-    if ! command -v jq >/dev/null 2>&1; then
-        emit INFO C125-pr-poll "jq not on PATH — the PR poller heartbeat at $hb was not read"
-    elif [ -z "$ts" ] || [ -z "$cad" ]; then
-        emit WARN C125-pr-poll "the PR poller is enabled but its heartbeat at $hb is missing or unreadable" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-    else
-        age=$((now - ts))
-        if [ "$age" -ge $((3 * cad)) ]; then
-            emit WARN C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s): chiefs have fallen back to their own PR watches" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-        else
-            emit OK C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s)"
-        fi
-    fi
-    if ! command -v "$timer_bin" >/dev/null 2>&1; then
-        emit INFO C125-pr-poll-watchdog "no systemctl: the watchdog timer was not checked"
-    elif "$timer_bin" --user is-enabled --quiet himmel-pr-poll-watchdog.timer >/dev/null 2>&1 </dev/null; then
-        emit OK C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is enabled"
-    else
-        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"  # t13b-ok: doctor remediation hint string only, does not enable a unit
-    fi
-}
-
 check_c126_worktree_ceiling() {
     local lib="$REPO_ROOT/scripts/lib/worktree-ceiling.sh" ceiling alarm live
     [ -f "$lib" ] || return 0
@@ -5856,7 +5825,6 @@ run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
-run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
