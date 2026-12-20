@@ -17,7 +17,11 @@ export HOME="$work" PYTHONDONTWRITEBYTECODE=1
 cat >"$work/article.json" <<'EOF'
 {"code": 200, "tweet": {"article": {
   "cover_media": null,
-  "media_entities": [{"media_id": "101", "media_info": {"__typename": "ApiImage", "original_img_url": "https://pbs.twimg.com/media/CHART101.jpg"}}],
+  "media_entities": [
+    {"media_id": "101",
+     "media_info": {"__typename": "ApiImage",
+       "original_img_url": "https://pbs.twimg.com/media/CHART101.jpg"}}
+  ],
   "content": {
     "blocks": [
       {"type": "unstyled", "text": "Graph from here.", "entityRanges": [{"key": 15, "offset": 0, "length": 16}]},
