@@ -491,3 +491,6 @@ gate-edge	scripts/vm/lib/vm-clone.sh	eval "exec $CLONE_FD>&-"	-	eval
 gate-edge	scripts/vm/lib/vm-clone.sh	"$VBOXMANAGE"	-	variable or substitution in command position
 gate-edge	scripts/vm/lib/vm-clone.sh	. "$repo/scripts/lib/vm-guest-excludes.sh"	scripts/lib/vm-guest-excludes.sh	unresolved word
 gate-edge	scripts/vm/lib/vm-clone.sh	"$runner"	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/ready-check.sh	eval "$item4_prev_trap"	-	eval
+gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/claude-floor.mjs"	scripts/cr/claude-floor.mjs	unresolved word
+gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/../lib/station-id.cjs"	scripts/lib/station-id.cjs	unresolved word
