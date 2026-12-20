@@ -55,6 +55,18 @@ trap 'rm -rf "$TMP"' EXIT
 
 tab="$(printf '\t')"
 
+static_name() {
+  case "$1" in
+    *"&& 'bwk-awk-mktemp-gate' || "*) echo bwk-awk-mktemp-gate ;;
+    *"&& 'jira-cli-smoke' || "*)      echo jira-cli-smoke ;;
+    *)                                printf '%s\n' "$1" ;;
+  esac
+}
+
+pass_deferred() {
+  if grep -Fxq ci-quick "$2"; then cat "$1" >> "$2"; fi
+}
+
 if ! run_line="$(gh api "repos/$REPO/actions/runs/$RUN_ID" \
     --jq '"\(.head_sha) \(.conclusion // "none") \(.html_url)"')"; then
   echo "main-sweep-red-issue: could not read run $RUN_ID (gh api failed)" >&2
@@ -71,6 +83,7 @@ fi
 
 : > "$TMP/failed"; : > "$TMP/passed"
 : > "$TMP/agg-failed"
+: > "$TMP/deferred"
 shard_red=0; shard_ok=0; shard_cx=0
 n_jobs=0
 is_nightly=0
@@ -106,6 +119,11 @@ while IFS= read -r line; do
       continue ;;
   esac
   n_jobs=$((n_jobs + 1))
+  static="$(static_name "$name")"
+  if [ "$static" != "$name" ]; then
+    name="$static"
+    if [ "$concl" = "skipped" ]; then printf '%s\n' "$name" >> "$TMP/deferred"; fi
+  fi
   if [ "$concl" = "cancelled" ] && [ -n "$jid" ]; then
     notes="$(gh api "repos/$REPO/check-runs/$jid/annotations" --jq '.[].message' 2>/dev/null)" || notes=""
     if grep -q 'exceeded the maximum execution time' <<< "$notes"; then concl="timed_out"; fi
@@ -119,6 +137,7 @@ while IFS= read -r line; do
     success)           printf '%s\n' "$name" >> "$TMP/passed" ;;
   esac
 done < "$TMP/jobs"
+pass_deferred "$TMP/deferred" "$TMP/passed"
 
 if [ -s "$TMP/agg-failed" ]; then
   if [ "$shard_red" -eq 0 ] && [ "$shard_ok" -eq 0 ] && [ "$shard_cx" -gt 0 ]; then
@@ -191,7 +210,7 @@ newer_sweep_clears() {
   local rid="$1" jl line c n
   jl="$(gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=100" --paginate \
     --jq '.jobs[] | "\(.conclusion // "none")\t\(.name)"' 2>/dev/null)" || return 1
-  : > "$TMP/newer-passed"
+  : > "$TMP/newer-passed"; : > "$TMP/newer-deferred"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     c="${line%%"$tab"*}"; n="${line#*"$tab"}"
@@ -203,7 +222,11 @@ newer_sweep_clears() {
       "guard-corpus-full"*) [ "$c" = "skipped" ] || return 1; continue ;;
     esac
     [ "$c" = "success" ] && printf '%s\n' "$n" >> "$TMP/newer-passed"
+    if [ "$c" = "skipped" ] && [ "$(static_name "$n")" != "$n" ]; then
+      static_name "$n" >> "$TMP/newer-deferred"
+    fi
   done <<< "$jl"
+  pass_deferred "$TMP/newer-deferred" "$TMP/newer-passed"
   ! grep -Fxv -f "$TMP/newer-passed" <(sort -u "$TMP/failed") > /dev/null
 }
 
