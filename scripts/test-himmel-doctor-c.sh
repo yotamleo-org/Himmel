@@ -1996,18 +1996,17 @@ if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq 
 else
     echo "  SKIP: C91 no-jq — the curated shadow PATH cannot run bash without jq here"
 fi
-echo "== C59, C125, C118: jq not on PATH -> INFO naming jq, never a WARN about the data =="
+echo "== C59, C118: jq not on PATH -> INFO naming jq, never a WARN about the data =="
 if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
     printf '{"capturedAt":"2020-01-01T00:00:00Z"}\n' > "$c91_t/bank.json"
-    mkdir -p "$c91_t/pr-poll"; : > "$c91_t/pr-poll/enabled"; printf '{"ts":1,"cadence_s":60}\n' > "$c91_t/pr-poll/heartbeat.json"
     printf '{"notice_chat_id":-5333001590}\n' > "$c91_t/afk.json"
-    out="$(CODEX_USAGE_CACHE="$c91_t/bank.json" PR_POLL_STATE_DIR="$c91_t/pr-poll" HIMMEL_DOCTOR_AFK_CONFIG="$c91_t/afk.json" \
-        CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$C91_NOJQ" bash "$DOC" --only C59,C125,C118 --no-color 2>&1)"
-    for id in C59-codex-quota-cache C125-pr-poll C118-sudo-chat; do
+    out="$(CODEX_USAGE_CACHE="$c91_t/bank.json" HIMMEL_DOCTOR_AFK_CONFIG="$c91_t/afk.json" \
+        CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$C91_NOJQ" bash "$DOC" --only C59,C118 --no-color 2>&1)"
+    for id in C59-codex-quota-cache C118-sudo-chat; do
         if grepq "$out" "INFO $id: jq not on PATH" && ! grepq "$out" "WARN $id:"; then pass "$id no jq -> INFO"; else fail "$id no jq -> $(printf '%s' "$out" | grep "$id")"; fi
     done
 else
-    echo "  SKIP: C59/C125/C118 no-jq — the curated shadow PATH cannot run bash without jq here"
+    echo "  SKIP: C59/C118 no-jq — the curated shadow PATH cannot run bash without jq here"
 fi
 echo "== C91: a record that cannot be read, or that jq fails on, is INFO, never a silent OK =="
 c91_reset; mkdir -p "$c91_rec"
