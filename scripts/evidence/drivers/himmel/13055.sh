@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-run.sh ] || fail no-boat-run
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-13055.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$case_dir" "$case_dir.err"' EXIT
 out="$(timeout 120 bash scripts/vm/boat/fixtures/netns.sh "$case_dir" bash scripts/vm/boat/fixtures/driver-cases.sh "$case_dir" evidence-claims 2>"$case_dir.err")"
 rc=$?
 grep -q '^EVIDENCE-SETUP ok$' <<<"$out" || fail "setup-netns-rc-$rc"
