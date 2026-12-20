@@ -14,19 +14,17 @@ cd "$ROOT" || fail "no checkout"
 tmp="$(mktemp -d "${TMPDIR:?}/ev-except.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'find "$tmp" -delete 2>/dev/null' EXIT
 bin="$tmp/bin"; log="$tmp/calls.log"
-mkdir -p "$bin" "$tmp/home" "$tmp/kept" "$tmp/bare"
+mkdir -p "$bin" "$tmp/home" "$tmp/co"
 printf '#!/bin/sh\necho "gh $*" >> "%s"\nexit 1\n' "$log" > "$bin/gh"
 chmod +x "$bin/gh"
-cp -R scripts "$tmp/kept/scripts" || fail "cannot copy the scripts tree"
-cp -R scripts "$tmp/bare/scripts" || fail "cannot copy the scripts tree"
-rm -f "$tmp/bare/scripts/ci/fixtures/maintainer-except-contexts.txt"
+cp -R scripts "$tmp/co/scripts" || fail "cannot copy the scripts tree"
 
 note="--except-context 'codeowner-review-gate' ignored"
 notes=0
 run_in() {
     : > "$log"
     err="$(env HOME="$tmp/home" PATH="$bin:/usr/bin:/bin" GIT_CEILING_DIRECTORIES="$tmp" timeout 60 \
-        bash "$tmp/$1/scripts/check-ci.sh" 7 --grace 0 --settle 0 --except-context codeowner-review-gate 2>&1 >/dev/null </dev/null)"
+        bash "$tmp/co/scripts/check-ci.sh" 7 --grace 0 --settle 0 --except-context codeowner-review-gate 2>&1 >/dev/null </dev/null)"
     notes="$(printf '%s\n' "$err" | grep -cF -- "$note")"
     [ -s "$log" ] || fail "the $1 run stopped before reaching gh"
 }
@@ -37,6 +35,7 @@ echo "   ignored-flag notes: $notes"
 kept_notes="$notes"
 
 echo "2. the same checkout without the fixture"
+rm -f "$tmp/co/scripts/ci/fixtures/maintainer-except-contexts.txt"
 run_in bare
 echo "   ignored-flag notes: $notes"
 

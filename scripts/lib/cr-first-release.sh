@@ -215,7 +215,10 @@ cr_first_release() {
         return 0
     fi
 
-    cheap=$(printf '%s' "$checks" | jq -r --arg re "${CR_FIRST_CHEAP_RE:-$(_crf_class cheap)}" --arg settle "$(_crf_class settle)" '
+    local settle
+    settle=$(_crf_class settle)
+    [ -n "$settle" ] || { echo "CR-FIRST HOLD degraded (cannot read check classes) $age"; return 3; }
+    cheap=$(printf '%s' "$checks" | jq -r --arg re "${CR_FIRST_CHEAP_RE:-$(_crf_class cheap)}" --arg settle "$settle" '
         ([.check_runs[] | select($re != "" and (.name | test($re)))] | group_by(.name) | map(max_by(.id // 0))) as $c
         | (if any($c[]; .status == "completed" and ((.conclusion // "") | IN("failure", "cancelled", "timed_out", "action_required", "startup_failure"))) then "red"
            elif (any($c[]; .name == $settle and .status == "completed" and .conclusion == "success") | not) or any($c[]; .status != "completed") then "pending"

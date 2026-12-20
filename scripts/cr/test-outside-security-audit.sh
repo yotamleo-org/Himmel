@@ -241,10 +241,11 @@ eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120 --except-context $
 eq "$(cat "$LOG/checkci.env" 2>/dev/null)" "CR_APP=unset CR_PROFILE=unset CR_BOT_USER_ID=unset CHECK_CI_DISTINCT_DEADLINE=unset" "T3.22 check-ci sees the four vars unset"
 mv "$EXCEPT_FIX" "$tmp/except-fixture.aside"
 reset; audit
+mv "$tmp/except-fixture.aside" "$EXCEPT_FIX"
 eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120" "T3.22 adopter machine (no maintainer fixture): check-ci gets no --except-context"
 if [ "$rc" -ne 6 ]; then pass "T3.22 adopter machine: stage 1 completes, no die 6 (rc=$rc)"; else fail "T3.22 adopter machine: stage 1 died 6: $err"; fi
 eq "$(called)" yes "T3.22 adopter machine: the audit goes on to the critic"
-mv "$tmp/except-fixture.aside" "$EXCEPT_FIX"
+eq "$(grep -cvE '^[[:space:]]*(#|$)' "$EXCEPT_FIX")" 1 "T3.22 the maintainer fixture lists exactly one name: the audit passes only the first"
 reset; newpr 'mkdir -p .github/workflows && echo x > .github/workflows/x.yml'
 audit; expect_none "T3.3 a diff touching the lint surface" 6
 has "$err" "16d" "T3.3 the lint-surface refusal names 16d"
