@@ -4,7 +4,7 @@
 # not-shown: a real macOS host; the PATH is rebuilt from the system tools minus flock, so the fallback lock path runs on any host
 set -u
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-12714.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d -t ev-12714.XXXXXX)" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 src="$PWD/scripts/handover/chief-kit/owe.sh"
 [ -f "$src" ] || { echo "setup: owe.sh is absent"; exit 2; }
