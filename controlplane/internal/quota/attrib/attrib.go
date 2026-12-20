@@ -17,6 +17,10 @@ import (
 // (twice the Claude idle floor).
 const GapMaxS int64 = 7200
 
+// EpochSlackS is how far two resets_at values may differ and still name one
+// window: providers jitter the value around a second boundary.
+const EpochSlackS int64 = 5
+
 // Reading is one stored reading of one window, as attrib sees it.
 type Reading struct {
 	Account    string
@@ -69,8 +73,8 @@ func (s *Split) degrade(reason string) {
 	s.Reasons = append(s.Reasons, reason)
 }
 
-// Compute splits the latest window epoch found in readings. Readings of
-// other epochs are ignored (a reset starts a new baseline). A missing Activity
+// Compute splits the latest reading's bank, window and epoch. Readings of
+// other banks, windows or epochs are ignored (a reset starts a new baseline). A missing Activity
 // or a lookup error makes the interval Mixed and the split Degraded.
 func Compute(readings []Reading, act Activity, gapMaxS int64) Split {
 	var s Split
@@ -96,7 +100,8 @@ func Compute(readings []Reading, act Activity, gapMaxS int64) Split {
 	var prev *Reading
 	for i := range known {
 		cur := known[i]
-		if cur.Epoch != last.Epoch {
+		if cur.Bank != last.Bank || cur.Window != last.Window ||
+			cur.Epoch-last.Epoch > EpochSlackS || last.Epoch-cur.Epoch > EpochSlackS {
 			continue
 		}
 		switch {

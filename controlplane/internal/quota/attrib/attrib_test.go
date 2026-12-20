@@ -228,3 +228,23 @@ func TestT11ImportGraph(t *testing.T) {
 		t.Fatal("nothing checked")
 	}
 }
+
+func TestResetsAtJitterIsOneEpoch(t *testing.T) {
+	a, b := rd(0, 100), rd(10, 300)
+	a.Epoch, b.Epoch = 18000, 17999
+	s := Compute([]Reading{a, b}, fakeAct{active: always(false)}, GapMaxS)
+	if s.UnattributedCP != 100 || s.OtherMinCP != 200 {
+		t.Fatalf("%+v", s)
+	}
+	identity(t, s)
+}
+
+func TestOtherWindowsAreIgnored(t *testing.T) {
+	week, bank := rd(5, 9000), rd(6, 8000)
+	week.Window, bank.Bank = "weekly", "codex"
+	s := Compute([]Reading{rd(0, 100), week, bank, rd(10, 300)}, fakeAct{active: always(false)}, GapMaxS)
+	if s.UnattributedCP != 100 || s.OtherMinCP != 200 || s.Rebaselines != 0 {
+		t.Fatalf("%+v", s)
+	}
+	identity(t, s)
+}
