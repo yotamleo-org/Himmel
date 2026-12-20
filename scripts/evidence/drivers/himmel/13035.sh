@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with the activation file present, the Telegram grants loader reads a signed document as managed and locks on a tampered or missing one, never falling back to unmanaged (https://bun.sh/docs/cli/test)
 # not-shown: no live bridge or plugin calls the loader yet; the control.db schema and the production root-owner check are covered by the bun suites (https://bun.sh/docs/cli/test)
+# verify: feature
 # mutate: scripts/telegram/authz.ts:314
 # tools: bun
 set -u
