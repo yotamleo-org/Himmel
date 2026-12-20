@@ -33,6 +33,27 @@ test('readJira: a ticket moved to another project resolves its old key as done a
   assert.equal(calls.filter((r) => r.jql).length, 3, 'one batch read plus one single read per unmatched key');
 });
 
+test('readJira: a moved ticket still resolves when its new key is asked for in the same batch', () => {
+  const result = collector.readJira(['ACME-3', 'ICE-19'], { readPage: (request) => {
+    if (!request.jql) return { issues: [], isLast: true };
+    return { issues: [issue('ICE-19', 'Backlog', 'new')], isLast: true };
+  } });
+  const byKey = Object.fromEntries(result.rows.map((row) => [row.key, row]));
+  assert.equal(byKey['ACME-3']?.status, 'Moved to ICE-19');
+  assert.equal(byKey['ICE-19'].status, 'Backlog');
+});
+
+test('readJira: a key Jira does not return at all stays unresolved, and an empty answer is not split', () => {
+  const calls = [];
+  const partial = collector.readJira(['ACME-1', 'ACME-9'], { readPage: (request) => {
+    if (!request.jql) return { issues: [], isLast: true };
+    return { issues: request.jql.includes('ACME-1') ? [issue('ACME-1', 'In Progress', 'indeterminate')] : [], isLast: true };
+  } });
+  assert.deepEqual(partial.rows.map((row) => row.key), ['ACME-1']);
+  collector.readJira(['ACME-1', 'ACME-9'], { readPage: (request) => { calls.push(request); return { issues: [], isLast: true }; } });
+  assert.equal(calls.filter((r) => r.jql).length, 1);
+});
+
 test('readJira: a batch with no foreign key costs no extra read', () => {
   const calls = [];
   collector.readJira(['ACME-1', 'ACME-2'], { readPage: movedAwarePage(calls) });

@@ -98,7 +98,7 @@ export function readJira(activeKeys = [], options = {}) {
     rows.push(...found.filter((row) => asked.has(row.key)));
     const foreign = found.filter((row) => !asked.has(row.key));
     const unmatched = keys.filter((key) => !found.some((row) => row.key === key));
-    if (failed || !foreign.length || !unmatched.length) return;
+    if (failed || !found.length || !unmatched.length) return;
     if (keys.length === 1) rows.push({ key: keys[0], status: `Moved to ${foreign[0].key}`, statusCategory: 'done' });
     else for (const key of unmatched) query(['list', '--jql', `key in (${key})`], [key]);
   };
