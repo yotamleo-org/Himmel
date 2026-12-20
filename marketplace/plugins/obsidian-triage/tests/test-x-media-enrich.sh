@@ -1244,7 +1244,7 @@ assert "that clip is left unenriched (its probe stamp stays) for the next run" n
 VS2="$tmp/vault-spent-wait"; mkdir -p "$VS2/Clippings"
 printf -- '---\ntitle: "s2"\nsource: "https://x.com/u/status/973"\ntype: tweet\n---\n# s2\ntext only\n' > "$VS2/Clippings/s2.md"
 t0=$SECONDS
-X_MEDIA_NO_SLEEP='' X_MEDIA_FXT_CMD="$tmp/bin/fxt-slow" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VS2" >"$tmp/wait.out" 2>"$tmp/wait.err"
+X_MEDIA_NO_SLEEP='' X_MEDIA_REPROBE_DELAY_S=10 X_MEDIA_FXT_CMD="$tmp/bin/fxt-slow" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VS2" >"$tmp/wait.out" 2>"$tmp/wait.err"
 took=$((SECONDS - t0))
 [ "$took" -lt 8 ] && a=ok || a="took ${took}s"
 assert "the rate-limit wait is cut at the time left" ok "$a"
@@ -1551,6 +1551,62 @@ X_TEST_FXT_JSON="$tmp/text-art.json" run_tool "$BT" --backfill-articles --apply 
 : >"$tmp/ba-fxt.count"
 X_TEST_FXT_COUNT="$tmp/ba-fxt.count" X_TEST_FXT_JSON="$tmp/text-art.json" run_tool "$BT" --backfill-articles --apply >"$tmp/bt2.out" 2>&1
 assert "backfill re-probes a text-only article once" 0 "$(wc -l <"$tmp/ba-fxt.count" | tr -d ' ')"
+
+echo "Test: --backfill-articles re-probes inside X_MEDIA_BUDGET_S and resumes"
+cat > "$tmp/bin/fxt-text-slow" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >>"$X_TEST_FXT_URLS"
+sleep "${X_TEST_FXT_SLEEP:-0}"
+cat "$X_TEST_FXT_JSON"
+STUB
+chmod +x "$tmp/bin/fxt-text-slow"
+BB="$tmp/vault-backfill-budget"
+for n in 21 22 23 24; do art_clip "$BB/Clippings/b$n.md" "$n" $'media_probe_at: 2026-01-01\nmedia_probe_result: no-video'; done
+: >"$tmp/bb.urls"
+bb_run() {
+  X_MEDIA_FXT_CMD="$tmp/bin/fxt-text-slow" X_TEST_FXT_URLS="$tmp/bb.urls" X_TEST_FXT_JSON="$tmp/text-art.json" \
+    run_tool "$BB" --backfill-articles --apply --limit 0
+}
+X_TEST_FXT_SLEEP=2 X_MEDIA_BUDGET_S=3 bb_run >"$tmp/bb1.out" 2>&1
+assert "a budget-stopped backfill exits 0" 0 "$?"
+first="$(wc -l <"$tmp/bb.urls" | tr -d ' ')"
+[ "$first" -ge 1 ] && [ "$first" -lt 4 ] && a=ok || a="probed $first"
+assert "the re-probe stops partway at the budget" ok "$a"
+grep -qF "$((4 - first)) not re-probed (budget 3s spent" "$tmp/bb1.out" && a=ok || a="$(cat "$tmp/bb1.out")"
+assert "it reports how many were not re-probed" ok "$a"
+bb_run >"$tmp/bb2.out" 2>&1
+assert "the second run probes only the rest" "4 4" \
+  "$(wc -l <"$tmp/bb.urls" | tr -d ' ') $(sort -u "$tmp/bb.urls" | wc -l | tr -d ' ')"
+
+BS="$tmp/vault-backfill-shared"
+art_clip "$BS/Clippings/n.md" 25 $'media_probe_at: 2026-01-01\nmedia_probe_result: no-video'
+art_clip "$BS/Clippings/m.md" 26 "media_probe_result: photo"
+emit_gallery_dl 1.jpg
+X_TEST_FXT_JSON="$tmp/text-art.json" X_MEDIA_BUDGET_S=20 run_tool "$BS" --backfill-articles --apply --limit 0 >"$tmp/bs.out" 2>&1
+grep -qF '1 not started (budget 20s spent' "$tmp/bs.out" && a=ok || a="$(cat "$tmp/bs.out")"
+assert "after a re-probe, the first clip needs room for a fetch too" ok "$a"
+
+echo "Test: fxtwitter probes pace at 1 s; the page fetch keeps its 10 s wait"
+cat > "$tmp/bin/fxt-clock" <<'STUB'
+#!/usr/bin/env bash
+python -c 'import time; print(time.time())' >>"$X_TEST_FXT_URLS"
+cat "$X_TEST_FXT_JSON"
+STUB
+chmod +x "$tmp/bin/fxt-clock"
+BP="$tmp/vault-backfill-pace"
+for n in 31 32; do art_clip "$BP/Clippings/p$n.md" "$n" "media_probe_result: no-video"; done
+: >"$tmp/bp.times"
+X_MEDIA_NO_SLEEP='' X_MEDIA_FXT_CMD="$tmp/bin/fxt-clock" X_TEST_FXT_URLS="$tmp/bp.times" X_TEST_FXT_JSON="$tmp/text-art.json" \
+  run_tool "$BP" --backfill-articles --apply --limit 0 >"$tmp/bp.out" 2>&1
+gap="$(awk 'NR==1{a=$1} NR==2{printf "%.1f", $1-a}' "$tmp/bp.times")"
+awk -v g="${gap:-0}" 'BEGIN{exit !(g >= 0.9 && g < 5)}' && a=ok || a="gap ${gap}s"
+assert "two re-probes are about 1 s apart" ok "$a"
+VPW="$tmp/vault-page-wait"; make_x_vault "$VPW" 977 "$VIDEO_MEDIA"
+t0=$SECONDS
+X_MEDIA_NO_SLEEP='' run_tool "$VPW" >"$tmp/pw.out" 2>&1
+took=$((SECONDS - t0))
+[ "$took" -ge 9 ] && a=ok || a="took ${took}s"
+assert "a page fetch still waits 10 s first" ok "$a"
 
 echo "Test: a multi-chart X Article keeps more slides than the tweet cap"
 # shellcheck disable=SC2046  # one word per generated name
