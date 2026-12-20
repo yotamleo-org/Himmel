@@ -1174,6 +1174,39 @@ took=$((SECONDS - t0))
 assert "a download running past the budget is cut at the time left" ok "$a"
 grep -qF 'download_timeout' "$tmp/cap.out" && a=ok || a=no
 assert "the cut clip records download_timeout and stays pending" ok "$a"
+make_two() {
+  mkdir -p "$1/Clippings"
+  for n in 1 2; do
+    printf -- '---\ntitle: "t%s"\nsource: "https://x.com/u/status/%s%s"\ntype: tweet\n---\n# t%s\n%s\n' \
+      "$n" "$2" "$n" "$n" "$VIDEO_MEDIA" > "$1/Clippings/t$n.md"
+  done
+}
+VL="$tmp/vault-low"; make_two "$VL" 96
+X_MEDIA_BUDGET_S=20 X_TEST_GDL_SLEEP=0 run_tool "$VL" >"$tmp/low.out" 2>"$tmp/low.err"
+grep -qF '1 selected, 1 enriched, 0 partial, 0 failed' "$tmp/low.out" && a=ok || a=no
+assert "too little budget for a fetch: the second clip is not started" ok "$a"
+grep -qF '1 not started (budget 20s' "$tmp/low.out" && a=ok || a=no
+assert "the low-budget stop is reported" ok "$a"
+grep -q '^media_' "$VL/Clippings/t2.md" && a=touched || a=untouched
+assert "the low-budget clip is left untouched" untouched "$a"
+cat > "$tmp/bin/gallery-dl-second-slow" <<'STUB'
+#!/usr/bin/env bash
+dest=""
+while [ $# -gt 0 ]; do case "$1" in -D) shift; dest="$1" ;; esac; shift; done
+case "$dest" in *972) sleep 30 ;; esac
+mkdir -p "$dest"; echo data > "$dest/video.mp4"
+STUB
+cp "$tmp/bin/gallery-dl" "$tmp/gallery-dl.keep"
+cp "$tmp/bin/gallery-dl-second-slow" "$tmp/bin/gallery-dl"; chmod +x "$tmp/bin/gallery-dl"
+VK="$tmp/vault-killed"; make_two "$VK" 97
+X_MEDIA_ARTICLE_WAIT_MS=1 X_MEDIA_SETTLE_MS=1 X_MEDIA_BUDGET_S=14 run_tool "$VK" >"$tmp/killed.out" 2>"$tmp/killed.err"
+grep -qF 't2.md: cut by the budget' "$tmp/killed.out" && a=ok || a=no
+assert "a helper the budget kills is reported as cut" ok "$a"
+grep -q '^media_\|^x_media_pending' "$VK/Clippings/t2.md" && a=touched || a=untouched
+assert "a budget-killed helper records no download_timeout" untouched "$a"
+grep -qF '2 selected, 1 enriched, 0 partial, 0 failed' "$tmp/killed.out" && a=ok || a=no
+assert "the cut clip is not counted as failed" ok "$a"
+cp "$tmp/gallery-dl.keep" "$tmp/bin/gallery-dl"
 cat > "$tmp/bin/fxt-slow" <<'STUB'
 #!/usr/bin/env bash
 sleep 2
