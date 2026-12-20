@@ -12,8 +12,8 @@ echo "1. a nested create renders the lifetime flags"
 out=$(env -u GCP_WORKER_PROJECT bash scripts/station-ops/gcp-worker.sh --dry-run --nested --machine n2-standard-4 up 2>&1) || fail "gcp-worker has no nested up: $(head -n 1 <<< "$out")"
 for flag in --enable-nested-virtualization --max-run-duration=12h --instance-termination-action=DELETE; do
     grep -qF -- "$flag" <<< "$out" || fail "the create lacks $flag"
-    echo "   $flag"
 done
+echo "   nested virtualization, a 12h run limit and delete on expiry: all present"
 
 echo "2. the station driver against a fake gcloud"
 [ -f scripts/vm/microvm/test-poc-station.sh ] || fail "no station driver"
