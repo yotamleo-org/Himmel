@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a push that reaches a skip-listed suite and a CI-only suite certifies, and a failing suite is still refused with no certificate
-# not-shown: hosted CI, live critics, the network and a selection of production size. The fixture runs three small suites.
+# verify: refactor
 # mutate: scripts/cr/pr-check-prepublish.sh:187
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
@@ -24,7 +24,7 @@ cp marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$w/base/marketplac
 cp .pre-commit-config.yaml "$w/base/"
 cd "$w/base" || exit 2
 rm -f scripts/cr/coderabbit-local.mjs
-echo 'echo "evidence: not required (fixture)"' > scripts/evidence/required.sh
+echo 'echo "evidence: not required (exempt: fixture)"' > scripts/evidence/required.sh
 find scripts -type f \( -name 'test-*.sh' -o -name '*.test.*' \) -delete
 s=scripts
 skipped=$s/handover/test-hop.sh

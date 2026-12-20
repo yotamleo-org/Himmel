@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a clean test edit pushes without a marker, but a stale or incomplete certificate, an uncertified second push and an unreviewed PR are refused
-# not-shown: hosted CI, live critics, the optional local CodeRabbit adapter and the network. The fixture runs a single test and uses system ShellCheck.
+# verify: refactor
 # mutate: scripts/cr/pr-check-prepublish.sh:505
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a sandboxed runner on 24 CPUs with 24 GiB available takes 4 suite slots, a run-alone suite holds the host suite lock exclusively while it runs, and required evidence on a host with no sandbox fails the prepublish check.
-# not-shown: four real bwrap suite runs side by side, their RAM use and speed-up (CPU count, RAM, sandbox state and the non-Linux host are stubbed), and the parallel non-shell suites
+# verify: feature
 # mutate: scripts/ci/run-shell-tests.sh:2363
 # shellcheck disable=SC2016,SC2034,SC2154,SC2329
 set -u

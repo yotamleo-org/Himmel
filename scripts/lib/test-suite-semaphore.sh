@@ -1400,7 +1400,7 @@ sq8() {
     rq_start W 4 HIMMEL_SUITE_SLOTS=2
     rq_until rq_acquired W
     rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
-    rq_eq 'waited 0' "$(rq_field W waited)" 0
+    rq_check 'waited within the whole-second clock step' test "$(rq_field W waited)" -le 2
     rq_check 'no ticket' rq_no_tickets
     rq_end || return 1
     if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
