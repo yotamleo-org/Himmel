@@ -4790,6 +4790,39 @@ write_ledger "$tmp" "$(single_row codex)" "$(single_row claude-floor)" "$(avail_
 single_clear "$tmp" 14 "sf-floor-record-failed declared claude, claude-floor ok row invalidated by record-failed -> exit 14"
 rm -rf "$tmp"
 
+make_repo || exit 1
+st_home() { mkdir -p "$tmp/home/.himmel" && printf '{"station":{"id":"%s"}}\n' "$1" > "$tmp/home/.himmel/config.json"; }
+floor_tool() { (cd "$tmp" && HOME="$tmp/home" CR_FLOOR_KEY_DIR="$tmp/keys-$1" node "$tmp/scripts/cr/claude-floor.mjs" "${@:2}"); }
+st_home mac-mini; floor_tool mac init-key >/dev/null || fail "torn-import: foreign key"
+st_home overlord; mkdir -p "$tmp/keys-ov/trusted" && cp "$tmp/keys-mac/signing.pub" "$tmp/keys-ov/trusted/mac-mini.pub"
+for _m in codex glm qwen; do
+    printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"%s","status":"ok","station_id":"mac-mini"}\n' "$sha" "$_m"
+done > "$tmp/mac-ledger.jsonl"
+st_home mac-mini; floor_tool mac bundle-export "$sha" feat/x "$tmp/mac-ledger.jsonl" "$tmp/three.bundle" >/dev/null 2>&1 || fail "torn-import: export"
+st_home overlord
+_real="$tmp/.git/cr-critic-scores.jsonl"
+_row1=$(jq -r '.rows[0]' "$tmp/three.bundle"); _cut=$(( ${#_row1} + 10 ))
+import_at() { LAST_IMPORT_RC=0; ( export HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT="$1"; unset CR_LEDGER; floor_tool ov bundle-import "$tmp/three.bundle" ) >/dev/null 2>&1 || LAST_IMPORT_RC=$?; }
+expect_import() { import_at "$1"; if [ "$LAST_IMPORT_RC" -eq "$2" ]; then pass; else fail "torn-import: $3 (expected rc=$2, got $LAST_IMPORT_RC)"; fi; }
+findings_check() { HOME="$tmp/home" run_clear "$tmp" "$1" "torn-import: $2" --check-findings --tip "$sha" feat/x; }
+strict_parse() { node -e 'require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).forEach(JSON.parse)' "$1" 2>/dev/null; }
+reset_import() { rm -rf "$tmp/.git/cr-station" "$_real"; : > "$_real"; }
+reset_import
+expect_import "append:$_cut" 6 "a cut inside row two"
+findings_check 14 "a torn row blocks the reader"
+if strict_parse "$_real"; then fail "torn-import: the torn ledger must not parse"; else pass; fi
+expect_import "" 0 "simple recovery"
+findings_check 0 "the recovered ledger reads"
+if strict_parse "$_real"; then pass; else fail "torn-import: simple recovery must parse"; fi
+reset_import
+expect_import "append:$_cut" 6 "a second cut"
+expect_import "append:5" 6 "first short recovery"
+expect_import "append:5" 6 "second short recovery"
+expect_import "" 0 "full recovery"
+findings_check 0 "the twice-cut ledger reads"
+if strict_parse "$_real"; then pass; else fail "torn-import: full recovery must parse"; fi
+rm -rf "$tmp"
+
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -2128,6 +2128,11 @@ reset_ov; mkdir "$ov_dir/cr-station.readers"; : > "$ov_dir/cr-station.readers/$$
 imp "$tmp/A.bundle"; check "L a live reader refuses" "$?:$(grep -c 'item-4 evaluation in progress' "$tmp/imp.err"):$(wc -c < "$OS_" | tr -d ' ')" "2:1:0"
 rm "$ov_dir/cr-station.readers/$$"; : > "$ov_dir/cr-station.readers/999999999"
 imp "$tmp/A.bundle"; check "L a dead reader is ignored" "$?" "0"
+reset_ov
+(CR_FLOOR_KEY_DIR="$OK_" ov station-import --bundle "$tmp/A.bundle" >/dev/null 2>&1) & par1=$!
+(CR_FLOOR_KEY_DIR="$OK_" ov station-import --bundle "$tmp/A.bundle" >/dev/null 2>&1) & par2=$!
+wait "$par1"; wait "$par2"
+imp "$tmp/A.bundle"; check "L parallel imports leave each row once after a retry" "$?:$(grep -c . "$OS_")" "0:3"
 
 strict() { node -e 'require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).forEach(JSON.parse)' "$1" 2>/dev/null; echo $?; }
 row1=$(jq -r '.rows[0]' "$tmp/A.bundle"); cut=$(( ${#row1} + 10 ))

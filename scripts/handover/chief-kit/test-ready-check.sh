@@ -526,6 +526,7 @@ cf_ledger_admit "$PR" acme/repo judge:q1/judge || exit 1
 rc=0; out="$(RUN_HOME="$cf_home" HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
 check "cross-family-judge-go exact match: exit 0" "$rc" "0"
 contains "cross-family-judge-go exact match: check 4 passes" "$out" "[PASS] 4."
+contains "cross-family-judge-go only: the suffix says the judge is local" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok; judge: local"
 cp "$cf_sup_go/judge.md" "$tmp/cf-ordinary.md" || exit 1
 awk '/^mac: / { next } { print } /^route_id: / { print "delta: no-op" }' "$tmp/cf-ordinary.md" > "$cf_sup_go/judge.md" || exit 1
 cf_derivative_mac="$(HOME="$cf_home" bash -c '. "$1"; go_verdict_mac "tester/tp-anchor" "q1" "judge"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" < "$cf_sup_go/judge.md")" || exit 1
@@ -2133,6 +2134,174 @@ contains "a swapped live artifact does not change the label" "$out" "; floor: ma
 rs_art "$rs_ok" > "$rs_git/cr-floor/$SHA.json"; rs_row "$BR" "$SHA" claude-floor overlord > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 contains "a local declared floor names this station" "$out" "; floor: overlord"
+
+rs_st overlord
+rs_mrow() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"%s","status":"%s","reason":"%s","station_id":"%s"}\n' "$BR" "$SHA" "$1" "$2" "$3" "$4"; }
+rs_exhausted() { rs_mrow claude-floor ok "" "$1"; rs_mrow codex unavailable quota-long "$1"; rs_mrow gemini-api unavailable quota-5h "$1"; }
+
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+rs_mrow glm unavailable quota-long mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_row "$BR" "$SHA" glm mac-mini >> "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" m.bundle; rs_import m.bundle
+rc=0; out="$(run)" || rc=$?
+contains "a non-qualifying covered row is not counted" "$out" "2 row(s) for $SHA with status=ok; stations: overlord 1, mac-mini 1 (imported bundle, key $(rs_key m.bundle))"
+rs_store=$(find "$rs_git/cr-station" -name '*.json' ! -name '.*' | head -n 1)
+cp "$rs_store" "$tmp/rs-store.keep"; sed 's/quota-long/quota-lonX/' "$tmp/rs-store.keep" > "$rs_store"
+rc=0; out="$(run)" || rc=$?
+contains "an edited stored bundle is cause 3" "$out" "stored bundle refused"
+cp "$tmp/rs-store.keep" "$rs_store"; sed 's/quota-long/quota-lonX/' "$LEDGER" > "$tmp/rs-led"; cp "$tmp/rs-led" "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a ledger line edited after import is cause 4" "$out" "not in any verified bundle"
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+printf '{"kind":"judge-go","branch":"%s","head":"%s","status":"ok","station_id":"mac-mini"}\n' "$BR" "$SHA" >> "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a foreign judge-go row is cause 4" "$out" "mac-mini: 1 row(s), not in any verified bundle"
+if [ "$(id -u)" != 0 ]; then
+    mkdir -p "$rs_git/cr-station"; chmod 000 "$rs_git/cr-station"
+    rc=0; out="$(run)" || rc=$?
+    chmod 700 "$rs_git/cr-station"
+    contains "an unreadable store cannot be judged" "$out" "cannot be judged"
+    notcontains "an unreadable store gives no PASS 4" "$out" "[PASS] 4."
+fi
+
+rs_other() { printf '{"kind":"avail","branch":"zz","head":"%s","model":"glm","status":"ok","station_id":"mac-mini"%s}\n' "$1" "${2:-}"; }
+for scope in target prefix; do
+    rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+    if [ "$scope" = target ]; then rs_other deadbeefdeadbeefdeadbeefdeadbeefdeadbeef ",\"target_head\":\"$SHA\"" > "$rs_mac/cr-critic-scores.jsonl"
+    else rs_other "${SHA:0:7}" > "$rs_mac/cr-critic-scores.jsonl"; fi
+    cat "$rs_mac/cr-critic-scores.jsonl" >> "$LEDGER"
+    rc=0; out="$(run)" || rc=$?
+    contains "$scope-only foreign row: uncovered" "$out" "mac-mini: 1 row(s), no stored bundle"
+    notcontains "$scope-only foreign row: no PASS 4" "$out" "[PASS] 4."
+    contains "$scope-only foreign row: item 5 prints" "$out" "] 5."
+    rs_export "$SHA" "$BR" s.bundle; rs_import s.bundle
+    rc=0; out="$(run)" || rc=$?
+    contains "$scope-only foreign row covered: not a passing row" "$out" "1 row(s) for $SHA with status=ok; stations: overlord 1"
+done
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"; rs_other "${SHA:0:6}" >> "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+contains "a 6-character prefix is out of scope" "$out" "with status=ok; stations: overlord 1"
+
+rs_clear; : > "$LEDGER"
+rs_mrow codex unavailable quota-long mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" q.bundle; rs_import q.bundle
+rc=0; out="$(run)" || rc=$?
+contains "coverage alone is not a pass" "$out" "no critic avail"
+
+rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+( run > "$tmp/rs-one" 2>&1 ) & rs_one=$!
+( run > "$tmp/rs-two" 2>&1 ) & rs_two=$!
+wait "$rs_one"; wait "$rs_two"
+contains "first of two runs evaluates" "$(cat "$tmp/rs-one")" "[PASS] 4."
+contains "second of two runs evaluates" "$(cat "$tmp/rs-two")" "[PASS] 4."
+
+rs_row "$BR" "$SHA" glm mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" k.bundle
+for sig in TERM KILL; do
+    rm -rf "$rs_git/cr-station"; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
+    rm -f "$tmp/rs-out"; mkfifo "$tmp/rs-out"
+    ( READY_CHECK_DEADLINE=0 RC_ITEM4_PAUSE="$tmp/rs-go" run > "$tmp/rs-out" 2>&1 ) &
+    rs_bg=$!
+    exec 7< "$tmp/rs-out"
+    while IFS= read -r rs_line <&7; do [ "$rs_line" != item4-paused ] || break; done
+    for m in "$rs_git"/cr-station.readers/*; do kill -"$sig" "${m##*/}"; done
+    cat <&7 >/dev/null; exec 7<&-; wait "$rs_bg"
+    rs_left=$(find "$rs_git/cr-station.readers" -type f | wc -l | tr -d ' ')
+    if [ "$sig" = TERM ]; then check "SIGTERM leaves no marker" "$rs_left" "0"; else check "SIGKILL leaves a stale marker" "$rs_left" "1"; fi
+    rs_import k.bundle; check "after SIG$sig the import succeeds" "$?" "0"
+done
+
+rs_fb() { HANDOVER_DIR="$cf_hd" USER_SLUG=tester run; }
+rs_fallback='"CR_FLOOR_FALLBACK":"claude-only"'
+rs_clear; rs_st overlord "$rs_fallback"; rs_exhausted overlord > "$LEDGER"
+mkdir -p "$rs_git/cr-floor"; rs_art "$rs_ok" > "$rs_git/cr-floor/$SHA.json"
+rc=0; out="$(rs_fb)" || rc=$?
+contains "local floor fallback names this station" "$out" "(ON THE SAME-MODEL FLOOR"
+contains "local floor fallback suffix" "$out" "; floor: overlord"
+node -e '
+  const fs = require("fs"), c = require("crypto");
+  const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const priv = c.createPrivateKey(fs.readFileSync(process.argv[2] + "/signing.key"));
+  const h = c.createHash("sha256").update(JSON.stringify(a.findings)).digest("hex");
+  const body = Buffer.from(JSON.stringify(["cr-floor-stamp/v2", a.schema, a.head, a.base, a.diff_hash, a.session_id, a.dispatch_id, a.model, a.family, h]));
+  const id = c.createHash("sha256").update(c.createPublicKey(priv).export({ type: "spki", format: "der" })).digest("hex").slice(0, 16);
+  a.stamp = { alg: "ed25519", key_id: id, sig: c.sign(null, body, priv).toString("base64") };
+  fs.writeFileSync(process.argv[1], JSON.stringify(a) + "\n");' "$rs_git/cr-floor/$SHA.json" "$rs_ok"
+rc=0; out="$(rs_fb)" || rc=$?
+contains "legacy floor fallback suffix" "$out" "; floor: local (legacy stamp, local key "
+
+rs_clear; : > "$LEDGER"; mkdir -p "$rs_mac/cr-floor"
+rs_st mac-mini; rs_art "$rs_mk" > "$rs_mac/cr-floor/$SHA.json"
+rs_exhausted mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" ff.bundle; rs_import ff.bundle
+rs_st overlord "$rs_fallback"
+rc=0; out="$(rs_fb)" || rc=$?
+contains "imported floor fallback suffix" "$out" "; floor: mac-mini (imported bundle, key $(rs_key ff.bundle))"
+rs_art "$rs_ok" > "$tmp/rs-swap.json"
+rc=0; out="$(RC_FLOOR_SWAP="$tmp/rs-swap.json" rs_fb)" || rc=$?
+contains "fallback path: a swapped artifact does not change the label" "$out" "; floor: mac-mini (imported bundle"
+rs_st overlord '"CR_FLOOR_FALLBACK":""'
+rc=0; out="$(rs_fb)" || rc=$?
+contains "covered fallback with the policy off fails" "$out" "[FAIL] 4."
+
+rs_cut_bundle() {
+    rs_clear; : > "$LEDGER"; mkdir -p "$rs_mac/cr-floor"
+    rs_st mac-mini; rs_art "$rs_mk" > "$rs_mac/cr-floor/$SHA.json"
+    { rs_mrow claude-floor ok "" mac-mini; rs_mrow claude-floor unavailable record-failed mac-mini; } > "$rs_mac/cr-critic-scores.jsonl"
+    rs_export "$SHA" "$BR" c.bundle
+}
+rs_fault() { HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT="$1" rs_import c.bundle; }
+rs_declared() {
+    rs_st overlord '"CR_SINGLE_FAMILY":"claude"'
+    rc=0; out="$(run)" || rc=$?
+}
+rs_cut_bundle
+rs_first=$(jq -r '.rows[0]' "$rs_mac/c.bundle")
+rs_fault "append:$(( ${#rs_first} + 1 ))"; check "a row-boundary cut exits 6" "$?" "6"
+rs_declared
+contains "cut import: item 4 is pending" "$out" "is pending; rerun bundle-import with it"
+notcontains "cut import: no PASS 4" "$out" "[PASS] 4."
+rs_fault "append:0"; check "a recovery cut again exits 6" "$?" "6"
+rs_declared
+contains "cut recovery: still pending" "$out" "is pending"
+rs_import c.bundle; check "full recovery exits 0" "$?" "0"
+rs_declared
+notcontains "recovered cancellation: no PASS 4" "$out" "[PASS] 4."
+for f in bundle journal-append; do
+    rs_cut_bundle
+    rs_fault "$f"; check "$f fault exits 5" "$?" "5"
+    rs_declared
+    contains "$f fault: item 4 is pending" "$out" "is pending; rerun bundle-import with it"
+    rs_import c.bundle; check "$f rerun exits 0" "$?" "0"
+    rs_declared
+    notcontains "$f recovered cancellation: no PASS 4" "$out" "[PASS] 4."
+done
+
+rs_clear; rs_st overlord "$rs_fallback"
+rs_old=3333333333333333333333333333333333333333
+{ printf '{"kind":"finding","branch":"X","head":"%s","model":"codex","finding_id":"mv-9","severity":"imp","verdict":"agreed","station_id":"mac-mini"}\n' "$rs_old"
+  printf '{"kind":"amend","branch":"X","target_head":"%s","finding_id":"mv-9","set":{"head":"%s"},"station_id":"mac-mini"}\n' "$rs_old" "$SHA"; } > "$tmp/rs-moved"
+cp "$tmp/rs-moved" "$LEDGER"
+rc=0; out="$(rs_fb)" || rc=$?
+contains "moved finding with no bundle: coverage fails" "$out" "mac-mini: 2 row(s), no stored bundle"
+: > "$LEDGER"; mkdir -p "$rs_mac/cr-floor"
+rs_st mac-mini; rs_art "$rs_mk" > "$rs_mac/cr-floor/$SHA.json"
+{ rs_exhausted mac-mini; cat "$tmp/rs-moved"; } > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" mv.bundle; rs_import mv.bundle
+rs_st overlord "$rs_fallback"
+rc=0; out="$(rs_fb)" || rc=$?
+contains "imported moved finding blocks the fallback" "$out" "[FAIL] 4."
+contains "and is named" "$out" "mv-9"
+
+rs_clear; mkdir -p "$cf_sup_go" "$rs_home/.config"
+cp "$tmp/cf-ordinary.md" "$cf_sup_go/judge.md"; cp -R "$cf_home/.config/himmel" "$rs_home/.config/"
+cf_ledger_admit "$PR" acme/repo judge:q1/judge
+rs_st overlord
+rs_row "$BR" "$SHA" codex mac-mini > "$rs_mac/cr-critic-scores.jsonl"
+rs_export "$SHA" "$BR" j.bundle; rs_import j.bundle
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+contains "plain plus judge: only the plain row is counted" "$out" "1 row(s) for $SHA with status=ok; stations: mac-mini 1 (imported bundle, key $(rs_key j.bundle))"
+rm -rf "$cf_sup_go"
 rs_clear
 unset CR_FLOOR_KEY_DIR HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_TEST_FIXTURE RUN_HOME
 seed_ledger_ok
