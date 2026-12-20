@@ -144,7 +144,7 @@ sut() {
     : > "$S/kvm"
     env -i PATH="$T/bin:$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" S="$S" T_DIR="$T" DISPATCH="$DISPATCH" REV="$rev" \
         POC_KVM_DEV="$S/kvm" GCP_WORKER_PROJECT=demo-proj-123 POC_FIRST_UP_TRIES=2 POC_FIRST_UP_SLEEP=0 "$@" \
-        bash -c 'echo $$ > "$S/pid"; exec bash "$0" "$S/scratch" station run' "$SUT" > "$S/out" 2>&1
+        bash -c 'echo $$ > "$S/pid"; exec bash "$0" "${SCRATCH_ARG:-$S/scratch}" station run' "$SUT" > "$S/out" 2>&1
     rc=$?
     log="$(cat "$S/log" 2> /dev/null)"
     out="$(cat "$S/out")"
@@ -220,6 +220,12 @@ sut HOST_REV=0000000000000000000000000000000000000000
     && ok "a host running another revision fails the spike" || bad "wrong HOST-REV: rc=$rc out=$out"
 sut NO_PASS=1
 [ "$rc" = 1 ] && [ "$(phases)" = first-up,spike ] && gone && ok "a spike that exits 0 without SPIKE PASS fails" || bad "no PASS line: rc=$rc out=$out"
+
+cd "$T" || exit 1
+sut SCRATCH_ARG=rel-scratch
+cd "$ROOT" || exit 1
+[ "$rc" = 0 ] && [ -s "$T/rel-scratch/work.bundle" ] && [ -s "$T/rel-scratch/pin.bundle" ] && gone \
+    && ok "a relative scratch dir delivers the bundles" || bad "relative scratch: rc=$rc out=$out"
 
 # shellcheck disable=SC2016  # expands in the child shell
 spike() {

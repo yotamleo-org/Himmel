@@ -179,8 +179,9 @@ station_run() {
     local phase
     [ -n "$PROJECT" ] || die "set GCP_WORKER_PROJECT" 2
     REV="$(git -C "$HERE" rev-parse HEAD)" || die "cannot read the revision to deliver"
-    git -C "$HERE" diff --quiet HEAD || die "the checkout has uncommitted changes, which the bundle would not carry"
+    git -C "$HERE" diff --quiet HEAD || die "the checkout has uncommitted changes to tracked files, which the bundle would not carry"
     mkdir -p "$SCRATCH" || die "cannot create $SCRATCH"
+    SCRATCH="$(CDPATH='' cd "$SCRATCH" && pwd)" || die "cannot enter the scratch dir"
     LOG="$SCRATCH/station.log"
     RUN="himmel-mvm-$(date -u +%Y%m%d)-$(random_hex 2)"
     TOKEN="$(random_hex 16)"

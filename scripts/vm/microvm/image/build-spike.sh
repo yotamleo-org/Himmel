@@ -27,7 +27,7 @@ while read -r verb ko _; do
     [ "$verb" = insmod ] || continue
     name="$(basename "$ko")"
     name="${name%%.ko*}"
-    ! compgen -G "$tree/modules/*-$name.ko" > /dev/null || continue
+    ! compgen -G "$tree/modules/[0-9][0-9]-$name.ko" > /dev/null || continue
     case "$ko" in
         *.zst) zstd -q -d -o "$tree/modules/$n-$name.ko" "$ko" || die "cannot unpack $ko" ;;
         *) cp "$ko" "$tree/modules/$n-$name.ko" || die "cannot copy $ko" ;;

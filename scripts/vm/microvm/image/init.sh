@@ -12,5 +12,5 @@ while [ ! -b /dev/vda ] && [ "$i" -lt 50 ]; do
     $bb sleep 0.1
     i=$((i + 1))
 done
-$bb mount -t ext4 -o ro /dev/vda /mnt
+$bb mount -t ext4 -o ro /dev/vda /mnt || echo "init: cannot mount /dev/vda" > /dev/console
 exec /bin/socat VSOCK-LISTEN:1024,fork,reuseaddr EXEC:/bin/dispatch
