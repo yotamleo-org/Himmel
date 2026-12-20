@@ -9203,6 +9203,7 @@ test("I5 golden: a ledger with no restore row reads byte for byte as it did befo
   decide(t.specs, 986, `${CAP_KEY} operator: ${APPROVE}\n`);
   expect((await extend(true, t)).err).toBe("");
   const st = JSON.parse((await routeCli("round-status", CAP_KEY, "--specs", t.specs, "--json")).out); delete st.restore_owed;
+  for (const f of ["cap_source", "cap_size", "pin_fault", "micro", "epochs", "ledger_sha", "activation_sha"]) delete st[f];
   const verify: { code: number; out: string; err: string }[] = [];
   for (const v of [`${t.a}.critic-spec-r7.md`, `${t.a}.critic-plan-r6.md`]) for (const sign of [[], ["--sign"]]) { const x = await routeCli("ledger-verify", v, "--spec", t.a, ...sign); verify.push({ code: x.code, out: x.out, err: x.err }); }
   const got = `${JSON.stringify({ status: st, verify }, null, 1).replaceAll(t.r, "<root>").replace(/"ts": \d+/g, '"ts": 0')}\n`;
