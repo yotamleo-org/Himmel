@@ -658,7 +658,8 @@ included in dispositioned. The refresh runs under a 300 s cap and hands
 next-dispatchable.sh NEXT_DISPATCH_DEADLINE=270, so a slow pass cuts itself and writes its
 `# gh-stall` rows. A pass the cap still kills writes one `# pool-timeout POOL-TIMEOUT` row and a
 `timeout` fingerprint, so the next tick past TICK_POOL_MIN_SECS retries; the queue head reads
-unavailable timeout and pool= reads ?. Exit 124 or 137 reads as the cap, so an outside SIGKILL does too. A listed row or unexplained drop is not a decision.
+unavailable timeout and pool= reads ?. Exit 124 or 137 reads as the cap, so an outside SIGKILL
+does too. A listed row or unexplained drop is not a decision.
 Live-state pool-disposition: KEY slice|close|question <named target> lines record
 explicit chief decisions. Malformed, duplicate or unknown decisions stay unresolved.
 --pool-dispositions reads a dispatcher snapshot on stdin and prints these counts

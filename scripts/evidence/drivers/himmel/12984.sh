@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a chief tick pool pass that runs past its 300 s cap leaves a pool-timeout row, a timeout fingerprint and an unavailable timeout queue head, next-dispatchable gets a 270 s deadline so a slow pass cuts itself first, and not-ready.sh (the status page's dispatcher-pass panel) shows the capped pass as its banner
 # verify: fix
-# mutate: scripts/handover/chief-kit/tick.sh:3886
+# mutate: scripts/handover/chief-kit/tick.sh:3887
 set -u
 # not-shown: a real next-dispatchable pass on a loaded station (the tick-queue suite stubs it and shims the 300 s cap of https://www.gnu.org/software/coreutils/ to 1 s), and the status page render, which lives in the state repo and prints the not-ready.sh banner shown here
 

@@ -131,7 +131,7 @@ mkdir -p "$tq/cap-shim"
 # shellcheck disable=SC2016  # the shim expands its own arguments
 printf '#!/usr/bin/env bash\n[ "$3" != 300 ] || set -- -k 2 1 "${@:4}"\nexec %q "$@"\n' "$(command -v timeout)" > "$tq/cap-shim/timeout"
 chmod +x "$tq/cap-shim/timeout"
-t13="$(PATH="$tq/cap-shim:$PATH" TQ_SLEEP=30 TQ_MIN=600 TQ_WAIT=15 tick_q --emit-fp)"
+t13="$(PATH="$tq/cap-shim:$PATH" TQ_SLEEP=5 TQ_MIN=600 TQ_WAIT=15 tick_q --emit-fp)"
 settle
 check 'T13 RED: a pass killed at its cap leaves a pool-timeout row' '# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s' "$(head -n 1 "$base.rows" 2>/dev/null | cut -d' ' -f1-7)"
 check 'T13: the capped pass writes no rows of its own' 1 "$(wc -l < "$base.rows" 2>/dev/null | tr -d ' ')"
