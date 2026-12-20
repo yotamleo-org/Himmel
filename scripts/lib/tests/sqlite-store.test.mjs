@@ -456,3 +456,13 @@ test('an open refuses a symlink or a file others can write, and creates with mod
   chmodSync(real, 0o622);
   assert.throws(() => openStore(real, { schema: 'review', mode: 'write' }), (e) => e.code === 'unsafe-file');
 });
+
+test('a state writer cannot replace an event past the append-only triggers', () => {
+  const file = pathOf(root(), 'state');
+  open(file, { schema: 'state', mode: 'create' }).close();
+  const db = open(file, { schema: 'state', mode: 'write' });
+  assert.equal(one(db, 'PRAGMA recursive_triggers'), 1);
+  const id = stateEvent(db);
+  assert.throws(() => db.exec(`INSERT OR REPLACE INTO events SELECT * FROM events WHERE id = ${id}`), /append-only/);
+  db.close();
+});

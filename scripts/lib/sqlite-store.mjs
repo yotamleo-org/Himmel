@@ -188,6 +188,7 @@ export function openStore(path, { schema: name, mode = 'read', dirs } = {}) {
       if (empty) db.exec(`PRAGMA auto_vacuum = ${schema.autoVacuum}; VACUUM`);
       setWal(db);
       db.exec('PRAGMA synchronous = FULL');
+      db.exec('PRAGMA recursive_triggers = ON');
     }
     if (mode === 'create') {
       if (name === 'state' && appliedVersion(db) === 0) migrateState(db);
