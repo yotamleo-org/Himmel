@@ -420,6 +420,15 @@ matrix-oc1-withdrawn)
     boat recover
     ok "exit 6" rc_is 6
     ok "zero calls" no_requests ;;
+withdrawal-before-delete)
+    seed_live true
+    gate later oc1 trial no 2026-12-20T09:00:00Z
+    mv "$CASE/evidence/gates/later.json" "$CASE/withdrawal.json"
+    fake ".on_request = {method: \"GET\", path: \"^/sandboxes/sbx\", file: \"$CASE/evidence/gates/later.json\", content: $(jq -Rs . "$CASE/withdrawal.json")}"
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "no DELETE" test "$(count_req DELETE)" = 0
+    ok "entry stays live" test "$(entry state)" = live ;;
 external-teardown-locked-run)
     seed_live true
     exec 8>"$CASE/boat-run-run1.lock"

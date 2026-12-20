@@ -97,6 +97,10 @@ api() {
     local method="$1" path="$2" body="${3:-}" idem="${4:-}" confirm="${5:-}" raw rc last tries=0 code
     scratch
     while :; do
+        if [ -n "${AUTH_PLAN:-}" ]; then
+            now
+            boat_cleanup_authority "$AUTH_PLAN" "$(jq -c .grant <<<"$RUN")" || { API_STATUS=0 API_BODY=""; return 6; }
+        fi
         raw="$(printf '%s' "$body" | BOAT_KEY_SHA256="$KEY_SHA" BOAT_API_BASE="$API_BASE" BOAT_CURL_HOME="$SCRATCH/curlhome" \
             secrets exec --no-dotenv --require --keys BOAT_API_KEY -- bash "$HERE/lib/boat-api.sh" "$method" "$path" "$idem" "$confirm")"
         rc=$?
@@ -280,6 +284,8 @@ clean_entry() {
             jq -e --arg id "$id" --arg k "$(jq -r .key_id <<<"$RUN")" --arg run "$(jq -r .run_id <<<"$RUN")" --arg role "$(jq -r .role <<<"$e")" \
                 '.id == $id and .createdByApiKey.id == $k and .labels["himmel-run"] == $run and .labels["himmel-role"] == $role' \
                 <<<"$API_BODY" >/dev/null 2>&1 || { hold_entry "$i" identity-conflict; return; }
+            now
+            boat_cleanup_authority "$AUTH_PLAN" "$(jq -c .grant <<<"$RUN")" || { log "authority withdrawn before DELETE"; return; }
             set_entry "$i" '{"delete_intent":true}'
             api DELETE "/sandboxes/$id" "" "" "$id"
             rc=$?
@@ -372,7 +378,9 @@ cmd_cleanup() {
         for i in $(open_entries); do
             now
             boat_cleanup_authority "$(jq -r .plan <<<"$RUN")" "$(jq -c .grant <<<"$RUN")" || continue
+            AUTH_PLAN="$(jq -r .plan <<<"$RUN")"
             clean_entry "$i"
+            AUTH_PLAN=""
         done
     done
     for f in "$BOAT_STATE"/runs/*.json; do
@@ -383,7 +391,7 @@ cmd_cleanup() {
         if [ -n "$(open_entries)" ]; then remain=1; continue; fi
         [ "$(jq -r '.inventory // empty' <<<"$RUN")" != clear ] || continue
         case " ${work[*]} " in
-            *" $id "*) final_inventory || remain=1 ;;
+            *" $id "*) AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN="" ;;
             *) remain=1 ;;
         esac
     done

@@ -121,6 +121,8 @@ const server = http.createServer(async (req, res) => {
   }
   fs.appendFileSync(file("requests.jsonl"), JSON.stringify(rec) + "\n");
   let out;
+  const hook = s.on_request;
+  if (hook && req.method === hook.method && new RegExp(hook.path).test(rec.path)) fs.writeFileSync(hook.file, hook.content);
   const fault = (s.faults || []).find((f) => f.times !== 0 && f.method === req.method && new RegExp(f.path).test(rec.path));
   if (fault) {
     if (fault.times > 0) fault.times -= 1;
