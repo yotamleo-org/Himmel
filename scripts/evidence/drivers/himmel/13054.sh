@@ -8,7 +8,7 @@ set -u
 
 ROOT="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 [ -f "$ROOT/scripts/telegram/chief-route.ts" ] || { echo "EVIDENCE-SETUP checkout"; exit 2; }
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/ev13054.XXXXXX")" || { echo "EVIDENCE-SETUP scratch"; exit 2; }  # prim-ok: the recorder runs this driver alone, without scripts/lib
+WORK="$(mktemp -d "${TMPDIR:?}/ev13054.XXXXXX")" || { echo "EVIDENCE-SETUP scratch"; exit 2; }  # prim-ok: the recorder runs this driver alone, without scripts/lib
 trap 'rm -rf "$WORK"' EXIT
 
 cat > "$WORK/drive.ts" <<'DRIVE'
