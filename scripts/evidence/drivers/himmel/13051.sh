@@ -20,7 +20,7 @@ cat >"$work/article.json" <<'EOF'
   "media_entities": [
     {"media_id": "101",
      "media_info": {"__typename": "ApiImage",
-       "original_img_url": "https://pbs.twimg.com/media/CHART101.jpg"}}
+       "original_img_url": "https://pbs.twimg.com/media/aaaa.jpg"}}
   ],
   "content": {
     "blocks": [
@@ -61,6 +61,6 @@ EOF
 md=$(node "$work/md.mjs" "$tools/fxtwitter-enrich.mjs" "$work/article.json") || fail "setup: render did not run"
 printf '%s\n' "$md"
 grep -qF '[Graph from here.](https://example.com/graph)' <<<"$md" || fail "the inline link is dropped"
-grep -qF '![Image](https://pbs.twimg.com/media/CHART101.jpg)' <<<"$md" || fail "the embedded chart is dropped"
+grep -qF '![Image](https://pbs.twimg.com/media/aaaa.jpg)' <<<"$md" || fail "the embedded chart is dropped"
 echo
 echo "EVIDENCE-CLAIM holds"
