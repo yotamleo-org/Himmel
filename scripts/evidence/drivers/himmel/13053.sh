@@ -13,7 +13,7 @@ inner='
 . scripts/handover/chief-kit/tests/testlib-ready-check.sh
 setup() { echo "EVIDENCE-SETUP $1"; exit 2; }
 claim_fails() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-short() { printf "%s\n" "$1" | sed -E "s/([0-9a-f]{8})[0-9a-f]{8,}/\1/g"; }
+short() { printf "%s\n" "$1" | sed -E "s/[0-9a-f]{8,}/(id)/g"; }
 item4() { printf "%s\n" "$out" | grep -E "^\[(PASS|FAIL)\] 4\." | head -1; }
 
 home="$tmp/ov-home"; mac_home="$tmp/mac-home"; keys="$tmp/ov-keys"; mac_keys="$tmp/mac-keys"; mac="$tmp/mac"
