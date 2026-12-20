@@ -5410,14 +5410,14 @@ c143_scan() {
         fi
         sleep 0.1
     done
-    wait "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null || return 2
     return 0
 }
 
 check_c143_agent_store_sizes() {
     local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
     local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
-    local over="" parts="" absent="" partial=""
+    local over="" parts="" absent="" partial="" unread="" rc
     case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
     budget=$((10#$budget))
     local deadline=$((SECONDS + budget))
@@ -5449,12 +5449,15 @@ check_c143_agent_store_sizes() {
             while IFS= read -r db; do
                 [ -n "$db" ] || continue
                 n="$(du -kL "$db" 2>/dev/null | awk '{print $1; exit}')"
+                [ -n "$n" ] || state="incomplete"
                 kb=$((kb + ${n:-0}))
             done <<< "$f"
             n=""
         else
             if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
-            c143_scan "$dir/" "$scratch/out" "$deadline" || state="partial"
+            rc=0
+            c143_scan "$dir/" "$scratch/out" "$deadline" || rc=$?
+            case "$rc" in 1) state="partial" ;; 2) state="incomplete" ;; esac
             kb="$(awk '{ s += $1; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
             n="${kb#* } files"; kb="${kb% *}"
             if [ "$label" = "Antigravity provider homes" ]; then
@@ -5464,7 +5467,10 @@ check_c143_agent_store_sizes() {
             fi
         fi
         parts="$parts${parts:+; }$label $(c141_human_kb "$kb")${state:+ ($state)}${n:+ ($n)}"
-        [ -z "$state" ] || partial="$partial${partial:+, }$label"
+        case "$state" in
+            partial) partial="$partial${partial:+, }$label" ;;
+            incomplete) unread="$unread${unread:+, }$label" ;;
+        esac
         if [ "$lim" -gt 0 ] && [ "$kb" -gt $((lim * 1024)) ]; then
             over="$over${over:+, }$label $(c141_human_kb "$kb") is over its $(c141_human_kb $((lim * 1024))) limit"
         fi
@@ -5472,10 +5478,11 @@ check_c143_agent_store_sizes() {
     rm -rf "$scratch"
     [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
     [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
+    [ -z "$unread" ] || parts="$parts; some files could not be read for: $unread"
     if [ -n "$over" ]; then
         emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the session files elsewhere and check the copy, leaving out credential files (auth.json, OAuth tokens), with Codex stopped for its database (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
-    elif [ -n "$partial" ]; then
-        emit INFO C143-agent-store-sizes "$parts; a partial size is a lower bound, so its limit was not judged"
+    elif [ -n "$partial$unread" ]; then
+        emit INFO C143-agent-store-sizes "$parts; a short size is a lower bound, so its limit was not judged"
     else
         emit OK C143-agent-store-sizes "$parts"
     fi
