@@ -354,6 +354,9 @@ func (e *Engine) choose(p Policy, st *State, j *Job, owner Process, r Request, r
 		if reason == "" {
 			reason = s.shape(r, role, e.platform())
 		}
+		if reason == "" && s.Path == API7069 && e.Files == nil {
+			reason = "delegate_unavailable"
+		}
 		if reason == "" && s.Path == ClaudeFloor {
 			j.Decision = deny(Refuse, "claude_floor_not_managed")
 			j.Decision.Skipped = skips

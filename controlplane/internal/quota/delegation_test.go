@@ -267,3 +267,14 @@ func TestD7Shape(t *testing.T) {
 	f.chain(f.step)
 	eq(t, f.admit("account").Reason, "delegate_shape")
 }
+
+func TestDelegationNeedsFiles(t *testing.T) {
+	f := setup()
+	f.step.Path = API7069
+	f.step.Access = "api_key"
+	f.step.DelegateAccount = "A"
+	f.step.Meter = Meter{}
+	f.chain(f.step)
+	eq(t, f.admit("id").Reason, "delegate_unavailable")
+	eq(t, f.admit("next").Reason, "delegate_unavailable")
+}
