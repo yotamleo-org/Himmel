@@ -63,16 +63,17 @@ test('T3 thread lanes resolve without headless dispatch recipes', () => {
   const models = Object.fromEntries(gemini.models.map((m) => [m.id, m]));
   assert.equal(models['gemini-4-neon'].model_class, 'deep');
   assert.equal(models['gemini-4-carbon'].model_class, 'deep');
-  assert.equal(models['gemini-4-hydrogen'].model_class, 'standard');
+  assert.equal(models['gemini-helium'].model_class, 'standard');
+  assert.equal(models['gemini-4-hydrogen'].model_class, 'none', 'superseded by gemini-helium');
   for (const id of ['gemini-4-argon', 'gemini-3.8-flash']) {
     assert.equal(models[id], undefined, `${id} is retired from consumer Antigravity/T3`);
   }
   const orchestratorIds = ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon'];
-  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', ...orchestratorIds];
+  const geminiIds = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-helium', ...orchestratorIds];
   const claudeIds = ['claude-opus-5-5', 'claude-sonnet-5-5'];
   for (const id of [...geminiIds, ...claudeIds]) assert.ok(models[id], `${id} is on the antigravity-t3 lane`);
   for (const id of [...geminiIds, ...claudeIds]) {
-    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
+    if (!['gemini-4-neon', 'gemini-4-carbon', 'gemini-helium'].includes(id)) assert.equal(models[id].model_class, 'none', `${id} tier stays unmeasured`);
     assert.deepEqual(models[id].quota.accessPaths, [{ kind: 'subscription', windows: ['5h', 'weekly'] }], `${id} names its measured windows`);
   }
   for (const id of orchestratorIds) assert.equal(models[id].efforts, undefined, `${id} has a fixed effort: no efforts list`);

@@ -144,7 +144,7 @@
       "pending": {}, "ruling": {} },
     { "id": "H14", "kinds": ["browser-check"], "family": "helper", "chain": "helper",
       "frontier": { "benchmarks": { "aa-index-5.0.2": 1, "vals-index-2.3": 0.5 }, "band_floor": "standard", "q_floor": 0.97 },
-      "why": "browser-check: bounded browser or computer-use verification at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude, Neon or Hydrogen on Antigravity)",
+      "why": "browser-check: bounded browser or computer-use verification at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude, Neon or Helium on Antigravity)",
       "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
       "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
       "pending": {}, "ruling": {} },

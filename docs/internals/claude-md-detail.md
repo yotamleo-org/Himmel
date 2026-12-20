@@ -142,7 +142,7 @@ refuses a launch from a leaf helper session, a launch with no ROUTE line, no mod
 an Antigravity orchestrator pair, a kind the routing table does not have, an active
 Claude/Codex/Gemini model with no effort option, or a model or effort that fails
 the role-capability bar in `route.mjs verify --helper` (including `chief*` kinds,
-GPT-6.1 Terra UI bounds, and Gemini 4 Hydrogen scoped bounds); a `delegate_task`
+GPT-6.1 Terra UI bounds, and Gemini Helium scoped bounds); a `delegate_task`
 whose role does not match the stated kind is refused too. An unranked external
 harness (grok, cursor) still checks that the stated kind exists in the routing table.
 When any thread of a call is refused the whole call is. The check fails open when
@@ -154,7 +154,7 @@ Antigravity (`lane-parity.md`).
 **The think chain falls back to Antigravity only on spent Claude usage (decision 1618, rule 7).**
 When Claude usage reads spent, a spec, design, audit or docs T3 thread may move
 to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
-ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-4-hydrogen standard)
+ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-helium standard)
 whose own usage reads open. Builds stay on Claude; Codex stays by name only until it
 is measured. A Claude outage with usage left does not move the thread. The router
 (`scripts/lanes/route.mjs`, chain `think`) makes the choice from the usage reading
