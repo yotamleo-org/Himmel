@@ -45,6 +45,7 @@ this_host() {
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+export SUITE_HOST_LOCK="$WORK/host"
 
 new_sandbox() {
   local d
