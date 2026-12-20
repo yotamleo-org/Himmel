@@ -1228,6 +1228,7 @@ else
             trap 'rm -f "$item4_marker"' EXIT
             if [ -d "$common_dir/cr-station.import.lock" ]; then
                 echo "[FAIL] 4. CR ledger: a station import is in progress ($common_dir/cr-station.import.lock)"
+                echo "       if no bundle-import is running, a killed one left it: rmdir that directory"
                 mark_fail
             elif [ -e "$common_dir/cr-station/.pending.json" ]; then
                 item4_digest=$(jq -r '.digest // empty' "$common_dir/cr-station/.pending.json" 2>/dev/null)  # swallow-ok: an unparseable journal still fails check 4, only the digest is blank

@@ -2068,6 +2068,7 @@ rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
 mkdir -p "$rs_git/cr-station.import.lock"
 rc=0; out="$(run)" || rc=$?
 contains "import lock held: check 4 fails in progress" "$out" "[FAIL] 4. CR ledger: a station import is in progress"
+contains "import lock held: names the recovery" "$out" "rmdir that directory"
 notcontains "import lock held: no PASS 4" "$out" "[PASS] 4."
 contains "import lock held: item 5 still prints" "$out" "] 5."
 rmdir "$rs_git/cr-station.import.lock"; mkdir -p "$rs_git/cr-station"; echo '{"digest":"abcdef0123456789","phase":"publish"}' > "$rs_git/cr-station/.pending.json"

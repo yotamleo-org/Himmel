@@ -405,7 +405,7 @@ function stationImport(file, ledger) {
         const checked = checkBundle(bytes);
         if (checked.error) throw new Stop(2, checked.error);
         const b = checked.bundle, digest = sha256(bytes), H8 = b.head.slice(0, 8);
-        try { fs.mkdirSync(lock); owned = true; } catch (err) { throw new Stop(2, err.code === "EEXIST" ? `import lock held at ${lock}` : `cannot lock ${lock}: ${err.code}`); }
+        try { fs.mkdirSync(lock); owned = true; } catch (err) { throw new Stop(2, err.code === "EEXIST" ? `import lock held at ${lock}; if no bundle-import is running, remove it with: rmdir ${lock}` : `cannot lock ${lock}: ${err.code}`); }
         let readers = [];
         try { readers = fs.readdirSync(path.join(D, "cr-station.readers")); } catch (err) { if (err.code !== "ENOENT") throw new Stop(2, `cannot read the item-4 reader markers: ${err.code}`); }
         if (readers.some((n) => /^\d+$/.test(n) && alive(Number(n)))) throw new Stop(2, "item-4 evaluation in progress; retry");

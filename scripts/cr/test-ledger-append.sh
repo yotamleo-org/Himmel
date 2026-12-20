@@ -2122,6 +2122,7 @@ reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=journal imp "$tmp/A.bundle"; che
 
 reset_ov; mkdir "$ov_dir/cr-station.import.lock"; before="$(snap "$ov_dir")"
 imp "$tmp/A.bundle"; check "L a held lock exits 2 and names it" "$?:$(grep -c cr-station.import.lock "$tmp/imp.err")" "2:1"
+check "L and says how to clear a stale lock" "$(grep -c "rmdir $ov_dir/cr-station.import.lock" "$tmp/imp.err")" "1"
 check "L and touches nothing" "$(snap "$ov_dir"):$([ -d "$ov_dir/cr-station.import.lock" ] && echo held)" "$before:held"
 rmdir "$ov_dir/cr-station.import.lock"; imp "$tmp/A.bundle"; check "L a retry after release succeeds" "$?" "0"
 reset_ov; mkdir "$ov_dir/cr-station.readers"; : > "$ov_dir/cr-station.readers/$$"

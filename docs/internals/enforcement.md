@@ -1380,6 +1380,10 @@ then runs `ledger-append.sh station-import`, which stores the bundle under
 A pending journal (`cr-station/.pending.json`) blocks other imports until the
 same bundle finishes it.
 
+A killed `bundle-import` leaves `cr-station.import.lock` in the git dir, and
+nothing removes it on its own. Check that no import is running, `rmdir` it,
+then rerun `bundle-import` with the same bundle.
+
 **Item 4 coverage.** `ready-check.sh` refuses while an import holds the lock or
 is pending, and requires every foreign row in this head's scope to be covered
 by a stored bundle that verifies (`bundle-rows-check`). A PASS names the
