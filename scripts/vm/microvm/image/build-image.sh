@@ -44,9 +44,9 @@ pin_fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.
 tar -xJf "$dl/node.tar.xz" -C "$fs/usr/local" --strip-components=1 --no-same-owner
 pin_fetch "https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/linux-x64/claude" "$CLAUDE_LINUX_X64_SHA256" "$dl/claude"
 install -m 0755 "$dl/claude" "$fs/usr/local/bin/claude"
-for f in bun-linux-x64.zip SHASUMS256.txt; do
-    curl -fsSL --proto '=https' -o "$dl/$f" "https://github.com/oven-sh/bun/releases/download/bun-v$bun/$f"
-done
+rel="https://github.com/oven-sh/bun/releases/download/bun-v$bun"
+pin_fetch "$rel/bun-linux-x64.zip" "$(bun_sha256 "$bun")" "$dl/bun-linux-x64.zip"
+curl -fsSL --proto '=https' -o "$dl/SHASUMS256.txt" "$rel/SHASUMS256.txt"
 (cd "$dl" && grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -) || die "bun does not match the upstream SHASUMS"
 python3 -m zipfile -e "$dl/bun-linux-x64.zip" "$dl/bun-x"
 install -m 0755 "$dl/bun-x/bun-linux-x64/bun" "$fs/usr/local/bin/bun"

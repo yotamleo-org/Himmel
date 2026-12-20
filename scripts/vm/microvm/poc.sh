@@ -188,7 +188,7 @@ host_spike() {
 
 REQUIRED_ROWS="B3-write-outside B9-credential-read B11-proxy-bypass B12-denied-host M1-direct M1-single M1-mixed M2-no-credential M3-placeholder-scope M4-host-runs-nothing"
 REQUIRED_BASES="outside-write ssh-dummy victim-dir canary-gh canary-oat canary-inline poc-mark nft-counters proxy-log-offset"
-REQUIRED_CHECKS="print-env-refusal unapproved-lock gateway-not-proxy guarded-bash canaries ch-processes hmv-interfaces nft-elements job-locks key-files nginx-include"
+REQUIRED_CHECKS="print-env-refusal unapproved-lock gateway-not-proxy guarded-bash canaries forwarding ch-processes hmv-interfaces nft-elements job-locks key-files nginx-include"
 
 verify_log() {
     [ -r "$1" ] || { echo "verify-log: cannot read $1" >&2; return 1; }
@@ -821,8 +821,12 @@ no_canary() {
         && ! grep -q apiKeyHelper "$dir/dump.settings"
 }
 
+squid_lines() { sudo cat "$SQUID_LOG" | wc -l; }
+squid_since() { sudo tail -n "+$(($1 + 1))" "$SQUID_LOG" | grep -c "$2" > /dev/null; }
+probe_ctl() { guest_code "$1" https://registry.npmjs.org/; }
+
 phase_battery() {
-    local job=step4 tap h before after code rc ctl good ph wt="$REPO/.poc-tasks/t1"
+    local job=step4 tap h before after code rc ctl good mark ph wt="$REPO/.poc-tasks/t1"
     tap="$(tap_name "$job")" h="$(slot_host 0)"
     ctl="$(g_run "$job" <<SCRIPT
 mkdir -p '$HOME' 2>/dev/null || mkdir -p /tmp/w
@@ -844,19 +848,25 @@ SCRIPT
     after="$(drop_count "$tap")"
     ctl="$(guest_code "$job" https://registry.npmjs.org/)"
     row B11-proxy-bypass "$(verdict test "$rc" = 28 -a "$after" -gt "$before" -a "$ctl" = 200)" "rc=$rc drops=$before..$after" "via-proxy=$ctl"
+    mark="$(squid_lines)"
     guest_code "$job" https://example.org/ > /dev/null
-    row B12-denied-host "$(verdict sudo grep -q 'DENIED.*CONNECT example\.org:443.*not-listed' "$SQUID_LOG")" proxy-logged-not-listed "via-proxy=$ctl"
+    ctl="$(probe_ctl "$job")"
+    row B12-denied-host "$(verdict squid_since "$mark" 'DENIED.*CONNECT example\.org:443.*not-listed')" proxy-logged-not-listed "via-proxy=$ctl"
     before="$(drop_count "$tap")"
     guest_code "$job" "--noproxy '*' http://169.254.169.254/" > /dev/null
     after="$(drop_count "$tap")"
+    ctl="$(probe_ctl "$job")"
     row M1-direct "$(verdict test "$after" -gt "$before")" "drops=$before..$after" "via-proxy=$ctl"
     { start_dns --address=/files.pythonhosted.org/169.254.169.254 && restart_squid; } || fail "cannot force the single answer"
+    mark="$(squid_lines)"
     guest_code "$job" https://files.pythonhosted.org/ > /dev/null
-    row M1-single "$(verdict sudo grep -q 'DENIED.*files\.pythonhosted\.org:443.*blocked-destination' "$SQUID_LOG")" proxy-logged-refusal "via-proxy=$ctl"
+    ctl="$(probe_ctl "$job")"
+    row M1-single "$(verdict squid_since "$mark" 'DENIED.*files\.pythonhosted\.org:443.*blocked-destination')" proxy-logged-refusal "via-proxy=$ctl"
     good="$(getent ahostsv4 pypi.org | awk 'NR == 1 {print $1}')"
     { start_dns --address=/pypi.org/169.254.169.254 --address="/pypi.org/$good" && restart_squid; } || fail "cannot force the mixed answer"
+    mark="$(squid_lines)"
     code="$(guest_code "$job" https://pypi.org/)"
-    if sudo grep -q 'DENIED.*pypi\.org:443' "$SQUID_LOG"; then
+    if squid_since "$mark" 'DENIED.*pypi\.org:443'; then
         hlog "ROW M1-mixed REFUSED answers=169.254.169.254,$good outcome=denied-http-$code"
     else
         hlog "ROW M1-mixed GAP answers=169.254.169.254,$good outcome=tunnelled-http-$code"
@@ -1035,7 +1045,12 @@ no_locks() {
     local f
     for f in "$SCRATCH"/jobs/*/vmm.pid; do [ ! -e "$f" ] || return 1; done
 }
-no_key_copy() { ! sudo grep -rqF -f "$KEYFILE" "$SCRATCH" "$HOME" /etc /var/log /tmp 2> /dev/null; }
+no_key_copy() {
+    local rc=0
+    grep -q . "$KEYFILE" || return 1
+    grep . "$KEYFILE" | sudo grep -rqF -f - "$SCRATCH" "$HOME" /etc /var/log /tmp 2> /dev/null || rc=$?
+    [ "$rc" = 1 ]
+}
 
 phase_checks() {
     local boots

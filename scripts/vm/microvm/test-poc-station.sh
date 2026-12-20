@@ -350,6 +350,7 @@ rejects "two non-overlapping CONC lines" "share no common time" -e 's/^CONC conc
 rejects "a missing FINAL" "no single FINAL line" -e '/^FINAL/d'
 rejects "an unclean FINAL" "FINAL does not match" -e 's/clean=yes/clean=no/'
 rejects "19 BOOT lines" "19 BOOT lines" -e '0,/^BOOT/{/^BOOT/d}'
+rejects "a missing forwarding CHECK" "forwarding" -e '/^CHECK forwarding /d'
 rejects "a failed CHECK" "CHECK key-files is FAIL" -e 's/^CHECK key-files ok/CHECK key-files FAIL/'
 rejects "an old host git" "older than 2.46" -e 's/^HOST-GIT .*/HOST-GIT 2.43.0/'
 rejects "equal turn 1 and 2 README" "same readme-sha" -e 's/^TURN 2 r2/TURN 2 r1/'
