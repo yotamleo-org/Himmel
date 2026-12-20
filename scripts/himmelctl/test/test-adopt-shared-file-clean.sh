@@ -94,7 +94,7 @@ floor_ids=$(jq -c '[.enabledPlugins | to_entries[] | select(.value == true) | .k
 chain_scripts='["auto-approve-safe-bash","block-edit-on-main","block-read-secrets","block-unresolved-cr-merge"]'
 
 shared_clean() {
-  local label="$1" f="$2" got
+  local label="$1" f="$2" ids="${3:-$floor_ids}" got
   jq -e '.statusLine == null' "$f" >/dev/null 2>&1 && pass "$label: no statusLine in the shared file" || fail "$label: no statusLine in the shared file" "$(jq -c .statusLine "$f")"
   jq -e '(.env.CLAUDE_HUD_ALLOW_EXTRA_CMD // null) == null' "$f" >/dev/null 2>&1 && pass "$label: no HUD key in the shared file" || fail "$label: no HUD key in the shared file" "$(jq -c .env "$f")"
   got=$(jq -c '[(.hooks.SessionStart // [])[], (.hooks.SessionEnd // [])[] | .hooks[].command | select(test("inject-initiative|end-session-wiki"))]' "$f")
@@ -102,7 +102,7 @@ shared_clean() {
   jq -e '(.extraKnownMarketplaces.himmel // null) == null' "$f" >/dev/null 2>&1 && pass "$label: no himmel marketplace entry in the shared file" || fail "$label: no himmel marketplace entry in the shared file" "$(jq -c .extraKnownMarketplaces.himmel "$f")"
   got=$(jq -c --argjson want "$chain_scripts" '[.hooks.PreToolUse[]?.hooks[].command] as $c | [$want[] | select(. as $n | any($c[]; contains($n + ".sh")))] | length' "$f")
   [ "$got" = "4" ] && pass "$label: the guard chain and merge gate stay" || fail "$label: the guard chain and merge gate stay" "found $got of 4"
-  jq -e --argjson ids "$floor_ids" '. as $r | all($ids[]; $r.enabledPlugins[.] == true)' "$f" >/dev/null 2>&1 && pass "$label: the floor ids stay" || fail "$label: the floor ids stay" "$(jq -c '.enabledPlugins | keys' "$f" 2>&1 | head -c 300)"
+  jq -e --argjson ids "$ids" '. as $r | all($ids[]; $r.enabledPlugins[.] == true)' "$f" >/dev/null 2>&1 && pass "$label: the floor ids stay" || fail "$label: the floor ids stay" "$(jq -c '.enabledPlugins | keys' "$f" 2>&1 | head -c 300)"
   station_clean "$label" "$f"
 }
 station_clean() {
@@ -124,7 +124,7 @@ S1="$work/fresh"; new_repo "$S1"
 user_before=$(sha "$user_file")
 adopt_into "$S1" --profile core
 SH="$S1/.claude/settings.json"; LO="$S1/.claude/settings.local.json"
-shared_clean "one" "$SH"
+shared_clean "one" "$SH" "$(jq -c '.starterPlugins' "$template")"
 jq -e '(.env.HIMMEL_REPO // null) == null' "$SH" >/dev/null 2>&1 && pass "one: no env.HIMMEL_REPO in the shared file" || fail "one: no env.HIMMEL_REPO in the shared file" "$(jq -c .env "$SH")"
 adopted_passes "one" "$S1"
 jq -e '.statusLine.command | test("claude-hud/dist/index.js")' "$LO" >/dev/null 2>&1 && pass "one: the local file has the statusLine" || fail "one: the local file has the statusLine" "$(jq -c .statusLine "$LO" 2>&1)"

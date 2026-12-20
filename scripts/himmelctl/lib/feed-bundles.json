@@ -52,7 +52,7 @@
         "wiring-pretooluse", "wiring-statusline", "guardrail-scope", "pre-commit-hooks",
         "doc-guard-map", "engine-allowlist", "phi-coherence", "station-env-keys",
         "doctor:C1-guardrail", "doctor:C6-hooks", "doctor:C13-plugin-hooks", "doctor:C14-ollama-no-cloud", "doctor:C81-hook-layers",
-        "doctor:C22-hook-chain-timeouts", "doctor:C27-guard-signals",
+        "doctor:C27-guard-signals",
         "probe-disagree:C28-guardrail-consent", "doctor:C32-main-ref-guard", "doctor:C34-cost-guards",
         "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources", "doctor:C102-lane-grants",
         "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-gate-deps",
@@ -70,10 +70,8 @@
       "title": "Lanes & models",
       "rows": [
         "lane:*", "hermes-checkout", "hermes-lanes", "codex-*",
-        "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C21-hermes-profile",
-        "doctor:C31-tokensave-dropped", "doctor:C59-codex-quota-cache",
-        "doctor:C60-hermes-origin", "doctor:C61-codex-cli", "doctor:C63-claude-cli",
-        "doctor:C66-hermes-cron-hooks", "doctor:C67-hermes-fail-open", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
+        "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C59-codex-quota-cache",
+        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
     },
     {
@@ -91,7 +89,7 @@
         "plugin:anydesign@himmel", "plugin:popular-web-designs@himmel", "plugin:design-md@himmel", "plugin:hermes-artifact-design@himmel", "plugin:anthropic-design-skills@himmel", "plugin:hallmark@himmel", "plugin:unslop-ui@himmel",
         "plugin:shadcn-mcp@himmel", "plugin:higgsfield-skills@himmel", "plugin:higgsfield-prompting@himmel", "plugin:emilkowalski-skills@himmel", "plugin:himmel-bus@himmel",
         "plugin:humanizer@himmel", "plugin:domain-modeling@himmel", "plugin:himmel-guard@himmel",
-        "doctor:C2-obsidian", "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",
+        "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",
         "doctor:C17-dep-readiness", "doctor:C37-vendored-skill-dupes",
         "doctor:C46-plugin-enabled-missing", "doctor:C72-design-mcp-auth",
         "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift",

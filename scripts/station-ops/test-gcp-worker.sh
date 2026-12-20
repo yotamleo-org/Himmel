@@ -111,15 +111,31 @@ has "$out" "tailscale up --ssh --hostname=himmel-proofing-worker" && ok "up prin
 
 unit="$(part "$out" /etc/systemd/system/himmel-proofing-worker.service)"
 for want in "Restart=on-failure" "KillMode=process" "RuntimeDirectory=himmel-worker" "RuntimeDirectoryMode=0700" \
-    "User=himmel" "ExecStartPre=/usr/local/libexec/himmel-worker/fetch-key.sh" "NoNewPrivileges=yes" "WantedBy=multi-user.target"; do
+    "User=himmel" "ExecStartPre=+/usr/local/libexec/himmel-worker/fetch-key.sh" "NoNewPrivileges=yes" "WantedBy=multi-user.target"; do
     has "$unit" "$want" && ok "unit has $want" || bad "unit lacks $want"
 done
 ! grep -q '^Environment=' <<< "$unit" && ok "unit sets no Environment= (no key can be embedded)" || bad "unit sets Environment="
 grep -Eq 'sk-|_KEY|TOKEN|SECRET=' <<< "$unit" && bad "unit holds a key-like literal" || ok "unit holds no key-like literal"
 fetch="$(part "$out" /usr/local/libexec/himmel-worker/fetch-key.sh)"
+has "$fetch" "chown himmel:himmel" && ok "fetch-key.sh hands the key to himmel when run as root" || bad "fetch-key.sh does not chown the key to himmel"
 has "$fetch" "umask 077" && has "$fetch" "secretmanager.googleapis.com" && has "$fetch" "latest:access" && has "$fetch" "--config -" \
     && ok "fetch reads Secret Manager at runtime under umask 077, token off argv" || bad "fetch-key.sh shape wrong"
 grep -q 'gcloud\|metadata-from-file\|--secret' <<< "$fetch" && bad "fetch-key.sh must not need gcloud" || ok "fetch-key.sh needs only curl, jq and the metadata server"
+has "$unit" "User=himmel" && has "$unit" "ExecStartPre=+/usr/local/libexec/himmel-worker/fetch-key.sh" && ok "fetch-key.sh runs as root (ExecStartPre=+) while the worker runs as himmel" || bad "fetch-key.sh is not root-run"
+! grep -q 'fetch-key.sh' <<< "$(part "$out" /usr/local/libexec/himmel-worker/run-worker.sh)" && ok "the himmel-run loop no longer fetches the key" || bad "run-worker.sh still fetches the key as himmel"
+refresh="$(part "$out" /etc/systemd/system/himmel-worker-refresh.service)"
+has "$refresh" "User=root" && has "$refresh" "ExecStart=-/usr/local/libexec/himmel-worker/fetch-key.sh" && has "$refresh" "ExecStart=/usr/local/libexec/himmel-worker/himmel-egress.sh" && ok "a root unit refreshes the key and the egress rules" || bad "root refresh unit missing"
+has "$(part "$out" /etc/systemd/system/himmel-worker-refresh.timer)" "OnUnitActiveSec=30min" && has "$out" "systemctl enable --now himmel-worker-refresh.timer" && ok "the refresh timer is enabled" || bad "refresh timer missing"
+egress="$(part "$out" /usr/local/libexec/himmel-worker/himmel-egress.sh)"
+has "$egress" "iptables -A OUTPUT -d 169.254.169.254 -m owner --uid-owner himmel -j REJECT" && ok "the himmel uid is rejected from the metadata server" || bad "no metadata REJECT for the himmel uid"
+has "$egress" "iptables -A OUTPUT -m owner --uid-owner himmel -j HIMMEL_EGRESS" && has "$egress" "-A HIMMEL_EGRESS -o tailscale0 -j ACCEPT" && has "$egress" "getent ahostsv4 openrouter.ai" \
+    && has "$egress" "-A HIMMEL_EGRESS -d \$ip -p tcp --dport 443 -j ACCEPT" && has "$egress" "-A HIMMEL_EGRESS -j REJECT" && ok "himmel egress is openrouter.ai:443 and Tailscale only, everything else rejected" || bad "egress allowlist rules missing"
+has "$egress" "-A HIMMEL_EGRESS6 -j REJECT" && has "$egress" "ip6tables -A OUTPUT -m owner --uid-owner himmel -j HIMMEL_EGRESS6" && ok "IPv6 egress of the himmel uid is closed" || bad "no ip6tables rule"
+! grep -Eq '(-o [a-z0-9]+ ){2}|! -o .* ! -o' <<< "$egress" && ok "no rule repeats -o (iptables refuses two output interfaces in one rule)" || bad "a rule repeats -o"
+has "$egress" "iptables-restore --noflush" && ! has "$egress" "iptables -F HIMMEL_EGRESS" && ok "the egress chain is replaced atomically, never flushed" || bad "egress chain is flushed non-atomically"
+has "$unit" "ExecStartPre=+/usr/local/libexec/himmel-worker/himmel-egress.sh" && ok "the worker unit applies the egress rules before every start" || bad "worker unit does not apply egress rules at start"
+iptl="$(grep -c '^/usr/local/libexec/himmel-worker/himmel-egress.sh$' <<< "$out")"
+[ "$iptl" = 1 ] && ok "the bootstrap applies the egress rules" || bad "the bootstrap never runs himmel-egress.sh"
 has "$out" "/etc/himmel-worker/worker.env" && has "$out" "IDLE_MINUTES=30" && has "$out" "MAX_TTL_HOURS=12" && ok "idle/TTL guardrail defaults are 30 minutes / 12 hours" || bad "guard defaults missing"
 has "$out" "himmel-worker-guard.timer" && ok "guard timer installed" || bad "no guard timer"
 has "$out" "systemctl restart himmel-proofing-worker.service" && ok "the worker restarts so a stale worker.env is never kept" || bad "worker not restarted after the env rewrite"
@@ -211,6 +227,8 @@ sut --dry-run "${P[@]}" up --repo-url https://example.com/r.git
 clone_at="$(grep -n 'git clone' <<< "$out" | head -1 | cut -d: -f1)"
 guard_at="$(grep -n 'enable --now himmel-worker-guard.timer' <<< "$out" | head -1 | cut -d: -f1)"
 [ -n "$clone_at" ] && [ "$guard_at" -lt "$clone_at" ] && ok "the spend guard is armed before the clone" || bad "clone ordered before the guard"
+restart_at="$(grep -n 'systemctl restart himmel-proofing-worker.service' <<< "$out" | head -1 | cut -d: -f1)"
+[ -n "$clone_at" ] && [ -n "$restart_at" ] && [ "$clone_at" -lt "$restart_at" ] && ok "the clone runs before the worker starts and its egress lock applies" || bad "clone at '$clone_at' is not before the worker restart at '$restart_at'"
 
 sut --dry-run "${P[@]}" up
 part "$out" /usr/local/libexec/himmel-worker/fetch-key.sh > "$T/fetch-key.sh"
@@ -234,7 +252,30 @@ grep -q 'projects/demo-proj-123/secrets/himmel-openrouter-key/versions/latest:ac
 grep -q 'tok-abc-123' "$T/curl.log" && bad "the token reached curl's argv" || ok "the token never reaches argv"
 grep -q 'Authorization: Bearer tok-abc-123' "$T/curl.stdin" && ok "the token travels on curl's stdin config" || bad "token not on stdin"
 [ -z "$(find "$T/run" -name '.key.*')" ] && ok "no temp file is left behind" || bad "temp file left behind"
+
+cat > "$T/bin/id" <<'STUB'
+#!/bin/sh
+[ "$1" != -u ] || echo 0
+STUB
+cat > "$T/bin/chown" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "${@: -1}" >> "$STUB_CHOWN_LOG"
+stat -c %a "$(dirname "${@: -1}")" >> "$STUB_CHOWN_LOG" # gnu-ok: Linux-only suite
+STUB
+chmod +x "$T/bin/id" "$T/bin/chown"
 rm -f "$T/run/openrouter-key"
+mkdir -p "$T/victim"
+ln -s "$T/victim" "$T/run/openrouter-key"
+: > "$T/chown.log"
+STUB_CHOWN_LOG="$T/chown.log" fk
+staged="$(head -1 "$T/chown.log")"
+case "$staged" in
+    "$T/run-staging/.key."*) [ "$(sed -n 2p "$T/chown.log")" = 700 ] && ok "the key is staged and chowned in a 0700 directory beside the runtime dir" || bad "staging dir is not 0700" ;;
+    *) bad "root chowns a temp file outside the root-only staging dir: $staged" ;;
+esac
+[ -f "$T/run/openrouter-key" ] && [ ! -L "$T/run/openrouter-key" ] && [ -z "$(ls -A "$T/victim")" ] && ok "a symlink planted at the key path is replaced, never followed" || bad "a planted symlink was followed"
+! grep -Eq "(temp|chown|>)[^|;]*\"\\\$dir/" <<< "$fetch" && has "$fetch" "mv -fT \"\$tmp\" \"\$dir/openrouter-key\"" && ok "fetch-key.sh only renames into the himmel-writable dir" || bad "fetch-key.sh creates or writes inside the himmel-writable dir"
+rm -rf "$T/bin/id" "$T/bin/chown" "$T/victim" "$T/run/openrouter-key"
 cat > "$T/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in *metadata.google.internal*) echo '{"access_token":"t"}' ;; *) echo '{"error":"denied"}'; exit 22 ;; esac
@@ -243,6 +284,8 @@ if fk 2> /dev/null; then bad "fetch succeeded on a Secret Manager error"; else o
 [ ! -e "$T/run/openrouter-key" ] && [ -z "$(find "$T/run" -name '.key.*')" ] && ok "a failed fetch leaves no key file or temp" || bad "a failed fetch left files"
 
 part "$out" /usr/local/libexec/himmel-worker/idle-guard.sh > "$T/guard.sh"
+part "$out" /usr/local/libexec/himmel-worker/himmel-egress.sh > "$T/egress.sh"
+part "$out" /usr/local/libexec/himmel-worker/run-worker.sh > "$T/run-worker.sh"
 printf '#!/bin/sh\nexit 1\n' > "$T/bin/pgrep"
 printf '#!/bin/sh\n' > "$T/bin/who"
 chmod +x "$T/bin/pgrep" "$T/bin/who"
@@ -294,7 +337,7 @@ has "$wrap" "dir=/run/himmel-worker" && has "$wrap" "openrouter-key" && has "$wr
 awk '/^### startup-script/{f=1;next} /^### end/{f=0} f' <<< "$out" > "$T/boot.sh"
 bash -n "$SUT" 2> /dev/null && bash -n "$T/boot.sh" 2> /dev/null && ok "gcp-worker.sh and the rendered bootstrap parse" || bad "script or bootstrap does not parse"
 if command -v shellcheck > /dev/null 2>&1; then
-    shellcheck -x "$SUT" "$T/boot.sh" "$T/fetch-key.sh" "$T/guard.sh" > "$T/sc.out" 2>&1 && ok "shellcheck clean (script, bootstrap, rendered in-VM scripts)" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
+    shellcheck -x "$SUT" "$T/boot.sh" "$T/fetch-key.sh" "$T/guard.sh" "$T/egress.sh" "$T/run-worker.sh" > "$T/sc.out" 2>&1 && ok "shellcheck clean (script, bootstrap, rendered in-VM scripts)" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
 fi
 
 echo

@@ -136,6 +136,8 @@ scripts/ci/test-corpus-sandbox.sh	pr	guard
 scripts/ci/test-cr-first-measure.sh	pr	trust-path
 scripts/ci/test-escape-report.sh	pr	trust-path
 scripts/ci/test-fork-drift-issue.sh	pr	static-gate
+scripts/ci/test-gcp-image.sh	pr	trust-path
+scripts/evidence/test-parity.sh	pr	trust-path
 scripts/ci/test-gcp-net.sh	pr	trust-path
 scripts/ci/test-gcp-runner-autoscale.sh	pr	trust-path
 scripts/ci/test-gcp-runners.sh	pr	trust-path
@@ -388,6 +390,9 @@ scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
 scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-append-results.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -467,6 +472,9 @@ scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (ser
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
 scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-station-sync.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-status-drift-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-status-drift-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift.sh	pr	trust-path
 scripts/handover/chief-kit/test-stuck-scan.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-model-check-report.sh	local	behaviour suite, new optional prerequisites

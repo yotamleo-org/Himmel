@@ -18,7 +18,7 @@ case "$tool" in
         ;;
     mcp__t3-code__* | mcp__t3_code__* | mcp__t3_code_direct__*)
         case "${tool##*__}" in
-            t3_thread_launch | create_threads | delegate_task) ;;
+            t3_thread_launch | create_threads | delegate_task | tool_call) ;;
             *) exit 0 ;;
         esac
         ;;
@@ -77,6 +77,20 @@ ${denials}Routes: node scripts/lanes/route.mjs routes. $over"
 }
 
 denials="" n=0 over='Deliberate override: ROUTE_GUARD_OK=1 in the launching shell.'
+
+if [ "${tool##*__}" = tool_call ]; then
+    over='ROUTE_GUARD_OK does not lift an unreadable tool_call wrapper.'
+    if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/t3-tool-call.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/t3-tool-call.sh"; } 2>/dev/null; then
+        denials="- the tool_call wrapper cannot be read: scripts/hooks/lib/t3-tool-call.sh is missing or unreadable."$'\n'; emit_deny_and_exit
+    fi
+    t3_tool_call_unwrap "${tool%tool_call}" || { denials="- the tool_call wrapper could not be read ($T3_UNWRAP_WHY)"$'\n'; emit_deny_and_exit; }
+    case "${tool##*__}" in t3_thread_launch | create_threads | delegate_task) ;; *) exit 0 ;; esac
+    jq -e '.tool_input._wrapper // {} | to_entries
+        | map(select(.key != "toolSummary" or (.value | type) != "string"))
+        | length == 0' <<<"$input" >/dev/null 2>&1 \
+        || { denials="- a launch through tool_call carries keys beside name, arguments and toolSummary; put every launch field inside arguments."$'\n'; emit_deny_and_exit; }
+    over='Deliberate override: ROUTE_GUARD_OK=1 in the launching shell.'
+fi
 
 creates_worktree() {
     printf '%s' "$input" | jq -e '(.tool_input // {}) | (((.workspaceStrategy | objects | .type) // "") == "worktree") or (.isolation == "worktree")' >/dev/null 2>&1

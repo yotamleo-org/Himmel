@@ -18,7 +18,10 @@ cp "$HERE/outside-contributors.sh" "$ANCHOR/scripts/lib/" 2>/dev/null
 PERSP="$ANCHOR/scripts/cr/perspectives/outside-security.md"
 printf '# fixture outside-security perspective\n' > "$PERSP"
 PSHA=$(sha "$PERSP")
-REPO="$W/repo"; git init -q "$REPO"
+REPO="$W/repo"
+git init -q "$ANCHOR" &&
+  git -C "$ANCHOR" -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q --allow-empty -m anchor &&
+  git -C "$ANCHOR" worktree add -q --detach "$REPO" || exit 1
 GCD=$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)
 LEDGER="$GCD/cr-critic-scores.jsonl"
 mkdir -p "$GCD/outside-audits"
