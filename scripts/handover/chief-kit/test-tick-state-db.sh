@@ -324,6 +324,45 @@ BLK4
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
         1ee23a7be6e3f5d3649af8d1a53a1918d3287ad9f230b25a99ee3e0061af3331
     same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
+    tk8_pool_blocks
+}
+tk8_pool_blocks() {
+    printf '%s\n' 'reason paused, timeout, snapshot-stale, no-snapshot,' > "$SCR/tk8-pool1.new"
+    printf '%s\n' 'reason paused, snapshot-stale, no-snapshot,' > "$SCR/tk8-pool1.old"
+    cat > "$SCR/tk8-pool2.new" <<'POOL'
+included in dispositioned. The refresh runs under a 300 s cap and hands
+next-dispatchable.sh NEXT_DISPATCH_DEADLINE=270 (a smaller non-zero caller value wins),
+so a slow pass cuts itself and writes its `# gh-stall` rows. A pass the cap still kills writes
+one `# pool-timeout POOL-TIMEOUT` row and a `timeout` fingerprint, so the next tick past
+TICK_POOL_MIN_SECS retries; the queue head reads
+unavailable timeout and pool= reads ?. Exit 124 or 137 reads as the cap, so an outside SIGKILL
+does too. A listed row or unexplained drop is not a decision.
+POOL
+    printf '%s\n' 'included in dispositioned. A listed row or unexplained drop is not a decision.' > "$SCR/tk8-pool2.old"
+    cat > "$SCR/tk8-pool3.new" <<'POOL'
+        pd_script='cc="${2%.rows}.closecand"; nd=${NEXT_DISPATCH_DEADLINE:-}; case "$nd" in ""|*[!0-9]*) nd=270 ;; *) [ "$nd" -gt 0 ] && [ "$nd" -lt 270 ] || nd=270 ;; esac; NEXT_DISPATCH_DEADLINE=$nd timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then rm -f "$cc"; printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
+POOL
+    cat > "$SCR/tk8-pool3.old" <<'POOL'
+        pd_script='cc="${2%.rows}.closecand"; if timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; fi; rm -f "$2.$$"'
+POOL
+    cat > "$SCR/tk8-pool4.new" <<'POOL'
+    elif grep -q '^# pool-timeout ' "$pd_base.rows" 2>/dev/null; then
+        queue_lines=$'# queue-head\tunavailable\ttimeout'
+    elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
+POOL
+    cat > "$SCR/tk8-pool4.old" <<'POOL'
+    elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
+POOL
+}
+tk8_unpool() {
+    python3 -I -c '
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for n in "1234":
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
+sys.stdout.write(text)
+' "$1" "$SCR/tk8-pool"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
@@ -338,7 +377,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' "$2") | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -405,6 +444,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         ok 'TK8 a compact line without the armed-refused field moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-tok.sh")"
         awk 'index($0, "[ -z \"$armref_lines\" ] ||") == 5 { moved = $0; next } { print } index($0, "$alertfail_tail$armref_tail$slotage_tail") { print moved }' "$SUT" > "$SCR/tk8-mut-mv.sh"
         ok 'TK8 a moved armed-refused verbose line moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-mv.sh")"
+        sed 's/elif \[ "\$rc" -eq 124 \]/elif [ "$rc" -eq 125 ]/' "$SUT" > "$SCR/tk8-mut-pool.sh"
+        same 'TK8 an edit inside the capped-pool-pass line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pool.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
     else
@@ -459,8 +500,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/himmel/8524\.sh$' -e '^scripts/evidence/drivers/himmel/12728\.sh$' -e '^scripts/evidence/drivers/himmel/12940\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the 8524, 12728 and 12940 drivers, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/himmel/8524\.sh$' -e '^scripts/evidence/drivers/himmel/12728\.sh$' -e '^scripts/evidence/drivers/himmel/12940\.sh$' -e '^scripts/evidence/drivers/himmel/13031\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the 8524, 12728, 12940 and 13031 drivers, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi

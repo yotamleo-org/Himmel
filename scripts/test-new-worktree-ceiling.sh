@@ -147,7 +147,7 @@ CEILING_LIB="$SCRIPT_DIR/lib/worktree-ceiling.sh"
 export HIMMEL_ROUTE_LEDGER="$TMPBASE/route-ledger.jsonl"
 unset ROUTE_GUARD_OK HIMMEL_USAGE_STORE HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS
 T3P=mcp__t3-code__
-ROUTED='"modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"high"}]}'
+ROUTED='"modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}'
 t3_payload() { printf '{"session_id":"s","tool_use_id":"t","tool_name":"%st3_thread_launch","tool_input":{"title":"W","message":"ROUTE: build\\nbody",%s%s}}' "$T3P" "$ROUTED" "$1"; }
 agent_payload() { printf '{"session_id":"s","tool_use_id":"t","tool_name":"Agent","tool_input":{"prompt":"x","isolation":"%s"}}' "$1"; }
 guard() { ( cd "$REPO" && printf '%s' "$1" | bash "$GUARD" >"$TMPBASE/gout" 2>"$TMPBASE/gerr" ); }
@@ -182,7 +182,7 @@ else
 fi
 
 NAME="at the ceiling: a delegate_task with worktree isolation is refused"
-DELEGATE='{"session_id":"s","tool_use_id":"t","tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"ROUTE: build\nbody","role":"implementation","isolation":"worktree","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
+DELEGATE='{"session_id":"s","tool_use_id":"t","tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"ROUTE: build\nbody","role":"implementation","isolation":"worktree","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
 rc=0; guard "$DELEGATE" || rc=$?
 if [ "$rc" -eq 2 ] && grep -Fq "worktree ceiling" "$TMPBASE/gerr"; then
     _pass "$NAME"

@@ -25,6 +25,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want [$3] got [$2]"; f
 
 SB=$(mktemp -d "${TMPDIR:-/tmp}/sfs.XXXXXX") || exit 1
 trap 'rm -rf "$SB"' EXIT
+export SUITE_HOST_LOCK="$SB/host"
 NOW=1800000000
 row() {
   printf '{"v":1,"ts":%s,"host":"h","source":"run-shell-tests","kind":"%s","suite":"%s","repo":"%s","case":"%s","rc":1,"sha":"abc123","run":"77"}\n' \

@@ -111,6 +111,19 @@ YTDLP_TIMEOUT = int(os.environ.get("X_MEDIA_YTDLP_TIMEOUT", "180"))
 BUDGET_S = int(os.environ.get("X_MEDIA_BUDGET_S", "420"))
 RUN_DEADLINE = None
 FXT_TIMEOUT = 20
+
+
+def _wait_s(name, default_ms):
+    """The helper's millisecond wait (same env name and fallback), in seconds."""
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        value = 0
+    return (value if value > 0 else default_ms) / 1000
+
+
+MIN_FETCH_S = (_wait_s("X_MEDIA_ARTICLE_WAIT_MS", 15000)
+               + _wait_s("X_MEDIA_SETTLE_MS", 8000) + 10)
 FXT_BASE = "https://api.fxtwitter.com"
 DEFAULT_MIN_SUB_COVERAGE = 90
 PARA_WORDS = 80
@@ -216,6 +229,19 @@ def _cap(seconds: float) -> float:
 
 def _budget_spent() -> bool:
     return RUN_DEADLINE is not None and time.monotonic() >= RUN_DEADLINE
+
+
+def _no_room_for_fetch() -> bool:
+    return RUN_DEADLINE is not None and RUN_DEADLINE - time.monotonic() < MIN_FETCH_S + RATE_LIMIT_S
+
+
+def _budget_cut(n_selected: int) -> bool:
+    """The budget, not the clip, ended this clip's work. The run's first clip
+    had the whole run to itself, so its timeout stays recorded: unrecorded, it
+    would head the queue and spend every later run too. The 1 s slack covers a
+    subprocess deadline computed a moment before RUN_DEADLINE."""
+    return (n_selected > 1 and RUN_DEADLINE is not None
+            and time.monotonic() >= RUN_DEADLINE - 1)
 
 
 def _report_unstarted(unstarted: int):
@@ -1727,6 +1753,10 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             else:
                 preflight(bool(scrapling))
                 files, error, backend = fetch_media(x, scrapling)
+            if error == "scrapling:download_timeout" and _budget_cut(n_selected):
+                print(f"- {relpath}: cut by the budget, left for the next run")
+                run["cut"] += 1
+                continue
             if error:
                 text, has_crlf = read_clip(p)
                 fm, fm_raw, body, present = parse_frontmatter(text)
@@ -1788,6 +1818,12 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             slide_embeds, slides_failed = (
                 render_slides(images, slug, args.vault, cap) if images else ([], []))
             recompress_failed = set(slides_failed)
+            if (videos_failed or slides_failed) and _budget_cut(n_selected):
+                if not media_pre_existed:
+                    shutil.rmtree(media_dir, ignore_errors=True)
+                print(f"- {relpath}: cut by the budget, left for the next run")
+                run["cut"] += 1
+                continue
             video_frame_slides = sum(
                 1 for pos in screenshot_image_positions
                 if pos <= cap and pos not in recompress_failed)
@@ -1878,7 +1914,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
         print(f"x-media-fetch: {matched_total} matched, {n_selected} "
               f"processed, {remaining} remaining (capped by --limit; pass "
               f"--limit 0 for all)")
-    _report_unstarted(run["unstarted"])
+    _report_unstarted(run["unstarted"] + run["cut"])
 
 
 def _cleanup_orphan_media(media_dir: Path, slide_embeds, pre_existed: bool,
@@ -2186,11 +2222,13 @@ def main():
     global RUN_DEADLINE
     if BUDGET_S > 0:
         RUN_DEADLINE = time.monotonic() + BUDGET_S
-    run = {"probed": 0, "unstarted": 0}
+    run = {"probed": 0, "unstarted": 0, "cut": 0}
 
     def stream():
         """Each candidate in queue order, probed only when it needs it, so a clip
-        its probe finds is enriched before the next probe spends the budget."""
+        its probe finds is enriched before the next probe spends the budget.
+        After the first, a clip starts only with room for one bounded fetch."""
+        started = 0
         for i, (p, x, probe) in enumerate(cands):
             if _budget_spent():
                 run["unstarted"] = len(cands) - i
@@ -2209,6 +2247,10 @@ def main():
                 if _budget_spent():
                     run["unstarted"] = len(cands) - i
                     return
+            if started and _no_room_for_fetch():
+                run["unstarted"] = len(cands) - i
+                return
+            started += 1
             yield p, x
 
     enrich_batch(args, stream(), matched_total, remaining, run)

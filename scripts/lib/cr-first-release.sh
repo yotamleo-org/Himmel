@@ -16,6 +16,7 @@ if ! declare -F gh_read >/dev/null 2>&1; then
     if [ -r "$_CRF_DIR/gh-read.sh" ]; then . "$_CRF_DIR/gh-read.sh"; else gh_read() { gh "$@"; }; fi
 fi
 
+_crf_class() { awk -F'\t' -v k="$1" '$1 == k { print $2; exit }' "$_CRF_DIR/../ci/fixtures/cr-first-check-classes.tsv" 2>/dev/null; }
 _crf_now() { printf '%s' "${CR_FIRST_NOW:-$(date +%s)}"; }
 _crf_epoch() { jq -rn --arg t "$1" '$t | fromdateiso8601' 2>/dev/null; }
 _crf_iso_now() { jq -rn --argjson t "$(_crf_now)" '$t | todate' 2>/dev/null; }
@@ -183,8 +184,8 @@ cr_first_release() {
         || { echo "CR-FIRST HOLD degraded (cannot read check-runs at $head) $age"; return 3; }
     checks=$(printf '%s' "$checks_raw" | jq -s 'if all(.[]; type == "object") then {check_runs: [.[] | .check_runs[]?]} else error("bad") end' 2>/dev/null) \
         || { echo "CR-FIRST HOLD degraded (cannot parse check-runs at $head) $age"; return 3; }
-    heavy_suites=$(printf '%s' "$checks" | jq -c --arg re "${CR_FIRST_HEAVY_RE:-^(bun-suites|node-suites|shell-unit-shard|shell-unit|lanes-and-trust-suites)}" \
-        '[.check_runs[] | select(.name | test($re))
+    heavy_suites=$(printf '%s' "$checks" | jq -c --arg re "${CR_FIRST_HEAVY_RE:-$(_crf_class heavy)}" \
+        '[.check_runs[] | select($re != "" and (.name | test($re)))
           | select(.status == "in_progress" or (.status == "completed" and (.conclusion // "") != "skipped"))
           | .check_suite.id // empty] | unique' 2>/dev/null) || heavy_suites="[]"
     if [ "$heavy_suites" != "[]" ]; then
@@ -214,10 +215,13 @@ cr_first_release() {
         return 0
     fi
 
-    cheap=$(printf '%s' "$checks" | jq -r --arg re "${CR_FIRST_CHEAP_RE:-^(ci-quick|secret-scan|bwk-awk-mktemp-gate|unchecked-mktemp-range|leak-classes|git-env-scrub|commit-lint|plugin-version-bump|lint)\$}" '
-        ([.check_runs[] | select(.name | test($re))] | group_by(.name) | map(max_by(.id // 0))) as $c
+    local settle
+    settle=$(_crf_class settle)
+    [ -n "$settle" ] || { echo "CR-FIRST HOLD degraded (cannot read check classes) $age"; return 3; }
+    cheap=$(printf '%s' "$checks" | jq -r --arg re "${CR_FIRST_CHEAP_RE:-$(_crf_class cheap)}" --arg settle "$settle" '
+        ([.check_runs[] | select($re != "" and (.name | test($re)))] | group_by(.name) | map(max_by(.id // 0))) as $c
         | (if any($c[]; .status == "completed" and ((.conclusion // "") | IN("failure", "cancelled", "timed_out", "action_required", "startup_failure"))) then "red"
-           elif (any($c[]; .name == "ci-quick" and .status == "completed" and .conclusion == "success") | not) or any($c[]; .status != "completed") then "pending"
+           elif (any($c[]; .name == $settle and .status == "completed" and .conclusion == "success") | not) or any($c[]; .status != "completed") then "pending"
            else "green" end) as $s
         | $s, (if $s == "green" then ([$c[] | .completed_at // empty] | max // "") else "" end)' 2>/dev/null) \
         || { echo "CR-FIRST HOLD degraded (cannot classify check-runs at $head) $age"; return 3; }

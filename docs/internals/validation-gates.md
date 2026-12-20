@@ -322,7 +322,8 @@ at the head, in 16h and in the audit alike: CodeRabbit's status (read in a fresh
 `CR_*` pattern overrides unset) fails stage 1 only when it is `failure` or `error`; `success` passes, and
 a running, missing, skipped, rate-limited, paged or unreadable status passes with a note, because
 CodeRabbit never holds CI. The rest of stage 1 is strict: no changed path is on the lint surface, and
-`check-ci.sh <n> --max-wait 120 --except-context codeowner-review-gate` exits 0 with `CR_APP`,
+`check-ci.sh <n> --max-wait 120 --except-context <name>` (the name in
+`scripts/ci/fixtures/maintainer-except-contexts.txt`; the flag is left out where that file is absent) exits 0 with `CR_APP`,
 `CR_PROFILE`, `CR_BOT_USER_ID` and `CHECK_CI_DISTINCT_DEADLINE` unset.
 
 **Stage 2 (16i) is the `security-audit` row**, written only by

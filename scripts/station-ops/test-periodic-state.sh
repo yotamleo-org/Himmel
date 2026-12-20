@@ -305,6 +305,21 @@ for waiter in live none; do
     check "P13 $waiter one probe" "$(grep -c x "$W/t3calls")" 1
     bind_file "$UA"; fresh "P13 $waiter"
 done
+RU="$W/retire-units"; mkdir -p "$RU"
+for u in himmel-pr-poll.service himmel-pr-poll.timer himmel-pr-poll-watchdog.service himmel-pr-poll-watchdog.timer himmel-station-periodic.timer; do : > "$RU/$u"; done
+: > "$CALLS"
+out="$(PS_DRAIN=true PS_UNIT_DIR="$RU" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" 2>&1)"; rc=$?
+calls="$(cat "$CALLS")"
+check "15 a pass over an armed legacy poller rc" "$rc" 0
+check "15 the retired poller timer is removed" "$([ -e "$RU/himmel-pr-poll.timer" ] && echo present || echo gone)" gone
+check "15 the retired watchdog timer is removed" "$([ -e "$RU/himmel-pr-poll-watchdog.timer" ] && echo present || echo gone)" gone
+contains "15 the poller timer is disabled" "$calls" "systemctl --user disable --now himmel-pr-poll.timer"
+check "15 the periodic cadence unit is kept" "$([ -e "$RU/himmel-station-periodic.timer" ] && echo kept || echo lost)" kept
+contains "15 the PERIODIC line is unchanged" "$out" "PERIODIC waiter="
+
+: > "$CALLS"
+out="$(PS_DRAIN=true PS_UNIT_DIR="$RU" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" 2>&1)"
+lacks "15 the next pass makes no systemctl call" "$(cat "$CALLS")" "systemctl"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"
