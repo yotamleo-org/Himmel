@@ -93,6 +93,7 @@ out=$(QMD_CONFIG_DIR="$work/qmd-have" g_adopt "$gh_home" "$nt") || fail "note: b
 grepq "$out" -F 'add --with-qmd' || fail "note: bare re-run did not name --with-qmd: $out"
 grepq "$out" -F 'add --with-jira' || fail "note: bare re-run did not name --with-jira: $out"
 grepq "$out" -F 'Wiring qmd search' && fail "note: bare re-run wired qmd without --with-qmd: $out"
+grepq "$out" -F 'Building jira CLI' && fail "note: bare re-run built jira without --with-jira: $out"
 out=$(QMD_CONFIG_DIR="$work/qmd-have" g_adopt "$gh_home" "$nt" --with-qmd --with-jira --dry-run) || fail "note: flagged re-run exited non-zero: $out"
 grepq "$out" -E 'add --with-(qmd|jira)' && fail "note: printed although the flags were passed: $out"
 rm -rf "$real_jira_dist"
