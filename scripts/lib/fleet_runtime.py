@@ -1062,16 +1062,18 @@ def ack_read_only(manifest):
 def key_held(bucket, key):
     """Every live holder of a worker doc for KEY among the bucket's manifests, one dict per doc, sorted by doc.
     A row with no attempt record is read by worker_state. Refused on unverified ownership or any unknown row,
-    even beside a live one: neither proves the key free."""
+    even beside a live one: neither proves the key free. So is a fleet-control.json attempt that no manifest
+    row covers and whose owner and session are not proven dead."""
     if not key or not re.fullmatch(KEY_PATTERN, key):
         raise Refused('key-held needs a ticket key such as TEST-1')
     root = Path(bucket)
     if not bucket or not root.is_dir():
         raise Refused('key-held: no bucket directory %s' % bucket)
-    holders = {}
+    holders, covered = {}, set()
     for path in sorted(root.glob('*.fleet.json')):
         for row in owned_rows(path):
             doc = row.get('doc')
+            covered.add(doc)
             if not doc or key not in worker_keys(doc):
                 continue
             if row.get('ownership') == 'unverified':
@@ -1098,6 +1100,16 @@ def key_held(bucket, key):
             else:
                 if unknown:
                     raise Refused('key-held: cannot prove the %s of %s in %s is dead' % (' and '.join(unknown), doc, path))
+    anchor = root / 'fleet-control.json'
+    for record in read(anchor).get('attempts', {}).values() if anchor.exists() else ():
+        doc = record['doc']
+        if doc in covered or key not in worker_keys(doc):
+            continue
+        for who in ('owner', 'session'):
+            if who == 'session' and record.get(who) is None:
+                continue
+            if process_state(record.get(who)) != 'dead':
+                raise Refused('key-held: no manifest covers %s in %s and its %s is not proven dead' % (doc, anchor, who))
     return [holders[doc] for doc in sorted(holders)]
 
 

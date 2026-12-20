@@ -3321,6 +3321,16 @@ class KeyHeld(unittest.TestCase):
     def test_live_owner_of_another_key_does_not_hold_this_one(self):
         self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)
 
+    def test_an_anchor_attempt_with_no_manifest_is_free_only_when_dead(self):
+        self.fixture(self.fr.identity(os.getpid()))
+        (self.bucket / 'chief.fleet.json').unlink()
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('no manifest covers', p.stderr)
+        with mock.patch.object(self.fr, 'process_state', return_value='dead'):
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
+        self.assertEqual(self.cli('TEST-8', '--bucket', self.bucket).returncode, 1)
+
     def test_a_doc_titled_for_the_key_holds_it(self):
         self.fixture(self.OWNER, doc_name='N2-worker.md', title='# TEST-7 worker')
         with mock.patch.object(self.fr, 'process_state', return_value='live'):
