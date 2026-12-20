@@ -62,7 +62,7 @@
 ^scripts/t3/test-provider-instances\.sh$	CLAUDE_CODE_TMPDIR\)" /tmp$|/dev/shm/t3pi|"value":"/tmp	the rows that check claude's own scratch folder, a RAM temp root and a foreign TMPDIR
 ^scripts/test-claude-openrouter\.sh$	/dev/shm/or-atime	the never-opened probe needs a filesystem that records atime; home is noatime
 ^scripts/vm/microvm/poc\.sh$	/tmp/(result|snap)\.	bundle paths inside the throwaway guest VM, not on the host
-^scripts/vm/microvm/poc\.sh$	d=/tmp/w|> /tmp/local	battery writes inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/poc\.sh$	/tmp/w$|/tmp/w;|> /tmp/local	battery writes inside the throwaway guest VM, not on the host
 ^scripts/vm/microvm/poc\.sh$	touch /tmp/marker	M4 probe payloads committed in the guest; the import must refuse them
 ^scripts/vm/microvm/poc\.sh$	grep -rqF -f - 	the key-copy scan reads /tmp for a leaked key and writes nothing
 ^scripts/vm/microvm/image/guest-agent\.sh$	^mount -t tmpfs |^mkdir -p /dev/pts /dev/shm	guest VM init mounts its own RAM filesystems
