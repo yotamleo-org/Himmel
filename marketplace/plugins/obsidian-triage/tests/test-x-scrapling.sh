@@ -130,6 +130,74 @@ assert "article images, streamed video and GIF extracted in order" \
   "image:False image:False video:True video:False" \
   "$(jq_py "$tmp/art.json" '" ".join(i["kind"]+":"+str(i["hls"]) for i in d.get("items", []))')"
 
+echo "Test 4d: the live fetch waits for the article, never for network idle"
+mkdir -p "$tmp/stub/scrapling"
+: >"$tmp/stub/scrapling/__init__.py"
+cat >"$tmp/stub/scrapling/fetchers.py" <<'PY'
+import json, os
+
+
+class _Page:
+    def __init__(self):
+        self.calls = []
+        self.context = self
+
+    def route(self, *a, **k):
+        pass
+
+    def route_web_socket(self, *a, **k):
+        pass
+
+    def on(self, *a, **k):
+        pass
+
+    def send(self, *a, **k):
+        pass
+
+    def new_cdp_session(self, page):
+        return self
+
+    def wait_for_selector(self, selector, **k):
+        self.calls.append(["selector", selector, k])
+        if os.environ.get("STUB_NO_ARTICLE"):
+            raise TimeoutError("no article")
+
+    def wait_for_load_state(self, state, **k):
+        self.calls.append(["load", state, k])
+        raise TimeoutError("never idle")
+
+
+class _Result:
+    url = "https://x.com/u/status/42"
+    status = 200
+    html_content = '<article><a href="/u/status/42">t</a><img src="https://pbs.twimg.com/media/Stub1.jpg"></article>'
+
+
+class StealthyFetcher:
+    @staticmethod
+    def fetch(url, **kw):
+        page = _Page()
+        kw["page_setup"](page)
+        kw["page_action"](page)
+        with open(os.environ["STUB_SEEN"], "w") as f:
+            json.dump({"network_idle": kw["network_idle"], "calls": page.calls}, f)
+        return _Result()
+PY
+live() {
+  PYTHONPATH="$tmp/stub" STUB_SEEN="$tmp/seen.json" \
+    python3 "$HELPER" --url https://x.com/u/status/42 --status-id 42 >"$tmp/live.json"
+}
+live
+assert "a settle wait that times out does not fail the fetch" "0 ok" "$? $(jq_py "$tmp/live.json" 'd["status"]')"
+assert "network_idle is off" False "$(jq_py "$tmp/seen.json" 'd["network_idle"]')"
+assert "waits for the article, then a bounded settle" \
+  "selector:article:15000 load:networkidle:8000" \
+  "$(jq_py "$tmp/seen.json" '" ".join(":".join([c[0], c[1], str(c[2]["timeout"])]) for c in d["calls"])')"
+STUB_NO_ARTICLE=1 X_MEDIA_ARTICLE_WAIT_MS=200 X_MEDIA_SETTLE_MS=0 live
+assert "a page without an article still settles and is extracted" "0 2" "$? $(jq_py "$tmp/seen.json" 'len(d["calls"])')"
+assert "waits come from the environment; 0 falls back to the default" "200 8000" \
+  "$(jq_py "$tmp/seen.json" '" ".join(str(c[2]["timeout"]) for c in d["calls"])')"
+
 mkdir -p "$tmp/bin"
 cat > "$tmp/scrapling-python" <<'STUB'
 #!/usr/bin/env bash
