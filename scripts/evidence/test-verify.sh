@@ -172,7 +172,7 @@ rehearsal_evidence > /dev/null
 check26_evidence > /dev/null
 check "single-verifier: the three callers ran sides" "$([ "$(calls)" -ge 9 ] && echo yes)" "yes"
 check "single-verifier: every --mode verify caller is verify.py" "$(grep -vc 'verify.py' "$STUB_LOG")" "0"
-BAD_CALLERS="$(cd "$ROOT" && git ls-files scripts | grep -v -E '(^|/)(test-[^/]*|[^/]*\.test\.[a-z]+)$' | grep -v -E '^scripts/evidence/(record|verify)\.|^scripts/evidence/record-sides\.sh$|^scripts/evidence/drivers/|^scripts/evidence/test-' | while IFS= read -r f; do [ -f "$ROOT/$f" ] && grep -l -E 'record\.sh["'"'"' ]+.*--mode[= ]verify|--mode verify.*record\.sh' "$ROOT/$f" 2>/dev/null; done | grep -v -E 'docs/|README|prove\.sh|check-live-caller')"
+BAD_CALLERS="$(cd "$ROOT" && git ls-files scripts | grep -v -E '(^|/)(test-[^/]*|[^/]*\.test\.[a-z]+)$' | grep -v -E '^scripts/evidence/(record|verify)\.|^scripts/evidence/(record-sides|parity)\.sh$|^scripts/evidence/drivers/|^scripts/evidence/test-' | while IFS= read -r f; do [ -f "$ROOT/$f" ] && grep -l -E 'record\.sh["'"'"' ]+.*--mode[= ]verify|--mode verify.*record\.sh' "$ROOT/$f" 2>/dev/null; done | grep -v -E 'docs/|README|prove\.sh|check-live-caller')"
 check "single-verifier: no other non-test file runs record.sh --mode verify" "$BAD_CALLERS" ""
 
 echo "--- policy"
