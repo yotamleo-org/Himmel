@@ -2404,7 +2404,7 @@ MS_ROOT="$WORK/handovers"; MS_DIR="$WS/designs"; MS_PLANS="$WS/plans"
 ms_expect() {
     local n
     printf '%s\n%s\n%s\n' "$1/$2.estimate.json" "$1/$2.html" "$3/$2.md"
-    for n in 1 2 3 4 5 6; do printf '%s\n%s\n' "$1/$2.md.critic-spec-r$n.md" "$1/$2.md.critic-plan-r$n.md"; done
+    for n in 1 2 3 4 5 6 7; do printf '%s\n%s\n' "$1/$2.md.critic-spec-r$n.md" "$1/$2.md.critic-plan-r$n.md"; done
 }
 ms_workers() {
     local ks="" k ka; IFS=, read -r -a ka <<< "$2"
@@ -2442,7 +2442,8 @@ if mode == 'r5ctl':
     print('paths=%s' % ' '.join(got)); sys.exit(0 if got and rest[0] not in got else 1)
 if mode == 'r6':
     import minerva_siblings as m
-    cap = int(re.search(r'CRITIC_ROUND_CAP = (\d+)', open(rest[0]).read()).group(1))
+    table = re.search(r'ROUND_CAPS = \{([^}]*)\}', open(rest[0]).read()).group(1)
+    cap = max(int(n) for n in re.findall(r':\s*(\d+)', table))
     print('cap=%d rounds=%d' % (cap, m.ROUNDS)); sys.exit(0 if m.ROUNDS >= cap + 1 else 1)
 if mode == 'r8':
     series = re.compile(re.search(r'const SERIES = /(.*)/;', open(rest[0]).read()).group(1))
@@ -2471,9 +2472,9 @@ cg_mirror "$MS_K" Task Medium '["core"]'
 ms_gen ms1 "$MS_K" "$MS_SPEC"
 MS1="$(cg_brief ms1)"
 ms_want="$(ms_expect "$MS_DIR" "$MS_K-x" "$MS_PLANS" | tr '\n' ' ')"
-{ [ "$rc" = 0 ] && [ "$(ms_line "$MS1")" = "> **Writes:** $MS_SPEC ${ms_want% }" ]; } && pass "R1 a design entry's Writes names its spec and the 15 minerva siblings, in order" || fail "R1 rc=$rc Writes=[$(ms_line "$MS1")] out=$cgo"
+{ [ "$rc" = 0 ] && [ "$(ms_line "$MS1")" = "> **Writes:** $MS_SPEC ${ms_want% }" ]; } && pass "R1 a design entry's Writes names its spec and the 17 minerva siblings, in order" || fail "R1 rc=$rc Writes=[$(ms_line "$MS1")] out=$cgo"
 lacks "R1 control: no path of another stem" "$(ms_line "$MS1")" "$MS_K-y"
-lacks "R1 control: no r7 return" "$(ms_line "$MS1")" "-r7."
+lacks "R1 control: no r8 return" "$(ms_line "$MS1")" "-r8."
 
 cg_mirror "$KP"-9462 Task Medium '[]'; cg_workers ms2build "$KP"-9462 "scripts/x.sh" ''; cgrun ms2build >/dev/null
 cg_mirror "$KP"-9463 Task Medium '["core"]'; ms_gen ms2audit "$KP"-9463 "$MS_ROOT/specs/audits/$KP-9463-a.md"; rc2a=$rc
@@ -2496,7 +2497,7 @@ B3T="$(cg_brief ms3tick)"
 for b in "$B3" "$B3T"; do
     r3n="$(ms_line "$b" | sed 's/^> \*\*Writes:\*\* //' | tr ' ' '\n' | grep -c .)"
     r3d="$(ms_line "$b" | sed 's/^> \*\*Writes:\*\* //' | tr ' ' '\n' | sort | uniq -d)"
-    { [ "$r3n" = 16 ] && [ -z "$r3d" ]; } && pass "R3 a sibling the ticket names is on the Writes line once (16 distinct paths)" || fail "R3 Writes line has a duplicate or the wrong count ($r3n paths, repeated [$r3d]): $(ms_line "$b")"
+    { [ "$r3n" = 18 ] && [ -z "$r3d" ]; } && pass "R3 a sibling the ticket names is on the Writes line once (18 distinct paths)" || fail "R3 Writes line has a duplicate or the wrong count ($r3n paths, repeated [$r3d]): $(ms_line "$b")"
 done
 mkdir -p "$WORK/outside-ms/specs/designs"; : > "$WORK/outside-ms/real.json"
 ln -s "$WORK/outside-ms" "$MS_ROOT/lnk-ms"; ln -s "$WORK/outside-ms/real.json" "$MS_DIR/$MS3K-sym.estimate.json"
@@ -2523,21 +2524,80 @@ r3s_page="$(ms_added "$B3S" x | grep -cxF "$MS_DIR/$MS3K-sym.html")"
 
 ms_added "$MS1" "$MS_SPEC" > "$WORK/ms1.added"
 o="$(msck r4 "$HERE" "$MS_K" "$MS_DIR" "$MS_PLANS" "$MS_ROOT" < "$WORK/ms1.added")"; rc=$?
-{ [ "$rc" = 0 ] && ms_has "$o" "checked=15 "; } && pass "R4 each of the 15 added paths is absolute, under the root, in the spec's or plans directory and carries the key" || fail "R4 rc=$rc: $o"
+{ [ "$rc" = 0 ] && ms_has "$o" "checked=17 "; } && pass "R4 each of the 17 added paths is absolute, under the root, in the spec's or plans directory and carries the key" || fail "R4 rc=$rc: $o"
 o="$(printf '%s\n' "$MS_DIR/$MS3K-x.estimate.json" | msck r4 "$HERE" "$MS_K" "$MS_DIR" "$MS_PLANS" "$MS_ROOT")"; rc=$?
 { [ "$rc" = 1 ] && ms_has "$o" "bad=$MS_DIR/$MS3K-x.estimate.json"; } && pass "R4 control: a path of another key fails on the key" || fail "R4 control rc=$rc: $o"
 o="$(msck r5 "$HERE" "$MS1" < "$WORK/ms1.added")"; rc=$?
-{ [ "$rc" = 0 ] && ms_has "$o" "parsed=15 "; } && pass "R5 holds.parse_text reads each of the 15 added paths as a file hold" || fail "R5 rc=$rc: $o"
+{ [ "$rc" = 0 ] && ms_has "$o" "parsed=17 "; } && pass "R5 holds.parse_text reads each of the 17 added paths as a file hold" || fail "R5 rc=$rc: $o"
 o="$(msck r5ctl "$HERE" "$MS_DIR/$MS_K-x.md.critic-spec-r*.md")"; rc=$?
 [ "$rc" = 0 ] && pass "R5 control: a glob parses to a cut path, not the glob" || fail "R5 control rc=$rc: $o"
 TSROUTE="$HERE/../../telegram/chief-route.ts"; TSSIGN="$HERE/../../jira/src/release/spec-sign.ts"
 o="$(msck r6 "$HERE" "$TSROUTE")"; rc=$?
 [ "$rc" = 0 ] && pass "R6 ROUNDS is at least the critic round cap + 1 ($o)" || fail "R6 rc=$rc: $o"
-sed 's/CRITIC_ROUND_CAP = [0-9]*;/CRITIC_ROUND_CAP = 6;/' "$TSROUTE" > "$WORK/chief-route-cap6.ts"
-o="$(msck r6 "$HERE" "$WORK/chief-route-cap6.ts")"; rc=$?
-{ [ "$rc" = 1 ] && ms_has "$o" "cap=6 rounds=6"; } && pass "R6 control: a cap of 6 leaves ROUNDS short" || fail "R6 control rc=$rc: $o"
+sed 's/^  L: 6,$/  L: 7,/' "$TSROUTE" > "$WORK/chief-route-cap7.ts"
+o="$(msck r6 "$HERE" "$WORK/chief-route-cap7.ts")"; rc=$?
+{ [ "$rc" = 1 ] && ms_has "$o" "cap=7 rounds=7"; } && pass "R6 control: a cap of 7 leaves ROUNDS short" || fail "R6 control rc=$rc: $o"
+cat > "$WORK/ms_micro.py" <<'MSMICRO'
+import hashlib, json, os, subprocess, sys
+route, sealsh, guard, root = sys.argv[1:]
+specs = os.path.join(os.path.realpath(root), 'specs')
+designs, plans = os.path.join(specs, 'designs'), os.path.join(specs, 'plans')
+os.makedirs(designs); os.makedirs(plans)
+keys = os.path.join(root, 'keys'); os.makedirs(keys)
+env = dict(os.environ, HIMMEL_RELEASE_KEY_DIR=keys, HIMMEL_CONSOLE='1')
+env.pop('JUDGE_WRITE_SCOPE_OK', None)
+def run(args, **kw):
+    p = subprocess.run(args, env=env, capture_output=True, text=True, **kw)
+    if p.returncode:
+        sys.exit('%s: %s' % (' '.join(args[1:4]), p.stderr.strip()))
+    return p.stdout
+def r(*args):
+    return run(['bun', route] + list(args))
+def digest(path):
+    return hashlib.sha256(open(path, 'rb').read()).hexdigest()
+def write(path, text):
+    with open(path, 'w') as fh:
+        fh.write(text)
+KEY = 'ACME-1'
+r('round-key', '--mint'); r('round-seed', '--all', specs); r('round-key', '--inventory', '--specs', specs)
+spec, estimate = os.path.join(designs, 'ACME-1-d.md'), os.path.join(designs, 'ACME-1-d.estimate.json')
+write(spec, '---\ntickets: ACME-1\n---\n# D\n\nplan: ../plans/ACME-1-d.md\nEstimate record: ACME-1-d.estimate.json\n\n## Invariants\n\nnone\n')
+write(os.path.join(plans, 'ACME-1-d.md'), '# D plan\n')
+write(estimate, '{"range":["L","L"]}')
+def seal(n, findings, closure=(), extra=()):
+    v = '%s.critic-spec-r%d.md' % (spec, n)
+    lines = ['critic return r%d' % n] + list(findings)
+    if closure:
+        rows = [json.loads(l) for l in open(os.path.join(specs, 'ledgers', 'spec-rounds', KEY + '.jsonl'))]
+        prev = [x for x in rows if x['row'] == 'round' and x['round'] == n - 1][-1]
+        short = prev['return_sha'][:12]
+        lines.append('CLOSURE-CHECK %s spec r%d %s' % (KEY, n - 1, short))
+        lines += ['NAMED-FIXED %s %s' % (i, short) for i in [f['id'] for f in prev['findings']] + prev['unrated_ids']]
+    lines += list(extra)
+    lines.append('READ-SHA256 %s %s' % (digest(spec), spec))
+    if n == 1:
+        lines.append('READ-SHA256 %s %s' % (digest(estimate), estimate))
+    lines.append('SPEC FINDINGS %d' % len(findings) if findings else 'SPEC CLEAN')
+    write(v, '\n'.join(lines) + '\n')
+    run(['bash', sealsh, v, spec, digest(spec)])
+for n in range(1, 7):
+    seal(n, ['- **F1** (major) still open'] if n == 6 else [])
+seal(7, ['- **F2** (major; reopens F1) still open'], closure=True)
+r('round-micro', KEY, '--finding', 'spec:F2', '--why', 'one gap', '--chief', 'chief-session', '--specs', specs)
+r('closure-pack', KEY, 'spec', '--writer', '--specs', specs)
+scope = json.load(open(os.path.join(specs, 'ledgers', 'spec-rounds', KEY, 'closure-scope.json')))
+want = spec + '.critic-spec-r8.md'
+if want not in scope['verdicts']:
+    sys.exit('r8 verdict is not in the scope: %s' % scope['verdicts'])
+payload = json.dumps({'agent_type': 'closure-critic', 'agent_id': 'a1', 'tool_name': 'Write', 'tool_input': {'file_path': want}, 'cwd': os.path.dirname(specs)})
+run(['bash', guard], input=payload)
+print('micro-r8 ok')
+MSMICRO
+mkdir -p "$WORK/ms-micro"
+o="$(python3 -I "$WORK/ms_micro.py" "$TSROUTE" "$HERE/critic-seal.sh" "$HERE/../../hooks/guard-judge-write-scope.sh" "$WORK/ms-micro" 2>&1)"; rc=$?
+{ [ "$rc" = 0 ] && ms_has "$o" "micro-r8 ok"; } && pass "R15 an L design's r8 micro verdict is in the writer scope and the judge write guard allows it" || fail "R15 rc=$rc: $o"
 o="$(msck r8 "$HERE" "$TSSIGN" "$MS_K-x.md" < "$WORK/ms1.added")"; rc=$?
-{ [ "$rc" = 0 ] && ms_has "$o" "returns=12 "; } && pass "R8 all 12 critic return names match spec-sign's SERIES" || fail "R8 rc=$rc: $o"
+{ [ "$rc" = 0 ] && ms_has "$o" "returns=14 "; } && pass "R8 all 14 critic return names match spec-sign's SERIES" || fail "R8 rc=$rc: $o"
 o="$(printf '%s\n' "$MS_DIR/$MS_K-x.md.critic-spec-1.md" | msck r8 "$HERE" "$TSSIGN" "$MS_K-x.md")"; rc=$?
 { [ "$rc" = 1 ] && ms_has "$o" "bad=$MS_K-x.md.critic-spec-1.md"; } && pass "R8 control: .critic-spec-1.md does not match SERIES" || fail "R8 control rc=$rc: $o"
 o="$(msck r10 "$HERE" "$TSROUTE" "$MS_SPEC" < "$WORK/ms1.added")"; rc=$?

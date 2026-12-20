@@ -82,11 +82,14 @@ red-teamed before it advances:
    carried into the spec as an explicit ASSUMPTIONS section for the spec-critic.
 2. **Spec critic** — a fresh adversarial subagent red-teams the spec (hidden
    assumptions, scope creep, feasibility, contradictions, missing success
-   criteria); loop fix→re-critic, cap 5 rounds, then the operator rules on what is open.
+   criteria); loop fix→re-critic, up to a round cap by estimate size (S 3, M 5, L 6, XL 6, else 5), then the operator rules on what is open.
 3. **Plan** — drives `lean-skills:writing-plans` on the approved spec.
 4. **Plan critic** — adversarial subagent red-teams the plan (unordered deps,
    untestable steps, missing verification, over/under-decomposition, assumptions
-   not grounded in the spec); cap 5 rounds.
+   not grounded in the spec); the same size cap. On an active root an empty epoch's first
+   round quotes (`READ-SHA256`) the spec and its estimate record. Past the closure check,
+   `round-micro` then `closure-pack --writer` allows one 15-line fix, whose critic return copies
+   the `MICRO-PACK` line; `round-repin` repairs a pin fault. See the minerva skill.
 5. **Terminal** — a critic-hardened plan; offers hand-off to
    `lean-skills:subagent-driven-development` / `executing-plans`. minerva does
    not implement.

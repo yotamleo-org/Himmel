@@ -9,7 +9,7 @@ The test-gen-briefs.sh row R6 holds ROUNDS at the critic round cap of scripts/te
 import os
 import re
 
-ROUNDS = 6
+ROUNDS = 7
 
 LEAD_KEY_RE = re.compile(r'^([A-Z][A-Z0-9]+-[0-9]+)(?=[-.])')
 _TOKEN_RE = re.compile(r'[\w.+@/-]+')
@@ -27,7 +27,7 @@ def _under_root(p, hroot):
 
 
 def siblings(spec, hroot):
-    """The 15 minerva files of an absolute spec `.md` under hroot, in order; [] when spec is not such a spec."""
+    """The 17 minerva files of an absolute spec `.md` under hroot, in order; [] when spec is not such a spec."""
     if not os.path.isabs(spec) or not spec.endswith('.md') or not _under_root(spec, hroot):
         return []
     d, name = os.path.split(spec)

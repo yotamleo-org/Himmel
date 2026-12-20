@@ -287,8 +287,8 @@ round.
 Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-spec`, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
 the written spec file; never as `judge` or `judge-ro` (a critic is not a judge: `guard-agent-model.sh` denies one, on any model, under operator decision 1606), and never let it inherit the parent's tier (CLAUDE.md
 subagent policy). Loop
-fix → re-critic until it returns clean, **cap 5 rounds per spec**, then at most
-one closure check. Rounds 1 to 5 read the whole file.
+fix → re-critic until it returns clean, up to the ticket's **round cap** of full
+rounds, then at most one closure check. Every round up to the cap reads the whole file.
 
 **Rounds are counted per ticket, in the round ledger.** Each seal through
 `critic-seal.sh` records the return in `specs/ledgers/spec-rounds/<KEY>.jsonl`,
@@ -300,30 +300,65 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 
 | Round | Allowed when | What the critic reads |
 |---|---|---|
-| 1 to 5 | always | the whole file |
-| 6 | round 5 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record opens it | the closure pack only |
-| 7 and on | a `round-critical` record with `--decision` and `--quote` (under decision 1418 the decision file is the chief's own) | the closure pack only |
+| 1 to the cap | always | the whole file |
+| cap + 1 | the cap round of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record opens it | the closure pack only |
+| cap + 2 and on | a `round-critical` record with `--decision` and `--quote` (under decision 1418 the decision file is the chief's own), or one micro-closure | the closure pack only |
 
-- **Round 6 is a closure check.** Build the critic's input with
+**The round cap follows the estimate's size band.** The table is S 3, M 5, L 6, XL 6, else 5
+(the upper band of the estimate record's `range`). An S ticket has rounds 1 to 3, closure
+round 4 and micro round 5; an L ticket has rounds 1 to 6, closure round 7 and micro round 8.
+The first seal of an empty epoch pins the cap on its ledger row, so a later estimate edit
+does not move it; a reset opens a new epoch that pins again. `round-status` prints `cap=<n>`
+(or `pending`, `unknown`, `blocked`) with the reason.
+
+**First-round quotes.** On an active root, the critic of an empty epoch's first round also
+writes a `READ-SHA256` line for the governing spec, and for the estimate record if the spec
+has an `Estimate record:` line, so the pin names what was read. The quote is not a content
+seal. A plan critic quotes the spec too.
+
+**Activation (chief, once per station).** With `HIMMEL_CONSOLE=1`: `chief-route.ts round-key --mint`
+on the primary station, copy the key file to the others, then
+`chief-route.ts round-key --inventory --specs <bucket>/specs` on each. Epochs already in flight
+keep a cap of five. `round-key --status --specs <bucket>/specs` reads the state.
+
+**Pin fault.** `cap unknown (pin fault: …)` admits no round. The operator repairs it with
+`round-repin <KEY> --size <S|M|L|XL|none|legacy> --decision <d> --quote "<words>" --specs <bucket>/specs`
+or resets with `round-reset`.
+
+**Micro-closure.** When exactly one blocking finding is open past the closure check, one edit of at
+most 15 lines may close it, once per epoch:
+
+1. grant: `round-micro <KEY> --finding <spec|plan>:<id> --why "<line>" --chief <session> --specs <bucket>/specs` (chief, `HIMMEL_CONSOLE=1`);
+2. `closure-pack --writer`: `closure-pack <KEY> <spec|plan> --specs <bucket>/specs --writer`, before the edit;
+3. edit, 15 lines or fewer across the files in scope;
+4. counted pack: `closure-pack <KEY> <spec|plan> --specs <bucket>/specs`, which ends with a `MICRO-PACK` line;
+5. dispatch the critic with `subagent_type: closure-critic`; its return copies the `MICRO-PACK` line verbatim, once;
+6. seal every content-sealed file the return quoted;
+7. `closure-pack … --after-check`.
+
+Instead of sealing, `closure-pack … --restore` (before the first seal) undoes the edit, or
+`round-override` supersedes the micro-closure for a larger edit (the override is then spent).
+
+- **Round cap + 1 is a closure check.** Build the critic's input with
   `bun <himmel>/scripts/telegram/chief-route.ts closure-pack <KEY> <spec|plan> --specs <bucket>/specs`:
   a `CLOSURE-CHECK` marker line, the open blocking findings, the sha of each file
-  round 5 sealed and the diff of each since, then `## findings the round must answer`:
+  the cap round sealed and the diff of each since, then `## findings the round must answer`:
   every finding of the kind's latest return, each with a `NAMED-CHECK <id> <token>` line.
   The critic gets the pack and the
-  charter's Closure mode, never the whole file. Dispatch it like a writer round: `general-purpose` on `sonnet`, never a judge agent. The seal refuses a round-6 return
-  without the marker line, one that reads a file round 5 did not seal, or one that does not answer
+  charter's Closure mode, never the whole file. Dispatch it like a writer round: `general-purpose` on `sonnet`, never a judge agent. The seal refuses a closure return
+  without the marker line, one that reads a file the cap round did not seal, or one that does not answer
   each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
   This holds for every closure round past the cap, whatever opened it.
 - **Minors and mediums never buy a round.** The ledger keeps every finding, and
   the build brief gets the ones no later round answered, through `fold-list`, as
   `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
-  are separate. After a minors-only round 5, use the signing route below: do not
-  ask for round 6.
-- **Past round 6.** Write the verbatim-decision file and
+  are separate. After a minors-only cap round, use the signing route below: do not
+  ask for a closure round.
+- **Past the closure check.** Write the verbatim-decision file and
   run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list> [--round <spec|plan>:<n>] --specs <bucket>/specs`
   (`--round` opens a lagging critic's own round). `<list>` names every finding of the opened
   kinds' latest returns, kind-qualified (`spec:F40,plan:P31`); the refusal prints the list to type.
-  The same record opens round 6 when a ruling ordered the bytes changed after a minors-only round 5. Under standing decision 1418 the chief asks no one: it
+  The same record opens the closure round when a ruling ordered the bytes changed after a minors-only cap round. Under standing decision 1418 the chief asks no one: it
   writes that decision file itself, quoting 1418 and giving its reason.
 - **Operator-critical.** A finding tagged `operator-critical: <class>`, with one
   of the four classes (`spend-grant`, `account-or-terms`, `public-policy`,
@@ -462,13 +497,13 @@ A refused seal names its cause, and each has one next step:
 - `last line`: ask the critic to write its file again, as above, then type every
   seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
-- `needs a blocking finding in round 5`: round 5 left no blockers; use the
+- `needs a blocking finding in round <cap>`: the cap round left no blockers; use the
   frozen nonblocking carry route below if eligible. If a ruling ordered the
   bytes changed after the seal, the carry no longer matches: stop for the chief,
-  who opens round 6 with the `round-critical … --closure --finding <list>` line
+  who opens the closure round with the `round-critical … --closure --finding <list>` line
   the refusal prints.
 - `is a closure check`: the return lacks the pack's marker line, or read a file
-  round 5 did not seal; dispatch the critic again with `closure-pack`.
+  the cap round did not seal; dispatch the critic again with `closure-pack`.
 - `answers <id> nowhere`, `more than once` or `with token`: the return does not
   answer the pack's `NAMED-CHECK` lines; dispatch the critic again with the pack.
 - `needs a round-critical record with the operator's words`: stop; see At the cap.
@@ -523,21 +558,21 @@ while signatures depend on it: file bytes, ledger, manifest, decision mtime or
 decision filename selection drift can stale them. Carry each residual into the build
 brief and give each kind-scoped id its own Ticket coverage disposition.
 
-**At the cap.** Once a critic has had round 5, whatever its verdict, the files it
-read change only to answer an open blocking finding, and only the files round 5
-sealed: round 6 checks exactly that diff. When round 5 of either kind left no
+**At the cap.** Once a critic has had its cap round, whatever its verdict, the files it
+read change only to answer an open blocking finding, and only the files the cap round
+sealed: the closure round checks exactly that diff. When the cap round of either kind left no
 blocking finding, they are not edited at all: use the signing route above, and the
 minors go to the build. Stages 3 and 4 still run on a frozen spec, because
 `send-file --sign` refuses a page with no plan critic file, or one neither `PLAN CLEAN` nor
-at its own round 5 in the ledger. The plan alone may still be fixed while its
+at its own cap round in the ledger. The plan alone may still be fixed while its
 critic is under the cap. send-file lists the findings in a `FINDINGS` return and
 every open operator-critical finding. Whatever else wants an edit it cannot have,
 an agreed panel finding or a Terminal lint gap, goes to the operator in a plain
 message with the page, and a lint gap also stops the hand-off. If the edit was
-made, put the sealed bytes back. A round past round 6 needs a
+made, put the sealed bytes back. A round past the closure check needs a
 `round-critical` record carrying the operator's quoted
 words (under decision 1418 the chief's own decision file). A spec edit voids the plan critic's seal too; a blocking finding of
-either kind opens round 6 for both, so the plan gets its own closure check.
+either kind opens the closure round for both, so the plan gets its own closure check.
 
 CHARTER — the single source is **`panel-charter.md`** in this skill dir; paste
 its contents into the subagent prompt verbatim. Do NOT inline a second copy here
@@ -548,7 +583,7 @@ copies is the instructional-not-structural drift root `CLAUDE.md` warns against)
 critic round, run the free-cloud critic panel over the SAME spec as an advisory
 second opinion — it catches the same-family popularity trap (Claude reviewing
 Claude). The Claude critic stays the GATE; the panel only feeds its next round.
-It does not run at a closure round (round 6 and on): that round reads only the
+It does not run at a closure round (past the cap): that round reads only the
 closure pack. Resolve paths from the himmel checkout (minerva runs inside it):
 
 ```bash
@@ -600,8 +635,8 @@ Optional readiness check: the marked paragraph before Stage 2 applies here with 
 
 Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-plan`, with the same `EFFORT:` line; never `judge` or `judge-ro`) against
 the written plan file. Loop
-fix → re-critic until clean, **cap 5 rounds**, counted per ticket in the same
-round ledger and capped by the same table as Stage 2. A plan round 6 is a closure
+fix → re-critic until clean, up to the same **round cap**, counted per ticket in the
+same round ledger and capped by the same table as Stage 2. A plan round past the cap is a closure
 check too: build its input with `closure-pack <KEY> plan --specs <bucket>/specs`.
 
 As in Stage 2, the plan critic writes its return itself, to a verdict file beside

@@ -1921,6 +1921,16 @@ from types import SimpleNamespace
 t.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0, stdout="$KP-1\tTask\tTo Do\tt\n$KP-2\tTask\tWon’t Fix\tt\n$KP-3\tTask\tResolved\tt\n")
 parity = t.jira_parity([{'k': 1, 'b': 'todo', 's': 'To Do', 'v': 0}, {'k': 3, 'b': 'done', 's': 'Resolved', 'v': 0}], [{'n': 'v1.1.3'}], 0)
 assert ' ok 1/0/0/1' in parity, parity
+c = scratch / 'sized-caps'; cd = c / 'specs/designs'; cd.mkdir(parents=True)
+caps = {1: (3, 3), 2: (5, 6), 3: (5, None)}
+for n in caps:
+    (cd / ('$KP-%d-sized.md' % n)).write_text('# spec\n')
+    (cd / ('$KP-%d-sized.md.critic-spec-r3.md' % n)).write_text('SPEC FINDINGS 1\n')
+t.round_status_all = lambda _: {'cap': 5, 'classes': ['spend-grant'], 'keys': {'$KP-%d' % n: {'spec': spec, 'cap': cap} for n, (spec, cap) in caps.items()}}
+items, _, unread, chief, _ = t.operator_owed(str(c), str(doc), 'v1.1.2', {n: {'title': 't'} for n in caps}, {})
+listed = sorted(r[1] for r in items + chief if r[0] == 'unsigned spec')
+assert listed == [1], listed
+assert '$KP-3-sized.md.critic-spec-r3.md' in unread, unread
 print('PASS shared T1 ownership and status fixtures')
 PYTEST
 then pass 'T1 shared responsibility and status parity'; else fail 'T1 shared responsibility and status parity'; fi
