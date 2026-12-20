@@ -83,6 +83,7 @@ agent_type=${agent_type#x}; aid=${aid#x}; sid=${sid#x}; tool=${tool#x}; path=${p
 bind_helper() {
     local who=${aid:-$sid} dir bind held=""
     [[ $who =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || deny "the payload carries no usable agent_id or session_id, so this closure helper cannot be bound to one ticket"
+    case "$who" in *.lock) deny "the helper id $who ends in .lock, which names a lock and not a helper" ;; esac
     dir="$specs/ledgers/spec-rounds/.helper-keys"
     bind="$dir/$who"
     mkdir -p "$dir" 2>/dev/null  # swallow-ok: a dir that was not made leaves no binding to read, which is denied below
@@ -97,13 +98,13 @@ bind_helper() {
     [ "$held" != "$key" ] || return 0
     lock="$bind.lock"
     # prim-ok: a try-lock that denies at once, so no wait or stale reclaim
-    mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write"  # swallow-ok: a failed lock is denied on this line
+    mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write, and if none is running, remove that directory"  # swallow-ok: a failed lock is denied on this line
     trap 'rmdir "$lock"' EXIT
     IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
     [ "$held" != "$key" ] || return 0
     [[ $held =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || deny "$bind does not hold a ticket key"
     [ ! -f "$specs/ledgers/spec-rounds/$held/closure-scope.json" ] \
-        || deny "helper $who is bound to $held, whose closure scope is live; it cannot write $key's files"
+        || deny "helper $who is bound to $held, whose closure scope is live; it cannot write $key's files. Report the refused write so a fresh closure helper takes $key"
     rm -f "$bind"
     (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null  # swallow-ok: a lost create is caught by the read back
     IFS= read -r held 2>/dev/null < "$bind" || held=""

@@ -584,5 +584,23 @@ else
     bad "H14-b-the-deny-names-the-file-shape"
 fi
 
+fence_denies H15-helper-id-that-names-a-lock "$(wpayload closure-writer hg.lock Edit "$CA2")"
+printf '%s\n' "$CK2" > "$KEYS/hh"
+route closure-pack "$CK" spec --specs "$SPECS" --writer
+fence_denies H16-cross-ticket-deny "$(wpayload closure-writer hh Edit "$CA")"
+if grep -q 'a fresh closure helper' "$T/err-H16-cross-ticket-deny"; then
+    ok "H16-b-the-deny-names-the-next-step"
+else
+    bad "H16-b-the-deny-names-the-next-step"
+fi
+printf 'GONE-1\n' > "$KEYS/hi"
+mkdir "$KEYS/hi.lock"
+fence_denies H17-held-lock "$(wpayload closure-writer hi Edit "$CA")"
+if grep -q 'if none is running, remove that directory' "$T/err-H17-held-lock"; then
+    ok "H17-b-the-deny-names-the-recovery"
+else
+    bad "H17-b-the-deny-names-the-recovery"
+fi
+
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
