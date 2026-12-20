@@ -1,5 +1,9 @@
 # model-prices.tsv - list price in USD per million tokens, per model.
 # Columns (TAB): model-id prefix, input, output, cache read, cache write 5m, cache write 1h, optional max prompt tokens (a tiered row).
+# Columns 8-12 are set only on a row an API lane dispatches: the lane (openai or gemini), the date its rates were read, batch
+#   input and batch output (gemini only), and "no" when the model takes a thinking budget, not a thinking level, so the
+#   launcher refuses an effort for it. An API lane matches the model id exactly, never by prefix, and refuses a model with
+#   no row of its lane; scripts/verify/llm-health-budget.mjs refuses a lane rate whose date is over 30 days old.
 # First prefix match wins; a model with no row is UNPRICED (it never falls back to another model's rate).
 # Reader: scripts/lanes/model-price.mjs (a price function, a one-call CLI and a transcripts mode)
 #
@@ -27,6 +31,8 @@
 #   Antigravity/T3 on 2026-12-01 and auto-routes to Carbon on the Gemini API from 2026-12-15; kept here for historical
 #   transcript pricing). Gemini 3.8 Flash is $0.75/$3.75/$0.075 through 2026-12-31 and $1.50/$7.50/$0.15 from 2027-01-01;
 #   the table holds the rate through 2026-12-31.
+# gemini-helium: the Google model page https://aistudio.google.com/docs/models/gemini-helium, read 2026-12-20, paid Standard
+#   and Batch tiers. Implicit caching only, no write charge, so both cache write columns hold the input rate.
 # Further sources, each read 2026-12-01:
 # claude-mythos-*, claude-opus-4-*, claude-sonnet-4-6, claude-haiku-4-5, and the bare claude-opus-5, claude-sonnet-5 and
 #   claude-fable-5 rows: the Anthropic pricing page above. A dated or aliased id falls to the bare row only when no
@@ -39,6 +45,12 @@
 #   caching has no write charge, so both write columns hold the input rate. Gemini 3.1 Pro is tiered: the first row
 #   (7th column 200000) prices a prompt of 200K tokens or fewer, the second a larger one. The flash-lite row precedes
 #   gemini-3.5-flash so the longer prefix wins.
+# The openai API lane rows: the OpenAI pricing page above, Standard tier, read 2026-12-11.
+# The gemini API lane rows (gemini-3.1-flash-lite, gemini-3-flash-preview and gemini-2.5-flash-lite among them): the
+#   Google pricing page above, paid tier, Standard and Batch text input and text output, read 2026-12-03. Only text rates
+#   are listed (the launchers send text only); a model whose text price changes on a later date or is tiered by prompt
+#   size has no gemini lane column, so no lane rate is a guess. gemini-4-argon has none either: it was deprecated
+#   2026-12-01 and is omitted from active API dispatch.
 # gpt-6.3-astra: the operator request of 2026-12-11 that added the model. Input 8, cached input 0.40 and output 40 come from that
 #   request; the cache write columns 10/20 are carried from gpt-6.2-astra and are unconfirmed for 6.3. The long-context rates
 #   above 272K stay out of the table for the reason given for gpt-6.1-sol.
@@ -71,31 +83,35 @@ claude-sonnet-4-6	3	15	0.30	3.75	6
 claude-haiku-5-5	0.10	0.50	0.01	0.125	0.20	100000
 claude-haiku-5-5	0.50	2.50	0.05	0.625	1
 claude-haiku-4-5	1	5	0.10	1.25	2
-gpt-6.1-sol	2	10	0.10	2.50	5
-gpt-6.2-sol	2	10	0.10	2.50	5
-gpt-6.3-astra	8	40	0.40	10	20
-gpt-6.2-astra	8	40	0.40	10	20
-gpt-6.1-terra	1	5	0.05	1.25	2.50
-gpt-6-sol	2	10	0.20	2.50	5
-gpt-6-astra	10	50	1	12.50	25
-gpt-6-luna	0.10	0.50	0.01	0.125	0.25
-gpt-5.6-sol	4	20	0.40	5	10
-gpt-5.6-terra	2	12	0.20	2.50	5
-gpt-5.6-luna	0.20	1.20	0.02	0.25	0.50
-gpt-daybreak-blue-latest	4	20	0.40	5	10
-gpt-5.4-mini	0.75	4.50	0.075	0.75	0.75
-gpt-5.4-nano	0.20	1.25	0.02	0.20	0.20
-gpt-5-mini	0.25	2	0.025	0.25	0.25
-gpt-5-nano	0.05	0.40	0.005	0.05	0.05
-gemini-4-neon	3	15	0.15	3	3
-gemini-4-carbon	4	20	0.20	4	4
+gpt-6.1-sol	2	10	0.10	2.50	5		openai	2026-12-11
+gpt-6.2-sol	2	10	0.10	2.50	5		openai	2026-12-11
+gpt-6.3-astra	8	40	0.40	10	20		openai	2026-12-11
+gpt-6.2-astra	8	40	0.40	10	20		openai	2026-12-11
+gpt-6.1-terra	1	5	0.05	1.25	2.50		openai	2026-12-11
+gpt-6-sol	2	10	0.20	2.50	5		openai	2026-12-11
+gpt-6-astra	10	50	1	12.50	25		openai	2026-12-11
+gpt-6-luna	0.10	0.50	0.01	0.125	0.25		openai	2026-12-11
+gpt-5.6-sol	4	20	0.40	5	10		openai	2026-12-11
+gpt-5.6-terra	2	12	0.20	2.50	5		openai	2026-12-11
+gpt-5.6-luna	0.20	1.20	0.02	0.25	0.50		openai	2026-12-11
+gpt-daybreak-blue-latest	4	20	0.40	5	10		openai	2026-12-11
+gpt-5.4-mini	0.75	4.50	0.075	0.75	0.75		openai	2026-12-11
+gpt-5.4-nano	0.20	1.25	0.02	0.20	0.20		openai	2026-12-11
+gpt-5-mini	0.25	2	0.025	0.25	0.25		openai	2026-12-11
+gpt-5-nano	0.05	0.40	0.005	0.05	0.05		openai	2026-12-11
+gemini-4-neon	3	15	0.15	3	3		gemini	2026-12-03	1.5	7.5
+gemini-4-carbon	4	20	0.20	4	4		gemini	2026-12-03	2	10
 gemini-4-argon	4	20	0.20	4	4
-gemini-4-hydrogen	1.50	7.50	0.075	1.50	1.50
+gemini-4-hydrogen	1.50	7.50	0.075	1.50	1.50		gemini	2026-12-03	0.75	3.75
+gemini-helium	1.50	7.50	0.075	1.50	1.50		gemini	2026-12-20	0.75	3.75
 gemini-3.8-flash	0.75	3.75	0.075	0.75	0.75
 gemini-3.1-pro	2	12	0.20	2	2	200000
 gemini-3.1-pro	4	18	0.40	4	4
-gemini-3.5-flash-lite	0.30	2.50	0.03	0.30	0.30
+gemini-3.5-flash-lite	0.30	2.50	0.03	0.30	0.30		gemini	2026-12-03	0.15	1.25
 gemini-3.5-flash	1.50	9	0.15	1.50	1.50
+gemini-3.1-flash-lite	0.25	1.50	0.025	0.25	0.25		gemini	2026-12-03	0.125	0.75
+gemini-3-flash-preview	0.50	3	0.05	0.50	0.50		gemini	2026-12-03	0.25	1.5
+gemini-2.5-flash-lite	0.10	0.40	0.01	0.10	0.10		gemini	2026-12-03	0.05	0.2	no
 grok-4.7-build-fast	4	12	1	4	4	199999
 grok-4.7-build-fast	6	18	1.50	6	6
 grok-4.7	2	6	0.50	2	2	199999

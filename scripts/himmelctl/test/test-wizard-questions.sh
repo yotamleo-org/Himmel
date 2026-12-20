@@ -67,8 +67,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case1: starter-profile run should succeed (got rc=$rc)"
 qs=$(count_questions "$out")
-[ "$qs" -eq 8 ] \
-  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent = 8 (got $qs): $out"
+[ "$qs" -eq 9 ] \
+  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + himmel-guard = 9 (got $qs): $out"
 grepq "$out" '"schemaVersion": 2' \
   || fail "case1: cache/summary should carry schemaVersion 2 (got: $out)"
 grepq "$out" '"profile": "starter"' \
@@ -438,8 +438,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case7: --contribute run should succeed (got rc=$rc): $out"
 qs=$(count_questions "$out")
-[ "$qs" -eq 8 ] \
-  || fail "case7: --contribute must not change the question count (baseline 8, pluginSet no longer asked, got $qs): $out"
+[ "$qs" -eq 9 ] \
+  || fail "case7: --contribute must not change the question count (baseline 9, pluginSet no longer asked, got $qs): $out"
 grepq "$out" '"devOverlay": true' \
   || fail "case7: --contribute should record devOverlay=true (got: $out)"
 grepq "$out" -iE '\? .*contribut' \

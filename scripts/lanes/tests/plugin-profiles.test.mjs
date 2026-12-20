@@ -2028,13 +2028,43 @@ test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profil
   assert.ok(errs({ disableWorkflows: true }, 't3-relay').some((e) => /"t3-relay" disableWorkflows is restricted/.test(e)), 'the relay exemption covers denyTools only');
 });
 
-test('a profile list denies a tool only when every member does', () => {
-  const both = resolveProfile(REG, 'worker-impl,worker-bus', { installed: [] });
+for (const list of ['worker-impl,code', 'code,worker-impl,code-ui', 'worker-impl,design']) {
+  test(`CLI preserves worker restrictions for ${list}`, () => {
+    const home = makeTmpDir('pp-compose-');
+    const run = spawnSync(process.execPath, [CLI, list], {
+      encoding: 'utf8',
+      cwd: home,
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const settings = JSON.parse(run.stdout);
+    assert.deepEqual(settings.permissions.deny.toSorted(), TRIM_DENY.toSorted());
+    assert.equal(settings.disableWorkflows, true);
+  });
+}
+
+test('a profile list unions distinct denies and disables workflows if any member does', () => {
+  const both = resolveProfile(REG, 'worker-impl,worker-bus');
   assert.deepEqual(both.permissions.deny, TRIM_DENY);
   assert.equal(both.disableWorkflows, true);
-  const mixed = resolveProfile(REG, 'worker-impl,design', { installed: [] });
-  assert.ok(!mixed.permissions?.deny, 'design may need Artifact: one member without the deny keeps every tool');
-  assert.ok(!Object.hasOwn(mixed, 'disableWorkflows'));
+  const mixed = resolveProfileByName('t3-relay,code,signer');
+  assert.equal(mixed.disableWorkflows, true);
+  assert.deepEqual(mixed.permissions.deny.toSorted(), [...TRIM_DENY, 'WebFetch', 'WebSearch', 'Agent', 'Task'].sort());
+});
+
+test('a profile list removes conflicting allows in either order and preserves unrelated grants', () => {
+  const registry = {
+    gateAllow: ['Write', 'Write(src/**)', 'Read', 'Bash(git status)'],
+    profiles: {
+      granting: { gateAllow: true },
+      restricted: { disallowedTools: ['Write', 'Bash(git status)'] },
+    },
+  };
+  for (const list of ['granting,restricted', 'restricted,granting']) {
+    const { permissions } = resolveProfile(registry, list);
+    assert.deepEqual(permissions.allow, ['Read']);
+    assert.deepEqual(permissions.deny.toSorted(), ['Artifact', 'Bash(git status)', 'Write']);
+  }
 });
 
 const ARTIFACT_PROFILES = ['user', 'design', 'creative', 'design-motion', 'design-3d', 'design-imagegen', 'design-a11y', 'design-diagram', 'design-slides', 'design-reference', 'design-trial'];
@@ -2061,10 +2091,13 @@ test('the default deny leaves the other denyTools and adds no duplicate', () => 
   assert.equal(worker.filter((t) => t === 'Artifact').length, 1);
 });
 
-test('a profile list keeps Artifact when any member opts in', () => {
-  assert.ok(denies(resolveProfile(REG, 'lane-impl,code', { installed: [] }), 'Artifact'), 'no member opts in: denied');
-  assert.ok(!denies(resolveProfile(REG, 'lane-impl,design', { installed: [] }), 'Artifact'), 'design opts in: kept');
-  assert.ok(!denies(resolveProfile(REG, 'worker-impl,design-motion', { installed: [] }), 'Artifact'), 'a design add-on opts in: kept');
+test('a profile list denies Artifact unless all members opt in', () => {
+  for (const list of ['lane-impl,code', 'lane-impl,design', 'design-motion,worker-impl']) {
+    assert.ok(denies(resolveProfile(REG, list), 'Artifact'), list);
+  }
+  const open = resolveProfile(REG, 'user,design');
+  assert.ok(!open.permissions?.deny);
+  assert.ok(!Object.hasOwn(open, 'disableWorkflows'));
 });
 
 test('validateRegistry accepts artifact as a boolean only', () => {

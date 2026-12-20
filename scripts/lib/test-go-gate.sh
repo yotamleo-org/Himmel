@@ -1467,6 +1467,9 @@ d_ok "DA1: a standard finding verdict on an admitted Opus NO-GO anchor is admitt
 out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2); rc=$?
 d_no "DA7: with no checkout the call is unchanged (standard verdict refused)" "$rc" "$out"
 d_has "DA7: refusal names the deep floor" "$out" "deep"
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2 "" "$CHK" full-floor); rc=$?
+d_no "FF1: full-floor keeps the deep floor on an anchored record" "$rc" "$out"
+d_has "FF1: refusal names the deep floor" "$out" "deep"
 
 out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
 d_no "DA2a: a trust file in J..H" "$rc" "$out"; d_has "DA2a: reason" "$out" "delta classifies trust"
@@ -1528,6 +1531,21 @@ d_no "NC1-base: without the checkout the same call refuses" "$rc" "$out"
 CHK2="$D/chk2"; lg clone -q "$OWN" "$CHK2" && lg -C "$CHK2" remote set-url origin https://github.com/other/repo.git
 out=$(gsnap go_delta_anchor_ok "$VF" "$REAL" "$HF" "$CHK2"); rc=$?
 d_no "DA9a: a checkout with another origin" "$rc" "$out"; d_has "DA9a: reason" "$out" "another origin"
+mkdir -p "$D/ff-bin"
+printf '#!/usr/bin/env bash\ncase "$*" in *verify-judge-route.mjs*) printf "%%s\\n" "$*" >> "%s" ;; esac\nexec "%s" "$@"\n' "$D/ff.log" "$(command -v node)" > "$D/ff-bin/node"
+chmod +x "$D/ff-bin/node"
+resign "$VF" ff2 h 's/^pr: 201$/pr: 201\nrepo: other\/repo/' || dfail "fixture: ff2"
+resign "$VF" ff3 h 's/^pr: 201$/pr: 201\nrepo: o\/x/' || dfail "fixture: ff3"
+FF_PATH=$PATH; PATH="$D/ff-bin:$PATH"
+: > "$D/ff.log"
+gsnap go_check_verdict_route "$(vpath ff2 h)" "$REAL" "$HF" ff2 "" "$CHK2" full-floor >/dev/null
+d_has "FF2: full-floor keeps the checkout origin" "$(cat "$D/ff.log")" "--repo github.com/other/repo"
+case "$(cat "$D/ff.log")" in *--delta-verified*) dfail "FF2: full-floor passed --delta-verified" ;; esac
+: > "$D/ff.log"
+gsnap go_check_verdict_route "$(vpath ff3 h)" "$REAL" "$HF" ff3 "" "$CHK2" full-floor >/dev/null
+[ -s "$D/ff.log" ] || dfail "FF2: the mismatched-repo record reached no verifier call"
+case "$(cat "$D/ff.log")" in *--repo*) dfail "FF2: a record naming another repo still carried --repo" ;; esac
+PATH=$FF_PATH
 printf '#!/bin/sh\necho finding\n' > "$CHK/scripts/handover/chief-kit/delta-class.sh"
 out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
 d_no "DA9b: a planted classifier does not hide a trust delta" "$rc" "$out"; d_has "DA9b: reason (the gate used its own copy)" "$out" "delta classifies trust"

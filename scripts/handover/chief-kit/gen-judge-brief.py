@@ -82,11 +82,15 @@ finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and carries t
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
 The last stdout field is `model=<id>`.
 
-Effort: with --dispatch-json, an Opus first judge (no delta_class, or a declared none) of a PR whose whole diff from its
-merge base with origin/main touches no path of origin/main's scripts/ci/ci-trust-paths.txt (the
-grep -E match delta-class.sh uses) and no file under a hooks/ directory runs at effort medium: the Agent object carries "effort":
-"medium" and the write-verdict.sh line names it. Every other judge keeps the judge-ro frontmatter
-effort (high), and any git or read error reads as a trust path.
+Effort: the Agent object under --dispatch-json always carries "effort", and the write-verdict.sh line names it. A judge runs
+at high exactly when it is a finding delta (Sonnet), a Fable judge, a spec with "trust": true (an optional boolean
+for a no-PR question the chief marks trust-grade), a trust delta, or a first judge (no delta_class, or a declared none) of a head, a PR's or a branch's, whose whole diff from its merge
+base with origin/main touches a path of origin/main's scripts/ci/ci-trust-paths.txt (the grep -E match delta-class.sh
+uses) or a file under a hooks/ directory (any git or read error reads as a trust path). Every other judge, a judge with no
+PR included, runs at medium. An Opus judge at high other than Fable opens its prompt with ROUTE: judge first trust [<head>]
+or ROUTE: judge re-judge trust <head>, which routes row J0; a first non-trust judge opens with ROUTE: judge first
+non-trust <head> (J3). A headed brief carries the Effort exception line (with the reason) exactly when the effort is high
+and the judge is not a finding delta.
 
 Proof bar: for a spec with pr and head, the PR body is read (`gh pr view <pr> --json body`; an unreadable body is noted on
 stderr and changes nothing). When it carries an `owed -> proof` unit, pr_remainder.pr_proof_bar and proof-bar-lint.py
@@ -115,7 +119,7 @@ DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
-                         'rejudge_reason', 'ruling', 'branch'}
+                         'rejudge_reason', 'ruling', 'branch', 'trust'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
@@ -129,8 +133,6 @@ DISPATCH_DO_NOT = ('edit, write or run anything that changes a file, a branch or
 DISPATCH_DO_NOT_NO_HEAD = ('edit, write or run anything that changes a file, a branch or a ticket. '
                            'A judge that finds it needs to change a file to answer its question has been asked an '
                            'implementation question: say so rather than working around it.')
-JUDGE_AGENT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.claude',
-                                           'agents', 'judge-ro.md'))
 DEFAULT_DO_NOT = ('everything except reading and writing your verdict file. A judge that finds it needs '
                   'to edit a file to answer its question has been asked an implementation question: '
                   'say so in the verdict rather than editing.')
@@ -216,6 +218,8 @@ def validate(s, in_process=False):
             die('ruling must be a decision id (a positive whole number): the operator ruling that settles an authority NO-GO')
         if 'supersedes' not in s:
             die('ruling needs supersedes: it backs the authority NO-GO the re-judge replaces')
+    if 'trust' in s and not isinstance(s['trust'], bool):
+        die('trust must be true or false (true marks a no-PR question trust-grade, so its judge runs at high), got %r' % (s['trust'],))
     for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
@@ -527,15 +531,22 @@ def agent_alias(s):
     return alias
 
 
-def judge_effort():
-    try:
-        with open(JUDGE_AGENT, encoding='utf-8') as f:
-            m = re.search(r'\A---\n(?:.*\n)*?effort: *([a-z]+)\n(?:.*\n)*?---\n', f.read())
-    except OSError as e:
-        die('cannot read the judge-ro agent definition %s: %s' % (JUDGE_AGENT, e))
-    if not m:
-        die('the judge-ro agent definition %s names no effort: line in its front matter' % JUDGE_AGENT)
-    return m.group(1)
+def judge_effort_for(s, alias):
+    head = s.get('head')
+    tail = ' %s' % head if head else ''
+    if s.get('delta_class') == 'finding':
+        return 'high', None, 'finding delta'
+    if alias == 'fable' or tier_gate(model_of(s)) == 'fable':
+        return 'high', None, 'Fable judge, the hard call'
+    if s.get('trust') is True:
+        return 'high', 'ROUTE: judge first trust%s' % tail, 'spec marked trust'
+    if s.get('delta_class') == 'trust':
+        return 'high', 'ROUTE: judge re-judge trust%s' % tail, 'trust delta'
+    if head and s.get('delta_class') in (None, 'none'):
+        if pr_touches_trust(head):
+            return 'high', 'ROUTE: judge first trust %s' % head, 'trust-path, hooks or unreadable-diff judge'
+        return 'medium', 'ROUTE: judge first non-trust %s' % head, None
+    return 'medium', None, None
 
 
 NO_PERSIST = 'Do not run judge-dir.sh or write-verdict.sh, and write no file: your reply is the verdict.'
@@ -645,8 +656,7 @@ def persist_text(s, no_persist):
     return text
 
 
-SEARCH_ALONE = ('Send each search as its own tool call, with no other call in the same response: '
-                'a call sent beside one that a hook rewrites is refused unrun. '
+SEARCHING = ('Batch independent searches and reads into one response. '
                 'Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, '
                 'real or invented, leaves the station and is refused.')
 
@@ -673,7 +683,7 @@ def dispatch_prompt(s, a, alias):
               '',
               '**Prior art:** %s' % s['prior'],
               '',
-              '**Searching:** %s' % SEARCH_ALONE,
+              '**Searching:** %s' % SEARCHING,
               '',
               '**Evidence:**',
               evidence_text(s),
@@ -880,9 +890,9 @@ def render(s, a, template):
         tier_line = '> **Tier:** sonnet — delta re-judge: delta-class.sh printed finding for this push, so it runs on Sonnet'
     else:
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])
-    verified_light = s.get('head') and s.get('delta_class') in (None, 'none') and not pr_touches_trust(s['head'])
-    if s.get('delta_class') != 'finding' and not verified_light:
-        tier_line += '\n> **Effort exception:** high — trust-path, hooks or unreadable-diff judge'
+    effort, _, reason = judge_effort_for(s, AGENT_ALIASES.get(model))
+    if s.get('delta_class') != 'finding' and effort == 'high':
+        tier_line += '\n> **Effort exception:** high — %s' % reason
     sub_para(paras, '> **You are the judge for', judge_para)
     sub_para(paras, '> **Tier:**', tier_line)
     carry_at = [i for i, p in enumerate(paras) if p.startswith('> **Critical/Important disposition')]
@@ -979,15 +989,12 @@ def main():
     if a.dispatch_json:
         spec['_brief_nonce'] = secrets.token_hex(8)
         spec['_completion'] = completion_of(spec)
-        spec['_effort'] = judge_effort()
-        if alias == 'opus' and spec.get('delta_class') in (None, 'none') and spec.get('head') and not pr_touches_trust(spec['head']):
-            spec['_effort'] = 'medium'
-            spec['_route_line'] = 'ROUTE: judge first non-trust %s' % spec['head']
+        spec['_effort'], route_line, _ = judge_effort_for(spec, alias)
+        if route_line:
+            spec['_route_line'] = route_line
         desc = 'Judge %s on %s' % (spec['qid'], spec['ticket'])
         call = {'description': desc, 'subagent_type': 'judge-ro', 'model': alias,
-                'prompt': dispatch_prompt(spec, a, alias), 'run_in_background': False}
-        if spec['_effort'] != judge_effort():
-            call['effort'] = spec['_effort']
+                'prompt': dispatch_prompt(spec, a, alias), 'run_in_background': False, 'effort': spec['_effort']}
         wrote = 'nothing written'
         if spec.get('pr') and spec.get('head') and not a.no_persist:
             marker = marker_path(int(spec['pr']), spec['head'], spec['qid'])
