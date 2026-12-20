@@ -21,7 +21,17 @@ unset SKIP SHELLCHECK_OPTS SHELLCHECK_RANGE_JOBS GITHUB_ACTIONS SHELLCHECK_RESUL
 unset HIMMEL_SUITE_SLOTS HIMMEL_SUITE_SLOT_HELD SUITE_LOCK_WAIT
 
 printf '#!/bin/sh\necho 4\n' > "$w/bin/nproc"
-printf '#!/bin/sh\nexit 0\n' > "$w/bin/pre-commit"
+cat > "$w/bin/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+: > "$PEAK/in.$$"
+for ((i = 0; i < 20; i++)); do
+    set -- "$PEAK"/in.*
+    [ $# -lt 2 ] || { : > "$PEAK/overlap"; break; }
+    [ -e "$PEAK/overlap" ] && break
+    sleep 0.1
+done
+rm -f "$PEAK/in.$$"
+STUB
 chmod +x "$w/bin/nproc" "$w/bin/pre-commit"
 
 cd "$w/repo" || fail "no fixture checkout"
@@ -32,21 +42,19 @@ git add -A || fail "no fixture files"
 git commit -q -m base || fail "no base commit"
 git ls-files '*.sh' > "$w/list"
 
-bins() {
-    local plan="$w/plan" n=0 b
-    rm -rf "$plan"
-    SHELLCHECK_RANGE_KEEP_PLAN="$plan" PATH="$w/bin:$PATH" bash "$spr" --sweep "$w/list" > /dev/null 2>&1 || return 1
-    for b in "$plan"/bin.[0-9]*; do
-        case "$b" in *.out | *.rc) ;; *) [ -f "$b" ] && n=$((n + 1)) ;; esac
-    done
-    echo "$n"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$w/lint-sem"
+peak() {
+    rm -rf "$w/pk"
+    mkdir -p "$w/pk"
+    PEAK="$w/pk" PATH="$w/bin:$PATH" bash "$spr" --sweep "$w/list" > /dev/null 2>&1 || return 1
+    if [ -e "$w/pk/overlap" ]; then echo 2; else echo 1; fi
 }
-echo "1. sweep jobs on a 4-CPU host"
-local_jobs="$(bins)" || fail "the local sweep failed"
-ci_jobs="$(GITHUB_ACTIONS=true bins)" || fail "the CI sweep failed"
+echo "1. ShellCheck processes at once on a 4-CPU host"
+local_jobs="$(peak)" || fail "the local sweep failed"
+ci_jobs="$(GITHUB_ACTIONS=true peak)" || fail "the CI sweep failed"
 echo "   local default: $local_jobs, CI default: $ci_jobs"
-[ "$local_jobs" = 1 ] || fail "the local default is $local_jobs jobs, not 1"
-[ "$ci_jobs" = 2 ] || fail "the CI default is $ci_jobs jobs, not 2"
+[ "$local_jobs" = 1 ] || fail "the local default runs $local_jobs ShellCheck processes at once, not 1"
+[ "$ci_jobs" = 2 ] || fail "the CI default runs $ci_jobs ShellCheck processes at once, not 2"
 
 echo "2. default suite budget with three slots held"
 # shellcheck source=/dev/null
