@@ -85,6 +85,7 @@ git clone -q --shared --no-checkout "$N_REAL" "$N_CO" || exit 1
 n_git() { git -C "$N_CO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 N_MAIN=$(git -C "$N_REAL" rev-parse refs/remotes/origin/main) || exit 1
 n_git remote set-url origin "$(git -C "$N_REAL" remote get-url origin)" || exit 1
+n_git update-ref refs/remotes/origin/main "$N_MAIN" || exit 1
 n_git checkout -q -b fix/n9296 "$N_MAIN" || exit 1
 N_BLOB=$(printf 'fixture\n' | n_git hash-object -w --stdin) || exit 1
 N_ROWS=$(n_git ls-tree "$N_MAIN") || exit 1
