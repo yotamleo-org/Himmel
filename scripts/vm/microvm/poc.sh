@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # poc.sh -- station driver of the microVM proof: one nested GCP worker per run, removed by the run token on every exit.
-# Usage: GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh <scratch-dir> station run
-# Exit codes: 0 every phase passed and teardown verified; 1 up, a phase or teardown failed; 2 usage; 129/130/143 interrupted.
+# Usage: GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh <scratch-dir> station run (exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted)
+# standalone-cli: operator — run by hand for the live microVM proof
 set -uo pipefail
 
 GCLOUD="${GCLOUD:-gcloud}"
