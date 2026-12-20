@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # evidence: a chief tick pool pass that runs past its 300 s cap leaves a pool-timeout row, a timeout fingerprint and an unavailable timeout queue head, next-dispatchable gets a 270 s deadline so a slow pass cuts itself first, and not-ready.sh (the status page's dispatcher-pass panel) shows the capped pass as its banner
-# not-shown: a real next-dispatchable pass on a loaded station; the tick-queue suite runs the real tick.sh beside a stub next-dispatchable.sh and a timeout shim that turns the 300 s cap into 1 s
-# not-shown: the status page render itself, which lives in the state repo and prints the not-ready.sh banner shown here
+# verify: fix
+# mutate: scripts/handover/chief-kit/tick.sh:3886
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+ROOT="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
+cd "$ROOT" || fail "no checkout"
 
 suite=scripts/handover/chief-kit/test-tick-queue.sh
 [ -f "$suite" ] || fail "the tick-queue suite is absent"
