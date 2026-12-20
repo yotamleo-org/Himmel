@@ -18,10 +18,10 @@ case "$*" in
     *"secrets add-iam-policy-binding"*)
         echo bind >> "$STUB_DIR/calls"
         [ "$STUB_MODE" != denied ] || { echo "ERROR: PERMISSION_DENIED: setIamPolicy" >&2; exit 1; }
-        once bound "Service account hw-x@demo-proj-123.iam.gserviceaccount.com does not exist." ;;
+        once bound "Service account hw-demo does not exist." ;;
     *"instances create"*)
         echo create >> "$STUB_DIR/calls"
-        once created "The resource 'hw-x@demo-proj-123.iam.gserviceaccount.com' of type 'serviceAccount' was not found." ;;
+        once created "The resource 'hw-demo' of type 'serviceAccount' was not found." ;;
     *"service-accounts describe"*) echo "ERROR: NOT_FOUND" >&2; exit 1 ;;
     *"instances describe"*) echo "ERROR: the resource was not found" >&2; exit 1 ;;
 esac
