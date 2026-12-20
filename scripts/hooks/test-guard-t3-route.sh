@@ -525,8 +525,20 @@ run "P4: delegate_task naming no instance would inherit, so it is refused for bu
 run "P4: bare claudeAgent with no model is refused even with a reason" 2 "does not lift" "$(thread claudeAgent '' '' "$(msg build)")"
 run "P4: a claude caller inheriting the instance is refused even with a reason" 2 "does not lift" \
     "$(thread '' '' '' "$(msg build)" | jq -c '. + {caller_instance:"claudeAgent"}')"
-run "P4: an unknown caller naming no instance and no model is refused without a reason" 2 "names no model" "$(thread '' '' '' 'ROUTE: build')"
-run "P4: and passes with a reason" 0 - "$(thread '' '' '' "$(msg build)")"
+run "P4: an unknown caller naming no instance and no model is refused without a reason" 2 "claudeAgent_worker-impl" "$(thread '' '' '' 'ROUTE: build')"
+run "P4: and a reason does not lift it" 2 "does not lift" "$(thread '' '' '' "$(msg build)")"
+run "P4: an unknown caller naming no instance and no ROUTE line is refused even with a reason" 2 "no kind" \
+    "$(thread '' '' '' "$(printf 'REASON: %s' "$WHY")")"
+bare_call() { jq -cn --arg t "$T$1" --argjson i "$2" '{session_id:"sess-s5",tool_use_id:"toolu_s5",transcript_path:"/home/u/.claude/projects/p/s.jsonl",tool_name:$t,tool_input:$i}'; }
+m="$(msg build)"
+run "P4: delegate_task with no target is refused even with a reason" 2 "does not lift" \
+    "$(bare_call delegate_task "$(jq -cn --arg m "$m" '{task:$m}')")"
+run "P4: delegate_task with an empty target is refused even with a reason" 2 "does not lift" \
+    "$(bare_call delegate_task "$(jq -cn --arg m "$m" '{task:$m,target:{}}')")"
+run "P4: t3_thread_launch with no modelSelection is refused even with a reason" 2 "does not lift" \
+    "$(bare_call t3_thread_launch "$(jq -cn --arg m "$m" '{title:"Work",message:$m}')")"
+run "P4: create_threads with no target is refused even with a reason" 2 "does not lift" \
+    "$(bare_call create_threads "$(jq -cn --arg m "$m" '{threads:[{title:"a",prompt:$m}]}')")"
 run "P4: create_threads naming no instance is refused for audit" 2 "claudeAgent_auditor" \
     '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: audit","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}]}}'
 run "P5: another worker profile off the list is refused without a reason" 2 "claudeAgent_worker-impl" \

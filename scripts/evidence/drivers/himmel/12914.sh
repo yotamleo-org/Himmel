@@ -31,6 +31,10 @@ while read -r kind profile model effort; do
         grep -qF "$profile" "$w/err" || fail "the $kind refusal does not name $profile"
         echo "$kind on ${inst:-no instance}, with a REASON: refused, naming $profile"
     done
+    launch "$kind" '' '' '' "$why"
+    [ "$rc" = 2 ] || fail "$kind with no instance and no model was not refused (exit $rc)"
+    grep -qF "$profile" "$w/err" || fail "the $kind refusal does not name $profile"
+    echo "$kind with no instance and no model, with a REASON: refused, naming $profile"
     launch "$kind" "$profile" "$model" "$effort"
     [ "$rc" = 0 ] || fail "$kind on $profile was refused (exit $rc)"
     echo "$kind on $profile: allowed"

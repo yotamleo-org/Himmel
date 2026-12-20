@@ -300,7 +300,7 @@ check_profile() {
     profile_hard="" profile_soft=""
     case "$pfam" in
         claude) ;;
-        '') is_claude_model "$model_lc" || return 0 ;;
+        '') ;;
         *) return 0 ;;
     esac
     case "$(printf '%s' "$named" | tr '[:upper:]' '[:lower:]')" in '' | claudeagent | claude | anthropic | native) bare=1 ;; esac
