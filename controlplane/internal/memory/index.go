@@ -1,15 +1,15 @@
 // Package memory builds an ephemeral index from supplied folder snapshots.
-// Discovery, file watching and delivery are outside the index.
+// Scan reads folders it is given; discovery, watching and delivery are outside.
 package memory
 
 import (
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
 	"himmel/controlplane/internal/memory/classify"
+	"himmel/controlplane/internal/memory/guardprompt"
 )
 
 type Scope string
@@ -31,6 +31,7 @@ type Store struct {
 
 type Entry struct {
 	ID, Slug, Kind, Body string
+	Description          string
 	Scope                Scope
 	Key, Harness         string
 	Classification       classify.Result
@@ -42,36 +43,45 @@ type Index map[string]Entry
 func BuildIndex(stores ...Store) (Index, error) {
 	idx := make(Index)
 	for _, store := range stores {
-		folder := store.Path
-		switch store.Scope {
-		case Profile:
-			family, name, _ := strings.Cut(store.Key, ":")
-			if (family != "builtin" && family != "custom") || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\:") {
-				return nil, fmt.Errorf("invalid profile identity %q", store.Key)
-			}
-			folder = path.Join(folder, "profile", family, name)
-		case Global, Repo:
-		default:
-			return nil, fmt.Errorf("invalid scope %q", store.Scope)
+		folder, err := storeFolder(store)
+		if err != nil {
+			return nil, err
 		}
 		for _, file := range slices.Sorted(maps.Keys(store.Files)) {
-			slug, ok := strings.CutSuffix(file, ".md")
-			if !ok || slug == "" || file == "MEMORY.md" || strings.ContainsAny(file, "/\\") {
+			slug, ok := noteSlug(file)
+			if !ok {
 				continue
 			}
 			id := folder + "#" + slug
 			if _, exists := idx[id]; exists {
 				return nil, fmt.Errorf("duplicate memory %q", id)
 			}
-			kind, body := parseNote(store.Files[file])
+			fields, body := parseFrontmatter(store.Files[file])
 			idx[id] = Entry{
-				ID: id, Slug: slug, Kind: kind, Body: body,
-				Scope: store.Scope, Key: store.Key, Harness: store.Harness,
+				ID: id, Slug: slug, Kind: fields["kind"].value, Body: body,
+				Description: fields["description"].value,
+				Scope:       store.Scope, Key: store.Key, Harness: store.Harness,
 				Classification: classify.Classify(body),
 			}
 		}
 	}
 	return idx, nil
+}
+
+// storeFolder is the folder that holds a store's notes and prefixes their ids.
+func storeFolder(store Store) (string, error) {
+	switch store.Scope {
+	case Profile:
+		return guardprompt.ProfileFolder(store.Path, store.Key)
+	case Global, Repo:
+		return store.Path, nil
+	}
+	return "", fmt.Errorf("invalid scope %q", store.Scope)
+}
+
+func noteSlug(file string) (string, bool) {
+	slug, ok := strings.CutSuffix(file, ".md")
+	return slug, ok && slug != "" && file != "MEMORY.md" && !strings.ContainsAny(file, "/\\")
 }
 
 // Resolve returns the union for one launch, ordered by slug. Same-scope
@@ -96,20 +106,7 @@ func (idx Index) Resolve(repo, profile string) []Entry {
 }
 
 // Read only a top-level kind scalar. Preserve body bytes, including CRLF.
-// An unclosed header is prose, not a reason to discard a note.
 func parseNote(raw string) (kind, body string) {
-	first, rest, _ := strings.Cut(raw, "\n")
-	if strings.TrimSuffix(first, "\r") == "---" {
-		for rest != "" {
-			var line string
-			line, rest, _ = strings.Cut(rest, "\n")
-			if strings.TrimSuffix(line, "\r") == "---" {
-				return kind, rest
-			}
-			if value, ok := strings.CutPrefix(line, "kind:"); ok {
-				kind = strings.Trim(strings.TrimSpace(value), "'\"")
-			}
-		}
-	}
-	return "", raw
+	fields, body := parseFrontmatter(raw)
+	return fields["kind"].value, body
 }
