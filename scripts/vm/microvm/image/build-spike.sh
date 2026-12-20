@@ -21,7 +21,7 @@ for lib in $libs; do
     { mkdir -p "$tree$(dirname "$lib")" && cp "$lib" "$tree$lib"; } || die "cannot copy $lib"
 done
 
-deps="$(for m in virtio_blk ext4 vmw_vsock_virtio_transport; do modprobe -S "$kver" --show-depends "$m" || exit 1; done)" || die "modprobe failed"
+deps="$(for m in virtio_pci virtio_blk ext4 vmw_vsock_virtio_transport; do modprobe -S "$kver" --show-depends "$m" || exit 1; done)" || die "modprobe failed"
 n=10
 while read -r verb ko _; do
     [ "$verb" = insmod ] || continue

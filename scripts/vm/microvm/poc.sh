@@ -116,6 +116,7 @@ phase_spike() {
     deliver || { echo "SPIKE FAIL code delivery failed"; return 1; }
     out="$(on_host 'bash himmel/scripts/vm/microvm/poc.sh poc-scratch spike' 2>&1)" || rc=$?
     echo "$out"
+    grep -q '^HOST-REV ' <<< "$out" || { echo "SPIKE FAIL the host spike printed no HOST-REV (exit $rc)"; return 1; }
     grep -qx "HOST-REV $REV" <<< "$out" || { echo "SPIKE FAIL the host did not run revision $REV"; return 1; }
     [ "$rc" = 0 ] && grep -qx 'SPIKE PASS' <<< "$out"
 }
@@ -179,7 +180,7 @@ station_run() {
     local phase
     [ -n "$PROJECT" ] || die "set GCP_WORKER_PROJECT" 2
     REV="$(git -C "$HERE" rev-parse HEAD)" || die "cannot read the revision to deliver"
-    git -C "$HERE" diff --quiet HEAD || die "the checkout has uncommitted changes to tracked files, which the bundle would not carry"
+    git -C "$HERE" diff --quiet HEAD && [ -z "$(git -C "$HERE" ls-files --others --exclude-standard -- . ../../station-ops)" ] || die "the checkout has uncommitted changes, which the bundle would not carry"
     mkdir -p "$SCRATCH" || die "cannot create $SCRATCH"
     SCRATCH="$(CDPATH='' cd "$SCRATCH" && pwd)" || die "cannot enter the scratch dir"
     LOG="$SCRATCH/station.log"

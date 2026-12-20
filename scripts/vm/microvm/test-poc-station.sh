@@ -126,7 +126,7 @@ case "$op" in
     ssh-deliver) cd "$S/host" && bash -c "$command" || exit 1 ;;
     ssh-spike)
         if [ -n "${HOSTRUN:-}" ]; then cd "$S/host" && bash -c "$command"; exit; fi
-        printf 'HOST-REV %s\n' "${HOST_REV:-$REV}"
+        [ -n "${NO_REV:-}" ] || printf 'HOST-REV %s\n' "${HOST_REV:-$REV}"
         [ -n "${NO_PASS:-}" ] || echo "SPIKE PASS" ;;
 esac
 exit 0
@@ -215,15 +215,21 @@ echo "# local edit" >> "$repo/scripts/lib/prim.sh"
 sut
 [ "$rc" = 1 ] && [ -z "$log" ] && has "$out" "uncommitted changes" && ok "a checkout with uncommitted changes starts no worker" || bad "dirty checkout: rc=$rc out=$out"
 g checkout -q -- scripts/lib/prim.sh
+: > "$repo/scripts/vm/microvm/image/new-helper.sh"
+sut
+[ "$rc" = 1 ] && [ -z "$log" ] && has "$out" "uncommitted changes" && ok "an untracked driver file starts no worker" || bad "untracked file: rc=$rc out=$out"
+rm "$repo/scripts/vm/microvm/image/new-helper.sh"
+sut NO_REV=1
+[ "$rc" = 1 ] && [ "$(phases)" = first-up,spike ] && has "$out" "printed no HOST-REV" && gone && ok "a host spike without a HOST-REV line says so" || bad "no HOST-REV: rc=$rc out=$out"
 sut HOST_REV=0000000000000000000000000000000000000000
 [ "$rc" = 1 ] && [ "$(phases)" = first-up,spike ] && has "$out" "SPIKE FAIL the host did not run revision $rev" && gone \
     && ok "a host running another revision fails the spike" || bad "wrong HOST-REV: rc=$rc out=$out"
 sut NO_PASS=1
 [ "$rc" = 1 ] && [ "$(phases)" = first-up,spike ] && gone && ok "a spike that exits 0 without SPIKE PASS fails" || bad "no PASS line: rc=$rc out=$out"
 
-cd "$T" || exit 1
+pushd "$T" > /dev/null || exit 1
 sut SCRATCH_ARG=rel-scratch
-cd "$ROOT" || exit 1
+popd > /dev/null || exit 1
 [ "$rc" = 0 ] && [ -s "$T/rel-scratch/work.bundle" ] && [ -s "$T/rel-scratch/pin.bundle" ] && gone \
     && ok "a relative scratch dir delivers the bundles" || bad "relative scratch: rc=$rc out=$out"
 
