@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the doctor warns with a count and a size for T3 worktree folders git does not list, says OK when every folder is listed, and changes nothing on disk
 # verify: feature
-# mutate: scripts/himmel-doctor.sh:5931
+# mutate: scripts/himmel-doctor.sh:5932
 # not-shown: a real T3 worktrees folder with live sessions, and git worktree prune, which the check never runs (https://git-scm.com/docs/git-worktree)
 set -u
 
@@ -40,7 +40,7 @@ case "$out" in *'WARN C141-unlisted-t3-worktrees: 2 folders'*) ;; *) fail "the t
 case "$out" in *'2.0M in total'*) ;; *) fail "the total size is not 2.0M" ;; esac
 case "$out" in *dangling*no-git* | *no-git*dangling*) ;; *) fail "the unlisted folders are not named" ;; esac
 case "$out" in *'compare each folder with its branch'*) ;; *) fail "the remedy does not say to compare with the branch" ;; esac
-case "$out" in *'(listed'* | *' listed,'* | *', listed'*) fail "the listed folder is reported" ;; esac
+case "$out" in *'listed ('*) fail "the listed folder is reported" ;; esac
 echo "-- listing before and after the check"
 if [ "$before" = "$after" ]; then echo "identical"; else fail "the check changed the disk"; fi
 echo 'EVIDENCE-CLAIM holds'

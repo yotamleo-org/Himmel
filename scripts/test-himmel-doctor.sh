@@ -2585,7 +2585,7 @@ if grepq "$out" -F 'WARN C139-memory-structure: setup error' && grepq "$out" -F 
 rm -rf "$t"
 
 echo "== C141: the doctor warns about T3 worktree folders git does not list =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c141.XXXXXX")" || { fail "C141: mktemp -d failed"; exit 1; }
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C141: tmpdir failed"; exit 1; }
 mkdir -p "$t/proj" "$t/home" "$t/claude" "$t/plain"
 ln -s "$REPO_ROOT/scripts" "$t/proj/scripts"
 ln -s "$REPO_ROOT/scripts" "$t/plain/scripts"
@@ -2618,6 +2618,10 @@ if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && grepq "$
 if grepq "$c141_out" -F '4.0M' && ! grepq "$c141_out" -F 'listed-one' && ! grepq "$c141_out" -F 'listed two' && ! grepq "$c141_out" -F 'symlinked-folder' && ! grepq "$c141_out" -F 'a-plain-file'; then pass "C141 reports the total size; a listed worktree, a symlink and a plain file are not counted"; else fail "C141 size or exclusions -> $c141_out"; fi
 if grepq "$c141_out" -F 'compare each folder with its branch' && ! grepq "$c141_out" -E 'rm -r|prune'; then pass "C141 the remedy says to compare with the branch and offers no delete command"; else fail "C141 remedy -> $c141_out"; fi
 if [ "$before" = "$after" ] && [ -f "$c141_dir/dangling/.git" ] && [ -f "$c141_dir/no-git/blob" ]; then pass "C141 changes nothing on disk (listing and git worktree list identical before and after)"; else fail "C141 changed the disk: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"; fi
+git -C "$t/proj" worktree add -q --detach "$c141_dir/holder/inner" HEAD
+c141_out="$(c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && ! grepq "$c141_out" -F 'holder'; then pass "C141 a folder holding a listed worktree deeper down is not reported"; else fail "C141 nested -> $c141_out"; fi
+git -C "$t/proj" worktree remove --force "$c141_dir/holder/inner"; rmdir "$c141_dir/holder"
 c141_out="$(c141_run "$c141_dir/listed-one")"
 if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders'; then pass "C141 run from inside a listed worktree finds the same folder"; else fail "C141 from a worktree -> $c141_out"; fi
 c141_out="$(c141_run "$t/plain")"

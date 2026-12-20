@@ -5350,12 +5350,13 @@ check_c141_unlisted_t3_worktrees() {
                 ;;
         esac
     done <<< "$list"
-    for e in "$dir"/* "$dir"/.[!.]*; do
+    for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
         [ -L "$e" ] && continue
         [ -d "$e" ] || continue
         n="${e##*/}"
         grep -Fxq -- "$dir/$n" <<< "$listed" && continue
         grep -Fxq -- "$dirp/$n" <<< "$listed" && continue
+        case $'\n'"$listed" in *$'\n'"$dir/$n/"* | *$'\n'"$dirp/$n/"*) continue ;; esac
         count=$((count+1))
         names="$names$n"$'\n'
         left=$((budget - (SECONDS - t0)))
