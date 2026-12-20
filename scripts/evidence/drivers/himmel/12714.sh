@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/owe.sh:89
 set -u
-# not-shown: a real macOS host, where flock(1) is absent (https://man7.org/linux/man-pages/man1/flock.1.html); the PATH is rebuilt without it
+# not-shown: a real macOS host, where flock(1) is absent (https://man7.org/); the PATH is rebuilt without it
 
 w="$(mktemp -d -t ev-12714.XXXXXX)" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
