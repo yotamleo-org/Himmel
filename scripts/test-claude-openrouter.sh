@@ -460,10 +460,10 @@ dotfile_sentinel() { printf 'OPENROUTER_API_KEY=sentinel-key-never-read\n' > "$1
 
 setup; KEY="or-env-only-321"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
-ATIME_DIR="$(mktemp -d /dev/shm/or-atime.XXXXXX 2>/dev/null || mktemp -d "${TMPDIR:-/tmp}/or-atime.XXXXXX")" || exit 1
+ATIME_DIR="$(mktemp -d /dev/shm/or-atime.XXXXXX 2>/dev/null || mktemp -d -t or-atime.XXXXXX)" || exit 1
 dotfile_sentinel "$ATIME_DIR"
 touch -a -t 200101010000 "$ATIME_DIR/.env"
-NOCLAUDE="$(mktemp -d "${TMPDIR:-/tmp}/or-noclaude.XXXXXX")" || exit 1
+NOCLAUDE="$(mktemp -d -t or-noclaude.XXXXXX)" || exit 1
 cp "$BIN/curl" "$BIN/secret-tool" "$BIN/credits.json" "$BIN/key.json" "$NOCLAUDE/"
 for tool in bash env node git awk sed grep cat dirname basename tr head tail mkdir rm cp mv date stat find touch sleep flock uname mktemp chmod sort cut wc ln readlink; do
   found="$(command -v "$tool")" && ln -sf "$found" "$NOCLAUDE/$tool"

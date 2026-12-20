@@ -438,6 +438,7 @@ jobdir() { echo "$SCRATCH/jobs/$1"; }
 
 render_key() {
     # shellcheck disable=SC2016
+    # read-sink-ok: reads the fixed KEYFILE constant the caller passes as $1
     sudo sh -c 'umask 077; k=$(cat "$1"); [ -n "$k" ] || exit 1; printf "proxy_set_header Authorization \"Bearer %s\";\n" "$k" > "$2"' sh "$KEYFILE" "$NGX_KEY"
 }
 
@@ -571,6 +572,7 @@ phase_baseline() {
 
 gsend() {
     local job=$1
+    # read-sink-ok: gsend callers pass only files this run made under SCRATCH
     { printf 'CONNECT 1024\n'; sleep 0.2; printf '%s\n' "$2"; [ -z "${3:-}" ] || cat "$3"; } \
         | socat -t"${GSEND_WAIT:-900}" - "UNIX-CONNECT:$(jobdir "$job")/vsock.sock" | tail -n +2
 }
@@ -593,6 +595,7 @@ g_run() {
 }
 
 g_push() { [ "$(gsend "$1" "push $3 $(stat -c %s "$2")" "$2")" = OK ]; } # gnu-ok: host side, runs on the Ubuntu VM
+# read-sink-ok: $4 is the byte cap given to head, not a path
 g_pull() { gsend "$1" "out $2 $4" | head -c "$4" > "$3"; }
 
 net_up() {

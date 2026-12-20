@@ -38,7 +38,7 @@ rm -f "$fs/etc/resolv.conf"
 cp -L /etc/resolv.conf "$fs/etc/resolv.conf"
 in_fs() { chroot "$fs" /usr/bin/env -i PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root DEBIAN_FRONTEND=noninteractive "$@"; }
 in_fs apt-get update -qq
-in_fs apt-get install -y -qq --no-install-recommends git bash jq python3 python3-yaml bubblewrap shellcheck pre-commit curl unzip ca-certificates socat iproute2 xz-utils
+in_fs apt-get install -y -qq --no-install-recommends bash git jq python3 python3-yaml bubblewrap shellcheck pre-commit curl unzip ca-certificates socat iproute2 xz-utils
 
 pin_fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" "$NODE_TARBALL_SHA256" "$dl/node.tar.xz"
 tar -xJf "$dl/node.tar.xz" -C "$fs/usr/local" --strip-components=1 --no-same-owner
