@@ -182,6 +182,13 @@ checker base broken mutant; check "evidence-isolation-fault-rejected: on the hea
 checker base head broken; check "evidence-isolation-fault-rejected: on the mutant" rc_is 1
 checker base head head; check "evidence-transcripts: a mutant that holds is rejected" rc_is 1
 
+if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
+    echo "  [SKIP] fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+    echo "$((CASES - FAILED))/$CASES passed"
+    [ "$FAILED" -eq 0 ]
+    exit
+fi
+
 echo "== fixture self-checks =="
 selfcase="$WORK/selfcheck"
 timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
