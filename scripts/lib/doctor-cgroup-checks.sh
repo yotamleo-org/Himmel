@@ -19,7 +19,7 @@ _cg_mtime() {
 
 _cg_scan_scopes() {
     local fs="$1" d unit cur high swap psi over="" heavy="" mib
-    for d in "$fs"/himmel-batch-*.scope "$fs"/himmel-batch-*.service "$fs"/*/himmel-batch-*.scope "$fs"/*/himmel-batch-*.service "$fs"/*/*/himmel-batch-*.scope "$fs"/*/*/himmel-batch-*.service "$fs"/*/*/*/himmel-batch-*.scope "$fs"/*/*/*/himmel-batch-*.service; do
+    while IFS= read -r d; do
         [ -d "$d" ] || continue
         unit="${d##*/}"
         cur=$(_cg_read "$d/memory.current") || continue
@@ -39,7 +39,7 @@ _cg_scan_scopes() {
         elif [ "$swap" -ge 268435456 ]; then
             over="$over${over:+; }$unit swapped ${mib}MiB while below memory.high"
         fi
-    done
+    done < <(find "$fs" -maxdepth 8 -type d \( -name "himmel-batch-*.scope" -o -name "himmel-batch-*.service" \) 2>/dev/null)
     _CG_HEAVY="$heavy"; _CG_OVER="$over"
 }
 
@@ -58,6 +58,7 @@ cgroup_check_thrash_and_semaphore() {
     [ -n "$sem" ] || sem=$(. "$(dirname "${BASH_SOURCE[0]}")/suite-semaphore.sh" >/dev/null 2>&1 && suite_sem_dir) || sem=""
     local remedy="set SHELLCHECK_RANGE_JOBS=1 and run fewer concurrent prepublishes (or suites) at once; stop the stuck unit: systemctl --user stop <unit>"
     now="${HIMMEL_DOCTOR_NOW:-$(date +%s)}"
+    declare -F proc_tree_liveness_matches >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/proc-tree.sh" 2>/dev/null || :
 
     if [ -z "$fs" ] && [ "$(uname -s)" = Linux ]; then fs=/sys/fs/cgroup; fi
     if [ -n "$fs" ] && [ -d "$fs" ]; then

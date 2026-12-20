@@ -34,7 +34,7 @@ GIB=1073741824
 mkdir -p "$W/home"
 
 echo "== RED: thrashing scope + dead-PID ticket + recent ledger row =="
-mkscope "$W/red-fs/user.slice" himmel-batch-suite-1-1.scope $((6 * GIB + 262144000)) $((6 * GIB)) $((2 * GIB)) 32.50
+mkscope "$W/red-fs/user.slice/user-1000.slice/user@1000.service/himmel.slice/himmel-batch.slice" himmel-batch-suite-1-1.scope $((6 * GIB + 262144000)) $((6 * GIB)) $((2 * GIB)) 32.50
 sem="$W/red-sem"; mkdir -p "$sem/queue"
 ( exit 0 ) & dead=$!; wait "$dead"
 printf 'pid=%s\nidentity=posix:x\n' "$dead" > "$sem/queue/t.1"

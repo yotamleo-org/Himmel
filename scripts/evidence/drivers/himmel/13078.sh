@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a batch cgroup that sits over memory.high with 2 GiB in swap and a 32% memory.pressure full average gets a cgroup-thrash ledger row and a stderr warning from cgroup-run.sh, and the doctor's C144 check reports the live cgroup and a recent thrash row, while a healthy cgroup stays quiet.
 # verify: feature
-# mutate: scripts/lib/cgroup-run.sh:186
+# mutate: scripts/lib/cgroup-run.sh:188
 # not-shown: a real systemd scope under memory reclaim, the suite-semaphore stale-ticket reaping (a later slice) and macOS; the cgroup files are fixtures of https://docs.kernel.org/admin-guide/cgroup-v2.html
 # shellcheck disable=SC2329,SC2034  # emit is called by the sourced check; CR_* are read by the sourced cgroup-run.sh
 set -u
@@ -27,7 +27,7 @@ scope() {
 }
 
 echo "1. a batch cgroup over memory.high with 2 GiB in swap and full avg60=32.50, beside a healthy one"
-scope "$w/fs/user.slice/himmel-batch-suite-1-1.scope" $((6 * gib + 262144000)) $((2 * gib)) 32.50
+scope "$w/fs/user.slice/user-1000.slice/user@1000.service/himmel.slice/himmel-batch.slice/himmel-batch-suite-1-1.scope" $((6 * gib + 262144000)) $((2 * gib)) 32.50
 scope "$w/fs/user.slice/himmel-batch-suite-2-2.scope" $((2 * gib)) 0 0.00
 printf '{"ts":"%s","cause":"cgroup-thrash","unit":"himmel-batch-suite-9-9.scope","ticket":"ABC-7"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$w/ledger.jsonl"
 (

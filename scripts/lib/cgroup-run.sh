@@ -179,9 +179,11 @@ cr_plain() {
 }
 
 cr_thrash() {
-  local peak="$1" swap="$2" stall="$3" mh="$4"
-  if [ "${stall:-0}" -ge "${HIMMEL_CGROUP_THRASH_STALL_US:-30000000}" ] \
-    || { [ "${swap:-0}" -ge "${HIMMEL_CGROUP_THRASH_SWAP_BYTES:-268435456}" ] && [ -n "$peak" ] && [ "$peak" -ge "$mh" ]; }; then
+  local peak="$1" swap="$2" stall="$3" mh="$4" stall_cap="${HIMMEL_CGROUP_THRASH_STALL_US:-30000000}" swap_cap="${HIMMEL_CGROUP_THRASH_SWAP_BYTES:-268435456}"
+  case "$stall_cap" in ''|*[!0-9]*) stall_cap=30000000 ;; esac
+  case "$swap_cap" in ''|*[!0-9]*) swap_cap=268435456 ;; esac
+  if [ "${stall:-0}" -ge "$stall_cap" ] \
+    || { [ "${swap:-0}" -ge "$swap_cap" ] && [ -n "$peak" ] && [ "$peak" -ge "$mh" ]; }; then
     cr_warn "cgroup thrash detected in $CR_UNIT: peak=${peak:-?} memory.high=$mh swap_peak=${swap:-0} full_stall_us=${stall:-0}; set SHELLCHECK_RANGE_JOBS=1 and run fewer concurrent suites"
     cr_row cgroup-thrash "$CR_BOUND" "swap or reclaim stall over the thrash threshold" "$peak" "$swap" "$stall"
   fi
