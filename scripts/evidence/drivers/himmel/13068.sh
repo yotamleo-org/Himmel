@@ -16,16 +16,23 @@ tmp="$(mktemp -d "$TMPDIR/ev-usage.XXXXXX")" || fail "no scratch directory" # pr
 trap 'find "$tmp" -delete 2>/dev/null' EXIT
 mkdir -p "$tmp/login"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-evidence"}}' > "$tmp/login/.claude.json"
-account="$(env HOME="$tmp/login" bash -c ". '$repo/scripts/lib/usage-cache-identity.sh'; current_account_hash")"
+account="$(env -u CLAUDE_ACCOUNT_CONFIG HOME="$tmp/login" bash -c ". '$repo/scripts/lib/usage-cache-identity.sh'; current_account_hash")"
 [ -n "$account" ] || fail "no account identity"
 now="$(date +%s)"
 idle="{\"five_hour\":{},\"seven_day\":{\"utilization\":0,\"resets_at\":$((now + 86400))},\"primaries_refreshed_at\":$now,\"account\":\"$account\"}"
 
-echo "1. usage status on an idle account"
+echo "1. lane guard on an idle account"
 printf '%s' "$idle" > "$tmp/cache.json"
-out="$(env -u CLAUDE_CONFIG_DIR -u CLAUDE_ACCOUNT_CONFIG HOME="$tmp/login" CLAUDE_USAGE_CACHE="$tmp/cache.json" CODEX_USAGE_CACHE="$tmp/none.json" bun scripts/lanes/usage-status.ts 2>/dev/null </dev/null)"
-line="$(printf '%s\n' "$out" | grep -E '^sonnet ')"
-echo "   $(printf '%s\n' "$line" | cut -d' ' -f1,2)"
+cat > "$tmp/guard.mjs" <<'EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const [core, cache, login] = process.argv.slice(2);
+const { claudeCacheReadings, guardState } = await import(pathToFileURL(core).href);
+const { readings } = claudeCacheReadings(JSON.parse(readFileSync(cache, 'utf8')), Date.now(), { HOME: login });
+console.log(guardState({ kind: 'measured', readings }, { ok: true, path: { windows: ['5h', 'weekly'] } }, 90));
+EOF
+state="$(node "$tmp/guard.mjs" "$repo/scripts/lanes/bank-status-core.mjs" "$tmp/cache.json" "$tmp/login" 2>/dev/null </dev/null)"
+echo "   lane: $state"
 
 echo "2. refresh after an account swap"
 printf '%s' '{"seven_day":{"utilization":0},"account":"deadbeefdeadbeef"}' > "$tmp/swap.json"
@@ -42,6 +49,6 @@ env -u CLAUDE_CONFIG_DIR -u CLAUDE_ACCOUNT_CONFIG -u USAGE_FORCE_REFRESH HOME="$
 seen="$(cat "$tmp/seen" 2>/dev/null)"
 echo "   forced: ${seen:-no}"
 
-case "$line" in 'sonnet funded '*) ;; *) fail "the idle account is not funded" ;; esac
+[ "$state" = funded ] || fail "the idle account is not funded"
 [ "$seen" = 1 ] || fail "the refresh was not forced"
 echo "EVIDENCE-CLAIM holds"

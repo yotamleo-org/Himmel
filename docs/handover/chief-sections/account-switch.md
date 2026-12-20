@@ -35,14 +35,17 @@ early can be undone before you finish. **Cancel last:** after the workers are
 parked and as the final action of the session, or from a plain terminal.
 
 **3. After the switch, refresh the usage cache.** The cache is stamped with the
-account that wrote it; `usage-preflight.sh` reports `BANK-UNKNOWN` while the
-stamp does not match the logged-in account. Force
-one re-derive, then confirm the new numbers:
+account that wrote it; `usage-preflight.sh` forces a re-derive when the stamp
+does not match the logged-in account, and reports `BANK-UNKNOWN` if that fails.
+Confirm the new numbers:
 
 ```bash
-USAGE_FORCE_REFRESH=1 bash scripts/statusline/usage-cache-producer.sh <<< '{}'
 bash scripts/lib/usage-preflight.sh
 ```
+
+If it stays `BANK-UNKNOWN`, force one re-derive by hand with
+`USAGE_FORCE_REFRESH=1 bash scripts/statusline/usage-cache-producer.sh <<< '{}'`
+and run the preflight again.
 
 Pass: `usage-preflight` prints the new account's `five_hour` / `seven_day` and
 `PROCEED` (or `SKIPPED-BANK` if that account is genuinely high). `BANK-UNKNOWN`

@@ -201,11 +201,11 @@ stdin_seven=$(printf '%s' "$input" | jq -r '(.rate_limits.seven_day.utilization 
 stdin_seven_reset=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty' 2>/dev/null)
 stdin_five_present=$(printf '%s' "$input" | jq -r 'if ((.rate_limits | type) == "object") and (.rate_limits.five_hour | if type == "null" then true elif type == "object" then (.utilization == null and .used_percentage == null) else false end) then "1" else "" end' 2>/dev/null)
 
+account_hash=""
 if [ "${USAGE_FORCE_REFRESH:-}" = "1" ] && [ -z "$stdin_five$stdin_seven" ]; then
   account_hash=$(current_account_hash)
-else
-  account_hash=$(account_for_session "$session_id")
 fi
+[ -n "$account_hash" ] || account_hash=$(account_for_session "$session_id")
 
 if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
   write_keys_out ""

@@ -503,6 +503,9 @@ run_test "(18c) a forced refresh after an account swap ignores the session pin a
   jq -e --arg a "$new" ".account == \$a and .five_hour == {} and .seven_day.utilization == 0" "$CLAUDE_USAGE_CACHE" || exit 1;
   printf "%s" "{\"session_id\":\"s1\",\"rate_limits\":{\"seven_day\":{\"utilization\":50}}}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" 2>/dev/null || exit 1;
   [ "$(jq -r .account "$CLAUDE_USAGE_CACHE")" = "$old" ] || exit 1;
+  rm -f "$HOME/.claude.json";
+  printf "%s" "{\"session_id\":\"s1\"}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r .account "$CLAUDE_USAGE_CACHE")" = "$old" ] || exit 1;
 '
 
 run_test "(19) item 4: USAGE_FORCE_REFRESH=1 bypasses the rates-path TTL and stamps a fresh derived_at" '

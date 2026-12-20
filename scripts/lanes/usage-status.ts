@@ -7,7 +7,7 @@
 // PER-BANK READER CONTRACT. Each bank is measured or unmeasurable
 // (with the reason):
 //
-//   claude — readClaudeBank, live-window gated (unchanged). omitReason or zero
+//   claude — readClaudeBank, live-window gated (idle empty 5h: 0%). omitReason or zero
 //            readings => unmeasurable; never a fabricated number.
 //   codex  — readCodexDisplay, a TTL-gated CACHE read. The
 //            source of truth is `codex app-server`
