@@ -196,9 +196,17 @@ export function resolveJudgeTier(provider, tier, registry) {
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
-  const [cmd, provider, tier] = process.argv.slice(2);
+  const [cmd, provider, tier, effort] = process.argv.slice(2);
+  if (cmd === 'class' && provider && tier && effort) {
+    const registry = loadLanesRegistry();
+    const alias = laneIdsForProvider(provider)?.includes(tier) && registry.lanes.find(lane => lane.id === tier);
+    const model = alias ? alias.models?.[0]?.id : tier;
+    process.stdout.write(`${effectiveJudgeClass(provider, model, effort, registry) ?? 'none'}\n`);
+    process.exit(0);
+  }
   if (cmd !== 'resolve' || !provider || !tier) {
-    process.stderr.write('usage: judge-calibration.mjs resolve <provider> <cheap|mid|top|sonnet|opus|fable>\n');
+    process.stderr.write('usage: judge-calibration.mjs resolve <provider> <cheap|mid|top|sonnet|opus|fable>\n' +
+      '       judge-calibration.mjs class <provider> <model> <effort>\n');
     process.exit(2);
   }
   if (!TIER_TO_CLASS.has(tier)) {

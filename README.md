@@ -123,13 +123,14 @@ himmel. Start with **Guarded Core** in two minutes, then turn on optional tracks
 only when they fit your workflow. Every track turns off cleanly:
 
 <p align="center">
-  <img src="docs/assets/modular-tracks.svg" alt="Modular adoption tracks in himmel: start with Guarded Core (--scope project) for isolated branches, secret and destructive guards, local git checks, local web UI, and clean uninstall; optionally add Independent Review (--with-codex or Claude alone), Shifts and Spend Guard, Parallel Fleet, or Second Brain and Mobile (luna install profile)." width="960">
+  <img src="docs/assets/modular-tracks.svg" alt="Modular adoption tracks in himmel: start with Guarded Core (--scope project) for isolated branches, the secret-file guard, local git checks, local web UI, and clean uninstall; optionally add the destructive-command guard (--with-guard-plugin), Independent Review (--with-codex or Claude alone), Shifts and Spend Guard, Parallel Fleet, or Second Brain and Mobile (luna install profile)." width="960">
 </p>
 
-- **Start here — Guarded Core (`--scope project`):** Worktree isolation,
-  secret-file and destructive-command guards, local git commit and push checks,
-  the local UI (`himmelctl ui`), and clean, reversible uninstall. Complete on
-  its own.
+- **Start here — Guarded Core (`--scope project`):** Worktree isolation, the
+  secret-file guard, local git commit and push checks, the local UI
+  (`himmelctl ui`), and clean, reversible uninstall. Complete on its own. The
+  destructive-command guard ships in the `himmel-guard` plugin: recommended but
+  off by default; tick it in the installer or pass `--with-guard-plugin`.
 - **Independent review:** Opt in to OpenAI GPT via Codex (`--with-codex`) for
   cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
   `/cr-tune`). Without Codex, `/himmel-ops:pr-check` reviews with Claude alone,
@@ -244,7 +245,8 @@ what `uninstall` does with it.
 
 | Capability | Adopted repo (`--scope project`) | Shared `~/himmel` clone | Optional vault (`luna` install profile) |
 |---|---|---|---|
-| Worktree, secret & destructive-command guards | Yes | Yes (+ attestation & secret gates) | — |
+| Worktree & secret-file guards | Yes | Yes (+ attestation & secret gates) | — |
+| Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
 | Independent `pr-check` & GitHub merge gate | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
 | Handovers & usage-cap auto-relaunch* | Setup & resume | Full write, ship & relaunch | Stored & indexed in vault |
