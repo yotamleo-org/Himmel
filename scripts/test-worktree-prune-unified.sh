@@ -98,8 +98,9 @@ W_LOCK_A="$TMP_ROOT/wt-lock-a";        mk_wt "$W_LOCK_A" feat/lock-a
 W_LOCK_MISMATCH="$TMP_ROOT/wt-lock-m"; mk_wt "$W_LOCK_MISMATCH" feat/lock-m
 W_LOCK_OPEN="$TMP_ROOT/wt-lock-o";     mk_wt "$W_LOCK_OPEN" feat/lock-o
 W_LOCK_NOPR="$TMP_ROOT/wt-lock-n";     mk_wt "$W_LOCK_NOPR" feat/lock-n
+W_LOCK_REASON="$TMP_ROOT/wt-lock-r";    mk_wt "$W_LOCK_REASON" feat/lock-r
 
-for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do
+for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR" "$W_LOCK_REASON"; do
     printf 'x\n' > "$w/work.txt"; commit_in "$w" "work in $(basename "$w")"
 done
 printf 'edit\n' >> "$W_T3_DIRTY/README"
@@ -110,6 +111,7 @@ printf 'log\n' > "$W_T3_NM/run.log"
 printf 'real source\n' > "$W_T3_SRC/new-module.js"
 ln -s "$TMP_ROOT/nm-target" "$W_TMPDIR/node_modules"
 for w in "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do git -C "$REPO" worktree lock "$w"; done
+git -C "$REPO" worktree lock --reason "must keep it until publish" "$W_LOCK_REASON"
 
 mkdir -p "$TMP_ROOT/handover"
 doc="$TMP_ROOT/handover/doc-fresh.md"
@@ -130,6 +132,7 @@ feat/tmpdir merged
 feat/lock-a merged
 feat/lock-m merged stale
 feat/lock-o open
+feat/lock-r merged
 EOF
 
 snapshot() { { git -C "$REPO" worktree list --porcelain; git -C "$REPO" for-each-ref; } | cksum; }
@@ -168,6 +171,7 @@ expect "3: Tier A stale lock released and pruned" "$out" is_gone "$W_LOCK_A"
 expect "3: lock with a different PR head kept" "$out" is_dir "$W_LOCK_MISMATCH"
 expect "3: lock with an open PR kept" "$out" is_dir "$W_LOCK_OPEN"
 expect "3: lock without a PR kept" "$out" is_dir "$W_LOCK_NOPR"
+expect "3: lock carrying a reason kept despite an exact merged head" "$out" is_dir "$W_LOCK_REASON"
 expect "3: mismatch lock is still locked" "$out" locked_in_list "$W_LOCK_MISMATCH"
 expect "3: no remote-orphan dump" "$out" hasnt "$out" "full accounting — remote orphans"
 
@@ -185,6 +189,14 @@ seq 1 20 | sed 's/^/line /' > "$W_LANDED/app.txt"; commit_in "$W_LANDED" "same l
 W_UNLANDED="$TMP_ROOT/wt-unlanded"; mk_wt "$W_UNLANDED" feat/unlanded
 git -C "$W_UNLANDED" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
 seq 1 20 | sed 's/^/other /' > "$W_UNLANDED/other.txt"; commit_in "$W_UNLANDED" "unlanded work"
+W_EMPTY="$TMP_ROOT/wt-empty"; mk_wt "$W_EMPTY" feat/just-created
+W_NONL="$TMP_ROOT/wt-nonl"; mk_wt "$W_NONL" feat/nonl
+git -C "$W_NONL" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
+seq 1 20 | sed 's/^/line /' > "$W_NONL/app.txt"
+{ echo x; seq 1 30 | sed 's/^/mine /'; } > "$W_NONL/nonl.txt"; commit_in "$W_NONL" "landed file plus unlanded lines"
+printf 'x' > "$REPO/nonl.txt"
+git -C "$REPO" add nonl.txt && git -C "$REPO" commit -q -m "main gets nonl.txt without a trailing newline"
+git -C "$REPO" update-ref refs/remotes/origin/main main
 out=$(run_prune --apply)
 expect "5: landed tree kept without the flag" "$out" is_dir "$W_LANDED"
 out=$(run_prune --plan --include-landed)
@@ -195,6 +207,8 @@ out=$(run_prune --apply --include-landed)
 expect "5: landed tree removed" "$out" is_gone "$W_LANDED"
 expect "5: backup ref holds the old tip" "$out" test "$(git -C "$REPO" for-each-ref --format='%(objectname)' 'refs/himmel-prune-backup/*/feat/landed')" = "$landed_tip"
 expect "5: unlanded tree kept" "$out" is_dir "$W_UNLANDED"
+expect "5: a just-created empty branch is not taken as landed" "$out" is_dir "$W_EMPTY"
+expect "5: a landed file missing its trailing newline does not hide unlanded lines" "$out" is_dir "$W_NONL"
 
 echo "CASE 6: --max caps removals"
 for n in 1 2 3; do

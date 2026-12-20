@@ -73,9 +73,10 @@ Flags:
   --include-landed      (prune) Tier B (GitHub only): also remove a clean tree,
                         T3 trees included, whose PR is not open and >=95% of
                         whose added lines are already on origin/main (a branch
-                        adding no lines counts only when its tip is on main),
+                        adding no lines is left to the other reclaim paths),
                         after writing refs/himmel-prune-backup/<timestamp>/
-                        <branch>.
+                        <branch>. Those refs never expire: delete them by hand
+                        once the work is confirmed gone for good.
   --max <n>             (prune) Remove at most <n> worktrees this run; the rest
                         wait for the next run (removed trees leave the list).
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
@@ -612,6 +613,19 @@ is_branch_mergeable_for_prune() {
     return 1
 }
 
+lock_reason_stale() {
+    local reason="$1" pid
+    [ "$(uname -s)" != "Darwin" ] || return 1
+    [ -n "$reason" ] || return 0
+    case "$reason" in
+        "claude agent "*" (pid "[0-9]*")")
+            pid="${reason##*(pid }"; pid="${pid%)}"
+            kill -0 "$pid" 2>/dev/null && return 1
+            return 0 ;;
+    esac
+    return 1
+}
+
 tier_a_proven() {
     [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 1
     [ "$PR_STATE" = "merged" ] && [ "$PR_HEAD_MATCH" -eq 1 ]
@@ -621,17 +635,15 @@ landed_enough() {
     local tip="$1" base added total=0 hit=0 f out
     [ -n "$MAIN_REF" ] || return 1
     base=$(git -C "$PRIMARY_WORKTREE" merge-base "$MAIN_REF" "$tip" 2>/dev/null) || return 1
+    out=$(git -C "$PRIMARY_WORKTREE" diff --numstat "$base" "$tip" 2>/dev/null) || return 1
+    case "$out" in "-"$'\t'*|*$'\n'"-"$'\t'*) return 1 ;; esac
     while IFS= read -r -d '' f; do
         out=$(
-            { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
-            | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+/ { next } /^\+/ { t++; if (substr($0, 2) in m) h++ } END { print t + 0, h + 0 }') || return 1
+            { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
+            | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+/ { next } /^\+/ { if ($0 !~ /^\+[[:space:][:punct:]]*$/) { t++; if (substr($0, 2) in m) h++ } } END { print t + 0, h + 0 }') || return 1
         total=$((total + ${out% *})); hit=$((hit + ${out#* }))
     done < <(git -C "$PRIMARY_WORKTREE" diff --name-only -z "$base" "$tip" 2>/dev/null)
-    if [ "$total" -eq 0 ]; then
-        git -C "$PRIMARY_WORKTREE" merge-base --is-ancestor "$tip" "$MAIN_REF" 2>/dev/null \
-            || git -C "$PRIMARY_WORKTREE" diff --quiet "$MAIN_REF" "$tip" 2>/dev/null
-        return
-    fi
+    [ "$total" -gt 0 ] || return 1
     added=$((hit * 100 / total))
     [ "$added" -ge 95 ]
 }
@@ -998,6 +1010,8 @@ WT_PATHS=()
 WT_BRANCHES=()
 WT_LOCKED=()
 WT_HEADS=()
+WT_LOCK_REASONS=()
+current_lock_reason=""
 current_path=""
 current_branch=""
 current_locked=0
@@ -1007,7 +1021,9 @@ flush_record() {
         WT_PATHS+=("$current_path")
         WT_BRANCHES+=("$current_branch")
         WT_LOCKED+=("$current_locked")
+        WT_LOCK_REASONS+=("$current_lock_reason")
         WT_HEADS+=("$current_head")
+        current_lock_reason=""
         current_path=""
         current_branch=""
         current_locked=0
@@ -1028,6 +1044,8 @@ while IFS= read -r line; do
             ;;
         "locked"*)
             current_locked=1
+            current_lock_reason="${line#locked}"
+            current_lock_reason="${current_lock_reason# }"
             ;;
         "")
             flush_record
@@ -1804,8 +1822,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
             break
         fi
-        if [ -n "$MAX_REMOVALS" ] && [ "$PRUNED" -ge "$MAX_REMOVALS" ]; then
+        if [ -n "$MAX_REMOVALS" ] && [ $((PRUNED + PARTIAL)) -ge "$MAX_REMOVALS" ]; then
             echo "clean-garden: --max $MAX_REMOVALS removals reached — the rest wait for the next run"
+            BUDGET_STOPPED=1
             break
         fi
         [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
@@ -1840,7 +1859,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
         unlock_pending=0
         if [ "$locked" -eq 1 ]; then
-            if is_branch_mergeable_for_prune "$br" && tier_a_proven; then
+            if is_branch_mergeable_for_prune "$br" && tier_a_proven && lock_reason_stale "${WT_LOCK_REASONS[$i]}"; then
                 unlock_pending=1
             else
                 keep_class "$wt" live
@@ -1899,6 +1918,11 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         esac
         strays=""
         case "$verdict" in "strays "*) strays="${verdict#strays }" ;; esac
+        if [ "$tier_b" -eq 1 ] && { [ -n "$strays" ] || ! superseded_ignored_ok "$wt"; }; then
+            keep_class "$wt" dirty
+            echo "KEEP clean-garden: $br ($wt): landed, but it holds untracked or ignored files that a backup ref would not save" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
 
         if worktree_fresh_locked "$wt"; then
             keep_class "$wt" live
@@ -2003,7 +2027,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
         else
             if worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
-                [ "$unlock_pending" -eq 0 ] || git -C "$PRIMARY_WORKTREE" worktree lock "$wt" >/dev/null 2>&1 || true
+                [ "$unlock_pending" -eq 0 ] || git -C "$PRIMARY_WORKTREE" worktree lock ${WT_LOCK_REASONS[$i]:+--reason "${WT_LOCK_REASONS[$i]}"} "$wt" >/dev/null 2>&1 \
+                    || echo "WARN clean-garden: $br could not be re-locked after a failed removal ($wt); lock it again by hand" >&2
                 note_stuck "$wt" "merged, but git refused the worktree removal"
                 echo "ERR clean-garden: failed to remove worktree $wt (re-dirtied? locked?) — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
             else
@@ -2296,6 +2321,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
     else
         echo "clean-garden: remote-orphan accounting skipped (pass --report for the full dump)"
+        if [ "$LOCAL_UNKNOWN" -gt 0 ]; then
+            echo "ALERT clean-garden: attention required — $LOCAL_UNKNOWN UNKNOWN kept worktrees"
+        fi
     fi
 
     report_unlanded_work() {
