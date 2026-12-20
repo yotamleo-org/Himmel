@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/one-shot/no-himmel-check-names.sh - no adopter file names a Himmel CI check or workflow.
-# A one-shot removal check, run by hand: never a suite, a hook or a CI step.
+# standalone-cli: chief — a one-shot removal check run by hand; never a suite, a hook or a CI step
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 root="${NO_HIMMEL_NAMES_ROOT:-$(cd "$HERE/../.." && pwd)}"
