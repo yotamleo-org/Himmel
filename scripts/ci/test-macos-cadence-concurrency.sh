@@ -3,7 +3,7 @@
 # group of .github/workflows/macos-cadence.yml carries the run mode, so a
 # `suites` dispatch never queues behind a full run on the same ref (the audit
 # saw 31-103 min waits), while two runs of one mode on one ref share a group.
-# Parses the workflow through scripts/lib/yaml-to-json.sh (stdlib json in
+# Parses the workflow through scripts/lib/testlib-yaml-to-json.sh (stdlib json in
 # python3 -I). No network.
 set -uo pipefail
 
@@ -17,7 +17,7 @@ tmpd="$(mktemp -d -t macos-conc.XXXXXX)" || exit 1
 trap 'rm -rf "$tmpd"' EXIT
 
 check_wf() {
-  bash "$ROOT/scripts/lib/yaml-to-json.sh" "$1" > "$tmpd/wf.json" || { echo "yaml-to-json could not read $1"; return 1; }
+  bash "$ROOT/scripts/lib/testlib-yaml-to-json.sh" "$1" > "$tmpd/wf.json" || { echo "yaml-to-json could not read $1"; return 1; }
   python3 -I - "$tmpd/wf.json" <<'PY'
 import json, re, sys
 

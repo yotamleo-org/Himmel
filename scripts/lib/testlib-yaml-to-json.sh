@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/lib/yaml-to-json.sh FILE -- print the YAML document in FILE as one
+# scripts/lib/testlib-yaml-to-json.sh FILE -- print the YAML document in FILE as one
 # line of compact JSON: PyYAML when python3 imports it, else stock macOS Ruby.
 # Exit 1 unparseable, 2 bad call, 3 no YAML reader on PATH.
 set -u
 
 if [ "$#" -ne 1 ]; then
-  echo "usage: yaml-to-json.sh FILE" >&2
+  echo "usage: testlib-yaml-to-json.sh FILE" >&2
   exit 2
 fi
 file="$1"
