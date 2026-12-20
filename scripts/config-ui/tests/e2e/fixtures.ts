@@ -146,6 +146,8 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   mkdirSync(ghBin, { recursive: true });
   if (tracker === "jira") writeFileSync(join(mirror, `${projectKey}-1.md`), `---\nkey: "${projectKey}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${projectKey}-1: e2e ticket\n`);
   const boardEnv = o.board ? seedBoard(dir, mirror) : {};
+  writeRows(join(home, ".himmel", "eval-runs.jsonl"), []);
+  if (!o.board) writeRows(join(home, ".himmel", "state", "status-events.jsonl"), []);
   const store = join(dir, "tracker-store");
   if (tracker === "local") mkdirSync(store, { recursive: true });
   const ghStub = [

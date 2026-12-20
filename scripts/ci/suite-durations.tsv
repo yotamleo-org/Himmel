@@ -213,6 +213,7 @@ scripts/ci/test-corpus-sandbox.sh	6
 scripts/ci/test-cr-first-measure.sh	0
 scripts/ci/test-escape-report.sh	5
 scripts/ci/test-fork-drift-issue.sh	1
+scripts/ci/test-gcp-image.sh	3
 scripts/ci/test-gcp-net.sh	1
 scripts/ci/test-gcp-runner-autoscale.sh	0
 scripts/ci/test-gcp-runners.sh	8
@@ -1515,6 +1516,7 @@ scripts/handover/chief-kit/test-file-slices.sh	12
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
 scripts/evidence/test-gate.sh	624
+scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190
 scripts/handover/chief-kit/test-chief-wait-duty-b.sh	235
 scripts/handover/chief-kit/test-chief-wait-duty.sh	259

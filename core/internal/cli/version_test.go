@@ -62,7 +62,7 @@ func TestRunVersionText(t *testing.T) {
 	if err := RunVersion(nil, &out); err != nil {
 		t.Fatalf("RunVersion: %v", err)
 	}
-	if !strings.HasPrefix(out.String(), "himmel-core "+Version+" ") {
+	if !strings.HasPrefix(out.String(), "himmel "+Version+" ") {
 		t.Errorf("text output = %q", out.String())
 	}
 }
@@ -72,7 +72,7 @@ func TestWriteVersionTextNotLinked(t *testing.T) {
 	if err := writeVersion(&out, VersionInfo{Version: "v0", Triple: "linux-amd64", Go: "go1"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if want := "himmel-core v0 linux-amd64 (go1, mvdan.cc/sh/v3 not linked)\n"; out.String() != want {
+	if want := "himmel v0 linux-amd64 (go1, mvdan.cc/sh/v3 not linked)\n"; out.String() != want {
 		t.Errorf("got %q, want %q", out.String(), want)
 	}
 }
