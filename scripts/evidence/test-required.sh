@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: required.sh exempts only docs, test and chore paths, honours a valid opt-out, and accepts a comment as evidence only when a trusted author ends it with the head marker and the manifest digest line; the pilot driver fails at a base without required.sh and holds at a head with it.
+# Promise: required.sh exempts only docs, test, chore and e2e policy paths, its e2e verb derives every required journey from the registries and refuses any unread input, honours a valid opt-out, and accepts a comment as evidence only when a trusted author ends it with the head marker and the manifest digest line; the pilot driver fails at a base without required.sh and holds at a head with it.
 # Layer: shell CLI over data-only fixture files, plus a fixture git repo that runs the real record.sh on the committed pilot driver without a sandbox.
 # Nearest test: test-prove.sh covers re-recording a driver at a merge commit; nothing else exercises the evidence-required decision or the trusted-comment match.
 # shellcheck disable=SC2015
@@ -55,6 +55,7 @@ decide() {
     : > "$W/changed"
     for p in "$@"; do printf '%s\n' "$p" >> "$W/changed"; done
     runq bash "$REQ" decide --proof "$W/proof" --changed "$W/changed"
+    printf '%s\t%s\n' "$RC" "$OUT" >> "$W/decide-capture"
 }
 want() { [ "$RC" -eq "$1" ] && [ "$OUT" = "$2" ] && pass "$3" || bad "$3 (rc=$RC out=$OUT)"; }
 want_has() { [ "$RC" -eq "$1" ] && case "$OUT" in *"$2"*) true ;; *) false ;; esac && pass "$3" || bad "$3 (rc=$RC out=$OUT)"; }
@@ -218,6 +219,219 @@ done
 [ "$q_ok" -eq 1 ] && pass "(q) steering markdown and instruction files are each required"
 decide "$NOPROOF" docs/CLAUDE-notes.md
 want 0 "$EXEMPT" "(q) docs/CLAUDE-notes.md is exempt"
+
+[ "$(sha256sum < "$W/decide-capture" | cut -d' ' -f1)" = 7fce8fe09cbbe40becc3c752e0218eeee64dbf8740131490615c56e3e340b19b ] \
+    && pass "(I5) decide-bytes: every earlier decide case answers as it did at the base" || bad "(I5) decide-bytes drifted"
+
+for p in scripts/verify/e2e-proofs.tsv scripts/verify/e2e-active; do
+    decide "$NOPROOF" "$p"
+    want 0 "$EXEMPT" "policy-exempt: $p alone is exempt"
+    decide "$NOPROOF" "$p" scripts/x/y.sh
+    want 0 "$REQD" "policy-exempt: $p with ordinary code is required"
+    decide "$(oo browser-tui scripts/x/y.sh)" "$p" scripts/x/y.sh
+    want 0 'evidence: not required (opt-out: macOS-only keychain path)' "policy-exempt: $p with a scoped opt-out"
+    decide $'Evidence: before-after\n' "$p"
+    want 0 "$REQD" "policy-exempt: $p under before-after stays required"
+    runq bash "$REQ" runtime "$p" scripts/x/y.sh
+    want 0 scripts/x/y.sh "policy-exempt: runtime drops $p"
+done
+
+TAB=$'\t'
+F="$W/e2e"
+mkdir -p "$F"
+SPEC=scripts/config-ui/tests/e2e/fleet.e2e.ts
+brow() { printf '%s\tbrowser\t%s::%s\t%s\n' "$1" "$SPEC" "$2" "$3"; }
+vrow() { printf '%s\tvm\t{"harness":"%s","argv":["%s"],"asserts":["boots"]}\t%s\n' "$1" "$2" "$2" "$3"; }
+UI=scripts/config-ui/x.ts
+VMP=scripts/vm/x.sh
+HARNESS=scripts/verify/h.sh
+TITLE='fix(ui): x'
+reset() {
+    { printf '# comment\n'; brow board 'board drags' '^scripts/config-ui/'; vrow boot "$HARNESS" '^scripts/vm/'; } > "$F/main"
+    cp "$F/main" "$F/head"
+    printf 'browser\n' > "$F/active"
+    printf 'E2E: browser board\n' > "$F/proof"
+    printf '%s\n' "$UI" > "$F/changed"
+    TITLE='fix(ui): x'
+}
+changed() { printf '%s\n' "$@" > "$F/changed"; }
+proof() { printf '%s\n' "$@" > "$F/proof"; }
+ev() {
+    runq bash "${EVREQ:-$REQ}" e2e --proof "$F/proof" --changed "$F/changed" --title "$TITLE" \
+        --main-registry "$F/main" --head-registry "$F/head" --active "$F/active" "$@"
+}
+last_line() { printf '%s\n' "$OUT" | tail -n 1; }
+want_last() { [ "$RC" -eq "$1" ] && [ "$(last_line)" = "$2" ] && pass "$3" || bad "$3 (rc=$RC out=$OUT)"; }
+has_line() { printf '%s\n' "$OUT" | grep -qxF -- "$1"; } # pipefail-ok: short output
+line() { has_line "$1" && pass "$2" || bad "$2 (no line '$1' in: $OUT)"; }
+noline() { has_line "$1" && bad "$2 (line '$1' present)" || pass "$2"; }
+OK='e2e: required'
+NONE='e2e: not required (no active-kind path)'
+NOTNAMED='e2e: FAIL required journey board not named'
+
+reset; ev
+want_last 0 "$OK" "e2e-control: a named covering row passes"
+line "path browser $UI" "e2e-control: the path row"
+line "require browser board $SPEC::board drags" "e2e-control: the require row"
+reset; proof 'no journey line'; ev
+want_last 1 "$NOTNAMED" "e2e-browser-missing: a config UI path with no E2E: line fails"
+
+reset
+changed scripts/machine-setup/macos.sh launchd/a.plist "$HARNESS" "$UI" "$VMP" scripts/x/y.sh .github/w.yml scripts/config-ui/README.md
+ev
+for row in "darwin scripts/machine-setup/macos.sh" "darwin launchd/a.plist" "ordinary $HARNESS" "browser $UI" "vm $VMP" \
+    "ordinary scripts/x/y.sh" "ordinary .github/w.yml" "browser scripts/config-ui/README.md"; do
+    line "path $row" "e2e-kinds: $row"
+done
+reset; vrow boot "$VMP" '^scripts/vm/' > "$F/main"; changed "$VMP"; proof x; ev
+line "path ordinary $VMP" "e2e-kinds: a main vm harness path is ordinary, ahead of vm"
+reset; changed scripts/config-ui/README.md scripts/config-ui/tests/e2e/a.e2e.ts; proof x; ev
+want_last 0 "$NONE" "e2e-kinds: non-runtime config UI paths owe no journey"
+
+fleet() { brow fleet 'fleet opens' '^scripts/config-ui/fleet'; }
+reset; fleet >> "$F/main"; fleet >> "$F/head"; changed scripts/config-ui/fleet.ts; ev
+want_last 1 "e2e: FAIL required journey fleet not named" "e2e-required: only the main row named"
+proof 'E2E: browser board, fleet'; ev
+want_last 0 "$OK" "e2e-required: both named"
+proof 'E2E: browser board' 'E2E: browser fleet'; ev
+want_last 0 "$OK" "e2e-required: two E2E: lines add up"
+reset; brow board 'board drags' '^scripts/config-ui/board' > "$F/main"; ev
+want_last 1 "e2e: FAIL no registered browser journey covers $UI" "e2e-required: an uncovered path, the registry changed with paths.tsv fixed"
+reset; brow board 'board drags' '^scripts/config-ui/none' > "$F/head"; proof x; ev
+want_last 1 "$NOTNAMED" "e2e-required: a head edit cannot narrow a main row"
+
+BOTH='^scripts/config-ui/|^scripts/vm/'
+grep -qE -- "$BOTH" <<<"$UI" && grep -qE -- "$BOTH" <<<"$VMP" \
+    && pass "e2e-crosskind: the ERE matches both kinds" || bad "e2e-crosskind: ERE"
+reset; brow board 'board drags' "$BOTH" > "$F/main"; : > "$F/head"; printf 'browser\nvm\n' > "$F/active"; changed "$UI" "$VMP"; ev
+want_last 1 "e2e: FAIL no registered vm journey covers $VMP" "e2e-crosskind: a browser row never serves a VM path"
+line "require browser board $SPEC::board drags" "e2e-crosskind: it is still required for the UI path"
+changed "$VMP"; proof x; ev
+want_last 1 "e2e: FAIL no registered vm journey covers $VMP" "e2e-crosskind: VM path alone is a gap"
+noline "require browser board $SPEC::board drags" "e2e-crosskind: and the browser row is absent"
+reset; vrow boot "$HARNESS" "$BOTH" > "$F/main"; : > "$F/head"; printf 'browser\nvm\n' > "$F/active"; proof x; ev
+want_last 1 "e2e: FAIL no registered browser journey covers $UI" "e2e-crosskind: a VM row never serves a UI path"
+changed "$VMP"; proof 'E2E: vm boot'; ev
+want_last 0 "$OK" "e2e-crosskind: the VM row serves its own kind"
+
+rows_bad() {
+    local label="$1" want_rc="$2" want="$3"
+    ev
+    if [ "$want_rc" = 2 ]; then
+        [ "$RC" -eq 2 ] && case "$OUT" in *"unread $want"*) true ;; *) false ;; esac && ! grep -q '^e2e: ' <<<"$OUT" \
+            && pass "$label" || bad "$label (rc=$RC out=$OUT)"
+    else
+        want_last 1 "$want" "$label"
+    fi
+}
+for case_row in "Bad_Id${TAB}browser${TAB}$SPEC::t${TAB}^scripts/config-ui/" \
+    "a${TAB}browser${TAB}scripts/x.ts::t${TAB}^scripts/config-ui/" \
+    "a${TAB}browser${TAB}$SPEC${TAB}^scripts/config-ui/" \
+    "a${TAB}browser${TAB}$SPEC::t${TAB}^scripts/" \
+    "a${TAB}browser${TAB}$SPEC::t${TAB}^scripts/config-ui/(" \
+    "a${TAB}site${TAB}$SPEC::t${TAB}^scripts/config-ui/" \
+    "a${TAB}vm${TAB}{\"harness\":\"h.sh\",\"argv\":[\"other.sh\"],\"asserts\":[\"a\"]}${TAB}^scripts/vm/" \
+    "a${TAB}vm${TAB}{\"harness\":\"h.sh\",\"argv\":[\"h.sh\"],\"asserts\":[]}${TAB}^scripts/vm/" \
+    "a${TAB}vm${TAB}not-json${TAB}^scripts/vm/" \
+    "a${TAB}browser${TAB}$SPEC::t"; do
+    reset; printf '%s\n' "$case_row" >> "$F/head"
+    rows_bad "e2e-rows: malformed head row exits 2: $case_row" 2 head-registry
+    reset; printf '%s\n' "$case_row" >> "$F/main"
+    rows_bad "e2e-rows: malformed main row exits 2: $case_row" 2 main-registry
+done
+reset; vrow extra "$HARNESS.x" '^scripts/vm/' >> "$F/head"; ev
+want_last 0 "$OK" "e2e-rows: a head-only vm row is ignored"
+proof 'E2E: browser board' 'E2E: vm extra'; ev
+want_last 1 "e2e: FAIL unknown vm journey extra" "e2e-rows: naming a head-only vm row fails"
+reset; brow board 'other' '^scripts/config-ui/' >> "$F/main"; rows_bad "e2e-rows: repeated id" 1 "e2e: FAIL duplicate board"
+reset; brow two 'board drags' '^scripts/config-ui/' >> "$F/main"; rows_bad "e2e-rows: repeated target" 1 "e2e: FAIL duplicate $SPEC::board drags"
+
+reset; ev
+want_last 0 "$OK" "e2e-unread: control"
+for input in proof changed main-registry head-registry active; do
+    reset
+    case "$input" in main-registry) f="main" ;; head-registry) f="head" ;; *) f="$input" ;; esac
+    rm -f "$F/$f"
+    rows_bad "e2e-unread: $input" 2 "$input"
+done
+mkdir -p "$F/tree/scripts/evidence" "$F/tree/scripts/verify"
+cp "$REQ" "$F/tree/scripts/evidence/required.sh"
+cp "$ROOT/scripts/verify/paths.tsv" "$F/tree/scripts/verify/paths.tsv"
+EVREQ="$F/tree/scripts/evidence/required.sh"
+reset; ev
+want_last 0 "$OK" "e2e-unread: paths.tsv control"
+rm -f "$F/tree/scripts/verify/paths.tsv"
+rows_bad "e2e-unread: paths.tsv" 2 paths.tsv
+EVREQ=""
+reset; printf 'site\n' > "$F/active"; rows_bad "e2e-unread: an unknown active line" 2 active
+reset; : > "$F/changed"; rows_bad "e2e-unread: an empty change list" 2 changed
+
+reset; : > "$F/active"; changed "$UI" "$VMP"; proof x; ev
+want_last 0 "$NONE" "e2e-inactive: nothing is owed"
+line "path browser $UI" "e2e-inactive: paths still print"
+line "path vm $VMP" "e2e-inactive: vm path prints"
+
+new_row() { brow fresh 'fresh journey' "${1:-^scripts/config-ui/}" >> "$F/head"; }
+for t in 'feat: x' 'feat(ui): x' 'feat!: x' 'feat(ui)!: x'; do
+    reset; TITLE="$t"; ev
+    want_last 1 "e2e: FAIL a feat must register a new journey" "e2e-feat: '$t' with no added row"
+done
+reset; TITLE='feat: x'; brow fresh 'board drags' '^scripts/config-ui/' >> "$F/head"; proof 'E2E: browser board, fresh'; ev
+want_last 1 "e2e: FAIL duplicate $SPEC::board drags" "e2e-feat: an added row aliasing a main target"
+reset; TITLE='feat: x'; new_row '^scripts/config-ui/other'; ev
+want_last 1 "e2e: FAIL a feat must register a new journey" "e2e-feat: an added row covering another path"
+reset; TITLE='feat: x'; new_row; ev
+want_last 1 "e2e: FAIL required journey fresh not named" "e2e-feat: the added row must be named"
+proof 'E2E: browser board, fresh'; ev
+want_last 0 "$OK" "e2e-feat: an added, distinct, named covering row passes"
+reset; ev
+want_last 0 "$OK" "e2e-feat: fix control"
+
+reset; : > "$F/proof"; ev --keyless
+want_last 0 "$OK" "e2e-keyless: naming is waived and rows are still required"
+line "require browser board $SPEC::board drags" "e2e-keyless: the require row"
+ev
+want_last 1 "$NOTNAMED" "e2e-keyless: the same empty proof without --keyless"
+reset; ev --keyless
+want_has 2 "unread proof" "e2e-keyless: a non-empty proof exits 2"
+reset; : > "$F/proof"; printf 'vm\n' > "$F/active"; changed "$VMP"; ev --keyless
+want_last 1 "e2e: FAIL a vm change needs a ticket" "e2e-keyless: an active VM path"
+
+for bad_line in 'E2E:' 'E2E: none' 'E2E: browser' 'E2E: site board' 'E2E: browser nope' 'E2E: vm board' 'E2E: browser board,' 'E2E:browser board'; do
+    reset; changed scripts/x/y.sh; proof "$bad_line"; ev
+    [ "$RC" -eq 1 ] && case "$(last_line)" in 'e2e: FAIL '*) true ;; *) false ;; esac && pass "e2e-grammar: '$bad_line' fails" || bad "e2e-grammar: '$bad_line' (rc=$RC out=$OUT)"
+done
+reset; changed scripts/x/y.sh; ev
+want_last 0 "$NONE" "e2e-grammar: a known id on an ordinary path passes"
+
+proof 'E2E: browser board, fleet' 'text' 'E2E: vm boot'
+runq bash "$REQ" e2e --declared "$F/proof"
+want 0 $'board\nfleet\nboot' "declared: ids from every E2E: line"
+runq bash "$REQ" e2e --declared "$F/missing"
+want_has 2 "unread proof" "declared: a missing file exits 2"
+runq bash "$REQ" e2e --proof "$F/proof" --changed "$F/changed"
+want_has 2 "usage" "e2e: a missing flag exits 2"
+
+FX7="$F/openrouter"
+mkdir -p "$FX7/scripts/evidence" "$FX7/scripts/verify" "$FX7/scripts/lib"
+cp "$REQ" "$FX7/scripts/evidence/required.sh"
+cp "$ROOT/scripts/verify/paths.tsv" "$FX7/scripts/verify/paths.tsv"
+for w in scripts/lib/himmel-secrets scripts/verify/openrouter-slim-runner.sh; do
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "%s"\nexit 1\n' "$w" "$FX7/log" > "$FX7/$w"
+    chmod +x "$FX7/$w"
+done
+(
+    export HIMMEL_SLIM_SECRETS_BIN="$FX7/scripts/lib/himmel-secrets"
+    bash "$ROOT/scripts/verify/openrouter-slim-runner.sh" --host-proxy --port-file "$FX7/port" --billed >/dev/null 2>&1
+)
+bash "$FX7/scripts/verify/openrouter-slim-runner.sh" >/dev/null 2>&1
+[ "$(grep -c . "$FX7/log")" = 2 ] && pass "e2e-openrouter: both tripwires fire when called" || bad "e2e-openrouter: tripwire controls ($(cat "$FX7/log" 2>/dev/null))"
+: > "$FX7/log"
+EVREQ="$FX7/scripts/evidence/required.sh"
+reset; ev
+want_last 0 "$OK" "e2e-openrouter: the verb runs in the tripwire tree"
+EVREQ=""
+[ ! -s "$FX7/log" ] && pass "e2e-openrouter: e2e calls neither the runner nor the key lookup" || bad "e2e-openrouter: $(cat "$FX7/log")"
 
 if [ "$(node "$ROOT/scripts/evidence/secret-scan.mjs" --driver "$ROOT/$PILOT" 2>&1; echo "rc=$?")" = "rc=0" ]; then
     pass "(r1) the pilot driver passes the production static check with no output"
