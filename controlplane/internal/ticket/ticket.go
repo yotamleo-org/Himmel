@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,7 +37,8 @@ const (
 	StateTicket     = "ticket"
 )
 
-// Record is the durable per-digest send evidence.
+// Record is the durable per-digest send evidence. Attempt 0 with no SentAt is a
+// ticket adopted by search: nothing was sent from here.
 type Record struct {
 	PromptDigest string `json:"prompt_digest"`
 	MemoryID     string `json:"memory_id"`
@@ -299,6 +301,8 @@ func (s *Service) save(rec Record, replace bool) error {
 // hasDigestLine accepts a digest followed by a non-hex byte: the CLI's
 // markdown conversion joins soft-wrapped lines with spaces.
 func hasDigestLine(body, digest string) bool {
-	_, after, found := strings.Cut(body, "prompt_digest: "+digest)
-	return found && (after == "" || !strings.ContainsRune("0123456789abcdef", rune(after[0])))
+	parts := strings.Split(body, "prompt_digest: "+digest)
+	return slices.ContainsFunc(parts[1:], func(after string) bool {
+		return after == "" || !strings.ContainsRune("0123456789abcdef", rune(after[0]))
+	})
 }

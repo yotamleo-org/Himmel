@@ -292,7 +292,7 @@ func TestSendOutcomes(t *testing.T) {
 	t.Run("search hit records without creating", func(t *testing.T) {
 		s, jira, render, _, digest := setup(t)
 		jira.labels["TEST-7"], jira.bodies["TEST-7"] = label(digest), "prompt_digest: "+digest[:12]
-		jira.labels["TEST-8"], jira.bodies["TEST-8"] = label(digest), "detail prompt_digest: "+digest
+		jira.labels["TEST-8"], jira.bodies["TEST-8"] = label(digest), "prompt_digest: "+digest+"0 then prompt_digest: "+digest
 		rec, err := s.Confirm(ctx, digest, render)
 		if err != nil || rec.Ticket != "TEST-8" || jira.creates != 0 {
 			t.Fatalf("%+v %v", rec, err)
@@ -351,6 +351,7 @@ func TestCreateOutputClassification(t *testing.T) {
 		{"jira: warning: x\nerror: unknown option '--labels'", ErrPreSend},
 		{"jira create refused, nothing was filed: TEST-9 is open", ErrPreSend},
 		{"HTTP 500: upstream\nerror: gateway", ErrPending},
+		{"error: socket hang up", ErrPending},
 		{"jira: OUTCOME UNKNOWN: Created TEST-9 was not confirmed", ErrPending},
 	} {
 		s, _, render, _, digest := setup(t)

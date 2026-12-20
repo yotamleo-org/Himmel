@@ -14,9 +14,12 @@ import json, re, sys
 
 with open(sys.argv[1], encoding="utf-8") as source:
     alternatives = json.load(source)["pre_send"]
-pattern = re.compile("(?:" + "|".join(alternatives) + ")")
+pattern = re.compile(r"^(?:jira: warning[^\n]*\n)*(?:" + "|".join(alternatives) + ")")
 cases = {
     "JIRA_API_TOKEN is not set. Add it.": True,
+    "jira: warning: x\nJIRA_EMAIL is not set": True,
+    "error: unknown option '--labels'": True,
+    "error: socket hang up": False,
     "jira create refused, nothing was filed: an open ticket holds this": True,
     "HTTP 500: upstream\nerror: gateway": False,
     "jira: OUTCOME UNKNOWN: the create request failed after it was sent": False,
