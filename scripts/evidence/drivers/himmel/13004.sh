@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the guard registry reproduces the six hand-kept hook wiring tables: for every table, event and sampled tool, effective() lists the same guards in the same chain order under the same group timeout.
+# evidence: the guard registry reproduces the six hand-kept hook wiring tables: for every table, event and sampled tool, effective() lists the same guards in the same chain order under the same group timeout, and the registry passes its committed schema.
 # verify: feature
 # mutate: scripts/himmel/registry-effective.mjs:33
 set -u
@@ -17,13 +17,19 @@ const load = (p) => import(join(process.cwd(), p));
 const { extract, TABLES } = await load('scripts/guardrails/hand-table-extract.mjs');
 const { effective, loadRegistry, matcherMatches } = await load('scripts/himmel/registry-effective.mjs');
 
+const { validate } = await load('scripts/himmel/testlib-schema-lite.mjs');
+const { readFileSync } = await import('node:fs');
+
 const reg = loadRegistry();
 const hand = extract();
 const idOf = (member) => {
   const hit = reg.guards.find((g) => g.id === member) ?? reg.guards.find((g) => basename(g.script) === member);
   return hit ? hit.id : `unregistered:${member}`;
 };
-let bad = 0;
+const schema = JSON.parse(readFileSync('scripts/guardrails/guards.schema.json', 'utf8'));
+const errors = validate(schema, reg);
+console.log(`schema: ${errors.length} errors`);
+let bad = errors.length > 0 ? 1 : 0;
 for (const t of TABLES) {
   const rows = hand.filter((g) => g.table === t.id);
   let lists = 0;
