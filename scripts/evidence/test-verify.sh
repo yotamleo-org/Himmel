@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Promise: verify.py is the one verifier - prepublish, the rehearsal and Check 26 give one verdict for one driver, receipts and the before cache are signed, and every record.sh refusal word has one class.
-# Layer: shell CLI over a fixture git repo that is its own anchor, with a record.sh shim that replays scripted side results; the real required.sh, secret-scan.mjs and go-gate.sh run.
-# Nearest test: scripts/evidence/test-record.sh covers recorded sides, which need nested bwrap.
+# Layer: shell CLI over a fixture repo that is its own anchor, a record.sh shim replaying side results, real required.sh, secret-scan.mjs and go-gate.sh. Nearest test: test-record.sh (real sides).
+# selector: tree-scan
 # shellcheck disable=SC2015,SC2034,SC2016,SC1090,SC2043,SC2012,SC2329
 set -uo pipefail
 
