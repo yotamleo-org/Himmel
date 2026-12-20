@@ -2676,6 +2676,10 @@ if grepq "$c143_out" 'OK   C143-agent-store-sizes' && ! grepq "$c143_out" -F 'va
 rm -r "$c143_codex/archived_sessions" "$c143_codex/state_5.sqlite"
 c143_out="$(c143_run)"
 if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'not present: Codex archived sessions, Codex thread database' && grepq "$c143_out" -F 'Codex sessions 3.0M'; then pass "C143 a missing store is 'not present', not an error"; else fail "C143 missing -> $c143_out"; fi
+mv "$c143_codex/sessions" "$t/moved-sessions" && ln -s "$t/moved-sessions" "$c143_codex/sessions"
+head -c 2097152 /dev/zero > "$t/moved-db" && ln -s "$t/moved-db" "$c143_codex/state_5.sqlite"
+c143_out="$(c143_run)"
+if grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)' && grepq "$c143_out" -F 'Codex thread database 2.0M'; then pass "C143 a symlinked store and database are sized at their targets"; else fail "C143 symlink -> $c143_out"; fi
 c143_big="$c143_agy/home-a/many"; mkdir -p "$c143_big"
 (cd "$c143_big" && seq 1 100000 | xargs touch)
 c143_t0=$SECONDS

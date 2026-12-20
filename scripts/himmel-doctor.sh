@@ -5441,19 +5441,19 @@ check_c143_agent_store_sizes() {
         if [ "$label" = "Codex thread database" ]; then
             f=""
             for db in "$dir"/state_*.sqlite "$dir"/state_*.sqlite-wal "$dir"/state_*.sqlite-shm; do
-                if [ -f "$db" ] && [ ! -L "$db" ]; then f="$f$db"$'\n'; fi
+                if [ -f "$db" ]; then f="$f$db"$'\n'; fi
             done
             if [ -z "$f" ]; then absent="$absent${absent:+, }$label"; continue; fi
             kb=0
             while IFS= read -r db; do
                 [ -n "$db" ] || continue
-                n="$(du -k "$db" 2>/dev/null | awk '{print $1; exit}')"
+                n="$(du -kL "$db" 2>/dev/null | awk '{print $1; exit}')"
                 kb=$((kb + ${n:-0}))
             done <<< "$f"
             n=""
         else
-            if [ ! -d "$dir" ] || [ -L "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
-            c143_scan "$dir" "$scratch/out" "$budget" || state="partial"
+            if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            c143_scan "$dir/" "$scratch/out" "$budget" || state="partial"
             kb="$(awk '{ s += $1; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
             n="${kb#* } files"; kb="${kb% *}"
             if [ "$label" = "Antigravity provider homes" ]; then
