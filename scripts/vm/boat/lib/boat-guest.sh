@@ -71,6 +71,7 @@ boat_shard_passes() {
         esac
     done < <(grep '^\[SKIP\] ' <<<"$out")
     ! grep -q '^\[FAIL' <<<"$out" || return 1
+    ! grep -qE 'skipped=[1-9]' <<<"$out" || return 1
     grep -qE '^ *FAIL: 0$' <<<"$out" || return 1
     grep -qE '^OK: all [1-9][0-9]* run suites passed.* skipped=0$' <<<"$out" || return 1
     passed="$(sed -n 's/^\[PASS\] \([^ ]*\).*$/\1/p' <<<"$out")"

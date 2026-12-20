@@ -85,6 +85,51 @@ check "host-key-fingerprint-only: only the fingerprint" test "$(cat "$WORK/out")
 scan hostkey "ssh-rsa AAAAB3NzaC1yc2E"; withheld "a non-ed25519 host key is refused" "malformed-host-key"
 scan bogus x; check "an unknown mode is a usage error" rc_is 2
 
+echo "== shard parser, on the real runner's output =="
+# shellcheck source=lib/boat-guest.sh
+. "$HERE/lib/boat-guest.sh" || exit 1
+fx="$WORK/checkout"
+mkdir -p "$fx/scripts/fx"
+cp -r "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/lib" "$fx/scripts/"
+find "$fx/scripts/ci" "$fx/scripts/lib" -type f -name 'test-*' -delete
+for s in a b c d e f unrelated; do printf '#!/usr/bin/env bash\necho ok\nsleep 1\n' >"$fx/scripts/fx/test-$s.sh"; done
+chmod +x "$fx"/scripts/fx/*.sh
+git init -q "$fx" && git -C "$fx" add -A && git -C "$fx" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
+for s in a b c d e f; do echo "scripts/fx/test-$s.sh"; done >"$WORK/list"
+
+wave() {
+    local n="$1" k now
+    shards='[]'
+    for ((k = 1; k <= n; k++)); do
+        (cd "$fx" && SUITE_LOCK=0 HIMMEL_SUITE_LEDGER="$WORK/ledger-$n-$k" bash scripts/ci/run-shell-tests.sh --only-list "$WORK/list" --shard "$k/$n" >"$WORK/shard-$k" 2>&1; echo "$?" >"$WORK/shard-$k.rc") &
+    done
+    wait
+    now="$(date +%s)"
+    for ((k = 1; k <= n; k++)); do
+        shards="$(jq -c --rawfile o "$WORK/shard-$k" --argjson rc "$(cat "$WORK/shard-$k.rc")" --argjson t "$now" '. + [{start: $t, end: $t, exitCode: $rc, stdout: $o}]' <<<"$shards")"
+    done
+}
+mutant_fails() {
+    local label="$1" filter="$2"
+    jq -c "$filter" <<<"$shards" >"$WORK/mutant"
+    boat_wave_ok "$WORK/list" "$(cat "$WORK/mutant")"; rc=$?
+    check "shard-parser: $label fails" rc_is 1
+}
+for n in 2 3 6; do
+    wave "$n"
+    boat_wave_ok "$WORK/list" "$shards"; rc=$?
+    check "shard-parser: real output at width $n passes" rc_is 0
+done
+[ "$rc" = 0 ] || head -c 2000 "$WORK/shard-1"
+mutant_fails "a missing shard" '.[1:]'
+mutant_fails "a repeated shard" '. + [.[0]]'
+mutant_fails "a failed shard" '.[0].exitCode = 1'
+mutant_fails "an inner skip" '.[0].stdout |= sub("skipped=0"; "skipped=1")'
+mutant_fails "a listed suite skipped" '.[0].stdout += "[SKIP] scripts/fx/test-a.sh — not in --only-list x\n"'
+mutant_fails "another skip reason" '.[0].stdout += "[SKIP] scripts/fx/test-unrelated.sh — no tool\n"'
+mutant_fails "a zero-sized shard" '.[0].stdout |= sub("OK: all [0-9]+"; "OK: all 0")'
+mutant_fails "shards that never overlapped" '.[0] |= (.start -= 100 | .end -= 100)'
+
 echo "== fixture self-checks =="
 selfcase="$WORK/selfcheck"
 timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
@@ -97,7 +142,7 @@ JOBS="$(nproc)"
 [ "$JOBS" -le 8 ] || JOBS=8
 names="$(sed -n 's/^\([a-z][a-z0-9-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh")"
 check "driver cases: the list is not empty" test -n "$names"
-for name in ${BOAT_CASES:-$names}; do
+for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
     (
         dir="$WORK/c-$name"
