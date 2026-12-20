@@ -474,7 +474,8 @@ else
     esac
 fi
 GO_REFUSED=$(mktemp "${TMPDIR:-/tmp}/go-refused.XXXXXX" 2>/dev/null) || GO_REFUSED=""  # swallow-ok: no file means no refused-read rows, and a failed read keeps its plain exit
-[ -z "$GO_REFUSED" ] || trap 'rm -f "$GO_REFUSED"' EXIT
+GO_PRIOR_DIR=""
+trap '[ -z "$GO_REFUSED" ] || rm -f "$GO_REFUSED"; [ -z "$GO_PRIOR_DIR" ] || rm -rf "$GO_PRIOR_DIR"' EXIT
 
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
@@ -584,8 +585,29 @@ fi
 # vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
 # in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
 # or any read error refuses: it needs a real judge.
+_go_header_field() { sed -n "s/^$1: //p" <<< "$2" | head -n 1; }
+_go_bound_header() {
+    local header
+    ! grep -qE '^delta-(scope|from): ' <<< "$1" || return 1
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
+    [ "$(sed -n '/^pr:/p' <<< "$header")" = "pr: $PR" ] \
+        && [ "$(sed -n '/^repo:/p' <<< "$header")" = "${VREPO:+repo: $VREPO}" ] || return 1
+    printf '%s\n' "$header"
+}
+_go_strong_snapshot() {
+    local header model effort prov cls
+    header=$(_go_bound_header "$1") || return 1
+    model=$(_go_header_field model "$header") effort=$(_go_header_field effort "$header") prov=$(_go_header_field provider "$header")
+    if [ -z "$prov" ]; then
+        case "$model" in claude-*|opus|sonnet|fable|haiku) prov=anthropic ;; esac
+    fi
+    [ -n "$prov" ] && [ -n "$model" ] && [ -n "$effort" ] || return 1
+    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1  # swallow-ok: an unreadable class reads as not strong and refuses the GO
+    case "$cls" in deep|top) ;; *) return 1 ;; esac
+    go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor </dev/null >/dev/null 2>&1
+}
 if [ "$TRUST_SET" -eq 1 ]; then
-    REAL=0 NOOP=0
+    REAL=0 NOOP=0 REAL_STRONG=0
     if ! NSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
         echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - the verdict scope could not be resolved, so whether its verdict is a delta no-op cannot be checked. No GO written." >&2
         exit 10
@@ -593,21 +615,68 @@ if [ "$TRUST_SET" -eq 1 ]; then
     NVD="$ROOT/$NSCOPE/verdicts"
     for vf in "$NVD/$TRUST"/*.md; do
         [ -f "$vf" ] || continue
-        if ! RL=$(go_verdict_line "$vf"); then
+        if ! go_verdict_snapshot "$vf" || ! RL=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin); then
             echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot read the verdict $vf, so whether it is a delta no-op cannot be checked. No GO written." >&2
             exit 10
         fi
+        SNAP=$GO_VERDICT_SNAP
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         case "$RL" in '**GO** for head `'"$SHA"'`'|'**GO** for head `'"$SHA"'`.') ;; *) continue ;; esac
-        DRC=0; grep -qxE "delta: no-op"$'\r'"?" "$vf" 2>/dev/null || DRC=$?
-        case "$DRC" in
-            0) NOOP=1 ;;
-            1) REAL=1 ;;
-            *) echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot read the verdict $vf (grep exit $DRC), so whether it is a delta no-op cannot be checked. No GO written." >&2
-               exit 10 ;;
-        esac
+        go_verdict_mac_ok_text "$SNAP" "$NSCOPE" "$TRUST" "$(basename "$vf" .md)" || continue
+        if grep -qxE "delta: no-op"$'\r'"?" <<< "$SNAP"; then
+            NOOP=1
+            continue
+        fi
+        _go_bound_header "$SNAP" >/dev/null || continue
+        REAL=1
+        if _go_strong_snapshot "$SNAP" "$SHA" "$TRUST"; then REAL_STRONG=1; fi
     done
+    if [ "$REAL" -eq 0 ] && [ "$NOOP" -eq 0 ]; then
+        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - no signed verdict for this head survives a second read, so its verdict is not from a strong-class (deep or top) judge. No GO written." >&2
+        exit 10
+    fi
     SUPERSEDED=""
+    if [ "$REAL" -eq 1 ] && [ "$REAL_STRONG" -eq 0 ]; then
+        if ! QIDS=$(go_pr_qids "$NVD" "$PR" "$SHA"); then
+            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot list the PR's verdict qids to find an earlier strong GO: $QIDS. No GO written." >&2
+            exit 10
+        fi
+        # prim-ok: a private scratch directory under TMPDIR, removed by the EXIT trap
+        if ! GO_PRIOR_DIR=$(if [ -n "${TMPDIR:-}" ]; then mktemp -d "$TMPDIR/go-prior.XXXXXX"; else . "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_mkdir go-prior; fi); then
+            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot make a scratch directory to look for an earlier strong GO, so its verdict is not from a strong-class (deep or top) judge. No GO written." >&2
+            exit 10
+        fi
+        PRIORS="" NSNAP=0
+        for Q in $QIDS; do
+            case "$Q" in lane-pr*) continue ;; esac
+            for vf in "$NVD/$Q"/*.md; do
+                if [ ! -f "$vf" ] || ! go_verdict_snapshot "$vf"; then continue; fi
+                SNAP=$GO_VERDICT_SNAP
+                ! grep -qxE "delta: no-op"$'\r'"?" <<< "$SNAP" || continue
+                VL=$(printf '%s' "$SNAP" | go_verdict_line /dev/stdin) || continue
+                # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+                VH=$(sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p' <<< "$VL")
+                [ -n "$VH" ] && [ "$VH" != "$SHA" ] || continue
+                NSNAP=$((NSNAP + 1))
+                if ! mkdir -p "$GO_PRIOR_DIR/$Q/$VH" || ! printf '%s' "$SNAP" > "$GO_PRIOR_DIR/$Q/$VH/$NSNAP.md"; then continue; fi
+                case "$VL" in '**GO** '*) ;; *) continue ;; esac
+                go_verdict_mac_ok_text "$SNAP" "$NSCOPE" "$Q" "$(basename "$vf" .md)" || continue
+                _go_strong_snapshot "$SNAP" "$VH" "$Q" || continue
+                PRIORS="$PRIORS $VH:$Q"
+            done
+        done
+        DELTA_OK=0
+        for PAIR in $PRIORS; do
+            PH=${PAIR%%:*} VFILES=()
+            for vf in "$GO_PRIOR_DIR/${PAIR#*:}/$PH"/*.md; do VFILES+=(--verdict-file "$vf"); done
+            DC=$(cd "$GITDIR" && bash "$HERE/delta-class.sh" "${VFILES[@]}" "$PH" "$SHA" 2>/dev/null) || DC=trust  # swallow-ok: a failed classifier reads as trust, which carries nothing
+            case "$DC" in finding|none) DELTA_OK=1; break ;; esac
+        done
+        if [ "$DELTA_OK" -ne 1 ]; then
+            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - its real verdict is not from a strong-class (deep or top) judge and no earlier strong-class GO gives a delta that delta-class.sh classifies finding or none (a first judge or a trust delta keeps the strong tier). A non-Claude record needs its provider: line. No GO written." >&2
+            exit 10
+        fi
+    fi
     if [ "$REAL" -eq 1 ]; then
         if ! SUP=$(go_supersede_of "$NVD/$TRUST" "$SHA" "$NSCOPE"); then
             echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot read what the GO supersedes: $SUP. No GO written." >&2

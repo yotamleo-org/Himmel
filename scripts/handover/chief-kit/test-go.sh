@@ -72,6 +72,75 @@ check "I6: an unreadable judge run is refused" "$rc" 5
 printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
 rc=0; out=$(i6_go 2>&1) || rc=$?
 check "I6 control: the same trust verdict run on Opus passes" "$rc" 0
+cp "$I6_FILE" "$GO_TMP/i6-routed-keep"
+sed '$d' "$GO_TMP/i6-routed-keep" | sed 's/^model: opus$/model: opus\nprovider: claude/' > "$I6_FILE"
+vsign i6 "$I6_FILE" || exit 1
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "9296-N3: provider claude with the opus alias, no prior, is written" "$rc" 0
+cp "$GO_TMP/i6-routed-keep" "$I6_FILE"
+
+N_CO="$GO_TMP/n-co"; N_ROOT="$GO_TMP/n-root"; mkdir -p "$N_ROOT"
+N_REAL="$(cd "$HERE/../../.." && pwd)"
+git clone -q --shared --no-checkout "$N_REAL" "$N_CO" || exit 1
+n_git() { git -C "$N_CO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+N_MAIN=$(git -C "$N_REAL" rev-parse refs/remotes/origin/main) || exit 1
+n_git remote set-url origin "$(git -C "$N_REAL" remote get-url origin)" || exit 1
+n_git update-ref refs/remotes/origin/main "$N_MAIN" || exit 1
+n_git checkout -q -b fix/n9296 "$N_MAIN" || exit 1
+n_git commit -q --allow-empty -m "feat(x): [$KP-1] ready-pass j" || exit 1
+N_J=$(n_git rev-parse HEAD)
+n_git commit -q --allow-empty -m "feat(x): [$KP-1] ready-pass h" || exit 1
+N_H=$(n_git rev-parse HEAD)
+n_git commit -q --allow-empty -m "feat(x): [$KP-1] ready-pass s" || exit 1
+N_S=$(n_git rev-parse HEAD)
+ready_pass_ledger "$N_CO" "$N_J" "$N_H" "$N_S"
+N_SID_J=33333333-3333-4333-8333-333333333333
+N_SID_H=44444444-4444-4444-8444-444444444444
+N_RJ=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$N_J" --no-lanes --record | jq -er .route_id) || exit 1
+N_RH=9296feedf00d
+jq -nc --arg r "$N_RH" --arg h "$N_H" --arg j "$N_J" \
+  '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J2",class:"standard",asked:{kind:"judge",phase:"re-judge",delta_class:"finding",head:$h,judged_head:$j,prior_qid:"nq"}}' >> "$HIMMEL_ROUTE_LEDGER"
+bash "$HERE/../launch-record.sh" nq native native judge "$N_SID_J" opus "$N_RJ" high || exit 1
+bash "$HERE/../launch-record.sh" n1 native native judge "$N_SID_H" opus "$N_RH" high || exit 1
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$HOME/.claude/projects/i6/$N_SID_J.jsonl"
+n_verdict() {
+  local f="$N_ROOT/$VSCOPE/verdicts/$1/judge.md"
+  mkdir -p "$(dirname "$f")"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\nwriter-session: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: %s\n\nreason\n' \
+    "$1" "$2" "$3" "$4" "$5" > "$f"
+  vsign "$1" "$f"
+}
+n_verdict nq "$N_SID_J" NO-GO "$N_J" "$N_RJ" || exit 1
+n_verdict n1 "$N_SID_H" GO "$N_H" "$N_RH" || exit 1
+mkdir -p "$GO_TMP/n-bin"
+printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) exit 0 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$GO_TMP/n-bin/git"
+chmod +x "$GO_TMP/n-bin/git"
+n_go() { PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$N_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"; }
+n_lock() { [ -e "$N_ROOT/.locks/go/77.$1" ] && echo go || echo none; }
+mkdir -p "$N_ROOT/$VSCOPE/verdicts/n2q"
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT n2q - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$N_S" > "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md"
+vsign n2q "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md" || exit 1
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$N_SID_H.jsonl"
+rc=0; out=$(n_go n1 "$N_H" 2>&1) || rc=$?
+check "9296-N1: an Opus declaration run on Sonnet, admitted through a NO-GO anchor, is refused" "$rc" 10
+contains "9296-N1: names the strength reason" "$out" "not from a strong-class"
+check "9296-N1: no GO written" "$(n_lock "$N_H")" "none"
+check "9296-N1: the delta to the descendant classifies none" \
+  "$(cd "$N_CO" && HANDOVER_DIR="$N_ROOT" bash "$HERE/delta-class.sh" --qid n1 "$N_H" "$N_S" 2>/dev/null)" "none"
+rc=0; out=$(n_go n2q "$N_S" 2>&1) || rc=$?
+check "9296-N1: the same record as the only prior carries nothing" "$rc" 10
+contains "9296-N1: the prior refusal names the strength reason" "$out" "not from a strong-class"
+check "9296-N1: no GO written at the descendant" "$(n_lock "$N_S")" "none"
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$HOME/.claude/projects/i6/$N_SID_H.jsonl"
+rc=0; out=$(n_go n1 "$N_H" 2>&1) || rc=$?
+check "9296-N2: the same record run on Opus is written" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
+rc=0; out=$(n_go n2q "$N_S" 2>&1) || rc=$?
+check "9296-N2: and as the only prior it carries the descendant" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/nq.log" "$HIMMELCTL_CACHE_DIR/launch-logs/n1.log"
 I6_OTHER=22222222-2222-4222-8222-222222222222
 bash "$HERE/../launch-record.sh" i6-other native native judge "$I6_OTHER" opus "$I6_ROUTE" high || exit 1
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$I6_OTHER.jsonl"
