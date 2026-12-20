@@ -16,7 +16,7 @@ tmp="$(mktemp -d "$TMPDIR/ev-usage.XXXXXX")" || fail "no scratch directory" # pr
 trap 'find "$tmp" -delete 2>/dev/null' EXIT
 mkdir -p "$tmp/login"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-evidence"}}' > "$tmp/login/.claude.json"
-account="$(env HOME="$tmp/login"bash -c ". '$repo/scripts/lib/usage-cache-identity.sh'; current_account_hash")"
+account="$(env HOME="$tmp/login" bash -c ". '$repo/scripts/lib/usage-cache-identity.sh'; current_account_hash")"
 [ -n "$account" ] || fail "no account identity"
 now="$(date +%s)"
 idle="{\"five_hour\":{},\"seven_day\":{\"utilization\":0,\"resets_at\":$((now + 86400))},\"primaries_refreshed_at\":$now,\"account\":\"$account\"}"
