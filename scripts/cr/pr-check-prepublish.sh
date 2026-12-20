@@ -432,8 +432,11 @@ evidence_key() {
         skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
     fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
+    evidence_sandbox "$key"
+}
+evidence_sandbox() {
     if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then
-        fail evidence "no sandbox" "run check for $key on a Linux host with bwrap"
+        fail evidence "no sandbox" "run check for $1 on a Linux host with bwrap"
     fi
 }
 evidence_run() {

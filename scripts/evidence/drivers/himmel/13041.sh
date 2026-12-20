@@ -47,19 +47,14 @@ echo "host lock probe: before $before, inside the run-alone suite $inside, after
 [ "$inside" = 75 ] || fail "a run-alone suite does not hold the host suite lock exclusively (probe $inside)"
 [ "$after" = 0 ] || fail "the host lock is not free after the run (probe $after)"
 
-fn="$(sed -n '/^evidence_key() {/,/^}/p' "$publish")"
-[ -n "$fn" ] || fail "no evidence key check"
-mkdir -p "$w/h/.himmel/state/jira-mirror/x" && : > "$w/h/.himmel/state/jira-mirror/x/x-1.md"
+fn="$(sed -n '/^evidence_sandbox() {/,/^}/p' "$publish")"
+[ -n "$fn" ] || fail "no sandbox check for required evidence"
+grep -qx '    evidence_sandbox "$key"' "$publish" || fail "required evidence does not run the sandbox check"
 refused="$(
   uname() { echo Darwin; }
-  node() { :; }
-  jq() { echo proof; }
-  python3() { echo 'decision x-1 required'; }
   fail() { printf '%s: %s\n' "$1" "$2"; }
-  die() { echo "die: $1"; }
-  HOME="$w/h" HIMMEL_REPO="$w" tip=x mb=y tmp="$w"
   eval "$fn"
-  evidence_key x-1
+  evidence_sandbox x-1
 )"
 echo "required evidence without a sandbox: ${refused:-passed over}"
 [ "$refused" = "evidence: no sandbox" ] || fail "required evidence that cannot be recorded is not refused"
