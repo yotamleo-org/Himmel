@@ -85,15 +85,20 @@ git clone -q --shared --no-checkout "$N_REAL" "$N_CO" || exit 1
 n_git() { git -C "$N_CO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 N_MAIN=$(git -C "$N_REAL" rev-parse refs/remotes/origin/main) || exit 1
 n_git remote set-url origin "$(git -C "$N_REAL" remote get-url origin)" || exit 1
-n_git update-ref refs/remotes/origin/main "$N_MAIN" || exit 1
 n_git checkout -q -b fix/n9296 "$N_MAIN" || exit 1
-n_git commit -q --allow-empty -m "feat(x): [$KP-1] ready-pass j" || exit 1
-N_J=$(n_git rev-parse HEAD)
-n_git commit -q --allow-empty -m "feat(x): [$KP-1] ready-pass h" || exit 1
-N_H=$(n_git rev-parse HEAD)
-n_git commit -q --allow-empty -m "feat(x): [$KP-1] ready-pass s" || exit 1
-N_S=$(n_git rev-parse HEAD)
+N_BLOB=$(printf 'fixture\n' | n_git hash-object -w --stdin) || exit 1
+N_ROWS=$(n_git ls-tree "$N_MAIN") || exit 1
+N_TREE=$(printf '%s\n100644 blob %s\tready-pass-fixture.md\n' "$N_ROWS" "$N_BLOB" | n_git mktree) || exit 1
+n_commit() { n_git commit-tree "$N_TREE" -p "$2" -m "feat(x): [$KP-1] ready-pass $1"; }
+N_J=$(n_commit j "$N_MAIN") || exit 1
+N_H=$(n_commit h "$N_J") || exit 1
+N_S=$(n_commit s "$N_H") || exit 1
 ready_pass_ledger "$N_CO" "$N_J" "$N_H" "$N_S"
+N_SUITES=$(n_git ls-files '*test-*.sh' | jq -Rsc 'split("\n") | map(select(. != ""))') || exit 1
+N_GD=$(n_git rev-parse --path-format=absolute --git-common-dir) || exit 1
+for h in "$N_H" "$N_S"; do
+  jq -nc --arg h "$h" --argjson s "$N_SUITES" '{kind:"impacted",status:"ok",branch:"b",head:$h,rc:0,skip_n:0,local_pass:$s}' >> "$N_GD/cr-critic-scores.jsonl" || exit 1
+done
 N_SID_J=33333333-3333-4333-8333-333333333333
 N_SID_H=44444444-4444-4444-8444-444444444444
 N_RJ=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$N_J" --no-lanes --record | jq -er .route_id) || exit 1
@@ -389,6 +394,8 @@ cp "$HERE/../../ci/ticket-id-internal-authors.txt" "$S10/scripts/ci/ticket-id-in
 cp "$HERE/../../ci/core-paths.txt" "$S10/scripts/ci/core-paths.txt"
 mkdir -p "$S10/scripts/evidence" "$S10/marketplace/plugins/himmel-ops/scripts"
 cp "$HERE/../../evidence/required.sh" "$S10/scripts/evidence/required.sh"
+mkdir -p "$S10/scripts/verify"
+cp "$HERE/../../verify/paths.tsv" "$S10/scripts/verify/paths.tsv"
 cp "$HERE"/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$S10/marketplace/plugins/himmel-ops/scripts/"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S10/scripts/cr/anchor-handoff.sh"
 cp "$HERE/../../cr/impacted-suites.sh" "$S10/scripts/cr/impacted-suites.sh"
@@ -564,7 +571,8 @@ contains "3832: trust id signed in" "$(cat "$ROOT15/.locks/go/83.$SHA" 2>/dev/nu
 verdict "$ROOT15" J11 "**GO** for head \`$SHA\`"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J11 83 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "3832: no trailing full stop -> exit 0" "$rc" "0"
-git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m round1
+printf 'fixture\n' > "$READY_REPO/round-fixture.md" && git -C "$READY_REPO" add round-fixture.md || exit 1
+git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m round1
 R1_15=$(git -C "$READY_REPO" rev-parse HEAD)
 git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m round2
 R2_15=$(git -C "$READY_REPO" rev-parse HEAD)
