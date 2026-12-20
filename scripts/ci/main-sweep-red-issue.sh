@@ -64,7 +64,7 @@ static_name() {
 }
 
 pass_deferred() {
-  if grep -Fxq ci-quick "$2"; then cat "$1" >> "$2"; fi
+  if grep -Fxq ci-quick "$2"; then cat "$1" >> "$2"; fi # read-sink-ok: both paths are this script's own files under $TMP
 }
 
 if ! run_line="$(gh api "repos/$REPO/actions/runs/$RUN_ID" \
