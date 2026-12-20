@@ -71,8 +71,8 @@ verdict() {
   local vf="$1/$VSCOPE/verdicts/$2/${4:-$KP-1-judge-$2}.md" vmac extra="${VEXTRA:-}" dh=""
   case "$extra" in 'delta: no-op'$'\n'*) dh=$extra; extra="" ;; esac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
-  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n%s' \
-    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "$dh" "$extra" > "$vf"
+  printf '# VERDICT %s - judge\n\n%s## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: %s\neffort: %s\n%s%s\nreason\n\n## Evidence checked\n\ne\n%s' \
+    "$2" "${VWRITTEN:+written-at: $VWRITTEN$'\n\n'}" "$3" "${VPR:-83}" "${VMODEL:-claude-opus-5-5}" "${VEFFORT:-high}" "${VPROVIDER:+provider: $VPROVIDER$'\n'}" "$dh" "$extra" > "$vf"
   [ "${VSIGN:-1}" = 1 ] || return 0
   vsign "$2" "$vf"
 }
