@@ -62,7 +62,7 @@ if [ "$dry" -eq 1 ]; then echo "DRY retire-units: would disable and remove ${pre
 for t in "${RETIRED_TIMERS[@]}"; do
     "$sc" --user disable --now "$t" >/dev/null 2>&1 || true  # swallow-ok: an already-disabled timer, or no user manager, still gets its files removed
 done
-"$sc" --user stop "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true  # swallow-ok: an inactive or unknown service, or no user manager, still gets its files removed
+timeout -k 2 30 "$sc" --user stop "${RETIRED_SERVICES[@]}" >/dev/null 2>&1 || true  # swallow-ok: an inactive or unknown service, or no user manager, still gets its files removed
 for u in "${RETIRED_TIMERS[@]}" "${RETIRED_SERVICES[@]}"; do
     rm -f "$dir/$u" "$dir"/*.wants/"$u" || { echo "retire-units: could not remove $u from $dir" >&2; exit 4; }
 done

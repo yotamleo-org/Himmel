@@ -153,7 +153,7 @@ rm -f "$STUB/gh.calls"
 fleet_watch cov acme/app; poll_state; register_active "$I"
 CHIEF_WAIT_PR_WATCH_REST=0 start "$I" "$WORK/cov.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
-check "(rest) a leftover poller coverage state does not stop the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/cov.out" | head -n 1)"
+check "(rest) leftover poller coverage state and the retired PR_WATCH_REST=0 do not stop the REST poll" "WAKE pr-watch 7 repo=acme/app head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/cov.out" | head -n 1)"
 check "(rest) and the manifest holds the REST head" "$(printf 'b%.0s' $(seq 1 40))" "$(jq -r '.watch[0].head // "unreadable"' "$FM")"
 stop_waiter "$WPID"
 

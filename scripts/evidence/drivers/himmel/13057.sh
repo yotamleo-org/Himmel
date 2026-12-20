@@ -35,7 +35,7 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the watched-PR suite failed"
 for row in \
     '(retired) a leftover event file and P0 flag wake nothing' \
-    '(rest) a leftover poller coverage state does not stop the REST poll'; do
+    '(rest) leftover poller coverage state and the retired PR_WATCH_REST=0 do not stop the REST poll'; do
     printf '%s\n' "$out" | grep -qxF "PASS: $row" || fail "no pass marker: $row"
 done
 echo "EVIDENCE-CLAIM holds"
