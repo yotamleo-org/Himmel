@@ -7,6 +7,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "setup error: $1"; exit 2; }
 
+ROOT="${EVIDENCE_REPO:-.}"
+cd "$ROOT" || fail "no checkout"
 script="scripts/vm/vm-maintain.sh"
 [ -f "$script" ] || fail "no vm-maintain.sh in the checkout"
 
