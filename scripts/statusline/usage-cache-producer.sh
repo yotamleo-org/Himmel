@@ -184,7 +184,6 @@ account_for_session() {
   exec 9>&- 2>/dev/null
   printf '%s' "$hash"
 }
-account_hash=$(account_for_session "$session_id")
 producer_caller=$(printf '%s' "${USAGE_PRODUCER_CALLER:-unknown}" | tr -c 'A-Za-z0-9._/-' '_' | cut -c1-48)
 produced_by="${producer_caller:-unknown}:$$"
 
@@ -201,6 +200,12 @@ stdin_five_reset=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.resets_a
 stdin_seven=$(printf '%s' "$input" | jq -r '(.rate_limits.seven_day.utilization // .rate_limits.seven_day.used_percentage // empty) | if type == "number" then tostring else "malformed" end' 2>/dev/null)
 stdin_seven_reset=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty' 2>/dev/null)
 stdin_five_present=$(printf '%s' "$input" | jq -r 'if ((.rate_limits | type) == "object") and (.rate_limits.five_hour | if type == "null" then true elif type == "object" then (.utilization == null and .used_percentage == null) else false end) then "1" else "" end' 2>/dev/null)
+
+if [ "${USAGE_FORCE_REFRESH:-}" = "1" ] && [ -z "$stdin_five$stdin_seven" ]; then
+  account_hash=$(current_account_hash)
+else
+  account_hash=$(account_for_session "$session_id")
+fi
 
 if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
   write_keys_out ""

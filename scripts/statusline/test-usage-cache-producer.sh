@@ -488,6 +488,23 @@ run_test "(18b) an identity flip DURING the OAuth fetch discards the fetched num
   printf "%s" "$err" | grep -q "on-disk account identity changed during the OAuth fetch" || exit 1;
 '
 
+run_test "(18c) a forced refresh after an account swap ignores the session pin and writes the new account with an empty five_hour; stdin rates stay pinned" '
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-18c.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
+  . "$STATUSLINE_DIR/../lib/usage-cache-identity.sh";
+  stub="$W/stub.sh"; export USAGE_OAUTH_CMD="$stub";
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{},\"seven_day\":{\"utilization\":0,\"resets_at\":\"R7\"}}" "JSON" > "$stub"; chmod +x "$stub";
+  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
+  old=$(current_account_hash);
+  printf "%s" "{\"session_id\":\"s1\"}" | bash "$PRODUCER" || exit 1;
+  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" > "$HOME/.claude.json";
+  new=$(current_account_hash);
+  printf "%s" "{\"session_id\":\"s1\"}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" || exit 1;
+  jq -e --arg a "$new" ".account == \$a and .five_hour == {} and .seven_day.utilization == 0" "$CLAUDE_USAGE_CACHE" || exit 1;
+  printf "%s" "{\"session_id\":\"s1\",\"rate_limits\":{\"seven_day\":{\"utilization\":50}}}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r .account "$CLAUDE_USAGE_CACHE")" = "$old" ] || exit 1;
+'
+
 run_test "(19) item 4: USAGE_FORCE_REFRESH=1 bypasses the rates-path TTL and stamps a fresh derived_at" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-19.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";

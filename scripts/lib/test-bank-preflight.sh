@@ -1273,4 +1273,25 @@ check "spare: a stale cache is refreshed once and not again within 5 minutes" 1 
 STAMP=$real spare_cache 40 $((real+72*H)) 0 $((real+72*H)); rm -f "$W/oauth-calls"; refresh_run
 check "spare: a fresh cache is not refreshed" no "$([ -e "$W/oauth-calls" ] && echo yes || echo no)"
 
+cat > "$W/swap-producer.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '%s' "${USAGE_FORCE_REFRESH:-}" > "$SWAP_SEEN"
+if [ "${USAGE_FORCE_REFRESH:-}" = 1 ] && [ -n "${SWAP_NEW:-}" ]; then printf '%s' "$SWAP_NEW" > "$CLAUDE_USAGE_CACHE"; fi
+EOF
+chmod +x "$W/swap-producer.sh"
+swap_run() {
+  printf '{"five_hour":{},"seven_day":{"utilization":0},"primaries_refreshed_at":%s,"account":"%s"}' "$NOW" "$1" > "$W/swap.json"
+  rm -f "$W/swap-seen"
+  SWAP_SEEN="$W/swap-seen" SWAP_NEW="$2" CADENCE_USAGE_CACHE="$W/swap.json" CADENCE_USAGE_PRODUCER="$W/swap-producer.sh" \
+    CADENCE_USAGE_LEDGER="$W/swap.jsonl" FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+}
+NOW=$(date +%s)
+fresh="{\"five_hour\":{},\"seven_day\":{\"utilization\":0},\"primaries_refreshed_at\":$NOW,\"account\":\"$ACCT\"}"
+check "account swap -> forced refresh, then PROCEED" PROCEED "$(swap_run deadbeefdeadbeef "$fresh")"
+check "account swap -> producer saw USAGE_FORCE_REFRESH=1" 1 "$(cat "$W/swap-seen")"
+check "account swap, probe fails -> BANK-UNKNOWN" BANK-UNKNOWN "$(swap_run deadbeefdeadbeef "")"
+check "same account -> PROCEED" PROCEED "$(swap_run "$ACCT" "")"
+check "same account -> refresh not forced" "" "$(cat "$W/swap-seen")"
+
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]
