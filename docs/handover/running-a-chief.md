@@ -262,11 +262,11 @@ helper kind.
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
 | Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
-| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `high` |
+| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `medium` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
 | Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
-| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
+| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `medium` |
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
 | A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
 | A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |

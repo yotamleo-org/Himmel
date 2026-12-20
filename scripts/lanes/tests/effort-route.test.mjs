@@ -34,9 +34,9 @@ test('real estimate records route: an XS to S ticket to medium, an M to L ticket
   assert.equal(plan.suggest_tier_design, true);
 });
 
-test('a mid-size record routes to high with no review, and a guard goal adds the review', () => {
+test('a mid-size record routes to medium with no review, and a guard goal adds the review at high', () => {
   const mid = recommend(assess('S', 'M'));
-  assert.deepEqual([mid.effort, mid.review, mid.rule], ['high', false, 'W2']);
+  assert.deepEqual([mid.effort, mid.review, mid.rule], ['medium', false, 'W2']);
   const guard = recommend(assess('XS', 'S', ['--g1', 'yes']));
   assert.deepEqual([guard.effort, guard.review, guard.rule], ['high', true, 'W3']);
 });
@@ -138,9 +138,9 @@ test('fanout: a plan-first estimate does not refuse non-implementation items, an
 
 test('recommend reads the table it is given, not only the default one', () => {
   const table = JSON.parse(readFileSync(join(HERE, '..', 'routing-table.json'), 'utf8'));
-  table.rows.find((r) => r.id === 'W2').proposed.effort = 'medium';
-  assert.equal(recommend({ ...FIX.small_sure.record }, table).effort, 'medium');
-  assert.equal(recommend({ ...FIX.small_sure.record }).effort, 'high');
+  table.rows.find((r) => r.id === 'W2').proposed.effort = 'low';
+  assert.equal(recommend({ ...FIX.small_sure.record }, table).effort, 'low');
+  assert.equal(recommend({ ...FIX.small_sure.record }).effort, 'medium');
 });
 
 test('the removed --config option is refused, not silently ignored', () => {
