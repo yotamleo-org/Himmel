@@ -20,15 +20,15 @@ rx = m.BACKEND_UI_MODULE
 for p in ('scripts/config-ui/tool-inventory.ts', 'scripts/config-ui/layers.ts',
           'scripts/config-ui/server.ts', 'scripts/config-ui/public/app.js',
           'scripts/config-ui/agui-web/index.ts', 'scripts/config-ui/new-page.ts'):
-    print('%s exempt=%s' % (p, bool(rx.search(p))))
+    print('%s exempt=%s' % (p.rsplit('/', 1)[-1], bool(rx.search(p))))
 PY
 )"
 printf '%s\n' "$out"
 
-grep -qx 'scripts/config-ui/tool-inventory.ts exempt=True' <<< "$out" || fail "tool-inventory.ts is still a UI path"
-grep -qx 'scripts/config-ui/layers.ts exempt=True' <<< "$out" || fail "layers.ts is still a UI path"
-grep -qx 'scripts/config-ui/server.ts exempt=False' <<< "$out" || fail "server.ts is no longer a UI path"
-grep -qx 'scripts/config-ui/public/app.js exempt=False' <<< "$out" || fail "public/app.js is no longer a UI path"
-grep -qx 'scripts/config-ui/agui-web/index.ts exempt=False' <<< "$out" || fail "agui-web is no longer a UI path"
-grep -qx 'scripts/config-ui/new-page.ts exempt=False' <<< "$out" || fail "an unlisted module is exempt"
+grep -qx 'tool-inventory.ts exempt=True' <<< "$out" || fail "tool-inventory.ts is still a UI path"
+grep -qx 'layers.ts exempt=True' <<< "$out" || fail "layers.ts is still a UI path"
+grep -qx 'server.ts exempt=False' <<< "$out" || fail "server.ts is no longer a UI path"
+grep -qx 'app.js exempt=False' <<< "$out" || fail "public/app.js is no longer a UI path"
+grep -qx 'index.ts exempt=False' <<< "$out" || fail "agui-web is no longer a UI path"
+grep -qx 'new-page.ts exempt=False' <<< "$out" || fail "an unlisted module is exempt"
 echo "EVIDENCE-CLAIM holds"
