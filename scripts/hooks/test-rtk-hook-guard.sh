@@ -719,9 +719,9 @@ printf '%s' '{"hookSpecificOutput":{"updatedInput":{"command":"rtk ls"}}}'
 STUB
 out=$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | PATH="$undecided_dir:$PATH" bash "$hook")
 if [ -z "$out" ]; then
-    assert_pass "no jq: an undecided rewrite is suppressed"
+    assert_pass "failing jq: an undecided rewrite is suppressed"
 else
-    assert_fail "expected empty output without jq, got: $out"
+    assert_fail "expected empty output with a failing jq, got: $out"
 fi
 rm -rf "$undecided_dir"
 

@@ -104,7 +104,7 @@ template_version: 1
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>
 
-> **Searching:** Batch independent searches and reads into one response.
+> **Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
 
 ## Evidence
 
