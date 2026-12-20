@@ -70,6 +70,26 @@ func parseReading(v any) Reading {
 	return Reading{State: 1, V: f}
 }
 
+// parseBalance mirrors the script's is_num on an OpenRouter balance: one
+// optional leading minus, digits and at most one dot, any magnitude.
+func parseBalance(v string) Reading {
+	if v == "" {
+		return Reading{}
+	}
+	body := strings.TrimPrefix(v, "-")
+	if strings.Count(body, ".") > 1 || strings.Trim(body, "0123456789.") != "" || strings.Trim(body, ".") == "" {
+		return Reading{State: 2}
+	}
+	f, err := strconv.ParseFloat(body, 64)
+	if err != nil {
+		return Reading{State: 2}
+	}
+	if body != v {
+		f = -f
+	}
+	return Reading{State: 1, V: f}
+}
+
 // Input is everything the legacy projection reads.
 type Input struct {
 	Lane      string

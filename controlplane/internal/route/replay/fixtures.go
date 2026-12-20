@@ -60,7 +60,7 @@ func (s Snapshot) input() Input {
 		return parseReading(v)
 	}
 	return Input{Lane: s.Lane, FiveHour: rd(s.FiveHour), SevenDay: rd(s.SevenDay), Age: s.Age, Lift: s.Lift,
-		BurstBase: rd(s.BurstBase), OrBalance: rd(s.OrCost), Claudex: s.Claudex, AccountBad: s.AccountBad}
+		BurstBase: rd(s.BurstBase), OrBalance: parseBalance(s.OrCost), Claudex: s.Claudex, AccountBad: s.AccountBad}
 }
 
 // GoCase is one Go-only fixture with an explicit expected result.

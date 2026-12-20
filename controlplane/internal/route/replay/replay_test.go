@@ -238,6 +238,22 @@ func TestCentiPointSum(t *testing.T) {
 	}
 }
 
+func TestBalanceParsing(t *testing.T) {
+	for _, tc := range []struct {
+		in    string
+		state int
+		v     float64
+	}{{"", 0, 0}, {"150.00", 1, 150}, {"-2.50", 1, -2.5}, {"10", 1, 10}, {"1.2.3", 2, 0}, {"-", 2, 0}, {"abc", 2, 0}, {".", 2, 0}} {
+		got := parseBalance(tc.in)
+		if got.State != tc.state || got.V != tc.v {
+			t.Errorf("parseBalance(%q) = %+v, want state %d value %v", tc.in, got, tc.state, tc.v)
+		}
+	}
+	if got := (Snapshot{Lane: "openrouter", OrCost: "150.00"}).input().OrBalance; !got.IsNum() || got.V != 150 {
+		t.Errorf("a balance above 100 must stay a number, got %+v", got)
+	}
+}
+
 func TestReadingParsing(t *testing.T) {
 	for _, tc := range []struct {
 		in   any
