@@ -1003,6 +1003,16 @@ build_jira_cli() {
   fi
 }
 
+note_unrefreshed_opt_ins() {
+  local qmd_dir="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}"
+  if [[ $WITH_QMD -eq 0 ]] && grep -Eqs '^ +himmel:[[:space:]]*$' "$qmd_dir/index.yml" "$qmd_dir/index.yaml"; then
+    echo "  NOTE: an existing qmd himmel collection is left as it is; add --with-qmd to re-run the qmd step."
+  fi
+  if [[ $WITH_JIRA -eq 0 && -f "$HIMMEL_ROOT/scripts/jira/dist/index.js" ]]; then
+    echo "  NOTE: an existing jira CLI build is left as it is; add --with-jira to re-run the jira step."
+  fi
+}
+
 _native_hooks_canon() {
   local p="$1" acc comp remaining resolved
   [[ "$p" == /* ]] || p="$PWD/$p"
@@ -1563,6 +1573,7 @@ do_core() {
   if [[ $WITH_GUARD_PLUGIN -eq 1 ]]; then wire_guard_plugin; fi
   if [[ $WITH_JIRA -eq 1 ]]; then build_jira_cli; fi
   if [[ $WITH_QMD -eq 1 ]]; then wire_qmd_core; fi
+  note_unrefreshed_opt_ins
   [[ $WITH_GRAPHIFY -eq 1 ]] && wire_graphify_core
   wire_statusline_core
   GIVEN_ITEMS+=(wiring-statusline)

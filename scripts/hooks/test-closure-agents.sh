@@ -67,5 +67,12 @@ else
     bad "closure-writer body: file missing"
 fi
 
+echo "== minerva Closure round recipe =="
+skill="$(tr '\n' ' ' < "$HOOKS/../../marketplace/plugins/himmel-ops/skills/minerva/SKILL.md" | tr -s ' ')"
+for t in closure-writer closure-critic; do
+    pins="subagent_type: $t\`, \`model: $(fm "$AGENTS/$t.md" model)\`, $(fm "$AGENTS/$t.md" effort) effort"
+    expect "skill names $t with its frontmatter model and effort" grep -qF "$pins" <<< "$skill"
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

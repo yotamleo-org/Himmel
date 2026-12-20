@@ -26,6 +26,7 @@ no-session scripts/evidence/drivers/himmel/12802.sh
 no-session scripts/evidence/drivers/himmel/12803.sh
 no-session scripts/evidence/drivers/himmel/12814.sh
 no-session scripts/evidence/drivers/himmel/12850.sh
+no-session scripts/evidence/drivers/himmel/12910.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
@@ -34,6 +35,7 @@ no-session scripts/eval/worktree-latency-curve.sh
 no-session scripts/hermes/parity-measure.py
 no-session scripts/eval/review-panel/run.sh
 no-session scripts/verify/t1.sh
+no-session scripts/vm/microvm/poc.sh
 remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh

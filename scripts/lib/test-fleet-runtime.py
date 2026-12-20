@@ -3235,5 +3235,214 @@ exit 1''')
         self.assertEqual(self.anchor_attempts()['one']['phase'], 'unknown')
 
 
+class KeyHeld(unittest.TestCase):
+    """`fleet_runtime.py key-held <KEY> --bucket <dir>`: 0 and the holder for a live owner record of a worker doc of KEY, else 1."""
+    KEY = 'TEST-7'
+    OWNER = {'host': 'h', 'boot': 'b', 'pid': 4242, 'start': '1'}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bucket = Path(self.tmp.name)
+        self.env = dict(os.environ, HOME=str(self.bucket))
+        spec = importlib.util.spec_from_file_location('key_held_fleet_runtime', ROOT / 'scripts/lib/fleet_runtime.py')
+        self.fr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fr)
+
+    def fixture(self, owner, doc_name='TEST-7-N1-worker.md', title='# worker'):
+        doc = self.bucket / doc_name
+        doc.write_text('---\ndescription: fixture brief\n---\n%s\n' % title)
+        anchor = self.bucket / 'fleet-control.json'
+        control = {'family': 'fam', 'attempts': {'a1': {'attempt_id': 'a1', 'doc': str(doc.resolve()), 'name': 'w1', 'owner': owner, 'session': owner}}}
+        anchor.write_text(json.dumps(control))
+        (self.bucket / 'chief.fleet.json').write_text(json.dumps(
+            {'workers': [{'doc': str(doc.resolve()), 'label': 'w1'}], 'control': {'family': 'fam', 'anchor': str(anchor)}}))
+        return doc
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'key-held', *map(str, args)],
+                              env=self.env, capture_output=True, text=True, timeout=35)
+
+    def held(self, state, *args):
+        self.fixture(self.OWNER)
+        with mock.patch.object(self.fr, 'process_state', return_value=state), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', *map(str, args)]), \
+                mock.patch('sys.stdout') as out, mock.patch('sys.stderr'):
+            rc = self.fr.main()
+        return rc, ''.join(c.args[0] for c in out.write.call_args_list)
+
+    def test_live_owner_exits_0_and_prints_the_holder(self):
+        rc, out = self.held('live', self.KEY, '--bucket', self.bucket)
+        self.assertEqual(rc, 0)
+        holder = json.loads(out)
+        self.assertEqual((holder['key'], holder['holder'], holder['pid']), (self.KEY, 'owner', 4242))
+        self.assertTrue(holder['doc'].endswith('TEST-7-N1-worker.md'))
+
+    def test_dead_owner_exits_1(self):
+        self.assertEqual(self.held('dead', self.KEY, '--bucket', self.bucket)[0], 1)
+
+    def test_unknown_owner_refuses(self):
+        self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 10)
+
+    def test_a_damaged_owner_record_refuses(self):
+        self.fixture({'pid': 4242})
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('cannot prove', p.stderr)
+
+    def test_an_unverified_ownership_row_refuses(self):
+        self.fixture(self.OWNER)
+        manifest = self.bucket / 'chief.fleet.json'
+        data = json.loads(manifest.read_text())
+        data['control']['family'] = 'other'
+        manifest.write_text(json.dumps(data))
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('unverified ownership', p.stderr)
+
+    def test_a_project_key_with_a_digit_is_held(self):
+        for doc_name, title in (('AB2-15-N1-worker.md', '# worker'), ('N2-worker.md', '# AB2-15 worker'),
+                                ('N3-worker.md', '> **Ticket:** AB2-15')):
+            self.fixture(self.OWNER, doc_name=doc_name, title=title)
+            with mock.patch.object(self.fr, 'process_state', return_value='live'):
+                self.assertTrue(self.fr.key_held(self.bucket, 'AB2-15'), (doc_name, title))
+
+    def test_a_worker_label_is_not_a_ticket_key(self):
+        self.assertEqual(self.fr.title_keys('# N1-2 V2-3 AB2-15 T-4'), ['AB2-15', 'T-4'])
+        self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-N1-2-worker.md'), ['TEST-7'])
+        self.assertEqual(self.fr.title_keys('# W2A-3 xW2AB-4 AB2-15'), ['AB2-15'])
+        self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-W2A-3-worker.md'), ['TEST-7'])
+
+    def test_a_positional_key_on_another_op_is_refused(self):
+        p = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'owners', 'TEST-7'], env=self.env, capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('only for key-held', p.stderr)
+
+    def test_live_owner_of_another_key_does_not_hold_this_one(self):
+        self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)
+
+    def test_an_anchor_attempt_with_no_manifest_is_free_only_when_dead(self):
+        self.fixture(self.fr.identity(os.getpid()))
+        (self.bucket / 'chief.fleet.json').unlink()
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('no manifest covers', p.stderr)
+        with mock.patch.object(self.fr, 'process_state', return_value='dead'):
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
+        self.assertEqual(self.cli('TEST-8', '--bucket', self.bucket).returncode, 1)
+
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
+    def test_a_dead_owner_with_no_session_record_is_held_by_a_live_claude(self):
+        claude = self.bucket / 'claude'
+        shutil.copy(shutil.which('bash'), claude)
+        gone = subprocess.Popen([sys.executable, '-c', 'pass'])
+        ghost = dict(self.fr.identity(os.getpid()), pid=gone.pid)
+        gone.wait()
+        doc = self.fixture(ghost)
+        name = 'w-%s' % self.bucket.name
+        anchor = self.bucket / 'fleet-control.json'
+        control = json.loads(anchor.read_text())
+        control['attempts']['a1'].update(name=name, session=None, phase='launched', began_ticks=0)
+        anchor.write_text(json.dumps(control))
+        env = dict(self.env, WORKER_SESSION_DOC=str(doc.resolve()), WORKER_SESSION_ATTEMPT_ID='a1')
+        child = subprocess.Popen([str(claude), '-c', 'echo; read -r _', '-n', name], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(child.communicate)
+        self.addCleanup(child.kill)
+        child.stdout.readline()
+        for manifest in (True, False):
+            if not manifest:
+                (self.bucket / 'chief.fleet.json').unlink()
+            p = self.cli(self.KEY, '--bucket', self.bucket)
+            self.assertEqual(p.returncode, 0, (manifest, p.stderr))
+            holder = json.loads(p.stdout)
+            self.assertEqual((holder['holder'], holder['pid']), ('session', child.pid), manifest)
+            with mock.patch.object(self.fr, 'session_scan', return_value=(None, False)), self.assertRaises(self.fr.Refused):
+                self.fr.key_held(self.bucket, self.KEY)
+        child.communicate(b'\n')
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 1, p.stderr)
+
+    def test_a_doc_titled_for_the_key_holds_it(self):
+        self.fixture(self.OWNER, doc_name='N2-worker.md', title='# TEST-7 worker')
+        with mock.patch.object(self.fr, 'process_state', return_value='live'):
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY)[0]['holder'], 'owner')
+
+    def add_row(self, doc_name, attempt_owner=None):
+        doc = self.bucket / doc_name
+        doc.write_text('# worker\n')
+        manifest = self.bucket / 'chief.fleet.json'
+        data = json.loads(manifest.read_text())
+        data['workers'].append({'doc': str(doc.resolve()), 'label': doc.stem})
+        manifest.write_text(json.dumps(data))
+        if attempt_owner:
+            anchor = self.bucket / 'fleet-control.json'
+            control = json.loads(anchor.read_text())
+            control['attempts'][doc.stem] = {'attempt_id': doc.stem, 'doc': str(doc.resolve()), 'name': doc.stem, 'owner': attempt_owner, 'session': attempt_owner}
+            anchor.write_text(json.dumps(control))
+
+    def test_a_row_with_no_attempt_record_is_never_free_unless_ended(self):
+        self.fixture(self.OWNER, doc_name='TEST-8-N1-other.md')
+        self.add_row('TEST-7-N2-worker.md')
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('worker state is unknown', p.stderr)
+        with mock.patch.object(self.fr, 'worker_state', return_value='live'):
+            self.assertEqual([h['holder'] for h in self.fr.key_held(self.bucket, self.KEY)], ['worker'])
+        for ended in ('wrapped', 'abandoned'):
+            with mock.patch.object(self.fr, 'worker_state', return_value=ended):
+                self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
+
+    def test_every_live_holder_is_printed_one_per_line_sorted(self):
+        self.fixture(self.OWNER, doc_name='TEST-7-N2-worker.md')
+        self.add_row('TEST-7-N1-worker.md', attempt_owner=self.OWNER)
+        with mock.patch.object(self.fr, 'process_state', return_value='live'), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', self.KEY, '--bucket', str(self.bucket)]), \
+                mock.patch('sys.stdout') as out:
+            self.assertEqual(self.fr.main(), 0)
+        lines = ''.join(c.args[0] for c in out.write.call_args_list).splitlines()
+        self.assertEqual([Path(json.loads(line)['doc']).name for line in lines], ['TEST-7-N1-worker.md', 'TEST-7-N2-worker.md'])
+
+    def test_an_unknown_row_beside_a_live_holder_refuses(self):
+        self.fixture(self.OWNER)
+        self.add_row('TEST-7-N2-worker.md')
+        with mock.patch.object(self.fr, 'process_state', return_value='live'), self.assertRaises(self.fr.Refused):
+            self.fr.key_held(self.bucket, self.KEY)
+
+    def test_a_bucket_with_no_manifest_is_not_held(self):
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
+
+    def test_bad_key_and_missing_bucket_refuse(self):
+        self.assertEqual(self.cli('not-a-key', '--bucket', self.bucket).returncode, 10)
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket / 'nope').returncode, 10)
+        self.assertEqual(self.cli(self.KEY).returncode, 10)
+
+    def test_a_malformed_manifest_exits_10_never_1(self):
+        for body in ('[]', '{"workers": 5}', 'not json'):
+            (self.bucket / 'chief.fleet.json').write_text(body)
+            p = self.cli(self.KEY, '--bucket', self.bucket)
+            self.assertEqual(p.returncode, 10, (body, p.stderr))
+            self.assertNotIn('Traceback', p.stderr)
+
+    def test_an_unexpected_exception_exits_10_never_1(self):
+        self.fixture(self.OWNER)
+        with mock.patch.object(self.fr, 'key_held', side_effect=AttributeError('boom')), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', self.KEY, '--bucket', str(self.bucket)]), \
+                mock.patch('sys.stdout'), mock.patch('sys.stderr'):
+            self.assertEqual(self.fr.main(), 10)
+
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
+    def test_real_live_owner_exits_0_and_a_dead_one_exits_1(self):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.fixture(self.fr.identity(child.pid))
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)['pid'], child.pid)
+        child.kill()
+        child.wait()
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

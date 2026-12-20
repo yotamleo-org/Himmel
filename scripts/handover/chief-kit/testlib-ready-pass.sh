@@ -151,9 +151,12 @@ ready_pass_origin() {
 }
 
 ready_pass_repo() {
-    local repo="$1" label="${2:-head}" base key=HIMMEL
+    local repo="$1" label="${2:-head}" base blob rows tree key=HIMMEL
     ready_pass_origin "$repo" || return 1
     base=$(git -C "$repo" rev-parse refs/remotes/origin/main) || return 1
+    blob=$(printf 'fixture\n' | git -C "$repo" hash-object -w --stdin) || return 1
+    rows=$(git -C "$repo" ls-tree "$base") || return 1
+    tree=$(printf '%s%s100644 blob %s\tready-pass-fixture.md\n' "$rows" "${rows:+$'\n'}" "$blob" | git -C "$repo" mktree) || return 1
     GIT_AUTHOR_DATE="@1 +0000" GIT_COMMITTER_DATE="@1 +0000" git -C "$repo" -c user.name=t -c user.email=t@example.com \
-        commit-tree -p "$base" -m "feat(x): [$key-1] ready-pass $label" "$base^{tree}"
+        commit-tree -p "$base" -m "feat(x): [$key-1] ready-pass $label" "$tree"
 }

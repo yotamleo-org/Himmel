@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the waiter blocks on inotifywait when it exists (never a 1 s sleep loop), wakes on an inbox line within seconds even while a slow sample runs, and retires the REST pr-watch poll for an uncovered row only when CHIEF_WAIT_PR_WATCH_REST=0 and the poller is active.
+# Promise: the waiter blocks on inotifywait when it exists (never a 1 s sleep loop), and wakes on an inbox line within seconds even while a slow sample runs.
 set -u
 [ "$(uname -s)" = Linux ] || { echo "SKIP: chief-wait.sh is Linux-only"; exit 0; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,14 +31,6 @@ cat > "$STUB/no-op.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-cat > "$STUB/gh.sh" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STUB/gh.calls"
-case "$*" in
-    *reviews*) printf '[]\n' ;;
-    *) printf '{"head":{"sha":"%s"},"comments":1,"review_comments":0,"state":"open","merged":false}\n' "$(printf 'b%.0s' $(seq 1 40))" ;;
-esac
-EOF
 cat > "$BIN/inotifywait" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/inotify.calls"
@@ -65,17 +57,16 @@ while [ "$n" -lt $((t * 10)) ]; do
 done
 exit 2
 EOF
-chmod +x "$STUB/gh.sh" "$BIN/inotifywait"
+chmod +x "$BIN/inotifywait"
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
 export CHIEF_WAIT_INTERVAL=1000 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh" CHIEF_WAIT_BUDGET="$STUB/no-op.sh"
 export WAIT_SWEEP_CMD="$STUB/no-op.sh" WAIT_FOCUS_CMD="$STUB/no-op.sh"
 export CHIEF_WAIT_PAGE_CMD="$STUB/no-op.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" HIMMEL_CONFIG_DIR="$WORK/no-conf"
-export CHIEF_WAIT_GH="$STUB/gh.sh" CHIEF_WAIT_PR_WATCH_SEC=0
-export CP_STATE_DIR="$WORK/cp" PR_POLL_STATE_DIR="$WORK/pp"
+export CP_STATE_DIR="$WORK/cp"
 unset HIMMEL_FLAG_AUTO_GO HIMMEL_CP_TOKEN_FILE
-mkdir -p "$CP_STATE_DIR" "$PR_POLL_STATE_DIR"
+mkdir -p "$CP_STATE_DIR"
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=quiet inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
 printf 'PROCEED\n' > "$STUB/bank"
 
@@ -205,38 +196,6 @@ wait_exit "$WPID" 150
 check "(duty) an inbox line during the duty sweep does not abort it" "yes" "$([ -f "$STUB/duty.done" ] && echo yes || echo no)"
 stop_waiter "$WPID"
 
-HEAD40="$(printf 'a%.0s' $(seq 1 40))"
-NOW_TS="$(date +%s)"
-fleet_watch() {
-    mkdir -p "$WORK/$1"
-    FD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$FD"
-    FW="$WORK/$1/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$FW"
-    FM="$WORK/$1/chief.fleet.json"
-    printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}],"watch":[{"pr":7,"head":"%s","comments":1,"reviews":0,"repo":"acme/other","state":"open"}]}\n' "$FW" "$HEAD40" > "$FM"
-    I="$(new_inbox "$1")"
-}
-register_active() {
-    printf '{"v":1,"chiefs":{"n1":{"nwo":"acme/app","mode":"native-waiter","inbox":"%s","state":"active","epoch":1,"press":"chief","primary":true,"token_sha256":"x"}}}\n' "$1" > "$CP_STATE_DIR/chief-target.json"
-}
-: > "$PR_POLL_STATE_DIR/enabled"
-printf '{"ts":%s,"cadence_s":60,"repos":["acme/app"]}\n' "$NOW_TS" > "$PR_POLL_STATE_DIR/heartbeat.json"
-printf '{"v":1,"open":{"acme/app":{"7":{"head":"%s","routed":"n1","routed_epoch":1}}}}\n' "$HEAD40" > "$PR_POLL_STATE_DIR/state.json"
-
-rm -f "$STUB/gh.calls"
-fleet_watch restdef; register_active "$I"
-start "$I" "$WORK/restdef.out" --doc "$FD" --workers-from "$FM"
-wait_exit "$WPID" 60
-check "(rest) by default an uncovered row is still polled" "WAKE pr-watch 7 repo=acme/other head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/restdef.out" | head -n 1)"
-stop_waiter "$WPID"
-
-rm -f "$STUB/gh.calls"
-fleet_watch restoff; register_active "$I"
-CHIEF_WAIT_PR_WATCH_REST=0 start "$I" "$WORK/restoff.out" --doc "$FD" --workers-from "$FM"
-sleep 3
-check "(rest) CHIEF_WAIT_PR_WATCH_REST=0 on an active poller makes no gh call" "0" "$([ -f "$STUB/gh.calls" ] && wc -l < "$STUB/gh.calls" | tr -d '[:space:]' || echo 0)"
-check "(rest) and does not wake" "0" "$(grep -c '^WAKE pr-watch' "$WORK/restoff.out")"
-stop_waiter "$WPID"
-
 I="$(new_inbox starve)"
 printf '6\n' > "$STUB/tick.sleep"; : > "$STUB/tick.mark"; rm -f "$STUB/tick.done"
 start "$I" "$WORK/starve1.out"
@@ -267,21 +226,5 @@ check "(inofail) a failing inotifywait falls back to the poll sleep, not the ful
 check "(inofail) and the line still wakes" "WAKE telegram" "$(grep '^WAKE ' "$WORK/inofail.out" | head -n 1)"
 stop_waiter "$WPID"
 rm -f "$STUB/inotify.fail"
-
-I="$(new_inbox p1cap)"
-register_active "$I"
-evt() {
-    local dir="$1.wait.cp-events" seq="$2" cls="$3" created="$4" dsecs="$5" kinds="$6"; shift 6
-    mkdir -p "$dir"
-    { printf 'cp-event v1\nclass: %s\ncreated: %s\ndigest_secs: %s\nkinds: %s\n---\n' "$cls" "$created" "$dsecs" "$kinds"; printf '%s\n' "$@"; } > "$dir/$(printf '%012d' "$seq")-$(printf '%016x' "$seq").evt"
-}
-evt "$I" 1 p1 "$(date +%s)" 4 GREEN_CLEAR "GREEN_CLEAR acme/app#7"
-t0="$(date +%s)"
-PATH="$BIN:$OLD_PATH" start "$I" "$WORK/p1cap.out"
-wait_exit "$WPID" 120
-took=$(( $(date +%s) - t0 ))
-check "(p1cap) a p1 digest comes due on its own deadline, not a full nap later" "WAKE cp-pr GREEN_CLEAR" "$(grep '^WAKE ' "$WORK/p1cap.out" | head -n 1)"
-check "(p1cap) within 8 s of a 4 s digest" "1" "$([ "$took" -le 8 ] && echo 1 || echo 0)"
-stop_waiter "$WPID"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failure(s)"; exit 1; fi

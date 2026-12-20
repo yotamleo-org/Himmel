@@ -2360,6 +2360,7 @@ mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scri
 sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
+cp "$REPO_ROOT/scripts/lib/station-id.cjs" "$REPO_ROOT/scripts/lib/policy-home.cjs" "$FLA/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree,worktree-prune-scoped}.sh "$FLA/scripts/lib/"
 sed -e 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' -e 's/^suite_sem_acquire_ranked()/fl_fixture_sem_acquire_ranked()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
 cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
@@ -2428,6 +2429,7 @@ for s in "$@"; do printf '%s: runs in PR CI (cap 60s)\n' "$s"; done
 EOS
 cat > "$FLR/scripts/ci/run-shell-tests.sh" <<'EOS'
 #!/usr/bin/env bash
+readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2
 set -uo pipefail
 if [ "$1" = --list ]; then
     for s in a b c; do printf '[RUN ] scripts/test-fl-%s.sh\n' "$s"; done
@@ -3126,6 +3128,37 @@ flr_case three-reds; flr_run
 for s in a b c; do flr_row "$s" 'fail[[:space:]]+base-pass' "FLR8 simultaneous class-A red $s"; done
 flr_gate anchor
 if [ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c '^RED scripts/test-fl-')" -eq 3 ]; then pass 'FLR8 gate names all three reds'; else fail "FLR8 gate missed a red: $out"; fi
+
+echo "== fast-local P3 needs a merge-base runner that declares protocol 2 =="
+flr_p3_runs() { grep -c '^P3' "$flr_runs" || :; }
+flr_case reds; flr_run
+if [ "$(flr_p3_runs)" = 1 ]; then pass 'FL-P3v2 a version-2 base runs P3'; else fail "FL-P3v2 P3 runs=$(flr_p3_runs) out=$out"; fi
+flr_header P3_status complete 'FL-P3v2 P3 completes'
+flr_v2_base=$flr_base
+flr_p3_base() {
+    git -C "$FLR" reset -q --hard "$flr_v2_base" || exit 1
+    python3 -c 'import sys; p=sys.argv[1]; s=open(p).read(); d="readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2\n"; assert d in s; open(p,"w").write(eval(sys.argv[2]))' \
+        "$FLR/scripts/ci/run-shell-tests.sh" "$1" || exit 1
+    git -C "$FLR" commit -qam 'chore: fixture base variant' || exit 1
+    flr_base=$(git -C "$FLR" rev-parse HEAD)
+    git -C "$FLR" update-ref refs/remotes/origin/main "$flr_base"
+}
+flr_p3_refused() {
+    flr_p3_base "$3"
+    flr_case reds; flr_run
+    if [ "$(flr_p3_runs)" = 0 ] && [ "$rc" -ne 0 ]; then pass "$1 no P3 run, non-zero rc"; else fail "$1 P3 runs=$(flr_p3_runs) rc=$rc out=$out"; fi
+    flr_row a "fail[[:space:]]+$2" "$1 row names $2"
+    flr_header status complete "$1 head status stays complete"
+}
+flr_p3_refused FL-P3legacy base-runner-legacy 's.replace(d, "")'
+flr_p3_refused FL-P3legacy-marker base-runner-legacy 's.replace(d, ": \"${HIMMEL_SUITE_HOST_LOCK_HELD:-}\"\n")'
+flr_p3_refused FL-P3unknown-3 base-runner-protocol-unknown 's.replace(d, d.replace("=2", "=3"))'
+flr_p3_refused FL-P3unknown-twice base-runner-protocol-unknown 's.replace(d, d + d)'
+flr_p3_refused FL-P3unknown-both base-runner-protocol-unknown 's.replace(d, d + d.replace("=2", "=3"))'
+flr_p3_refused FL-P3unknown-buried base-runner-protocol-unknown 's.replace(d, "_never() {\n" + d + "}\n")'
+git -C "$FLR" reset -q --hard "$flr_v2_base" || exit 1
+flr_base=$flr_v2_base
+git -C "$FLR" update-ref refs/remotes/origin/main "$flr_base"
 
 echo "== fast-local concurrency and comparison integrity =="
 flr_case p3-invalid; flr_run

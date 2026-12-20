@@ -2584,6 +2584,69 @@ out="$(c139_run "$t/vault")"
 if grepq "$out" -F 'WARN C139-memory-structure: setup error' && grepq "$out" -F 'memory dir not found' && ! grepq "$out" 'OK   C139'; then pass "C139 no memory store -> setup-error WARN, not OK"; else fail "C139 no store -> $out"; fi
 rm -rf "$t"
 
+echo "== C141: the doctor warns about T3 worktree folders git does not list =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C141: tmpdir failed"; exit 1; }
+mkdir -p "$t/proj" "$t/home" "$t/claude" "$t/plain"
+ln -s "$REPO_ROOT/scripts" "$t/proj/scripts"
+ln -s "$REPO_ROOT/scripts" "$t/plain/scripts"
+git -C "$t/proj" init -q
+git -C "$t/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+c141_dir="$t/home/.t3/worktrees/proj"
+c141_proc=""; [ -r /proc/self/cwd ] && c141_proc=/proc
+c141_run() { env HIMMEL_DOCTOR_PROC="${c141_proc:-$t/no-proc}" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "${1-$t/proj}" --only C141 --no-color 2>&1; }
+c141_snap() { { find "$t/home" "$t/proj/.git" -print | LC_ALL=C sort; ls -lRA "$t/home" "$t/proj/.git"; git -C "$t/proj" worktree list --porcelain; } 2>&1; }
+c141_out="$(c141_run)"
+if grepq "$c141_out" 'OK   C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141'; then pass "C141 no T3 worktrees folder at all -> OK"; else fail "C141 no folder -> $c141_out"; fi
+mkdir -p "$c141_dir"
+git -C "$t/proj" worktree add -q --detach "$c141_dir/listed-one" HEAD
+git -C "$t/proj" worktree add -q --detach "$c141_dir/listed two" HEAD
+ln -s "$REPO_ROOT/scripts" "$c141_dir/listed-one/scripts"
+c141_out="$(c141_run)"
+if grepq "$c141_out" 'OK   C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141'; then pass "C141 only listed worktrees (one with a space in its name) -> OK"; else fail "C141 only listed -> $c141_out"; fi
+mkdir -p "$c141_dir/dangling" "$c141_dir/no-git" "$c141_dir/.hidden-leftover"
+printf 'gitdir: %s/proj/.git/worktrees/gone\n' "$t" > "$c141_dir/dangling/.git"
+head -c 2097152 /dev/zero > "$c141_dir/dangling/blob"
+head -c 2097152 /dev/zero > "$c141_dir/no-git/blob"
+printf 'x\n' > "$c141_dir/.hidden-leftover/f"
+mkdir -p "$t/outside"; head -c 1048576 /dev/zero > "$t/outside/big"
+ln -s "$t/outside" "$c141_dir/symlinked-folder"
+printf 'x\n' > "$c141_dir/a-plain-file"
+before="$(c141_snap)"
+c141_out="$(c141_run)"
+after="$(c141_snap)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && grepq "$c141_out" -F 'dangling' && grepq "$c141_out" -F 'no-git' && grepq "$c141_out" -F '.hidden-leftover'; then pass "C141 a dangling .git, a folder without .git and a dotfolder -> WARN with count 3 naming each"; else fail "C141 warn -> $c141_out"; fi
+if grepq "$c141_out" -F '4.0M' && ! grepq "$c141_out" -F 'listed-one' && ! grepq "$c141_out" -F 'listed two' && ! grepq "$c141_out" -F 'symlinked-folder' && ! grepq "$c141_out" -F 'a-plain-file'; then pass "C141 reports the total size; a listed worktree, a symlink and a plain file are not counted"; else fail "C141 size or exclusions -> $c141_out"; fi
+if grepq "$c141_out" -F 'compare each folder with its branch' && ! grepq "$c141_out" -E 'rm -r|prune'; then pass "C141 the remedy says to compare with the branch and offers no delete command"; else fail "C141 remedy -> $c141_out"; fi
+if [ "$before" = "$after" ] && [ -f "$c141_dir/dangling/.git" ] && [ -f "$c141_dir/no-git/blob" ]; then pass "C141 changes nothing on disk (listing and git worktree list identical before and after)"; else fail "C141 changed the disk: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"; fi
+git -C "$t/proj" worktree add -q --detach "$c141_dir/holder/inner" HEAD
+c141_out="$(c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && ! grepq "$c141_out" -F 'holder'; then pass "C141 a folder holding a listed worktree deeper down is not reported"; else fail "C141 nested -> $c141_out"; fi
+git -C "$t/proj" worktree remove --force "$c141_dir/holder/inner"; rmdir "$c141_dir/holder"
+c141_out="$(c141_run "$c141_dir/listed-one")"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders'; then pass "C141 run from inside a listed worktree finds the same folder"; else fail "C141 from a worktree -> $c141_out"; fi
+c141_out="$(c141_run "$t/plain")"
+if grepq "$c141_out" 'INFO C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141\|OK   C141'; then pass "C141 a root git cannot list -> INFO, never a guess about every folder"; else fail "C141 no git -> $c141_out"; fi
+c141_out="$(HIMMEL_DOCTOR_T3_SCAN_BUDGET=0 c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && grepq "$c141_out" -F 'capped'; then pass "C141 a spent size budget still counts the folders and says the scan was capped"; else fail "C141 capped -> $c141_out"; fi
+c141_out="$(HIMMEL_DOCTOR_T3_SCAN_BUDGET=09 c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && ! grepq "$c141_out" -F 'capped'; then pass "C141 a size budget with a leading zero is read as decimal"; else fail "C141 budget 09 -> $c141_out"; fi
+(cd "$c141_dir/dangling" && exec sleep 60) >/dev/null 2>&1 &
+c141_pid=$!
+sleep 1
+c141_out="$(c141_run)"
+kill "$c141_pid" 2>/dev/null; wait "$c141_pid" 2>/dev/null
+if grepq "$c141_out" -E 'live process.*dangling' && ! grepq "$c141_out" -E 'live process.*no-git'; then pass "C141 a folder with a running process inside is named separately"; else fail "C141 live process -> $c141_out"; fi
+c141_out="$(c141_run)"
+if ! grepq "$c141_out" -F 'live process'; then pass "C141 without a running process no live-process note"; else fail "C141 stale live note -> $c141_out"; fi
+git -C "$t/proj" worktree remove --force "$c141_dir/listed-one"; git -C "$t/proj" worktree remove --force "$c141_dir/listed two"
+rm -rf "$c141_dir" "$t/outside"; mkdir -p "$c141_dir"
+c141_i=0; while [ "$c141_i" -lt 200 ]; do mkdir -p "$c141_dir/leftover-$c141_i"; printf 'x\n' > "$c141_dir/leftover-$c141_i/f"; c141_i=$((c141_i+1)); done
+c141_t0=$SECONDS
+c141_out="$(c141_run)"
+c141_dt=$((SECONDS - c141_t0))
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 200 folders' && [ "$c141_dt" -lt 20 ]; then pass "C141 200 unlisted folders -> WARN with count 200 in ${c141_dt}s"; else fail "C141 200 folders (${c141_dt}s) -> $(printf '%s' "$c141_out" | head -3)"; fi
+rm -rf "$t"
+
 echo "== C106: the doctor lists untracked files in the Codex and Antigravity discovery folders =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c106.XXXXXX")" || { fail "C106: mktemp -d failed"; exit 1; }
 mkdir -p "$t/repo" "$t/home" "$t/claude" "$t/plain"

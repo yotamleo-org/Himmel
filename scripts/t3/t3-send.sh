@@ -27,7 +27,7 @@
 # Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3 - the running server's CLI; the one on
 # ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
 # T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
-# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (seconds, default 120).
+# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (cap on the lookup and the send, whole seconds, default 20).
 # Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
@@ -53,7 +53,9 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/himmel"
 LEDGER="${T3_SEND_LEDGER:-$STATE/t3-send-ledger.jsonl}"
 LOCKDIR="${T3_SEND_LOCKDIR:-$STATE/t3-send-locks}"
 DB="${T3_SEND_DB:-${T3CODE_HOME:-$HOME/.t3}/userdata/statev2.sqlite}"
-SEND_TIMEOUT="${T3_SEND_TIMEOUT:-120}"
+SEND_TIMEOUT="${T3_SEND_TIMEOUT:-20}"
+case "$SEND_TIMEOUT" in ''|*[!0-9]*) SEND_TIMEOUT=20 ;; *) SEND_TIMEOUT=$((10#$SEND_TIMEOUT)) ;; esac
+[ "$SEND_TIMEOUT" -gt 0 ] || SEND_TIMEOUT=20
 WINDOW=600
 die() { echo "t3-send: $2" >&2; exit "$1"; }
 
@@ -91,7 +93,28 @@ TMP="$(tmpdir)" || die 1 "mktemp failed"
 trap 'rm -rf "$TMP"' EXIT
 if [ "$MSG" = "-" ]; then cat > "$TMP/msg" || die 2 "cannot read the message"; else cp "$MSG" "$TMP/msg" || die 2 "cannot read the message"; fi
 
-"${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
+capped() {
+    local pid ticks=0
+    if [ -n "$_TIMEOUT_BIN" ]; then
+        "$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT" "$@"
+        return
+    fi
+    "$@" <&0 &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$ticks" -ge $((SEND_TIMEOUT * 5)) ]; then
+            kill "$pid" 2>/dev/null
+            ticks=0
+            while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 25 ]; do sleep 0.2; ticks=$((ticks + 1)); done
+            kill -9 "$pid" 2>/dev/null
+            break
+        fi
+        sleep 0.2; ticks=$((ticks + 1))
+    done
+    wait "$pid"
+}
+
+capped "${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
     || { warn "$(cat "$TMP/err")"; die 1 "thread list failed"; }
 jq -e 'type == "array"' "$TMP/list" >/dev/null 2>&1 || die 1 "thread list did not print a JSON array"
 
@@ -217,7 +240,7 @@ locked_send() {
         return 0
     fi
     warn_if_retired
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT"} "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
+    capped "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
     rc=$?
     if [ "$rc" -eq 0 ]; then
         ledger_add
