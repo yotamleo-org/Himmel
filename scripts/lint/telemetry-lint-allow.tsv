@@ -1,3 +1,4 @@
+consumer	scripts/config-ui/layers.ts	probes whether the store file exists
 consumer	scripts/evidence/drivers/himmel/12553.sh	scratch-only evidence driver that loads the ingesters
 consumer	scripts/evidence/drivers/himmel/12687.sh	scratch-only evidence driver that loads the ingesters
 consumer	scripts/observability/tests/ledger-archive-crash.test.mjs	scratch test that takes the ingest lock

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -68,11 +68,6 @@ export function telemetryPath(env = process.env) {
   checkPath(root, true, 0o700);
   for (const name of [FILE, FILE + '-wal', FILE + '-shm', 'ingest.lock']) checkPath(join(root, name), false, 0o600);
   return join(root, FILE);
-}
-
-/** Whether the store file is there; false when its path is refused. */
-export function telemetryStoreExists(env = process.env) {
-  try { return existsSync(telemetryPath(env)); } catch { return false; }
 }
 
 export function openTelemetryReader(env = process.env, BunDatabase) {
