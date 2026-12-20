@@ -10,7 +10,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 REPO="$PWD"
 SEND="$REPO/scripts/t3/t3-send.sh"
-WAIT="$REPO/scripts/handover/chief-kit/chief-wait.sh"
+KIT="$REPO/scripts/handover"
+WAIT="$KIT/chief-kit/chief-wait.sh"
 
 . "$REPO/scripts/lib/prim.sh" || fail "no scripts/lib/prim.sh"
 W="$(tmpdir)" || fail "no scratch"
