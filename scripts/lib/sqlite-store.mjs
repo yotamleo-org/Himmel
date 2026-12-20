@@ -153,7 +153,9 @@ export function openStore(path, { schema: name, mode = 'read', dirs } = {}) {
     if (mode === 'read') {
       db.exec('PRAGMA query_only = 1');
     } else {
-      if (fresh && schema.autoVacuum) db.exec(`PRAGMA auto_vacuum = ${schema.autoVacuum}`);
+      // auto_vacuum only takes on an empty database, or through VACUUM once a header page exists (https://sqlite.org/pragma.html#pragma_auto_vacuum).
+      const empty = mode === 'create' && schema.autoVacuum && !db.prepare('SELECT 1 FROM sqlite_master').get();
+      if (empty) db.exec(`PRAGMA auto_vacuum = ${schema.autoVacuum}; VACUUM`);
       db.exec('PRAGMA journal_mode = WAL');
       db.exec('PRAGMA synchronous = FULL');
     }

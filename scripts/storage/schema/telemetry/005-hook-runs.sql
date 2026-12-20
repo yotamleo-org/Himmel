@@ -1,6 +1,5 @@
 -- 005-hook-runs.sql (T1): creates meta (min_reader 1, min_writer 1) and imports; the HK§5.3 contract
--- Spec himmel-3db-sqlite-storage r24, verbatim; staged here by the storage foundation so that no live
--- opener applies it before its switch slice. Opened only through scripts/lib/sqlite-store.mjs.
+-- Spec himmel-3db-sqlite-storage r24 with amendment 1; canonical here, read by scripts/lib/sqlite-store.mjs only, with no live caller yet.
 -- min_reader: 1
 -- min_writer: 1
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);

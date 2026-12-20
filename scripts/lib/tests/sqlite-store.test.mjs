@@ -418,3 +418,13 @@ test('create refuses to upgrade a live review or telemetry database', () => {
     assert.deepEqual(readFileSync(file), before, `${schema} is untouched`);
   }
 });
+
+test('create over an empty file left behind by an interrupted create still sets auto_vacuum', () => {
+  for (const schema of ['review', 'telemetry']) {
+    const file = pathOf(root(), schema);
+    writeFileSync(file, '');
+    const db = openStore(file, { schema, mode: 'create' });
+    assert.equal(one(db, 'PRAGMA auto_vacuum'), 2, schema);
+    db.close();
+  }
+});
