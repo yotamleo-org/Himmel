@@ -3,7 +3,7 @@
 # Callers set BOAT_GATES_DIR, BOAT_ACCOUNT and BOAT_NOW (epoch seconds).
 # Return codes: 0 yes, 1 no or no record, 2 refused (equal dates, malformed input).
 
-BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY OPENROUTER_TEST_API_KEY BOAT_API_KEY"
+BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY OPENROUTER_TEST_API_KEY BOAT_API_KEY BOAT_API_KEY_SUCCESSOR"
 BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY|(boat|box)_[A-Za-z0-9_-]{16,}'
 
 boat_epoch() {
@@ -68,6 +68,13 @@ boat_plan_filter() { printf '.plan == "%s" or .plan == "both"' "$1"; }
 boat_oc1() {
     local rec
     rec="$(boat_gate_latest oc1 ".plan == \"$1\" and .purpose != \"inventory\"")" || return 1
+    [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ] || return 1
+    printf '%s\n' "$rec"
+}
+
+boat_oc1_successor() {
+    local rec
+    rec="$(boat_gate_latest oc1 ".plan == \"$1\" and .purpose == \"inventory\" and .original_key_id == \"$2\"")" || return 1
     [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ] || return 1
     printf '%s\n' "$rec"
 }

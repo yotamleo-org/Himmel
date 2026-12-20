@@ -101,8 +101,8 @@ api() {
             now
             boat_cleanup_authority "$AUTH_PLAN" "$(jq -c .grant <<<"$RUN")" || { API_STATUS=0 API_BODY=""; return 6; }
         fi
-        raw="$(printf '%s' "$body" | BOAT_KEY_SHA256="$KEY_SHA" BOAT_API_BASE="$API_BASE" BOAT_CURL_HOME="$SCRATCH/curlhome" \
-            secrets exec --no-dotenv --require --keys BOAT_API_KEY -- bash "$HERE/lib/boat-api.sh" "$method" "$path" "$idem" "$confirm")"
+        raw="$(printf '%s' "$body" | BOAT_KEY_SHA256="$KEY_SHA" BOAT_API_BASE="$API_BASE" BOAT_CURL_HOME="$SCRATCH/curlhome" BOAT_KEY_NAME="$KEY_NAME" \
+            secrets exec --no-dotenv --require --keys "$KEY_NAME" -- bash "$HERE/lib/boat-api.sh" "$method" "$path" "$idem" "$confirm")"
         rc=$?
         case "$rc" in
             0) ;;
@@ -169,6 +169,47 @@ bind_oc1() {
     [[ "$KEY_SHA" =~ ^[0-9a-f]{64}$ ]] && [[ "$KEY_ID" =~ ^[A-Za-z0-9._-]+$ ]]
 }
 
+KEY_NAME=BOAT_API_KEY
+SUCC=""
+bind_key() {
+    local run_key="$1" exp s
+    KEY_NAME=BOAT_API_KEY SUCC=""
+    bind_oc1 || return 1
+    exp="$(boat_epoch "$(jq -r '.expires_at // ""' <<<"$OC1")")" || return 0
+    [ "$exp" -le "$BOAT_NOW" ] || return 0
+    s="$(boat_oc1_successor "$PLAN" "$run_key")" || return 0
+    exp="$(boat_epoch "$(jq -r '.expires_at // ""' <<<"$s")")" || return 1
+    [ "$exp" -gt "$BOAT_NOW" ] || return 1
+    KEY_SHA="$(jq -r '.key_sha256 // empty' <<<"$s")"
+    KEY_ID="$(jq -r '.key_id // empty' <<<"$s")"
+    [[ "$KEY_SHA" =~ ^[0-9a-f]{64}$ ]] && [[ "$KEY_ID" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    KEY_NAME=BOAT_API_KEY_SUCCESSOR SUCC="$s"
+}
+
+successor_probe() {
+    local pick kind id
+    jq -e --arg a "$BOAT_ACCOUNT" --arg o "$(jq -r .key_id <<<"$RUN")" --arg s "$KEY_ID" \
+        '.visibility_proof | .account_id == $a and .original_key_id == $o and .successor_key_id == $s and ((.ref // "") != "")' <<<"$SUCC" >/dev/null 2>&1 \
+        || { log "no visibility proof for the successor key"; return 1; }
+    pick="$(jq -r --argjson now "$BOAT_NOW" '
+        def gone: .state | IN("deleted", "settling", "settled", "written-off");
+        ([.entries[] | select(.id != null and (.state | IN("live", "archived", "live-after-write-off"))) | "live " + .id]
+         + [.entries[] | select(.id != null and gone and (.obligation != true) and (.deleted_at == null or $now - .deleted_at <= 2592000)) | "gone " + .id]
+         + [.entries[] | select(.operation != null and .state == "deleting") | "op " + .operation]) | first // ""' <<<"$RUN")" || return 1
+    [ -n "$pick" ] || return 0
+    kind="${pick%% *}" id="${pick#* }"
+    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+    case "$kind" in
+        live) api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || return 1; PROBED="$id" ;;
+        gone) api GET "/sandboxes/$id/usage" || return 1 ;;
+        op) api GET "/deletion-operations/$id" || return 1 ;;
+    esac
+    if [ "$API_STATUS" != 200 ] || ! jq -e 'type == "object"' <<<"$API_BODY" >/dev/null 2>&1; then
+        log "the successor probe failed"
+        return 1
+    fi
+}
+
 witness() { BOAT_SCAN_NEEDLES="" node "$HERE/scan-stream.mjs" witness >/dev/null 2>&1; }
 
 cmd_preflight() {
@@ -187,6 +228,9 @@ cmd_enroll_key() {
         load_config
         jq -e -s 'any(.[]; .gate == "oc1" and .purpose == "inventory" and .decision == "yes" and ((.original_key_id // "") != ""))' \
             "$BOAT_GATES_DIR"/*.json >/dev/null 2>&1 || die 2 "no inventory-purpose oc1 names the original key"
+        jq -e -s '[.[] | select(.gate == "oc1" and .purpose != "inventory") | .key_id] as $orig
+            | any(.[]; .gate == "oc1" and .purpose == "inventory" and (.original_key_id | IN($orig[])))' \
+            "$BOAT_GATES_DIR"/*.json >/dev/null 2>&1 || die 2 "the inventory oc1 names a key no oc1 enrolled"
     fi
     if [ -t 0 ]; then printf 'boat API key: ' >&2; IFS= read -rs value; printf '\n' >&2; else IFS= read -r value; fi
     [[ "$value" =~ ^(boat|box)_[A-Za-z0-9_-]{16,}$ ]] || die 2 "that is not a boat API key"
@@ -320,6 +364,7 @@ clean_entry() {
                 [ "$state" = awaiting ] || set_entry "$i" '{"state":"awaiting"}'
             else hold_entry "$i" unresolved-intent; fi ;;
         live|archived|live-after-write-off)
+            [ -z "$SUCC" ] || { hold_entry "$i" no-authority; return; }
             [ "$(jq -r '.delete_intent // false' <<<"$e")" = false ] || { hold_entry "$i" lost-operation; return; }
             api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || return
             [ "$API_STATUS" = 200 ] || { hold_entry "$i" unreadable-sandbox; return; }
@@ -343,7 +388,7 @@ clean_entry() {
                 if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.operation | .id == $o and .kind == "sandbox" and .targetId == $id' \
                     <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi
                 case "$(jq -r .operation.status <<<"$API_BODY")" in
-                    completed) set_entry "$i" '{"state":"deleted"}'; clean_entry "$i"; return ;;
+                    completed) set_entry "$i" "$(jq -cn --argjson t "$BOAT_NOW" '{state: "deleted", deleted_at: $t}')"; clean_entry "$i"; return ;;
                     pending|processing) wait_for 2 ;;
                     *) hold_entry "$i" operation-unproven; return ;;
                 esac
@@ -374,7 +419,13 @@ clean_entry() {
 open_entries() { jq -r '.entries | to_entries[] | select(.value.state | IN("settled", "void", "written-off") | not) | .key' <<<"$RUN"; }
 
 final_inventory() {
+    PROBED=""
+    [ -z "$SUCC" ] || successor_probe || return 6
     list_all "createdByApiKeyId=$(jq -r .key_id <<<"$RUN")" || { log "the sandbox list is unreadable"; return 6; }
+    if [ -n "$PROBED" ] && ! jq -e --arg id "$PROBED" 'any(.[]; .id == $id)' <<<"$LIST" >/dev/null; then
+        log "the successor list omits a sandbox it can read"
+        return 6
+    fi
     record_sightings
     RUN="$(cat "$BOAT_STATE/runs/$(jq -r .run_id <<<"$RUN").json")"
     ! obligations || { log "a cleanup obligation is unresolved"; return 6; }
@@ -413,7 +464,7 @@ cmd_cleanup() {
         die 6 "entries in scope have no cleanup authority or a live owner"
     fi
     PLAN="$(jq -r .plan "$BOAT_STATE/runs/${work[0]}.json")"
-    bind_oc1 || die 6 "oc1 names no key digest and id"
+    bind_key "$(jq -r .key_id "$BOAT_STATE/runs/${work[0]}.json")" || die 6 "oc1 names no key digest and id"
     identity
     rc=$?
     [ "$rc" = 0 ] || die 6 "account identity check failed ($rc); entries stay open"
@@ -490,6 +541,7 @@ cmd_release() {
         elif (.state == "live" or .state == "archived") and .delete_intent != true then "no-authority"
         else "" end' <<<"$e")"
     [ -n "$actual" ] && [ "$cause" = "$actual" ] || die 2 "the entry is not held for that cause"
+    proof_time() { jq -cn --argjson t "$(boat_epoch "$(jq -r .date <<<"$rec")")" '{deleted_at: $t}'; }
     need() { [ "$src" = "$1" ] && [ -n "$2" ] && [ "$3" = "$2" ] || die 2 "missing or wrong proof"; }
     unlinked_id() {
         [[ "$proof_id" =~ ^[A-Za-z0-9_-]+$ ]] || die 2 "missing or wrong proof"
@@ -497,11 +549,11 @@ cmd_release() {
     }
     case "$cause:$outcome" in
         no-authority:deleted|identity-conflict:deleted|unreadable-sandbox:deleted)
-            need dashboard "$id" "$proof_id"; finish_deleted "$entry" "" ;;
+            need dashboard "$id" "$proof_id"; set_entry "$entry" "$(proof_time)"; finish_deleted "$entry" "" ;;
         identity-conflict:delete-recorded|unreadable-sandbox:delete-recorded)
             set_entry "$entry" "$(jq -c '{state: (if .written_off then "live-after-write-off" else "live" end)}' <<<"$e")" ;;
         operation-unproven:deleted|lost-operation:deleted)
-            need support "$id" "$proof_id"; finish_deleted "$entry" "" ;;
+            need support "$id" "$proof_id"; set_entry "$entry" "$(proof_time)"; finish_deleted "$entry" "" ;;
         lost-operation:delete-recorded)
             need support "$id" "$proof_id"
             set_entry "$entry" "$(jq -c '{state: (if .written_off then "live-after-write-off" else "live" end), delete_intent: false}' <<<"$e")" ;;
@@ -554,7 +606,7 @@ cmd_reconcile() {
         return
     fi
     witness || die 3 "scan witness failed"
-    bind_oc1 || die 2 "oc1 names no key digest and id"
+    bind_key "$(jq -r .key_id <<<"$RUN")" || die 2 "oc1 names no key digest and id"
     boat_cleanup_authority "$PLAN" "$(jq -c .grant <<<"$RUN")" || die 2 "no terminal-read authority"
     identity
     rc=$?

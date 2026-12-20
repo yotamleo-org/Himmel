@@ -120,6 +120,16 @@ seed_intent() {
         attempts: [{send_at: $t}], reservation: .entries[0].reservation}' "$CASE/state/runs/run1.json")"
     fake '.sandboxes = []'
 }
+SKEY="boat""_successor0123456789abcdef"
+successor() {
+    local filter="${1:-.}" proof sha
+    sha="$(printf %s "$SKEY" | sha256sum | cut -d' ' -f1)"
+    proof="$(jq -cn '{account_id: "acct_1", original_key_id: "key_1", successor_key_id: "key_2", ref: "support#1"}' | jq -c "$filter")"
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c '.expires_at = "2026-12-20T11:00:00Z"')"
+    gate inv oc1 trial yes 2026-12-20T09:00:00Z "$(jq -cn --arg s "$sha" --argjson p "$proof" '{purpose: "inventory", original_key_id: "key_1", key_id: "key_2", key_sha256: $s, expires_at: "2027-03-01T00:00:00Z", visibility_proof: $p}')"
+    printf %s "$SKEY" >"$CASE/keyring/user.BOAT_API_KEY_SUCCESSOR"
+    fake ".key_sha256 = \"$sha\" | .key_id = \"key_2\""
+}
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
 ledger_rows() { grep -c . "$CASE/ledger/vm-cost.jsonl" 2>/dev/null || true; }
 
@@ -536,6 +546,96 @@ reconcile-operator-record)
     boat reconcile --run run1
     ok "closed locally" test "$rc:$(jq -r .terminal_read "$CASE/state/runs/run1.json")" = 0:operator
     ok "no call" no_requests ;;
+successor-binding-local)
+    gate inv oc1 trial yes 2026-12-20T09:00:00Z '{"purpose": "inventory", "original_key_id": "key_9"}'
+    printf '%s\n' "$SKEY" | bash "$RUN_SH" enroll-key --successor >"$CASE/out" 2>"$CASE/err"; rc=$?
+    ok "unknown original key: exit 2" rc_is 2
+    gate inv oc1 trial yes 2026-12-20T09:00:00Z '{"purpose": "inventory", "original_key_id": "key_1"}'
+    printf '%s\n' "$SKEY" | bash "$RUN_SH" enroll-key --successor >"$CASE/out" 2>"$CASE/err"; rc=$?
+    ok "stored" test "$rc:$(cat "$CASE/keyring/user.BOAT_API_KEY_SUCCESSOR")" = "0:$SKEY"
+    ok "no request" no_requests ;;
+successor-read-only-calls)
+    seed_live true
+    successor
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "held for the dashboard" test "$(entry state):$(entry cause)" = held:no-authority
+    ok "reads only" test "$(requests | grep -vc '^GET ')" = 0
+    ok "successor key sent" jq -es 'length > 0 and all(.[]; .bearer_ok)' "$CASE/requests.jsonl" ;;
+successor-inventory-clears)
+    seed_live true
+    boat recover
+    ok "cleaned" rc_is 0
+    jq -c 'del(.inventory)' "$CASE/state/runs/run1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/state/runs/run1.json"
+    successor
+    : >"$CASE/requests.jsonl"
+    boat reconcile --run run1
+    ok "exit 0" rc_is 0
+    ok "probe precedes the list" test "$(requests | sed -n '3,4p' | tr '\n' ' ')" = "GET /sandboxes/sbx_000001/usage GET /sandboxes?createdByApiKeyId=key_1 "
+    ok "clear" test "$(jq -r .inventory "$CASE/state/runs/run1.json")" = clear ;;
+successor-proof-and-probe-refusals)
+    seed_live true
+    boat recover
+    jq -c 'del(.inventory)' "$CASE/state/runs/run1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/state/runs/run1.json"
+    for bad_proof in 'del(.ref)' '.account_id = "acct_2"' '.original_key_id = "key_9"' '.successor_key_id = "key_9"'; do
+        successor "$bad_proof"
+        : >"$CASE/requests.jsonl"
+        boat reconcile --run run1
+        ok "$bad_proof: exit 6" rc_is 6
+        ok "$bad_proof: no list" test "$(count_req 'GET /sandboxes?')" = 0
+    done
+    successor
+    fake '.faults = [{method: "GET", path: "/usage$", status: 401, times: -1}]'
+    : >"$CASE/requests.jsonl"
+    boat reconcile --run run1
+    ok "refused probe: exit 6, never 5" rc_is 6
+    ok "refused probe: no list" test "$(count_req 'GET /sandboxes?')" = 0
+    echo $((T0 + 31 * 86400)) >"$CASE/clock"
+    : >"$CASE/requests.jsonl"
+    boat reconcile --run run1
+    ok "out of the 30-day window: no probe, list sent" test "$(count_req 'GET /sandboxes?')" = 1 ;;
+ledger-crash-and-conflict)
+    seed_live true
+    boat recover
+    row="$(cat "$CASE/ledger/vm-cost.jsonl")"
+    lib
+    rewind() { boat_append run "$(jq -c '.entries[0].state = "settling" | del(.inventory)' "$CASE/state/runs/run1.json")"; }
+    rewind; boat recover
+    ok "after append: still one row" test "$rc:$(ledger_rows):$(entry state)" = 0:1:settled
+    rewind; : >"$CASE/ledger/vm-cost.jsonl"; boat recover
+    ok "before append: the row is written" test "$rc:$(ledger_rows)" = 0:1
+    ok "the same row" test "$(cat "$CASE/ledger/vm-cost.jsonl")" = "$row"
+    rewind; jq -c '.usd = 9' "$CASE/ledger/vm-cost.jsonl" >"$CASE/l" && cp "$CASE/l" "$CASE/ledger/vm-cost.jsonl"
+    boat recover
+    ok "another amount: held" test "$rc:$(entry cause)" = 6:ledger-conflict ;;
+ledger-torn-line-held)
+    seed_live true
+    printf '{"vm":' >"$CASE/ledger/vm-cost.jsonl"
+    boat recover
+    ok "held" test "$rc:$(entry cause)" = 6:ledger-drift
+    ok "file untouched" test "$(cat "$CASE/ledger/vm-cost.jsonl")" = '{"vm":' ;;
+inventory-restart-from-page-one)
+    seed_live true
+    fake '.page_size = 1 | .sandboxes += [{id: "sbx_000050", labels: {}}, {id: "sbx_000051", labels: {}}]
+        | .faults = [{method: "GET", path: "cursor=", status: 500, times: 1}]'
+    boat recover
+    ok "a page error leaves it pending" rc_is 6
+    ok "not clear" test "$(jq -r '.inventory // "none"' "$CASE/state/runs/run1.json")" != clear
+    : >"$CASE/requests.jsonl"
+    boat recover
+    ok "clears" rc_is 0
+    ok "restarts at page one" test "$(requests | grep -m1 '/sandboxes?')" = "GET /sandboxes?createdByApiKeyId=key_1"
+    ok "no second DELETE" test "$(count_req DELETE)" = 0 ;;
+restore-interrupted-publication)
+    seed_live true
+    mkdir -p "$CASE/state.staging-x1/runs" "$CASE/state.staging-x2"
+    printf 'x1\n' >"$CASE/state.staging-x1/restore.marker"
+    printf 'other\n' >"$CASE/state.staging-x2/restore.marker"
+    gate rec reconcile trial yes 2026-12-20T11:00:00Z '{"scope": {"account": "acct_1"}, "loss_date": "2026-12-20T10:00:00Z"}'
+    boat restore
+    ok "restored" rc_is 0
+    ok "own unfinished staging discarded" test ! -e "$CASE/state.staging-x1" -a ! -e "$CASE/state.kept-x1"
+    ok "a swapped-out copy is kept" test -d "$CASE/state.kept-x2" ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"

@@ -14,7 +14,10 @@ if [ "${HIMMEL_BOAT_TEST:-}" = 1 ]; then
 else
     [ "$base" = https://boat.dev/api/v1 ] || { echo "boat-api: base refused" >&2; exit 2; }
 fi
-[ -n "${BOAT_API_KEY:-}" ] || { echo "boat-api: no key" >&2; exit 2; }
+key_name="${BOAT_KEY_NAME:-BOAT_API_KEY}"
+case "$key_name" in BOAT_API_KEY|BOAT_API_KEY_SUCCESSOR) ;; *) echo "boat-api: key name" >&2; exit 2 ;; esac
+BOAT_API_KEY="${!key_name:-}"
+[ -n "$BOAT_API_KEY" ] || { echo "boat-api: no key" >&2; exit 2; }
 digest="$(printf '%s' "$BOAT_API_KEY" | sha256sum)"
 [ "${digest%% *}" = "${BOAT_KEY_SHA256:-}" ] || { echo "boat-api: key digest mismatch" >&2; exit 2; }
 [[ "$BOAT_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "boat-api: key characters" >&2; exit 2; }
@@ -28,5 +31,5 @@ args=(-q -sS --max-time "${BOAT_API_TIMEOUT:-60}" -X "$method" -w '\n%{http_code
 if [ "${HIMMEL_BOAT_TEST:-}" = 1 ] && [ "${HIMMEL_BOAT_CURL_LEAK:-}" = 1 ]; then args+=(-H "X-Leak: $BOAT_API_KEY"); fi
 
 exec 3< <(printf 'header = "Authorization: Bearer %s"\nheader = "X-Boat-Org: personal"\n' "$BOAT_API_KEY")
-unset BOAT_API_KEY
+unset BOAT_API_KEY "$key_name"
 printf '%s' "$body" | env -i PATH=/usr/bin:/bin HOME="${BOAT_CURL_HOME:?}" /usr/bin/curl "${args[@]}" --config /dev/fd/3 "$base$path" || exit 5
