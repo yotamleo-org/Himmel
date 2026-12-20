@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash extended-analysis=false
+# shellcheck shell=bash extended-analysis=false disable=SC2016
 # selector: tree-scan
 # scripts/ci/test-run-shell-tests.sh — hermetic test for run-shell-tests.sh.
 #
@@ -2457,47 +2457,259 @@ if [ -n "$sb37" ]; then
   rm -rf "$sb37"
 fi
 
-echo "== Case 40: a run-alone suite never overlaps a suite of another slot =="
-sb40=$(tmpdir) || { fail "40: mktemp failed"; sb40=""; }
-if [ -n "$sb40" ] && flock -E 75 -n -s /dev/null true 2>/dev/null; then
-  mkdir -p "$sb40/normal" "$sb40/alone" "$sb40/locks"
-  cat > "$sb40/normal/test-normal.sh" <<SHEOF
-#!/usr/bin/env bash
-[ ! -e "$sb40/alone.running" ] || exit 1
-: > "$sb40/normal.running"
-sleep 3
-rm "$sb40/normal.running"
-SHEOF
-  cat > "$sb40/alone/test-alone.sh" <<SHEOF
-#!/usr/bin/env bash
-[ ! -e "$sb40/normal.running" ] || exit 1
-: > "$sb40/alone.running"
-sleep 3
-rm "$sb40/alone.running"
-SHEOF
-  printf '*/test-alone.sh fixed port\n' > "$sb40/deny.txt"
-  run40() {
-    SUITE_SANDBOX=off SUITE_JOBS=1 SUITE_PARALLEL_DENY="$sb40/deny.txt" SUITE_LOCK_DIR="$sb40/locks/$1.lock" \
-      bash "$RUNNER" "$sb40/$1" > "$sb40/$1.out" 2>&1
-  }
-  for first40 in normal alone; do
-    second40=alone
-    [ "$first40" = normal ] || second40=normal
-    run40 "$first40" &
-    pid40=$!
-    for ((i40 = 0; i40 < 200; i40++)); do
-      [ ! -e "$sb40/$first40.running" ] || break
-      sleep 0.1
-    done
-    run40 "$second40"; rc40b=$?
-    wait "$pid40"; rc40a=$?
-    if [ "$rc40a" -eq 0 ] && [ "$rc40b" -eq 0 ]; then
-      pass "40: a $second40 suite waits for the $first40 suite of another slot"
-    else
-      fail "40: $first40-first rc=$rc40a/$rc40b: $(cat "$sb40/$first40.out" "$sb40/$second40.out")"
-    fi
+echo "== Cases 40-46: the host-wide run-alone lock =="
+hl_flock=""
+for hl_f in /usr/bin/flock /bin/flock; do
+  if [ -x "$hl_f" ]; then hl_flock=$hl_f; break; fi
+done
+
+hl_new() {
+  sbX=$(tmpdir) || return 1
+  mkdir -p "$sbX/t" "$sbX/sem" "$sbX/locks" "$sbX/home"
+  ev="$sbX/ev"
+  hp="$sbX/locks/host"
+  : > "$ev"
+}
+hl_run() (
+  local _l=$1 _d=$2 _n
+  shift 2
+  _n=${_l//\//_}
+  cd "$sbX" && env -u HIMMEL_SUITE_HOST_LOCK_HELD -u SUITE_SLOTS -u SUITE_PARALLEL_DENY \
+    HIMMEL_TEST_FIXTURE=1 TMPDIR="$sbX/t" SUITE_SANDBOX=off SUITE_JOBS=1 \
+    HIMMEL_SUITE_SEMAPHORE_DIR="$sbX/sem" SUITE_HOST_LOCK="$hp" HOME="$sbX/home" HIMMEL_TMP_ROOT="$sbX/tmproot" \
+    HIMMEL_SUITE_LEDGER="$sbX/ledger" SUITE_FLAKE_LEDGER="$sbX/flake" FAIL_LOG_DIR="$sbX/fail-$_n" \
+    SUITE_LOCK_DIR="$sbX/$_l.lock" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 "$@" \
+    bash "$RUNNER" "$_d" > "$sbX/$_n.out" 2>&1
+)
+hl_suite() {
+  mkdir -p "${1%/*}"
+  {
+    printf '#!/usr/bin/env bash\n# no-retry\n'
+    printf 'ev=%q sb=%q hp=%q flock_=%q R=%q who=%q\n' "$ev" "$sbX" "$hp" "$hl_flock" "$RUNNER" "$2"
+    cat <<'PRE'
+ev_() { printf '%s %s %s\n' "$(date +%s.%N)" "$who" "$1" >> "$ev"; }
+wait_() { local i; for ((i = 0; i < 300; i++)); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+probe_() { "$flock_" -E 75 -n "$1" "$2" true; echo $?; }
+kids_() { local c; for c in $(pgrep -P "$1"); do echo "$c"; kids_ "$c"; done; }
+fd8_() {
+  local top p l
+  top=$(ps -o ppid= -p "$PPID" | tr -d ' ')
+  for p in $(kids_ "$top"); do
+    l=$(readlink "/proc/$p/fd/8" 2>/dev/null) || continue
+    case "$l" in *.rw) printf 'pid %s holds %s\n' "$p" "$l" ;; esac
   done
-  rm -rf "$sb40"
+}
+child_() {
+  local n=$1 d=$2 dl=$3
+  shift 3
+  env SUITE_SANDBOX=off SUITE_JOBS=1 SUITE_PARALLEL_DENY="$dl" SUITE_LOCK_DIR="$sb/locks/child-$n.lock" \
+    FAIL_LOG_DIR="$sb/fail-child-$n" "$@" timeout 60 bash "$R" "$d" > "$sb/child-$n.out" 2>&1
+}
+PRE
+    printf '%s\n' "$3"
+  } > "$1"
+}
+hl_wait() { local _i; for ((_i = 0; _i < 300; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+hl_saw() { grep -q " $1 $2\$" "$ev"; }
+hl_at() { awk -v w="$1" -v e="$2" '$2==w && $3==e {print $1; exit}' "$ev"; }
+hl_overlap() {
+  awk -v a="$1" -v b="$2" '$2==a&&$3=="start"{sa=$1} $2==a&&$3=="end"{ea=$1} $2==b&&$3=="start"{sb=$1} $2==b&&$3=="end"{eb=$1}
+    END{exit !(sa && ea && sb && eb && sa<eb && sb<ea)}' "$ev"
+}
+hl_ran() { hl_saw "$1" start && hl_saw "$1" end; }
+hl_probe() { "$hl_flock" -E 75 -n "$1" "$2" true; echo $?; }
+hl_dump() { printf 'ev: %s | ' "$(tr '\n' ';' < "$ev")"; tail -n 6 "$sbX"/*.out 2>/dev/null | tr '\n' ' '; }
+hl_body='ev_ start; sleep 2; ev_ end'
+
+if [ -z "$hl_flock" ]; then
+  echo "  SKIP (no flock): Cases 40, 40a, 40b, 40d, 42-46"
+else
+  echo "== Case 40: a run-alone suite never overlaps a suite of another slot =="
+  for hl_first in normal alone; do
+    hl_second=alone
+    [ "$hl_first" = normal ] || hl_second=normal
+    hl_new || { fail "40: mktemp"; continue; }
+    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
+    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    [ "$(hl_probe -x "$hp.rw" 2>/dev/null)" = 0 ] || fail "40: the lock is not free before the run"
+    hl_run locks/a "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
+    hl_wait "hl_saw $hl_first start"
+    hl_run locks/b "$sbX/$hl_second" SUITE_PARALLEL_DENY="$sbX/deny.txt"; rc_b=$?
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a$rc_b" = 00 ] && hl_ran normal && hl_ran alone && ! hl_overlap normal alone \
+      && grepq "$(cat "$sbX/locks_b.out")" -F 'WAITING: host suite lock' && [ "$(hl_probe -x "$hp.rw")" = 0 ]; then
+      pass "40: a $hl_second suite waits for the $hl_first suite of another slot"
+    else
+      fail "40: $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  done
+  for hl_first in R W; do
+    hl_new || { fail "40j: mktemp"; continue; }
+    for hl_w in r1 r2; do
+      hl_suite "$sbX/two/test-$hl_w.sh" "$hl_w" 'ev_ start; : > "$sb/up.$who"; wait_ "$sb/up.r1"; wait_ "$sb/up.r2"; sleep 2; ev_ end'
+    done
+    hl_suite "$sbX/alone/test-alone.sh" w "$hl_body"
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    if [ "$hl_first" = R ]; then
+      hl_run locks/a "$sbX/two" SUITE_JOBS=2 SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
+      hl_wait 'hl_saw r1 start && hl_saw r2 start'
+      hl_run locks/b "$sbX/alone" SUITE_PARALLEL_DENY="$sbX/deny.txt"; rc_b=$?
+      hl_late=locks_b.out
+    else
+      hl_run locks/a "$sbX/alone" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
+      hl_wait 'hl_saw w start'
+      hl_run locks/b "$sbX/two" SUITE_JOBS=2 SUITE_PARALLEL_DENY="$sbX/deny.txt"; rc_b=$?
+      hl_late=locks_b.out
+    fi
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a$rc_b" = 00 ] && hl_ran w && hl_overlap r1 r2 && ! hl_overlap w r1 && ! hl_overlap w r2 \
+      && grepq "$(cat "$sbX/$hl_late")" -F 'WAITING: host suite lock'; then
+      pass "40: a run-alone suite stays outside both lanes of a two-lane run ($hl_first first)"
+    else
+      fail "40: two lanes, $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  done
+
+  echo "== Case 40b: an explicit SUITE_HOST_LOCK joins two unrelated lock dirs =="
+  for hl_first in normal alone; do
+    hl_second=alone
+    [ "$hl_first" = normal ] || hl_second=normal
+    hl_new || { fail "40b: mktemp"; continue; }
+    mkdir -p "$sbX/phase"
+    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
+    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    hl_d1=hl_dir_$hl_first hl_d2=hl_dir_$hl_second
+    hl_run "${!hl_d1}" "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
+    hl_wait "hl_saw $hl_first start"
+    hl_run "${!hl_d2}" "$sbX/$hl_second" SUITE_PARALLEL_DENY="$sbX/deny.txt"; rc_b=$?
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a$rc_b" = 00 ] && hl_ran normal && hl_ran alone && ! hl_overlap normal alone; then
+      pass "40b: $hl_first-first runs on two lock dirs never overlap"
+    else
+      fail "40b: $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  done
+
+  echo "== Case 40a: the default host lock sits in the account home =="
+  if hl_new; then
+    mkdir -p "$sbX/copy/scripts" "$sbX/decoy" "$sbX/a" "$sbX/phase" "$sbX/gone"
+    cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sbX/copy/scripts/"
+    cp -R "$sbX/copy" "$sbX/copy2"
+    # shellcheck disable=SC2016
+    hl_sub='s|command -p getent passwd "\${UID:-\$(command -p id -u)}"|cat "$RST_PWDB"|'
+    sed -i.bak "$hl_sub" "$sbX/copy/scripts/lib/himmel-tmp.sh" "$sbX/copy2/scripts/lib/himmel-tmp.sh"
+    printf 'u:x:1:1::%s/home:/bin/sh\n' "$sbX" > "$sbX/pwdb"
+    hl_path="$sbX/home/himmel_tmp/locks/himmel-shell-suite-host"
+    hl_marker='ev_ "marker=${HIMMEL_SUITE_HOST_LOCK_HELD:-none}"; ev_ start; sleep 2; ev_ end'
+    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_marker"
+    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_marker"
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    hl_real() (
+      local _c=$1 _l=$2 _d=$3 _db=$4 _n
+      shift 4
+      _n=${_l//\//_}
+      cd "$sbX" && env -u SUITE_HOST_LOCK -u HIMMEL_SUITE_HOST_LOCK_HELD -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u SUITE_SLOTS \
+        -u HIMMEL_CANARY_HOME TMPDIR="$sbX/t" HOME="$sbX/decoy" RST_PWDB="$_db" SUITE_SANDBOX=off SUITE_JOBS=1 \
+        HIMMEL_RUNTIME_PREFLIGHT=0 HIMMEL_SUITE_SEMAPHORE_DIR="$sbX/sem" HIMMEL_TMP_ROOT="$sbX/tmproot" \
+        HIMMEL_SUITE_LEDGER="$sbX/ledger" SUITE_FLAKE_LEDGER="$sbX/flake" FAIL_LOG_DIR="$sbX/fail-$_n" \
+        SUITE_PARALLEL_DENY="$sbX/deny.txt" SUITE_LOCK_DIR="$sbX/$_l.lock" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 "$@" \
+        bash "$sbX/$_c/scripts/ci/run-shell-tests.sh" "$_d" > "$sbX/$_n.out" 2>&1
+    )
+    hl_marked() { [ "$(awk -v w="$1" '$2==w && $3 ~ /^marker=2:/ {sub(/^marker=2:[sx]:/, "", $3); print $3}' "$ev")" = "$hl_path" ]; }
+    for hl_first in alone normal; do
+      hl_second=normal
+      [ "$hl_first" = alone ] || hl_second=alone
+      : > "$ev"
+      hl_d1=hl_dir_$hl_first hl_d2=hl_dir_$hl_second
+      hl_real copy "${!hl_d1}" "$sbX/$hl_first" "$sbX/pwdb" & pid_a=$!
+      hl_wait "hl_saw $hl_first start"
+      hl_real copy "${!hl_d2}" "$sbX/$hl_second" "$sbX/pwdb"; rc_b=$?
+      wait "$pid_a"; rc_a=$?
+      if [ "$rc_a$rc_b" = 00 ] && hl_marked normal && hl_marked alone && ! hl_overlap normal alone; then
+        pass "40a(a): $hl_first-first runs name the account-home lock and never overlap"
+      else
+        fail "40a(a): $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
+      fi
+    done
+
+    : > "$ev"
+    mkdir -p "$sbX/tb"
+    hl_real copy a/scan "$sbX/alone" "$sbX/pwdb" & pid_a=$!
+    hl_wait 'hl_saw alone start'
+    cd "$sbX" && env -u SUITE_HOST_LOCK -u HIMMEL_SUITE_HOST_LOCK_HELD -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u SUITE_SLOTS \
+      -u HIMMEL_CANARY_HOME TMPDIR="$sbX/tb" HOME="$sbX/decoy" RST_PWDB="$sbX/pwdb" SUITE_SANDBOX=off SUITE_JOBS=1 \
+      HIMMEL_RUNTIME_PREFLIGHT=0 HIMMEL_SUITE_SEMAPHORE_DIR="$sbX/sem" HIMMEL_TMP_ROOT="$sbX/tmproot" \
+      HIMMEL_SUITE_LEDGER="$sbX/ledger" SUITE_FLAKE_LEDGER="$sbX/flake" FAIL_LOG_DIR="$sbX/fail-canary" \
+      SUITE_PARALLEL_DENY="$sbX/deny.txt" SUITE_LOCK_DIR="$sbX/phase/scan-root.lock" SUITE_LOCK_WAIT=20 SUITE_LOCK_WAIT_INTERVAL=1 \
+      bash "$RST_FIXTURE_DIR/home-canary.sh" --runner "$sbX/copy/scripts/ci/run-shell-tests.sh" "$sbX/normal" > "$sbX/canary.out" 2>&1 & pid_b=$!
+    cd "$RST_FIXTURE_DIR" || fail "40a(b): cd back"
+    hl_queued=0
+    hl_wait 'grep -qs "WAITING: host suite lock" "$sbX"/tb/*/runner.log' && hl_queued=1
+    wait "$pid_a"; rc_a=$?
+    wait "$pid_b"; rc_b=$?
+    if [ "$hl_queued$rc_a$rc_b" = 100 ] && hl_marked normal && ! hl_overlap normal alone; then
+      pass "40a(b): a run behind home-canary meets its caller on the same lock file"
+    else
+      fail "40a(b): queued=$hl_queued rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+
+    : > "$ev"
+    hl_suite "$sbX/reader/test-reader.sh" reader 'ev_ start; sleep 4; ev_ end'
+    hl_real copy a/scan "$sbX/reader" "$sbX/pwdb" & pid_a=$!
+    hl_wait 'hl_saw reader start'
+    hl_real copy2 gone/scan "$sbX/alone" "$sbX/no-such-db" SUITE_SLOTS=4; rc_b=$?
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a" = 0 ] && [ "$rc_b" = 2 ] && ! hl_saw alone start; then
+      pass "40a(c): a runner whose account lookup fails refuses beside a locked reader"
+    else
+      fail "40a(c): rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+
+    mkdir -p "$sbX/shim"
+    printf '#!/usr/bin/env bash\necho "u:x:%s:%s::%s/other:/bin/sh"\n' "$(id -u)" "$(id -g)" "$sbX" > "$sbX/shim/getent"
+    printf '#!/usr/bin/env bash\necho 0\n' > "$sbX/shim/id"
+    printf '#!/usr/bin/env bash\necho "NFSHomeDirectory: %s/other"\n' "$sbX" > "$sbX/shim/dscl"
+    chmod +x "$sbX/shim/"*
+    if [ -x /usr/bin/getent ]; then
+      hl_home=$(/usr/bin/getent passwd "$(/usr/bin/id -u)" | { IFS=: read -r _ _ _ _ _ h _; printf '%s' "$h"; })
+    else
+      hl_home=$(/usr/bin/dscl . -read "/Users/$(/usr/bin/id -un)" NFSHomeDirectory | awk '{print $2}')
+    fi
+    hl_want="${hl_home%/}/himmel_tmp/locks/himmel-shell-suite-host"
+    hl_got1=$(bash -c '. "$1" && himmel_suite_host_lock' _ "$RST_FIXTURE_DIR/../lib/himmel-tmp.sh" 2>&1)
+    hl_got2=$(env PATH="$sbX/shim:$PATH" bash -c '. "$1" && himmel_suite_host_lock' _ "$RST_FIXTURE_DIR/../lib/himmel-tmp.sh" 2>&1)
+    if [ "$hl_got1" = "$hl_want" ] && [ "$hl_got2" = "$hl_want" ]; then
+      pass "40a(d): neither PATH changes the account-home lock path"
+    else
+      fail "40a(d): want $hl_want got '$hl_got1' and '$hl_got2'"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "40a: mktemp"
+  fi
+
+  echo "== Case 40d: the marker carries the declared protocol version =="
+  if hl_new; then
+    hl_suite "$sbX/normal/test-normal.sh" normal 'ev_ "marker=${HIMMEL_SUITE_HOST_LOCK_HELD:-none}"'
+    hl_run locks/a "$sbX/normal"; rc_a=$?
+    hl_decl=$(grep -xE 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=[0-9]+' "$RUNNER")
+    hl_first_code=$(grep -m1 -vE '^[[:space:]]*(#|$)' "$RUNNER")
+    hl_mark=$(awk '$2=="normal" {sub(/^marker=/, "", $3); print $3}' "$ev")
+    if [ "$rc_a" = 0 ] && [ "$hl_decl" = "$hl_first_code" ] && [ "${hl_mark%%:*}" = "${hl_decl##*=}" ] && [ -n "$hl_decl" ] \
+      && [ "$hl_mark" = "2:s:$hp" ]; then
+      pass "40d: one declaration line, first in the file, matches the marker"
+    else
+      fail "40d: decl='$hl_decl' first='$hl_first_code' marker='$hl_mark' rc=$rc_a"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "40d: mktemp"
+  fi
 fi
 
 echo "== Case 41: sandboxed slot tiers follow CPUs and available RAM, 4 at most =="
@@ -2511,6 +2723,440 @@ if [ "$got41" = "4 4 3 3 2 2 2 1 1 4 " ]; then
   pass "41: slot default follows CPUs and available RAM"
 else
   fail "41: expected '4 4 3 3 2 2 2 1 1 4 ' got '$got41'"
+fi
+
+echo "== Case 41b/41e: the pool is above 1 only with a usable host lock =="
+hl_suite_num=$(sed -n '/^_suite_num() {/,/^}/p' "$RUNNER")
+hl_block=$(sed -n '/^_ncpu=\$(getconf/,/^_host_lock_take() {/p' "$RUNNER" | sed '$d')
+hl_slots() {
+  local _a=$1
+  shift
+  # shellcheck disable=SC2016
+  env -u SUITE_HOST_LOCK -u HIMMEL_SUITE_HOST_LOCK_HELD -u SUITE_SLOTS -u SUITE_HOST_LOCK_FLOCK \
+    SUITE_LOCK=1 HIMMEL_TEST_FIXTURE=1 TMPDIR="$sbX/t" "$@" bash -c '
+      set -u
+      eval "$1"
+      getconf() { echo 24; }
+      awk() { echo 25165824; }
+      sandbox_active=$2 list_only=0
+      eval "$3"
+      echo "$suite_slots"' _ "$hl_suite_num" "$_a" "$hl_block" 2>"$sbX/slots.err"
+}
+if hl_new; then
+  got=$(hl_slots 0); err=$(cat "$sbX/slots.err")
+  if [ "$got" = 1 ] && [ -z "$err" ]; then pass "41b: no sandbox, one slot"; else fail "41b: sandbox off got '$got' $err"; fi
+  got=$(hl_slots 1 SUITE_HOST_LOCK_FLOCK=/nonexistent); err=$(cat "$sbX/slots.err")
+  if [ "$got" = 1 ] && [ -z "$err" ]; then pass "41b: no flock, one slot"; else fail "41b: no flock got '$got' $err"; fi
+  got=$(hl_slots 1 SUITE_HOST_LOCK_FLOCK=/nonexistent SUITE_SLOTS=4); err=$(cat "$sbX/slots.err")
+  if [ "$got" = 1 ] && grepq "$err" -F 'WARN: SUITE_SLOTS=4 needs the host suite lock for run-alone exclusion — using 1 slot'; then
+    pass "41b: SUITE_SLOTS is clamped without a flock"
+  else
+    fail "41b: clamp got '$got' $err"
+  fi
+  if [ -n "$hl_flock" ]; then
+    got=$(hl_slots 1 SUITE_SLOTS=4); err=$(cat "$sbX/slots.err")
+    if [ "$got" = 4 ] && [ -z "$err" ]; then pass "41b: SUITE_SLOTS stands with a usable lock"; else fail "41b: usable got '$got' $err"; fi
+
+    mkdir -p "$sbX/copy/scripts" "$sbX/decoy"
+    cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sbX/copy/scripts/"
+    # shellcheck disable=SC2016
+    sed -i.bak 's|command -p getent passwd "\${UID:-\$(command -p id -u)}"|false|' "$sbX/copy/scripts/lib/himmel-tmp.sh"
+    hl_suite "$sbX/normal/test-normal.sh" normal 'ev_ start'
+    out=$(cd "$sbX" && env -u SUITE_HOST_LOCK -u HIMMEL_SUITE_HOST_LOCK_HELD -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u SUITE_SLOTS \
+      HOME="$sbX/decoy" HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_SANDBOX=off HIMMEL_TMP_ROOT="$sbX/tmproot" TMPDIR="$sbX/t" \
+      HIMMEL_SUITE_SEMAPHORE_DIR="$sbX/sem" SUITE_LOCK_DIR="$sbX/locks/a.lock" FAIL_LOG_DIR="$sbX/fail" \
+      HIMMEL_SUITE_LEDGER="$sbX/ledger" SUITE_FLAKE_LEDGER="$sbX/flake" \
+      bash "$sbX/copy/scripts/ci/run-shell-tests.sh" "$sbX/normal" 2>&1); rc=$?
+    if [ "$rc" = 2 ] && grepq "$out" -F 'host suite lock indeterminate — refusing' && ! hl_saw normal start; then
+      pass "41b: a present flock with no lock path refuses before any suite"
+    else
+      fail "41b: no path rc=$rc $out"
+    fi
+
+    mkdir -p "$sbX/shim"
+    printf '#!/usr/bin/env bash\nexit 64\n' > "$sbX/shim/flock"
+    chmod +x "$sbX/shim/flock"
+    got=$(hl_slots 1 PATH="$sbX/shim:$PATH"); err=$(cat "$sbX/slots.err")
+    if [ "$got" = 4 ]; then pass "41e: a flock on PATH does not change usability"; else fail "41e: shimmed PATH got '$got' $err"; fi
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    hl_suite "$sbX/alone/test-alone.sh" alone 'ev_ start; ev_ "probe=$(probe_ -s "$hp.rw")"; ev_ end'
+    hl_run locks/a "$sbX/alone" SUITE_PARALLEL_DENY="$sbX/deny.txt" PATH="$sbX/shim:$PATH"; rc=$?
+    if [ "$rc" = 0 ] && hl_saw alone 'probe=75'; then
+      pass "41e: a run-alone suite holds the lock exclusively despite the shim"
+    else
+      fail "41e: rc=$rc $(hl_dump)"
+    fi
+    : > "$ev"
+    hl_suite "$sbX/reader/test-reader.sh" reader 'ev_ start; sleep 4; ev_ end'
+    hl_run locks/a "$sbX/reader" & pid_a=$!
+    hl_wait 'hl_saw reader start'
+    hl_run locks/b "$sbX/alone" SUITE_PARALLEL_DENY="$sbX/deny.txt" SUITE_HOST_LOCK_FLOCK="$sbX/shim/flock"; rc_b=$?
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a" = 0 ] && [ "$rc_b" = 2 ] && ! hl_saw alone start; then
+      pass "41e: a contender whose probe fails refuses beside a locked reader"
+    else
+      fail "41e: rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+  else
+    echo "  SKIP (no flock): 41b usable rows, 41e"
+  fi
+  rm -rf "$sbX"
+else
+  fail "41b: mktemp"
+fi
+
+if [ -n "$hl_flock" ]; then
+  echo "== Case 42: a deny list is known only after a checked read =="
+  for hl_row in missing directory unreadable partial empty nonewline; do
+    hl_new || { fail "42: mktemp"; continue; }
+    hl_suite "$sbX/probe/test-probe.sh" probe 'ev_ start; ev_ "probe=$(probe_ -s "$hp.rw")"; sleep 2; ev_ end'
+    hl_suite "$sbX/reader/test-reader.sh" reader "$hl_body"
+    dl="$sbX/deny.txt" hl_path=$PATH
+    case "$hl_row" in
+      missing) ;;
+      directory) mkdir "$dl" ;;
+      unreadable) : > "$dl"; chmod 000 "$dl" ;;
+      partial)
+        printf '*/test-nothing.sh first\n*/test-probe.sh second\n' > "$dl"
+        mkdir -p "$sbX/shim"
+        printf '#!/usr/bin/env bash\nif [ "${!#}" = %q ]; then head -n 1 -- %q; exit 1; fi\nexec /bin/cat "$@"\n' "$dl" "$dl" > "$sbX/shim/cat"
+        chmod +x "$sbX/shim/cat"
+        hl_path="$sbX/shim:$PATH" ;;
+      empty) : > "$dl" ;;
+      nonewline) printf '*/test-probe.sh last' > "$dl" ;;
+    esac
+    if [ "$hl_row" = unreadable ] && [ -r "$dl" ]; then echo "  SKIP (running as a reader of mode 000): 42 unreadable"; rm -rf "$sbX"; continue; fi
+    [ "$(hl_probe -s "$hp.rw")" = 0 ] || fail "42: lock not free before $hl_row"
+    hl_run locks/a "$sbX/probe" SUITE_PARALLEL_DENY="$dl" PATH="$hl_path" & pid_a=$!
+    hl_wait 'hl_saw probe start'
+    hl_run locks/b "$sbX/reader"; rc_b=$?
+    wait "$pid_a"; rc_a=$?
+    hl_free=$(hl_probe -x "$hp.rw")
+    if [ "$hl_row" = empty ]; then
+      if [ "$rc_a$rc_b$hl_free" = 000 ] && hl_saw probe 'probe=0' && hl_overlap probe reader; then
+        pass "42: an empty list is known: the suite is ordinary"
+      else
+        fail "42: empty rc=$rc_a/$rc_b $(hl_dump)"
+      fi
+    elif [ "$rc_a$rc_b$hl_free" = 000 ] && hl_saw probe 'probe=75' && hl_ran reader && ! hl_overlap probe reader; then
+      pass "42: $hl_row deny list: the suite runs alone"
+    else
+      fail "42: $hl_row rc=$rc_a/$rc_b free=$hl_free $(hl_dump)"
+    fi
+    chmod -R u+rw "$sbX" 2>/dev/null
+    rm -rf "$sbX"
+  done
+
+  echo "== Case 43: nesting follows the parent's path, mode and version =="
+  hl_parent() { hl_run locks/p "$sbX/parent" SUITE_HOST_LOCK= SUITE_PARALLEL_DENY="$sbX/pdeny.txt" "$@"; }
+  hl_nest_new() {
+    hl_new || return 1
+    pp="$sbX/t/himmel-shell-suite-host"
+    printf '*/test-parent.sh fixed port\n' > "$sbX/pdeny.alone"
+    : > "$sbX/pdeny.txt"
+    printf '*/test-alone.sh fixed port\n' > "$sbX/cdeny.txt"
+    : > "$sbX/cdeny.none"
+    hl_suite "$sbX/cnormal/test-normal.sh" child 'ev_ "marker=${HIMMEL_SUITE_HOST_LOCK_HELD:-none}"; ev_ start; [ ! -e "$sb/park" ] || { : > "$sb/parked"; wait_ "$sb/release"; }; ev_ end'
+    hl_suite "$sbX/calone/test-alone.sh" calone 'ev_ start; ev_ end'
+  }
+
+  if hl_nest_new; then
+    hl_suite "$sbX/parent/test-parent.sh" parent 'ev_ start; child_ a "$sb/cnormal" "$sb/cdeny.none"; ev_ "rc=$?"; ev_ end'
+    hl_parent; rc_a=$?
+    hl_mark=$(awk '$2=="child" && $3 ~ /^marker=/ {sub(/^marker=2:[sx]:/, "", $3); print $3}' "$ev")
+    if [ "$rc_a" = 0 ] && hl_saw parent 'rc=0' && [ "$hl_mark" = "$pp" ]; then
+      pass "43a: a nested runner uses its parent's lock path"
+    else
+      fail "43a: rc=$rc_a marker='$hl_mark' want $pp $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "43a: mktemp"
+  fi
+
+  if hl_nest_new; then
+    cp "$sbX/pdeny.alone" "$sbX/pdeny.txt"
+    : > "$sbX/park"
+    hl_suite "$sbX/parent/test-parent.sh" parent '
+pp=$sb/t/himmel-shell-suite-host
+ev_ start; ev_ "probe=$(probe_ -s "$pp.rw")"
+child_ d1 "$sb/calone" "$sb/cdeny.txt"; ev_ "d1=$?"
+child_ o "$sb/cnormal" "$sb/cdeny.none" & o=$!
+wait_ "$sb/parked"
+ev_ "fd8=$(fd8_ | wc -l | tr -d " ")"; fd8_ >> "$sb/fd8.txt"
+child_ d2 "$sb/calone" "$sb/cdeny.txt"; ev_ "d2=$?"
+child_ u "$sb/calone" "$sb/no-such-deny"; ev_ "u=$?"
+: > "$sb/release"; wait "$o"; ev_ "o=$?"
+ev_ end'
+    hl_parent; rc_a=$?
+    if [ "$rc_a" = 0 ] && hl_saw parent 'probe=75' && hl_saw parent 'd1=2' && hl_saw parent 'd2=2' && hl_saw parent 'u=2' \
+      && hl_saw parent 'o=0' && ! hl_saw calone start \
+      && grepq "$(cat "$sbX/child-d2.out")" -F 'run-alone suite nested under a shared host lock'; then
+      pass "43b: under an exclusive parent a run-alone child suite is refused, an ordinary one runs"
+    else
+      fail "43b: rc=$rc_a $(hl_dump)"
+    fi
+    if hl_saw parent 'fd8=0'; then pass "43f: no suite, wrapper or watcher holds the lock fd under an exclusive parent"; else fail "43f(b): $(cat "$sbX/fd8.txt" 2>/dev/null) $(hl_dump)"; fi
+    rm -rf "$sbX"
+  else
+    fail "43b: mktemp"
+  fi
+
+  if hl_nest_new; then
+    mkdir "$sbX/cdeny.dir"
+    hl_suite "$sbX/parent/test-parent.sh" parent '
+ev_ start
+child_ 1 "$sb/calone" "$sb/cdeny.txt"; ev_ "c1=$?"
+child_ 2 "$sb/calone" "$sb/no-such-deny"; ev_ "c2=$?"
+child_ 3 "$sb/calone" "$sb/cdeny.dir"; ev_ "c3=$?"
+sleep 1; ev_ end'
+    hl_suite "$sbX/reader/test-reader.sh" reader "$hl_body"
+    hl_parent & pid_a=$!
+    hl_wait 'hl_saw parent start'
+    hl_run locks/r "$sbX/reader" SUITE_HOST_LOCK="$pp"; rc_b=$?
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a$rc_b" = 00 ] && hl_saw parent 'c1=2' && hl_saw parent 'c2=2' && hl_saw parent 'c3=2' && ! hl_saw calone start; then
+      pass "43c: under a shared parent every run-alone child suite is refused"
+    else
+      fail "43c: rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "43c: mktemp"
+  fi
+
+  if hl_nest_new; then
+    hl_suite "$sbX/parent/test-parent.sh" parent '
+ev_ start; : > "$sb/parent.up"; wait_ "$sb/go"
+child_ d "$sb/cnormal" "$sb/cdeny.none" SUITE_LOCK_WAIT=0; ev_ "rc=$?"
+ev_ end'
+    hl_suite "$sbX/alone/test-alone.sh" w 'ev_ start; ev_ end'
+    printf '*/test-alone.sh fixed port\n' > "$sbX/wdeny.txt"
+    hl_parent & pid_a=$!
+    hl_wait '[ -e "$sbX/parent.up" ]'
+    hl_run locks/w "$sbX/alone" SUITE_HOST_LOCK="$pp" SUITE_PARALLEL_DENY="$sbX/wdeny.txt" & pid_b=$!
+    hl_gate=0
+    hl_wait '[ "$(hl_probe -x "$pp.gate" 2>/dev/null)" = 75 ]' && hl_gate=1
+    : > "$sbX/go"
+    wait "$pid_a"; rc_a=$?
+    wait "$pid_b"; rc_b=$?
+    hl_ce=$(hl_at child end) hl_ws=$(hl_at w start)
+    if [ "$hl_gate$rc_a$rc_b" = 100 ] && hl_saw parent 'rc=0' && [ -n "$hl_ce" ] && [ -n "$hl_ws" ] \
+      && awk -v a="$hl_ce" -v b="$hl_ws" 'BEGIN{exit !(a<b)}'; then
+      pass "43d: an ordinary child takes no second hold behind a waiting writer"
+    else
+      fail "43d: rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "43d: mktemp"
+  fi
+
+  if hl_nest_new; then
+    : > "$sbX/park"
+    hl_suite "$sbX/parent/test-parent.sh" parent '
+ev_ start
+child_ e "$sb/cnormal" "$sb/cdeny.none" & o=$!
+wait_ "$sb/parked"
+ev_ "fd8=$(fd8_ | wc -l | tr -d " ")"; fd8_ >> "$sb/fd8.txt"
+wait_ "$sb/release"
+wait "$o"; ev_ "rc=$?"
+ev_ end'
+    hl_suite "$sbX/reader/test-reader.sh" reader 'ev_ start; sleep 1; ev_ end; : > "$sb/release"'
+    hl_parent & pid_a=$!
+    hl_wait '[ -e "$sbX/parked" ]'
+    hl_run locks/r "$sbX/reader" SUITE_HOST_LOCK="$pp"; rc_b=$?
+    : > "$sbX/release"
+    wait "$pid_a"; rc_a=$?
+    if [ "$rc_a$rc_b" = 00 ] && hl_saw parent 'rc=0' && hl_overlap reader child; then
+      pass "43e: an ordinary parent, child and outside reader share the lock"
+    else
+      fail "43e: rc=$rc_a/$rc_b $(hl_dump)"
+    fi
+    if hl_saw parent 'fd8=0'; then pass "43f: no suite, wrapper or watcher holds the lock fd under a shared parent"; else fail "43f(e): $(cat "$sbX/fd8.txt" 2>/dev/null) $(hl_dump)"; fi
+    rm -rf "$sbX"
+  else
+    fail "43e: mktemp"
+  fi
+
+  if hl_nest_new; then
+    hl_suite "$sbX/parent/test-parent.sh" parent '
+ev_ start
+export HIMMEL_SUITE_HOST_LOCK_HELD=$sb/t/himmel-shell-suite-host
+child_ g "$sb/cnormal" "$sb/cdeny.none"; ev_ "rc=$?"
+ev_ end'
+    hl_parent; rc_a=$?
+    if [ "$rc_a" = 0 ] && hl_saw parent 'rc=2' && ! hl_saw child start; then
+      pass "43g: a marker that is not version 2 refuses every child suite"
+    else
+      fail "43g: rc=$rc_a $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "43g: mktemp"
+  fi
+
+  for hl_mode in x s; do
+    hl_nest_new || { fail "43h: mktemp"; continue; }
+    [ "$hl_mode" != x ] || cp "$sbX/pdeny.alone" "$sbX/pdeny.txt"
+    pa="$sbX/locks/A"
+    hl_suite "$sbX/calone/test-alone.sh" calone 'ev_ start; ev_ "b=$(probe_ -s "$sb/locks/B.rw")"; ev_ "a=$(probe_ -s "$sb/locks/A.rw")"; ev_ end'
+    hl_suite "$sbX/parent/test-parent.sh" parent '
+ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; ev_ "rc=$?"; ev_ end'
+    hl_parent SUITE_HOST_LOCK="$pa"; rc_a=$?
+    hl_a=0
+    [ "$hl_mode" = s ] || hl_a=75
+    if [ "$rc_a" = 0 ] && hl_saw parent 'rc=0' && hl_saw calone 'b=75' && hl_saw calone "a=$hl_a"; then
+      pass "43h: a child with its own lock runs alone on it under a $hl_mode parent"
+    else
+      fail "43h: $hl_mode rc=$rc_a $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  done
+
+  echo "== Case 44: no shared request passes a run-alone suite that owns the gate =="
+  if hl_new; then
+    hl_suite "$sbX/alone/test-alone.sh" w 'ev_ start; sleep 1; ev_ end'
+    hl_suite "$sbX/normal/test-normal.sh" r 'ev_ start; ev_ end'
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    exec 5>>"$hp.rw"
+    "$hl_flock" -s 5
+    hl_run locks/a "$sbX/alone" SUITE_PARALLEL_DENY="$sbX/deny.txt" 5>&- & pid_a=$!
+    hl_wait '[ "$(hl_probe -x "$hp.gate" 2>/dev/null)" = 75 ]'
+    hl_run locks/b "$sbX/normal" 5>&- & pid_b=$!
+    hl_wait 'hl_saw r start || grep -qs "WAITING: host suite lock" "$sbX/locks_b.out"'
+    hl_early=0
+    ! hl_saw r start || hl_early=1
+    exec 5>&-
+    wait "$pid_a"; rc_a=$?
+    wait "$pid_b"; rc_b=$?
+    hl_ws=$(hl_at w start) hl_rs=$(hl_at r start)
+    if [ "$rc_a$rc_b$hl_early" = 000 ] && [ -n "$hl_ws" ] && [ -n "$hl_rs" ] \
+      && awk -v a="$hl_ws" -v b="$hl_rs" 'BEGIN{exit !(a<b)}'; then
+      pass "44: the run-alone suite goes first"
+    else
+      fail "44: rc=$rc_a/$rc_b early=$hl_early $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "44: mktemp"
+  fi
+
+  echo "== Case 45: admission and the fast lane =="
+  hl_many() {
+    local _i
+    for ((_i = 1; _i <= $2; _i++)); do
+      hl_suite "$sbX/$1/test-$1-$_i.sh" "$1" 'ev_ start; wait_ "$sb/release"; ev_ end'
+    done
+  }
+  hl_waiting() { grep -qs 'queued behind the machine lock' "$sbX/$1.out"; }
+  if hl_new; then
+    for hl_w in r1 r2 r3 r4 r5; do hl_many "$hl_w" 6; done
+    hl_many small 5
+    pids=()
+    for hl_w in r1 r2 r3 r4; do
+      hl_run "locks/$hl_w" "$sbX/$hl_w" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
+    done
+    hl_wait 'hl_saw r1 start && hl_saw r2 start && hl_saw r3 start && hl_saw r4 start'
+    hl_owners=$(cat "$sbX"/locks/one.lock/owner "$sbX"/locks/one.lock.[234]/owner 2>/dev/null | grep '^scan=' | sort -u | wc -l | tr -d ' ')
+    hl_run locks/r5 "$sbX/r5" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
+    hl_wait 'hl_waiting locks_r5'
+    hl_fifth=0
+    ! hl_waiting locks_r5 || hl_saw r5 start || hl_fifth=1
+    hl_run locks/small "$sbX/small" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
+    hl_wait 'hl_saw small start'
+    hl_fast=0
+    ! grep -qs '^scan=.*small' "$sbX/locks/one.lock.fast/owner" || hl_fast=1
+    : > "$sbX/release"
+    hl_rc=0
+    for hl_p in "${pids[@]}"; do wait "$hl_p" || hl_rc=1; done
+    if [ "$hl_owners$hl_fifth$hl_fast$hl_rc" = 4110 ] && hl_saw r5 start; then
+      pass "45a: four full runs and one small run hold slots, a fifth full run waits"
+    else
+      fail "45a: owners=$hl_owners fifth=$hl_fifth fast=$hl_fast rc=$hl_rc $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "45a: mktemp"
+  fi
+  if hl_new; then
+    hl_many first 5
+    hl_many second 6
+    hl_run locks/first "$sbX/first" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_a=$!
+    hl_wait 'hl_saw first start'
+    hl_held=0
+    ! grep -qs '^scan=.*first' "$sbX/locks/one.lock/owner" || hl_held=1
+    hl_run locks/second "$sbX/second" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_b=$!
+    hl_wait 'hl_waiting locks_second'
+    hl_q=0
+    ! hl_waiting locks_second || hl_saw second start || hl_q=1
+    : > "$sbX/release"
+    wait "$pid_a"; rc_a=$?
+    wait "$pid_b"; rc_b=$?
+    if [ "$rc_a$rc_b$hl_held$hl_q" = 0011 ] && hl_saw second start && [ ! -e "$sbX/locks/one.lock.fast" ]; then
+      pass "45b: at one slot every run queues for the base directory"
+    else
+      fail "45b: rc=$rc_a/$rc_b held=$hl_held queued=$hl_q $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "45b: mktemp"
+  fi
+  if hl_new; then
+    hl_many small 3
+    hl_many full 6
+    hl_run locks/small "$sbX/small" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_a=$!
+    hl_wait 'hl_saw small start'
+    hl_run locks/full "$sbX/full" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_b=$!
+    hl_wait 'hl_saw full start'
+    hl_both=0
+    [ ! -e "$sbX/locks/one.lock.fast/owner" ] || [ ! -e "$sbX/locks/one.lock/owner" ] || hl_both=1
+    : > "$sbX/release"
+    wait "$pid_a"; rc_a=$?
+    wait "$pid_b"; rc_b=$?
+    if [ "$rc_a$rc_b$hl_both" = 001 ] && hl_saw full start; then
+      pass "45c: a fast run and a one-slot run hold their directories together"
+    else
+      fail "45c: rc=$rc_a/$rc_b both=$hl_both $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "45c: mktemp"
+  fi
+
+  echo "== Case 46: the hold spans every attempt and ends after the last =="
+  if hl_new; then
+    mkdir -p "$sbX/copy/scripts"
+    cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sbX/copy/scripts/"
+    hl_copy="$sbX/copy/scripts/ci/run-shell-tests.sh"
+    sed -i.bak -e 's|^    _attempt=2$|    _attempt=2; : > "$SB46/between"; while [ ! -e "$SB46/go1" ]; do sleep 0.1; done|' \
+      -e 's|^  _host_lock_drop$|  _host_lock_drop; : > "$SB46/dropped"; while [ ! -e "$SB46/go2" ]; do sleep 0.1; done|' "$hl_copy"
+    hl_suite "$sbX/alone/test-alone.sh" alone ''
+    printf '#!/usr/bin/env bash\n[ -e %q ] && exit 0\n: > %q\nexit 1\n' "$sbX/once" "$sbX/once" > "$sbX/alone/test-alone.sh"
+    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    hl_saved=$RUNNER
+    RUNNER=$hl_copy
+    hl_run locks/a "$sbX/alone" SUITE_PARALLEL_DENY="$sbX/deny.txt" SB46="$sbX" & pid_a=$!
+    RUNNER=$hl_saved
+    hl_wait '[ -e "$sbX/between" ]'
+    hl_mid=$(hl_probe -x "$hp.rw")
+    : > "$sbX/go1"
+    hl_wait '[ -e "$sbX/dropped" ]'
+    hl_after=$(hl_probe -x "$hp.rw")
+    hl_alive=0
+    ! kill -0 "$pid_a" 2>/dev/null || hl_alive=1
+    : > "$sbX/go2"
+    wait "$pid_a"; rc_a=$?
+    if [ "$hl_mid" = 75 ]; then pass "46a: the lock is held between attempts"; else fail "46a: probe=$hl_mid $(hl_dump)"; fi
+    if [ "$hl_after$hl_alive$rc_a" = 010 ] && grep -qs 'test-alone' "$sbX/flake"; then
+      pass "46b: the lock is free after the last attempt, with the runner still alive"
+    else
+      fail "46b: probe=$hl_after alive=$hl_alive rc=$rc_a $(hl_dump)"
+    fi
+    rm -rf "$sbX"
+  else
+    fail "46: mktemp"
+  fi
 fi
 
 rst_tally

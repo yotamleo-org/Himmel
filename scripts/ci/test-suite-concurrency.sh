@@ -3067,6 +3067,33 @@ else
   fail "S2d: expected rc 0 after a wait, got $rcS; output: $outS"
 fi
 
+echo "== Case S3: with no flock, S1 and S2 run at one slot and queue =="
+noflock() { SUITE_SLOTS=2 HIMMEL_TEST_FIXTURE=1 SUITE_HOST_LOCK_FLOCK=/nonexistent bash "$RUNNER" "$@" 2>&1; }
+clamp='WARN: SUITE_SLOTS=2 needs the host suite lock for run-alone exclusion — using 1 slot'
+lockS3="$sbS.noflock"
+hold_slot "$lockS3"
+outS=$(SUITE_LOCK_DIR="$lockS3" noflock "$sbS"); rcS=$?
+if [ "$rcS" -eq 2 ] && grepq "$outS" -F "$clamp" && [ ! -d "$lockS3.fast" ]; then
+  pass "S3a: a small run queues behind the one slot, with no fast lane"
+else
+  fail "S3a: rc=$rcS output: $outS"
+fi
+outS=$(SUITE_LOCK_DIR="$lockS3" noflock "$sbS2"); rcS=$?
+if [ "$rcS" -eq 2 ] && grepq "$outS" -F "$clamp" && [ ! -d "$lockS3.2" ]; then
+  pass "S3b: a full run takes no second slot"
+else
+  fail "S3b: rc=$rcS output: $outS"
+fi
+( sleep 2; rm -rf "$lockS3" ) &
+rel_pid=$!
+outS=$(SUITE_LOCK_DIR="$lockS3" SUITE_LOCK_WAIT=30 SUITE_LOCK_WAIT_INTERVAL=1 noflock "$sbS2"); rcS=$?
+wait "$rel_pid" 2>/dev/null
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && grepq "$outS" -F ' PASS: 6'; then
+  pass "S3c: a queued run takes the slot when it frees"
+else
+  fail "S3c: rc=$rcS output: $outS"
+fi
+
 if [ -n "${LEAKED_PIDS:-}" ]; then
   printf '  NOTE  leaked pids from failed reaping:%s\n' "$LEAKED_PIDS"
 fi
