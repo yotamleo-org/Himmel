@@ -2985,7 +2985,7 @@ RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'fail:codeowner-review-gate\nfail
 run except-ctx --grace 0 --except-context "$_gate"
 assert_rc 1 "T3.18-c gate red and another required context red: exit 1 with the flag"
 assert_err_has "unit-tests" "T3.18-c the refusal names the other context"
-check_eq "T3.18-a the excepted name is the maintainer fixture's" "$_gate" "$(grep -vE '^[[:space:]]*(#|$)' "$SCRIPT_DIR/ci/fixtures/maintainer-except-contexts.txt")"
+check_eq "T3.18-a the maintainer fixture lists the excepted name" 0 "$(. "$SCRIPT_DIR/lib/maintainer-except-contexts.sh" && maintainer_except_listed "$SCRIPT_DIR/.." "$_gate"; echo $?)"
 RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pass:codeowner-review-gate\nfail:unit-tests'; MERGE_STATE_OVERRIDE=BLOCKED
 run except-ctx --grace 0 --except-context unit-tests
 assert_rc 1 "T3.18-d a name the fixture does not list is not excepted: its red still exits 1 (it cannot hide a CI job)"
@@ -3004,7 +3004,7 @@ RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE="$_gate_red"; MERGE_STATE_OVERRIDE
 run except-ctx --grace 0 --except-context "$_gate"
 assert_rc 1 "T3.18-i the maintainer fixture absent: the flag is ignored and the red gate exits 1, as with no flag"
 check_eq "T3.18-i the maintainer fixture absent: one note line names the ignored flag" 1 "$(printf '%s\n' "$ERR" | grep -cF -- "--except-context '$_gate' ignored")"
-assert_err_has "does not list it" "T3.18-i a checkout without the maintainer library says the name is not listed, not that a load failed"
+assert_err_has "not listed in" "T3.18-i a checkout without the maintainer library says the name is not listed, not that a load failed"
 RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pass:codeowner-review-gate\npass:unit-tests'
 run except-ctx --grace 0 --except-context "$_gate"
 assert_rc 0 "T3.18-i the maintainer fixture absent: every check green still exits 0 under the ignored flag"

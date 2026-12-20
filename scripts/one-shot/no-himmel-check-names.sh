@@ -39,7 +39,7 @@ else
 fi
 
 # shellcheck source=../lib/prim.sh
-. "$root/scripts/lib/prim.sh" || exit 1
+. "$HERE/../lib/prim.sh" || exit 1
 ctl=$(tmpdir) || exit 1
 trap 'rm -rf "$ctl"' EXIT
 mkdir -p "$ctl/scripts/ci/fixtures" "$ctl/scripts/cr" "$ctl/scripts/lib"

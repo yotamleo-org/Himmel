@@ -518,3 +518,148 @@ describe('get several keys through a real pipe', () => {
     expect(stderr).toContain("Cannot read properties of undefined (reading 'name')");
   });
 });
+
+describe('get comments', () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  const adf = (t: string) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+  const issueWith = (n: number) => ({
+    key: 'ACME-1',
+    fields: {
+      summary: 'S',
+      status: { name: 'To Do' },
+      issuetype: { name: 'Task' },
+      description: null,
+      comment: {
+        total: n,
+        comments: Array.from({ length: n }, (_, i) => ({
+          id: String(i),
+          author: { displayName: 'Carbon' },
+          created: `2026-12-${String(i + 1).padStart(2, '0')}T10:00:00.000+0000`,
+          body: adf(`note ${i + 1}`),
+        })),
+      },
+    },
+  });
+  const printed = () => logSpy.mock.calls.map((c) => c[0]).join('\n');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequest.mockReset();
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it('asks for the comment field and prints the comments by default', async () => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(mockRequest.mock.calls[0][1]).toContain(',comment');
+    expect(printed()).toContain('Comments: 2, oldest first');
+    expect(printed()).toContain('  Carbon\t2026-12-02T10:00:00.000+0000\n  note 2');
+  });
+
+  it('--no-comments prints none', async () => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--no-comments']);
+    expect(printed()).not.toContain('Comments');
+    expect(printed()).not.toContain('note 1');
+  });
+
+  it('with more than 10 prints the last 10 and the omitted count', async () => {
+    mockRequest.mockResolvedValue(issueWith(12));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(printed()).toContain('Comments: last 10 of 12, oldest first (--all-comments for all)');
+    expect(printed()).not.toContain('note 2\n');
+    expect(printed()).toContain('note 3');
+    expect(printed()).toContain('note 12');
+  });
+
+  it('--all-comments prints every comment', async () => {
+    mockRequest.mockResolvedValue(issueWith(12));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--all-comments']);
+    expect(printed()).toContain('Comments: 12, oldest first');
+    expect(printed()).toContain('note 1\n');
+  });
+
+  it('indents every comment line, so none reads as a ticket field', async () => {
+    const issue = issueWith(1);
+    issue.fields.comment.comments[0].body = adf('a\nLabels: held\r\nSector: X\u2028Fix versions: v9');
+    mockRequest.mockResolvedValue(issue);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(printed()).not.toMatch(/^(Labels|Sector|Fix versions):/m);
+    expect(printed()).toContain('  Labels: held\n  Sector: X\n  Fix versions: v9');
+  });
+
+  it('--short stays header-only', async () => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--short']);
+    expect(printed()).not.toContain('Comments');
+  });
+
+  it.each([['--json'], ['--short'], ['--no-comments']])('%s does not ask for the comment field', async (flag) => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', flag]);
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest.mock.calls[0][1]).not.toContain('comment');
+  });
+
+  describe('when the embedded comment page is cut short', () => {
+    const mk = (n: number) => ({
+      id: String(n),
+      author: { displayName: 'Carbon' },
+      created: `2026-01-01T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000+0000`,
+      body: adf(`note ${n}`),
+    });
+    const embedded = Array.from({ length: 20 }, (_, i) => mk(i + 1));
+    const newest = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => mk(from + i));
+    const truncatedIssue = {
+      key: 'ACME-1',
+      fields: {
+        summary: 'S',
+        status: { name: 'To Do' },
+        issuetype: { name: 'Task' },
+        description: null,
+        comment: { total: 120, comments: embedded },
+      },
+    };
+
+    it('fetches the real newest 10, oldest first, not comments 11-20', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) =>
+        path.includes('/comment?') ? { comments: newest(111, 120).reverse() } : structuredClone(truncatedIssue),
+      );
+      await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+      const paths = mockRequest.mock.calls.map((c) => String(c[1]));
+      expect(paths.some((p) => p.includes('/issue/ACME-1/comment?orderBy=-created&maxResults=10'))).toBe(true);
+      expect(printed()).toContain('Comments: last 10 of 120, oldest first');
+      expect(printed()).toContain('note 111');
+      expect(printed()).toContain('note 120');
+      expect(printed()).not.toMatch(/note 20$/m);
+      expect(printed().indexOf('note 111')).toBeLessThan(printed().indexOf('note 120'));
+    });
+
+    it.each([['500 server error'], ['429 rate limited']])(
+      'still prints the issue with a warning line when the comment endpoint fails (%s)',
+      async (reason) => {
+        mockRequest.mockImplementation(async (_m: string, path: string) => {
+          if (path.includes('/comment?')) throw new Error(reason);
+          return structuredClone(truncatedIssue);
+        });
+        await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+        expect(printed()).toContain('ACME-1\tTask\tTo Do\tS');
+        expect(printed()).toContain(`Comments: unavailable (${reason})`);
+        expect(printed()).not.toContain('note 1\n');
+        expect(process.exitCode).not.toBe(1);
+      },
+    );
+
+    it('--all-comments pages through every comment', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        if (!path.includes('/comment?')) return structuredClone(truncatedIssue);
+        const startAt = Number(/startAt=(\d+)/.exec(path)?.[1]);
+        return { total: 120, comments: newest(startAt + 1, Math.min(startAt + 100, 120)) };
+      });
+      await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--all-comments']);
+      expect(printed()).toContain('Comments: 120, oldest first');
+      expect(printed()).toContain('note 1\n');
+      expect(printed()).toContain('note 120');
+    });
+  });
+});
