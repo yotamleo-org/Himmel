@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a suite run by the bwrap sandbox reads a non-zero session id from ps, where it read 0 before
-# mutate: scripts/ci/run-shell-tests.sh:2453
+# mutate: scripts/ci/run-shell-tests.sh:2506
 # not-shown: the VM lease and launch-guest suites that read the session id; a one-line probe suite stands in
 set -u
 
