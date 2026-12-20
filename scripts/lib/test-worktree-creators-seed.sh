@@ -34,6 +34,7 @@ no-session scripts/eval/worktree-latency-curve.sh
 no-session scripts/hermes/parity-measure.py
 no-session scripts/eval/review-panel/run.sh
 no-session scripts/verify/t1.sh
+no-session scripts/vm/microvm/poc.sh
 remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
 text-only scripts/handover/merge-on-green.sh

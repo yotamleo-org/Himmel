@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # poc.sh -- the microVM proof: the station driver (one nested GCP worker per run, removed by the run token on every exit) and the host phases.
-# Usage: GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh <scratch-dir> station run (exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted); on the GCP host: <scratch-dir> spike|image|doors|baseline|transfer|battery|final|conc|checks|all|mirror-push; anywhere: verify-log, verify-evidence
+# Usage: HIMMEL_BILLED_OK=1 GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh <scratch-dir> station run (exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted); on the GCP host: <scratch-dir> spike|image|doors|baseline|transfer|battery|final|conc|checks|all|mirror-push; anywhere: verify-log, verify-evidence
 # standalone-cli: operator — run by hand for the live microVM proof
+# billed-opt-in: HIMMEL_BILLED_OK
 set -uo pipefail
 
 GCLOUD="${GCLOUD:-gcloud}"
@@ -126,7 +127,7 @@ phase_spike() {
 }
 phase_poc() {
     local rc=0
-    on_host 'bash himmel/scripts/vm/microvm/poc.sh poc-scratch all' || rc=$?
+    on_host "HIMMEL_BILLED_OK=${HIMMEL_BILLED_OK:-} bash himmel/scripts/vm/microvm/poc.sh poc-scratch all" || rc=$?
     "$GCLOUD" compute scp "$RUN:poc-scratch/host.log" "$SCRATCH/host.log" --project="$PROJECT" --zone="$ZONE" --quiet \
         || { echo "POC FAIL cannot copy the host log"; return 1; }
     return "$rc"
@@ -1158,6 +1159,10 @@ main() {
         2:spike:) verb=host_spike ;;
         2:image: | 2:doors: | 2:baseline: | 2:transfer: | 2:battery: | 2:final: | 2:conc: | 2:checks: | 2:all: | 2:mirror-push:) verb=host_run ;;
         *) die "usage: poc.sh <scratch-dir> station run | spike | image | doors | baseline | transfer | battery | final | conc | checks | all | mirror-push" 2 ;;
+    esac
+    case "$verb:${2:-}" in
+        station_run:* | host_run:transfer | host_run:conc | host_run:all)
+            [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "this run makes real, billed model calls; set HIMMEL_BILLED_OK=1" 2 ;;
     esac
     # shellcheck source=image/pins.env
     . "$HERE/image/pins.env" || die "cannot load image/pins.env"

@@ -167,7 +167,7 @@ sut() {
     echo labelled > "$S/sa_hw-himmel-proofing-worker"
     : > "$S/kvm"
     env -i PATH="$T/bin:$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" S="$S" T_DIR="$T" DISPATCH="$DISPATCH" REV="$rev" \
-        POC_KVM_DEV="$S/kvm" GCP_WORKER_PROJECT=demo-proj-123 POC_FIRST_UP_TRIES=2 POC_FIRST_UP_SLEEP=0 "$@" \
+        POC_KVM_DEV="$S/kvm" GCP_WORKER_PROJECT=demo-proj-123 POC_FIRST_UP_TRIES=2 POC_FIRST_UP_SLEEP=0 HIMMEL_BILLED_OK=1 "$@" \
         bash -c 'echo $$ > "$S/pid"; exec bash "$0" "${SCRATCH_ARG:-$S/scratch}" station run' "$SUT" > "$S/out" 2>&1
     rc=$?
     log="$(cat "$S/log" 2> /dev/null)"
@@ -320,6 +320,8 @@ sut FAIL_AT=list
 [ "$rc" = 1 ] && has "$out" "TEARDOWN FAIL" && ! has "$out" "EMPTY instances" && ok "a failed list is never reported empty" || bad "failed list: rc=$rc out=$out"
 
 env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
+[ $? = 2 ] && [ ! -e "$T/log" ] && grep -q HIMMEL_BILLED_OK "$T/out" && ok "a run without the billed opt-in exits 2 before any gcloud call" || bad "unopted run"
+env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" HIMMEL_BILLED_OK=1 bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
 [ $? = 2 ] && [ ! -e "$T/log" ] && ok "a run without a project exits 2 before any gcloud call" || bad "no-project run reached gcloud"
 env -i PATH="$PATH" HOME="$T" bash "$SUT" "$T/nop" station frob > "$T/out" 2>&1
 [ $? = 2 ] && ok "an unknown verb exits 2" || bad "unknown verb accepted"
