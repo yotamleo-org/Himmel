@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# standalone-cli: operator — station policy and T3 parity; periodic-state.sh is its live caller
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
