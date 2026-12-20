@@ -1006,7 +1006,9 @@ phase_conc() {
             start="$(date +%s)"
             TASK_TOKENS=0
             task_turns "conc-$i" "$((8 + i))" no
+            turns_rc=$?
             echo "CONC conc-$i $start $(date +%s) $TASK_TOKENS $TURNS_OK" > "$SCRATCH/conc-$i.line"
+            exit "$turns_rc"
         ) &
         pids+=($!)
     done
