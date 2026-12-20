@@ -129,7 +129,7 @@ check 'T10: a pre-upgrade fingerprint launches a new snapshot' 2 "$(launches)"
 rm -f "$base".*
 mkdir -p "$tq/cap-shim"
 # shellcheck disable=SC2016  # the shim expands its own arguments
-printf '#!/usr/bin/env bash\n[ "$1 $2 $3" != "-k 2 300" ] || set -- -k 2 1 "${@:4}"\nexec %q "$@"\n' "$(command -v timeout)" > "$tq/cap-shim/timeout"
+printf '#!/usr/bin/env bash\n[ "$3" != 300 ] || set -- -k 2 1 "${@:4}"\nexec %q "$@"\n' "$(command -v timeout)" > "$tq/cap-shim/timeout"
 chmod +x "$tq/cap-shim/timeout"
 t13="$(PATH="$tq/cap-shim:$PATH" TQ_SLEEP=30 TQ_MIN=600 TQ_WAIT=15 tick_q --emit-fp)"
 settle
