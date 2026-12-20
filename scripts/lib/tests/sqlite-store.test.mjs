@@ -25,7 +25,16 @@ const NEW_TABLES = {
 };
 const CONTROL_TABLES = new Set(['meta', 'imports']);
 
-const full = (schema) => (Object.hasOwn(FILES, schema) ? [...SCHEMAS[schema].dirs, `storage/schema-staged/${schema}`] : undefined);
+let standIn;
+function authorityStandIn() {
+  standIn ??= fixtureDir('authority', { '002-authority.sql': AUTHORITY_2 });
+  return standIn;
+}
+function full(schema) {
+  if (!Object.hasOwn(FILES, schema)) return undefined;
+  const dirs = [...SCHEMAS[schema].dirs, `storage/schema-staged/${schema}`];
+  return schema === 'state' ? [...dirs, authorityStandIn()] : dirs;
+}
 const open = (file, { schema, mode }) => openStore(file, { schema, mode, dirs: full(schema) });
 const root = () => makeTmpDir('sqlite-store-');
 const pathOf = (dir, schema) => join(dir, FILES[schema]);
@@ -360,6 +369,11 @@ const AUTHORITY_2 = '-- writer_min_version: 2\n-- min_reader: 2\n-- min_writer: 
 const scripts = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const FLOORS_2 = { schema_version: '3', writer_min_version: '2', min_reader: '2', min_writer: '2' };
 const floorsOf = (db) => Object.fromEntries(Object.keys(FLOORS_2).map((k) => [k, meta(db)[k]]));
+
+test('the staged state files cannot be applied over the missing migration 2', () => {
+  const dirs = [...SCHEMAS.state.dirs, 'storage/schema-staged/state'];
+  assert.throws(() => openStore(pathOf(root(), 'state'), { schema: 'state', mode: 'create', dirs }), (e) => e.code === 'migration-gap');
+});
 
 test('001 to 002 to 003 ends at floor 2 under the state runner and under openStore create', () => {
   const chain = fixtureDir('chain', { '002-authority.sql': AUTHORITY_2 });

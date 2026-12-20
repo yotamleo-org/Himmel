@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: the storage foundation creates himmel-state.db, review.db and himmel-telemetry.db from the canonical plus staged spec schemas (the default openers read the canonical ones alone) in WAL with foreign keys on and each database's busy_timeout; all three pass integrity_check with no foreign-key violation, refuse an orphan row, re-open without migrating again, open read-only without writing, and share no table but their own meta and imports
-# mutate: scripts/lib/sqlite-store.mjs:159
+# mutate: scripts/lib/sqlite-store.mjs:157
 # not-shown: any live station database or caller, schema activation, migrate-all.sh, cutovers, imports, and the Bun binding (https://bun.sh/docs/api/sqlite), which the suite runs and this driver does not
 set -u
 
@@ -17,9 +17,13 @@ echo "create the three databases, then re-open, verify and probe each one"
 out="$(node --input-type=module - "$PWD/scripts/lib/sqlite-store.mjs" "$w" <<'JS' 2>&1
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 const [store, dir] = process.argv.slice(2);
 const { SCHEMAS, openStore, migrate, migrations, verifyStore } = await import(pathToFileURL(store).href);
-const dirsOf = (s) => [...SCHEMAS[s].dirs, `storage/schema-staged/${s}`];
+const standIn = join(dir, 'authority');
+mkdirSync(standIn);
+writeFileSync(join(standIn, '002-authority.sql'), '-- writer_min_version: 2\n-- min_reader: 2\n-- min_writer: 2\n');
+const dirsOf = (s) => [...SCHEMAS[s].dirs, `storage/schema-staged/${s}`, ...(s === 'state' ? [standIn] : [])];
 const files = { state: 'himmel-state.db', review: 'review.db', telemetry: 'himmel-telemetry.db' };
 const one = (db, sql) => Object.values(db.prepare(sql).get())[0];
 const names = {};
@@ -35,7 +39,7 @@ for (const [schema, file] of Object.entries(files)) {
   try {
     if (schema === 'state') again.exec("INSERT INTO imports(store, epoch, source_sha256, rows, equal, archive, station, at, kind, event_id) VALUES ('owed:b', 1, 'none', 0, 1, 'none', 'st', 'now', 'empty', 999)");
     if (schema === 'telemetry') again.exec("INSERT INTO hook_run_members(run_id, ord) VALUES (999, 0)");
-    if (schema === 'review') again.exec("INSERT INTO ledger(kind, ts, body) VALUES ('finding', NULL, '{}')");
+    if (schema === 'review') again.exec("INSERT INTO round_history_heads(history_id, ord, head) VALUES (999, 0, '0000000000000000000000000000000000000000')");
     orphan = 'accepted';
   } catch (e) { orphan = /FOREIGN KEY/.test(e.message) ? 'refused-fk' : /CHECK/.test(e.message) ? 'refused-check' : `error ${e.message}`; }
   console.log(`${file} tables=${names[schema].length} journal=${one(again, 'PRAGMA journal_mode')} foreign_keys=${one(again, 'PRAGMA foreign_keys')} busy_timeout=${one(again, 'PRAGMA busy_timeout')} version=${one(again, 'PRAGMA user_version')} integrity=${v.integrity.join(',')} fk_violations=${v.foreignKeyViolations.length} orphan=${orphan} reapplied=${migrate(again, schema, dirs).length}`);
@@ -55,7 +59,7 @@ printf '%s\n' "$out" | sed "s|$w/||g" | sed 's/^/  /'
 
 expect() { printf '%s\n' "$out" | grep -qF -- "$1" || fail "$2"; }
 expect "himmel-state.db tables=39 journal=wal foreign_keys=1 busy_timeout=10000 version=5 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "himmel-state.db is not as the spec sets it"
-expect "review.db tables=11 journal=wal foreign_keys=1 busy_timeout=5000 version=2 integrity=ok fk_violations=0 orphan=refused-check reapplied=0" "review.db is not as the spec sets it"
+expect "review.db tables=11 journal=wal foreign_keys=1 busy_timeout=5000 version=2 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "review.db is not as the spec sets it"
 expect "himmel-telemetry.db tables=35 journal=wal foreign_keys=1 busy_timeout=3000 version=9 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "himmel-telemetry.db is not as the spec sets it"
 expect "himmel-state.db default-opener versions=[1]" "a default opener reads a staged state schema"
 expect "review.db default-opener versions=[1]" "a default opener reads a staged review schema"

@@ -8,10 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { migrate as migrateState } from '../state/db.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('..', import.meta.url));
-const HIMMEL_8527_MIGRATION = 2;
 
 export const SCHEMAS = {
-  state: { dirs: ['state/schema'], reserved: [HIMMEL_8527_MIGRATION], busyMs: 10000, autoVacuum: null, writerMinKey: true },
+  state: { dirs: ['state/schema'], busyMs: 10000, autoVacuum: null, writerMinKey: true },
   review: { dirs: ['storage/schema/review'], busyMs: 5000, autoVacuum: 'INCREMENTAL', writerMinKey: false },
   telemetry: { dirs: ['telemetry/schema', 'storage/schema/telemetry'], busyMs: 3000, autoVacuum: 'INCREMENTAL', writerMinKey: false },
 };
@@ -48,9 +47,8 @@ export function migrations(name, dirs = schemaOf(name).dirs) {
     }
   }
   const files = [...seen.values()].sort((a, b) => a.n - b.n);
-  const { reserved = [] } = schemaOf(name);
   for (let n = 1; n < (files.at(-1)?.n ?? 0); n++) {
-    if (!seen.has(n) && !reserved.includes(n)) throw new StoreError('migration-gap', `${name} has no migration ${n}`);
+    if (!seen.has(n)) throw new StoreError('migration-gap', `${name} has no migration ${n}`);
   }
   return files;
 }
