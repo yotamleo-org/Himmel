@@ -89,6 +89,8 @@ function usage(code = 1) {
   out("          tweet_has_quote: true but NO `## The Idea` — the old");
   out("          chooser dropped the clipped author's own text. Re-fetches, adds");
   out("          `## The Idea`, and replaces the stale quote-context section.");
+  out("--recover-articles: replace pre-fix X Article sections in the active, _evidence/ and");
+  out("          _done/ pools with a render that keeps links and embeds. Dry run unless --apply.");
   out("--dry-run: no network, no writes. Runs the js-yaml import and YAML parse-validate");
   out("          on the frontmatter a real run would write, and reports their failures;");
   out("          the G-3 body checks and the fetched content are NOT exercised.");
@@ -97,7 +99,7 @@ function usage(code = 1) {
 }
 
 function parseArgs(argv) {
-  const out = { vault: null, limit: 0, dryRun: false, reflag: false, reenrichQuoteOnly: false };
+  const out = { vault: null, limit: 0, dryRun: false, reflag: false, reenrichQuoteOnly: false, recoverArticles: false, apply: false };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--vault") out.vault = argv[++i];
@@ -105,6 +107,8 @@ function parseArgs(argv) {
     else if (a === "--dry-run") out.dryRun = true;
     else if (a === "--reflag") out.reflag = true;
     else if (a === "--reenrich-quote-only") out.reenrichQuoteOnly = true;
+    else if (a === "--recover-articles") out.recoverArticles = true;
+    else if (a === "--apply") out.apply = true;
     else if (a === "-h" || a === "--help") usage(0);
     else {
       console.error(`unknown arg: ${a}`);
@@ -112,6 +116,7 @@ function parseArgs(argv) {
     }
   }
   if (!out.vault) usage(1);
+  if (out.apply && !out.recoverArticles) usage(1);
   if (out.reflag && out.reenrichQuoteOnly) {
     console.error("--reflag and --reenrich-quote-only are separate backfills; run them one at a time");
     usage(1);
@@ -611,7 +616,7 @@ function buildStyleMap(text, inlineStyleRanges) {
 /**
  * Build a per-character link-key map. null where no link applies.
  */
-function buildLinkMap(text, entityRanges, entityMap) {
+function buildLinkMap(text, entityRanges, entityMap, legacy) {
   const links = new Array(text.length).fill(null);
   if (!Array.isArray(entityRanges) || !entityMap) return links;
   for (const r of entityRanges) {
@@ -619,12 +624,66 @@ function buildLinkMap(text, entityRanges, entityMap) {
     const ent = entityMap[String(r.key)];
     if (!ent || (ent.type || "").toUpperCase() !== "LINK") continue;
     const url = ent.data && (ent.data.url || ent.data.href);
-    if (!url) continue;
+    if (!url || (!legacy && !/^https?:\/\//i.test(url))) continue;
     const start = Math.max(0, r.offset);
     const end = Math.min(text.length, r.offset + r.length);
     for (let i = start; i < end; i++) links[i] = url;
   }
   return links;
+}
+
+function normalizeEntityMap(entityMap) {
+  const out = {};
+  const pairs = Array.isArray(entityMap)
+    ? entityMap.map((e) => [e?.key, e?.value ?? e])
+    : Object.entries(entityMap || {}).map(([k, v]) => [k, v?.value ?? v]);
+  for (const [k, v] of pairs) out[String(k)] = v;
+  return out;
+}
+
+const MEDIA_URL_RE = /^https:\/\/(?:pbs|video)\.twimg\.com\/[^\s()<>"']+$/;
+
+function renderMediaEntity(media, label = "Image") {
+  const info = media?.media_info || {};
+  if (Array.isArray(info.variants)) {
+    const best = info.variants
+      .filter((v) => v?.content_type === "video/mp4" && MEDIA_URL_RE.test(v.url || ""))
+      .sort((a, b) => (b.bit_rate || 0) - (a.bit_rate || 0))[0];
+    if (best) return `[${info.__typename === "ApiGif" ? "GIF" : "Video"}](${best.url})`;
+  }
+  const url = info.original_img_url || info.preview_image?.original_img_url || "";
+  return MEDIA_URL_RE.test(url) ? `![${label}](${url})` : "";
+}
+
+const defang = (s, lead = "\\") => s.replace(/^(?=#{1,2}(?:\s|$))/gm, lead);
+
+function fence(markdown) {
+  const inner = String(markdown || "").replace(/\r\n?/g, "\n").trim();
+  if (!inner) return "";
+  const own = inner.match(/^```([A-Za-z0-9_+-]*)\n([\s\S]*?)\n```$/);
+  const body = own ? own[2] : inner;
+  const run = Math.max(2, ...(body.match(/`+/g) || []).map((r) => r.length)) + 1;
+  const ticks = "`".repeat(run);
+  return `${ticks}${own ? own[1] : ""}\n${defang(body, " ")}\n${ticks}`;
+}
+
+function renderAtomic(block, entityMap, mediaById) {
+  const out = [];
+  for (const r of block.entityRanges || []) {
+    const ent = entityMap[String(r?.key)];
+    const data = ent?.data || {};
+    const type = String(ent?.type || "").toUpperCase();
+    if (type === "MEDIA") {
+      for (const item of data.mediaItems || []) out.push(renderMediaEntity(mediaById.get(String(item?.mediaId))));
+    } else if (type === "TWEET" && /^\d+$/.test(String(data.tweetId))) {
+      out.push(`[Embedded post](https://x.com/i/status/${data.tweetId})`);
+    } else if (type === "DIVIDER") {
+      out.push("---");
+    } else if (type === "MARKDOWN") {
+      out.push(fence(data.markdown));
+    }
+  }
+  return out.filter(Boolean).join("\n\n");
 }
 
 function setsEqual(a, b) {
@@ -638,12 +697,12 @@ function setsEqual(a, b) {
  * Handles: inline styles (BOLD/ITALIC/CODE), LINK entities. Other
  * inline styles + entity types fall through as plain text.
  */
-function renderInline(block, entityMap) {
+function renderInline(block, entityMap, legacy) {
   const text = typeof block.text === "string" ? block.text : "";
   if (!text) return "";
 
   const styleMap = buildStyleMap(text, block.inlineStyleRanges || []);
-  const linkMap = buildLinkMap(text, block.entityRanges || [], entityMap || {});
+  const linkMap = buildLinkMap(text, block.entityRanges || [], entityMap || {}, legacy);
 
   let out = "";
   let i = 0;
@@ -670,7 +729,8 @@ function renderInline(block, entityMap) {
       }
     }
     if (linkUrl) {
-      const safeUrl = String(linkUrl).replace(/\)/g, "\\)");
+      let safeUrl = String(linkUrl).replace(/\)/g, "\\)");
+      if (!legacy) safeUrl = safeUrl.replace(/[\s<>]/g, (c) => encodeURIComponent(c));
       out += `[${wrapped}](${safeUrl})`;
     } else {
       out += wrapped;
@@ -684,24 +744,28 @@ function renderInline(block, entityMap) {
  * Convert a Draft.js content object to markdown.
  * content = { blocks: [...], entityMap: {...} }
  */
-export function draftJsToMarkdown(content) {
+export function draftJsToMarkdown(content, mediaEntities = [], opts = {}) {
   if (!content || !Array.isArray(content.blocks)) return "";
-  const entityMap = content.entityMap || {};
+  const { legacy = false, headingOffset = 0 } = opts;
+  const entityMap = legacy ? content.entityMap || {} : normalizeEntityMap(content.entityMap);
+  const mediaById = new Map((mediaEntities || []).map((m) => [String(m?.media_id), m]));
+  const heading = (n, text) => `${"#".repeat(Math.min(6, n + headingOffset))} ${text}`;
   const out = [];
   let olCounter = 0;
   for (const block of content.blocks) {
     if (!block || typeof block !== "object") continue;
     const type = (block.type || "unstyled");
     if (type !== "ordered-list-item") olCounter = 0;
-    const rendered = renderInline(block, entityMap);
+    let rendered = renderInline(block, entityMap, legacy);
+    if (!legacy) rendered = defang(rendered);
     if (!BLOCK_TYPES.has(type)) {
       out.push(rendered);
-    } else if (type === "header-one") out.push(`# ${rendered}`);
-    else if (type === "header-two") out.push(`## ${rendered}`);
-    else if (type === "header-three") out.push(`### ${rendered}`);
-    else if (type === "header-four") out.push(`#### ${rendered}`);
-    else if (type === "header-five") out.push(`##### ${rendered}`);
-    else if (type === "header-six") out.push(`###### ${rendered}`);
+    } else if (type === "header-one") out.push(heading(1, rendered));
+    else if (type === "header-two") out.push(heading(2, rendered));
+    else if (type === "header-three") out.push(heading(3, rendered));
+    else if (type === "header-four") out.push(heading(4, rendered));
+    else if (type === "header-five") out.push(heading(5, rendered));
+    else if (type === "header-six") out.push(heading(6, rendered));
     else if (type === "unordered-list-item") {
       const depth = Math.max(0, Math.min(6, block.depth || 0));
       out.push(`${"  ".repeat(depth)}- ${rendered}`);
@@ -713,10 +777,11 @@ export function draftJsToMarkdown(content) {
       const lines = rendered.split("\n").map((l) => `> ${l}`).join("\n");
       out.push(lines || "> ");
     } else if (type === "code-block") {
-      const raw = (block.text || "");
+      const raw = legacy ? block.text || "" : defang(block.text || "", " ");
       out.push(`\`\`\`\n${raw}\n\`\`\``);
     } else if (type === "atomic") {
-      if (rendered) out.push(rendered);
+      const embed = legacy ? rendered : renderAtomic(block, entityMap, mediaById) || rendered.trim();
+      if (embed) out.push(embed);
     } else {
       out.push(rendered);
     }
@@ -801,15 +866,19 @@ function insertCrawledSection(body, sectionMarkdown) {
   return prefix + sectionMarkdown + "\n\n" + after;
 }
 
-function renderArticleSection(tweet) {
+function renderArticleSection(tweet, { legacy = false } = {}) {
   const article = tweet.article || {};
   const rawTitle = article.title || tweet.text || "(untitled article)";
   const title = String(rawTitle).replace(/\s+/g, " ").trim().slice(0, 80) || "(untitled article)";
   const content = article.content || {};
-  const md = draftJsToMarkdown(content);
+  let md = draftJsToMarkdown(content, article.media_entities, legacy ? { legacy } : { headingOffset: 3 });
+  if (!legacy) {
+    const cover = renderMediaEntity(article.cover_media, "Cover");
+    if (cover) md = md ? `${cover}\n\n${md}` : cover;
+  }
   const lines = [
     "## Crawled content",
-    `<!-- enriched ${TODAY} via fxtwitter (article) -->`,
+    `<!-- enriched ${TODAY} via fxtwitter (${legacy ? "article" : "article v2"}) -->`,
     "",
     `### ${title}`,
     "",
@@ -1108,6 +1177,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   let quoteOnlyNoOwnText = false;
   if (isArticle) {
     section = renderArticleSection(tweet);
+    didBodyFill = true;
   } else if (hasQuote) {
     const quoteSection = renderQuoteSection(tweet);
     const ownText = (tweet.text || "").trim();
@@ -1346,28 +1416,99 @@ async function rethreadOne(clipPath, vault, apply, opts) {
     section: null, threadSection: section, resetTriage: false, statusGlyph: "v", statusMsg: "thread added",
   });
   if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
-  const flag = rescreenInjection(clipPath);
-  if (flag) {
-    const revert = (why) => {
-      writeFileSync(clipPath, text, { encoding: "utf-8" });
-      return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write failed (${why}); reverted` };
-    };
-    const flagOnce = async () => {
-      const t2 = readFileSync(clipPath, "utf-8");
-      const p2 = parseFrontmatter(t2);
-      if (!p2.present) return { glyph: "x", message: "no frontmatter on re-read" };
-      return writeEnrichment({
-        clipPath, rel, text: t2, baselineSha: sha256(t2), fmRaw: p2.fmRaw, body: p2.body,
-        markers: { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail },
-        section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
-      });
-    };
-    let fw = await flagOnce();
-    if (fw.glyph === "~") fw = await flagOnce();
-    if (fw.glyph === "~") return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write refused (${fw.message}); clip NOT reverted and NOT flagged, review it by hand` };
-    if (fw.glyph !== "v") return revert(fw.message);
-  }
+  const failure = await flagIfInjected(clipPath, rel, text);
+  if (failure) return { kind: "write-failed", chars: 0, message: failure };
   return out;
+}
+
+async function flagIfInjected(clipPath, rel, original) {
+  const flag = rescreenInjection(clipPath);
+  if (!flag) return null;
+  const revert = (why) => {
+    writeFileSync(clipPath, original, { encoding: "utf-8" });
+    return `${rel} -- injection flag-write failed (${why}); reverted`;
+  };
+  const flagOnce = async () => {
+    const t2 = readFileSync(clipPath, "utf-8");
+    const p2 = parseFrontmatter(t2);
+    if (!p2.present) return { glyph: "x", message: "no frontmatter on re-read" };
+    return writeEnrichment({
+      clipPath, rel, text: t2, baselineSha: sha256(t2), fmRaw: p2.fmRaw, body: p2.body,
+      markers: { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail },
+      section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
+    });
+  };
+  let fw = await flagOnce();
+  if (fw.glyph === "~") fw = await flagOnce();
+  if (fw.glyph === "~") return `${rel} -- injection flag-write refused (${fw.message}); clip NOT reverted and NOT flagged, review it by hand`;
+  return fw.glyph === "v" ? null : revert(fw.message);
+}
+
+const LEGACY_ARTICLE_RE = /^## Crawled content\n<!-- enriched \d{4}-\d{2}-\d{2} via fxtwitter \(article\) -->/m;
+
+function findPoolClips(vault) {
+  const root = join(vault, "Clippings");
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { recursive: true })
+    .map(String)
+    .filter((f) => f.endsWith(".md") && !f.endsWith(".transcript.md"))
+    .filter((f) => !f.split(sep).some((part) => ["_synthesis", "_rejected", "_media", "_deferred.md"].includes(part)))
+    .map((f) => join(root, f))
+    .sort();
+}
+
+async function recoverOne(clipPath, vault, opts) {
+  const rel = relative(vault, clipPath).split(sep).join("/");
+  const text = readFileSync(clipPath, "utf-8");
+  const { fm, fmRaw, body, present } = parseFrontmatter(text);
+  const marker = present && isXSource(fm.source || "") ? body.match(LEGACY_ARTICLE_RE) : null;
+  if (!marker) return { glyph: "o", message: `${rel} -- skipped (recover: no pre-fix article section)` };
+  const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
+  const fxtUrl = canon && fxtUrlFor(canon);
+  if (!fxtUrl) return { glyph: "x", message: `${rel} -- failed (recover canonicalize)` };
+  if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
+  const fxt = await fetchFxt(fxtUrl);
+  if (!fxt.ok) return { glyph: "~", message: `${rel} -- partial (recover fetch): ${fxt.error}` };
+  if (!fxt.tweet.article?.content) return { glyph: "~", message: `${rel} -- partial (recover): no article in the answer` };
+
+  const tail = (section) => section.slice(section.indexOf("\n", section.indexOf("\n") + 1));
+  const old = tail(renderArticleSection(fxt.tweet, { legacy: true }));
+  const bodyStart = marker.index + marker[0].length;
+  const rest = body.slice(bodyStart + old.length);
+  if (!body.startsWith(old, bodyStart) || !/^\s*(?:$|##)/.test(rest)) {
+    return { glyph: "o", message: `${rel} -- skipped (recover: section differs from the pre-fix render; left alone)` };
+  }
+  const newBody = body.slice(0, marker.index) + renderArticleSection(fxt.tweet) + rest;
+  const res = await writeEnrichment({
+    clipPath, rel, text, baselineSha: sha256(text), fmRaw, body: newBody, markers: {},
+    section: null, statusGlyph: "v", statusMsg: "recovered article links and embeds",
+  });
+  if (res.glyph !== "v") return res;
+  const failure = await flagIfInjected(clipPath, rel, text);
+  if (failure) return { glyph: "x", message: failure };
+  if (text.includes("\r\n")) writeFileSync(clipPath, readFileSync(clipPath, "utf-8").replace(/\n/g, "\r\n"), { encoding: "utf-8" });
+  return res;
+}
+
+async function recoverArticles(args) {
+  const candidates = findPoolClips(args.vault).filter((clip) => {
+    const { fm, body, present } = parseFrontmatter(readFileSync(clip, "utf-8"));
+    return present && isXSource(fm.source || "") && LEGACY_ARTICLE_RE.test(body);
+  });
+  const batch = args.limit > 0 ? candidates.slice(0, args.limit) : candidates;
+  console.log(`fxt-enrich recover-articles: ${candidates.length} candidate(s), ${batch.length} in this run${args.apply ? "" : " (dry run; pass --apply to write)"}`);
+  let failed = 0;
+  for (const clip of batch) {
+    if (!args.apply) {
+      console.log(`PLAN ${relative(args.vault, clip).split(sep).join("/")}`);
+      continue;
+    }
+    const res = await trackClipWrite(clip, () => recoverOne(clip, args.vault, { skipRateLimit: !!process.env.FXT_FIXTURE }), { dryRun: false });
+    const prefix = { v: "OK  ", o: "SKIP", "~": "PART" }[res.glyph] || "FAIL";
+    console.log(`${prefix} ${res.message}`);
+    if (res.glyph === "x") failed++;
+  }
+  return failed > 0 ? 3 : 0;
 }
 
 async function main() {
@@ -1376,6 +1517,7 @@ async function main() {
     console.error(`fxt-enrich: vault not found: ${args.vault}`);
     process.exit(1);
   }
+  if (args.recoverArticles) process.exit(await recoverArticles(args));
   const clips = findClips(args.vault);
   if (clips.length === 0) {
     console.log("fxt-enrich: 0 clips found.");

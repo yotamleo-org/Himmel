@@ -56,6 +56,9 @@ Subtitles first, with provenance:
     and a `<!-- source: ... -->` line under ### Transcript record where the text
     came from and how much of the video it covers.
 
+X Article backfill (--backfill-articles [--apply]): dry run by default; see
+tools/README.md.
+
 Exit codes: 0 run completed (may include failed/partial clips), 1 bad usage,
 2 preflight (missing ffmpeg or the scrapling venv), 3 scoped-G-3 verify
 failed / reverted (used by --apply-digest and --flag-screen).
@@ -90,6 +93,7 @@ PROV_RE = re.compile(r"(?m)^<!-- media-enriched \S+ via x-media -->[ \t]*$")
 RATE_LIMIT_S = 0 if os.environ.get("X_MEDIA_NO_SLEEP") else 10
 DEFAULT_LIMIT = 10
 SLIDE_CAP = 20
+ARTICLE_SLIDE_CAP = 60
 LONG_EDGE_MAX = 1600
 DEFAULT_WHISPER_MODEL = None
 FALLBACK_WHISPER_LABEL = "base"
@@ -120,7 +124,8 @@ VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm"}
 
 MEDIA_KEYS = ["media_enriched_at", "media_enrichment_status", "media_last_error",
               "media_probe_at", "media_probe_result", "media_video_duration_s",
-              "media_transcript_source", "media_transcript_coverage"]
+              "media_transcript_source", "media_transcript_coverage",
+              "media_probe_rev"]
 PRESERVE_KEYS = set(MEDIA_KEYS[3:])
 HARVEST_FLAG_KEYS = ["harvest_flag", "harvest_flag_detail"]
 
@@ -844,6 +849,7 @@ def fmt_duration(seconds) -> str:
 
 
 PROBE_MEDIA = ("video", "video+media", "photo")
+PROBE_REV = 2
 
 
 def _pct(s: str) -> float:
@@ -857,6 +863,29 @@ def _pct(s: str) -> float:
 def _fxt_url(x: dict) -> str:
     m = X_URL_RE.match(x["url"])
     return f"{FXT_BASE}/{m.group(1)}/status/{x['shortcode']}"
+
+
+def _article_media(tweet: dict):
+    """(videos, photos) of an X Article: its cover plus embedded media, which
+    fxtwitter lists under tweet.article and not under tweet.media."""
+    article = tweet.get("article") or {}
+    entities = article.get("media_entities") or []
+    if not isinstance(entities, list):
+        raise TypeError("article media_entities is not a list")
+    videos, photos, seen = [], [], set()
+    for entity in [article.get("cover_media")] + entities:
+        if not entity:
+            continue
+        info = entity.get("media_info") or {}
+        key = str(entity.get("media_id") or info)
+        if key in seen:
+            continue
+        seen.add(key)
+        if info.get("__typename") in ("ApiVideo", "ApiGif"):
+            videos.append({"duration": float(info.get("duration_millis") or 0) / 1000})
+        elif info.get("original_img_url"):
+            photos.append(info)
+    return videos, photos
 
 
 def fxt_probe(x: dict):
@@ -902,7 +931,8 @@ def fxt_probe(x: dict):
         photos = media.get("photos")
         if not all(v is None or isinstance(v, list) for v in (videos, photos)):
             return "error", None, (0, 0)
-        videos, photos = videos or [], photos or []
+        art_videos, art_photos = _article_media(tweet)
+        videos, photos = (videos or []) + art_videos, (photos or []) + art_photos
         counts = (len(videos), len(photos))
         if not videos:
             return ("photo" if photos else "no-video"), None, counts
@@ -1206,8 +1236,8 @@ def recompress_slide(src: Path, dst: Path) -> bool:
     return dst.is_file()
 
 
-def render_slides(images, slug, vault):
-    """Copy up to SLIDE_CAP recompressed slides into
+def render_slides(images, slug, vault, cap=SLIDE_CAP):
+    """Copy up to `cap` recompressed slides into
     vault/Clippings/_media/<slug>/slide-NN.jpg; return (embeds, failed) where
     embeds is the ordered ![[Clippings/_media/<slug>/slide-NN.jpg]] lines and
     failed is the list of 1-based SOURCE positions whose recompress dropped out.
@@ -1220,7 +1250,7 @@ def render_slides(images, slug, vault):
     embeds = []
     failed = []
     out_n = 0
-    for src_i, src in enumerate(images[:SLIDE_CAP], start=1):
+    for src_i, src in enumerate(images[:cap], start=1):
         dst = media_dir / f"slide-{out_n + 1:02d}.jpg"
         if not recompress_slide(src, dst):
             failed.append(src_i)
@@ -1484,6 +1514,8 @@ def probe_clip(p: Path, x: dict, relpath: str) -> str:
         _log_decision(x, relpath, "skip", "no-frontmatter")
         return "error"
     markers = {"media_probe_at": TODAY, "media_probe_result": result}
+    if result == "no-video":
+        markers["media_probe_rev"] = PROBE_REV
     if result in PROBE_MEDIA and duration:
         markers["media_video_duration_s"] = duration
     if not write_probe(p, text, fm_raw, body, has_crlf, markers):
@@ -1496,6 +1528,14 @@ def probe_clip(p: Path, x: dict, relpath: str) -> str:
     return result
 
 
+def _is_article(fm: dict) -> bool:
+    return str(fm.get("tweet_is_article", "")).strip().strip('"') == "true"
+
+
+def _probe_current(fm: dict) -> bool:
+    return str(fm.get("media_probe_rev", "")).strip() == str(PROBE_REV)
+
+
 def reprobe_no_video(args) -> int:
     todo = []
     for p in find_clips(args.vault, args.include_evidence, args.include_done):
@@ -1505,6 +1545,8 @@ def reprobe_no_video(args) -> int:
             continue
         fm, fm_raw, _body, present = parse_frontmatter(text)
         if not present or fm.get("media_probe_result") != "no-video":
+            continue
+        if args.backfill_articles and (not _is_article(fm) or _probe_current(fm)):
             continue
         x = is_x_source(fm.get("source", ""))
         if x and not already_media_enriched(fm_raw):
@@ -1523,6 +1565,12 @@ def reprobe_no_video(args) -> int:
         if RATE_LIMIT_S > 0:
             time.sleep(RATE_LIMIT_S)
         result, duration = _probe_logged(x, relpath)
+        if args.backfill_articles and result in ("no-video", "gone"):
+            text, has_crlf = read_clip(p)
+            _fm, fm_raw, body, present = parse_frontmatter(text)
+            if present:
+                write_probe(p, text, fm_raw, body, has_crlf,
+                            {"media_probe_rev": PROBE_REV})
         if result not in PROBE_MEDIA:
             kept += 1
             _log_decision(x, relpath, "skip",
@@ -1549,6 +1597,53 @@ def reprobe_no_video(args) -> int:
     return 0
 
 
+def _article_recovery(args) -> int:
+    """Restore the links and embeds older article sections dropped
+    (fxtwitter-enrich.mjs --recover-articles)."""
+    node = shutil.which("node")
+    if not node:
+        print("x-media-fetch: node not found; article links NOT recovered",
+              file=sys.stderr)
+        return 1
+    cmd = [node, str(Path(__file__).with_name("fxtwitter-enrich.mjs")),
+           "--vault", str(args.vault), "--recover-articles",
+           "--limit", str(max(0, args.limit))]
+    if args.apply:
+        cmd.append("--apply")
+    sys.stdout.flush()
+    return subprocess.run(cmd).returncode
+
+
+def backfill_inventory(args):
+    """Print what --backfill-articles would do, per state. Reads only."""
+    reprobe = enrich = done = text_only = 0
+    for p in find_clips(args.vault, True, True):
+        try:
+            text, _crlf = read_clip(p)
+        except Exception:
+            continue
+        fm, fm_raw, body, present = parse_frontmatter(text)
+        if not present or not _is_article(fm) or not is_x_source(fm.get("source", "")):
+            continue
+        rel = p.relative_to(args.vault).as_posix()
+        if already_media_enriched(fm_raw):
+            done += 1
+        elif fm.get("media_probe_result") == "no-video" and not _probe_current(fm):
+            reprobe += 1
+            print(f"PLAN {rel} -- re-probe")
+        elif is_probe_candidate(fm, fm_raw, body):
+            reprobe += 1
+            print(f"PLAN {rel} -- probe")
+        elif is_selected(fm, fm_raw, body):
+            enrich += 1
+            print(f"PLAN {rel} -- enrich")
+        else:
+            text_only += 1
+    print(f"x-media-fetch: backfill-articles: {reprobe} to re-probe, {enrich} "
+          f"to enrich, {done} already enriched, {text_only} without media "
+          f"(dry run; pass --apply to write)")
+
+
 def parse_args(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("vault", type=Path, nargs="?")
@@ -1562,6 +1657,13 @@ def parse_args(argv):
                          "(honours --limit)")
     ap.add_argument("--live", action="store_true",
                     help="with --reprobe-no-video: probe and re-stamp for real")
+    ap.add_argument("--backfill-articles", action="store_true",
+                    help="X Article backfill over the active, _evidence/ and "
+                         "_done/ pools: restore dropped links/embeds, re-probe "
+                         "no-video stamps, enrich media. Dry run unless "
+                         "--apply; --limit caps each step")
+    ap.add_argument("--apply", action="store_true",
+                    help="with --backfill-articles: write")
     ap.add_argument("--include-done", action="store_true",
                     help="also scan _done/ graduated clips (the backfill pass)")
     ap.add_argument("--whisper-model", default=DEFAULT_WHISPER_MODEL)
@@ -1679,15 +1781,16 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                             rebuilt_images.append(f)
                     images = rebuilt_images
             slug = f"{p.stem}-{x['shortcode']}"
-            expected_images = len(images[:SLIDE_CAP])
+            cap = ARTICLE_SLIDE_CAP if _is_article(fm0) else SLIDE_CAP
+            expected_images = len(images[:cap])
             media_dir = _media_dir(args.vault, slug)
             media_pre_existed = media_dir.exists()
             slide_embeds, slides_failed = (
-                render_slides(images, slug, args.vault) if images else ([], []))
+                render_slides(images, slug, args.vault, cap) if images else ([], []))
             recompress_failed = set(slides_failed)
             video_frame_slides = sum(
                 1 for pos in screenshot_image_positions
-                if pos <= SLIDE_CAP and pos not in recompress_failed)
+                if pos <= cap and pos not in recompress_failed)
             capped_out = len(images) - expected_images
             quals = []
             if video_frame_slides:
@@ -2022,7 +2125,20 @@ def main():
     if args.vault is None or not args.vault.is_dir():
         print("x-media-fetch: vault path required (or not a dir)", file=sys.stderr)
         sys.exit(1)
-    if args.reprobe_no_video:
+    if args.apply and not args.backfill_articles:
+        print("x-media-fetch: --apply needs --backfill-articles", file=sys.stderr)
+        sys.exit(1)
+    recover_rc = 0
+    if args.backfill_articles:
+        args.include_evidence = args.include_done = True
+        args.apply = args.apply and not args.dry_run
+        recover_rc = _article_recovery(args)
+        if not args.apply:
+            backfill_inventory(args)
+            sys.exit(1 if recover_rc else 0)
+        args.live = True
+        reprobe_no_video(args)
+    elif args.reprobe_no_video:
         sys.exit(reprobe_no_video(args))
     clips = find_clips(args.vault, args.include_evidence, args.include_done)
     cands = []
@@ -2032,7 +2148,7 @@ def main():
         except Exception:
             continue
         fm, fm_raw, body, present = parse_frontmatter(text)
-        if not present:
+        if not present or (args.backfill_articles and not _is_article(fm)):
             continue
         x = is_selected(fm, fm_raw, body)
         probe = False
@@ -2096,6 +2212,10 @@ def main():
             yield p, x
 
     enrich_batch(args, stream(), matched_total, remaining, run)
+    if recover_rc:
+        print("x-media-fetch: article link recovery reported failures",
+              file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
