@@ -613,6 +613,39 @@ else
   ok "SKIP stale-red cases (jq not installed)"
 fi
 
+RAW_BWK="needs.ci-quick.outputs.bwk-awk-mktemp-gate != 'pass' && 'bwk-awk-mktemp-gate' || 'bwk-awk-mktemp-gate (deferred)'"
+RAW_JIRA="needs.ci-quick.outputs.jira-cli-smoke != 'pass' && 'jira-cli-smoke' || 'jira-cli-smoke (deferred)'"
+deferred_case() {
+  newcase "$1"
+  printf '%s\tci-quick\n%s\t%s\n%s\t%s\n' "$2" "$3" "$RAW_BWK" "$3" "$RAW_JIRA" > "$STUB/jobs.tsv"
+  printf '7\n' > "$STUB/open_issue"
+  printf 'body\n<!-- main-red-failed: bwk-awk-mktemp-gate -->\n<!-- main-red-failed: jira-cli-smoke -->\n' > "$STUB/issue_body"
+  sweep
+}
+
+deferred_case deferred-skipped-close success skipped
+has "gh issue close 7" "$log" "skipped deferred sentinels with a green ci-quick -> closes #7"
+
+deferred_case deferred-skipped-no-quick skipped skipped
+hasnt "gh issue close" "$log" "skipped sentinels without a passing ci-quick never close"
+
+for c in failure cancelled timed_out; do
+  deferred_case "deferred-$c" success "$c"
+  hasnt "gh issue close" "$log" "a $c raw-name sentinel never closes"
+done
+deferred_case deferred-failure-name success failure
+has "failed: bwk-awk-mktemp-gate\$" "$out" "a failed raw-name sentinel is recorded under its static name (bwk)"
+has "failed: jira-cli-smoke\$" "$out" "a failed raw-name sentinel is recorded under its static name (jira)"
+
+if command -v jq >/dev/null 2>&1; then
+  newcase stale-red-newer-deferred
+  printf 'failure%sjira-cli-smoke\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' '{"workflow_runs":[{"id":950,"event":"schedule"}]}' > "$STUB/newer-runs.json"
+  printf 'success%sci-quick\nskipped%s%s\n' "$tab" "$tab" "$RAW_JIRA" > "$STUB/jobs-950.tsv"
+  sweep
+  has "newer sweep 950 passed every job" "$out" "a newer sweep's skipped sentinel with a green ci-quick supersedes"
+fi
+
 echo ""
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi
 echo "all checks passed."

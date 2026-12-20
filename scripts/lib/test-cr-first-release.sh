@@ -225,6 +225,9 @@ has "$TMP/out-push-after-go-run" '^CR-FIRST RELEASE ' "push after a go run: head
 eq "$(deletes)/$(posts)" 1/1 "push after a go run: exactly one remove + add pair at the new head"
 CR_FIRST_NOW=$(iso_to_epoch 2026-10-25T01:50:30Z) run push-after-go-run-again
 eq "$(deletes)/$(posts)/$(jq -r '[.[] | select(.event == "labeled")] | length' "$S/events.json")" 1/1/2 "push after a go run: a second call writes no second pair (two labeled events in all: head 1's and head 2's)"
+reset; _crf_dir_real=$_CRF_DIR; _CRF_DIR="$TMP/no-classes/lib"; run no-check-classes; _CRF_DIR=$_crf_dir_real
+eq "$RC/$(deletes)/$(posts)" 3/0/0 "unreadable check classes: rc 3, no pair"
+has "$TMP/out-no-check-classes" '^CR-FIRST HOLD degraded \(cannot read check classes\)' "unreadable check classes: degraded HOLD line, not pending"
 reset; jq -c '.head.sha = "feedface00000000000000000000000000000000"' "$S/pull.json" > "$S/pull-after.json"; run head-moves-mid-release
 eq "$(deletes)/$(posts)/$(ledger_lines)" 0/0/0 "head moved during evaluation: no label write, no ledger line"
 reset; checks startup_failure; run cheap-startup-failure
