@@ -3,6 +3,7 @@
 package provider
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -51,7 +52,9 @@ var definitions []byte
 var registry []Provider
 
 func init() {
-	if err := json.Unmarshal(definitions, &registry); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(definitions))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&registry); err != nil {
 		panic(err)
 	}
 }

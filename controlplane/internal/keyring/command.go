@@ -15,6 +15,8 @@ var lockedWord = regexp.MustCompile(`\b(?:is)?locked\b`)
 
 // An executor returns raw command output and exit status (-1 on failure to
 // run). Keep all diagnostics inside this boundary, even on partial success.
+const timedOut = -2 // the tool was still waiting, typically on an unlock prompt
+
 type executor func(context.Context, string, []string, []byte) (stdout, stderr []byte, status int)
 
 func execute(ctx context.Context, path string, args []string, input []byte) ([]byte, []byte, int) {
@@ -26,6 +28,9 @@ func execute(ctx context.Context, path string, args []string, input []byte) ([]b
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return nil, nil, timedOut
+		}
 		if exit, ok := err.(*exec.ExitError); ok {
 			return nil, stderr.Bytes(), exit.ExitCode()
 		}
@@ -94,7 +99,7 @@ func (r *Ring) command(ctx context.Context, op operation, name string, key []byt
 	if status != 0 || (r.platform == "darwin" && op == store && len(diagnostic) > 0) {
 		msg := strings.ToLower(string(diagnostic))
 		switch {
-		case r.platform == "darwin" && status == 36: // errSecInteractionNotAllowed
+		case status == timedOut, r.platform == "darwin" && status == 36: // errSecInteractionNotAllowed
 			return nil, ErrLocked
 		case lockedWord.MatchString(msg), strings.Contains(msg, "interaction is not allowed"), strings.Contains(msg, "interaction not allowed"):
 			return nil, ErrLocked

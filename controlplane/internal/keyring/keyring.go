@@ -83,9 +83,11 @@ func (r *Ring) Stage(ctx context.Context, item Item, key []byte) (Fingerprint, e
 // caller owns verification and deletes the old item only after commit.
 func (r *Ring) Activate(ctx context.Context, item Item, verified Fingerprint) (Active, error) {
 	a := Active{item, verified}
-	if _, err := r.Read(ctx, a); err != nil {
+	key, err := r.Read(ctx, a)
+	if err != nil {
 		return Active{}, err
 	}
+	clear(key)
 	return a, nil
 }
 
@@ -113,6 +115,8 @@ func (r *Ring) Delete(ctx context.Context, item Item) error {
 	}
 	mutations.Lock()
 	defer mutations.Unlock()
-	_, err = r.command(ctx, remove, name, nil)
+	if _, err = r.command(ctx, remove, name, nil); err == ErrMissing {
+		return nil
+	}
 	return err
 }

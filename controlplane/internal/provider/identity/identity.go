@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 )
@@ -16,7 +17,9 @@ var tables struct {
 }
 
 func init() {
-	if err := json.Unmarshal(definitions, &tables); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(definitions))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&tables); err != nil {
 		panic(err)
 	}
 }

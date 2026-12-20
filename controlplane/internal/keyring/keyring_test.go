@@ -11,7 +11,42 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
+
+func TestDeleteMissingSucceeds(t *testing.T) {
+	r := &Ring{"darwin", func(context.Context, string, []string, []byte) ([]byte, []byte, int) {
+		return nil, nil, 44
+	}}
+	if err := r.Delete(t.Context(), item); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestToolTimeoutIsLocked(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, _, status := execute(ctx, "/bin/sleep", []string{"5"}, nil)
+	r := &Ring{"linux", func(context.Context, string, []string, []byte) ([]byte, []byte, int) {
+		return nil, nil, status
+	}}
+	if _, err := r.command(t.Context(), lookup, "name", nil); err != ErrLocked {
+		t.Fatal(status, err)
+	}
+}
+
+func TestActivateClearsKey(t *testing.T) {
+	buf := []byte("fake-key")
+	r := &Ring{"linux", func(context.Context, string, []string, []byte) ([]byte, []byte, int) {
+		return buf, nil, 0
+	}}
+	if _, err := r.Activate(t.Context(), item, sha256.Sum256(buf)); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(buf, make([]byte, len(buf))) {
+		t.Fatal("key left in memory")
+	}
+}
 
 var item = Item{"codex", "acct-A", 1}
 
