@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: gemini-helium is priced, resolves in the model ladder and takes the Gemini leaf and bounded standard routes, and gemini-4-hydrogen no longer takes a routed launch.
-# not-shown: a live Antigravity thread on gemini-helium, or a run on macOS
+# verify: feature
+# not-shown: a live Antigravity thread on gemini-helium (https://aistudio.google.com/docs/models/gemini-helium), or a run on macOS
 # mutate: scripts/lanes/lanes.json:39
 # billed-exempt: reads the local registry, price table and router; no model call is made
 set -u
