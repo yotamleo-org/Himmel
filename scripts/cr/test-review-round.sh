@@ -1726,6 +1726,26 @@ mr_branch gb-mr-textk
 sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l2::+1|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
 mr_next gb-mr-textk
 assert_has "$(gb_cat gb-mr-textk free)" " fix" "mutate-text-plus-k-free: P:N -> P::text::+k resolving to the same line text is a free fix round"
+mr_branch gb-mr-substr
+sed 's|^# mutate: m.txt:3$|# mutate: m.txt::3|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
+mr_next gb-mr-substr
+assert_has "$(gb_cat gb-mr-substr free)" " fix" "mutate-text-substring-free: a text anchor matching exactly one line as a plain substring is a free fix round"
+mr_branch gb-mr-ambig
+sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l::+2|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
+mr_next gb-mr-ambig
+assert_lacks "$(gb_cat gb-mr-ambig free)" " fix" "mutate-text-ambiguous-work: a substring matching several lines is work, never the first match"
+mr_branch gb-mr-notext
+sed 's|^# mutate: m.txt:3$|# mutate: m.txt::+2|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
+mr_next gb-mr-notext
+assert_lacks "$(gb_cat gb-mr-notext free)" " fix" "mutate-text-empty-work: P::+k with empty text is work"
+mr_branch gb-mr-k0
+sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l2::+0|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
+mr_next gb-mr-k0
+assert_lacks "$(gb_cat gb-mr-k0 free)" " fix" "mutate-text-k0-work: +0 is work"
+mr_branch gb-mr-k07
+sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l2::+07|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
+mr_next gb-mr-k07
+assert_lacks "$(gb_cat gb-mr-k07 free)" " fix" "mutate-text-k-leading-zero-work: +07 is work"
 mr_branch gb-mr-textbad
 sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l4|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
 mr_next gb-mr-textbad

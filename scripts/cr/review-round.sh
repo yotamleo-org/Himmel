@@ -615,14 +615,18 @@ mutate_renumber_only_p() {
             _mr_pn="${_mr_ts%%::*}" _mr_tx="${_mr_ts#*::}" _mr_k=0
             [ -n "$_mr_pn" ] && [ -n "$_mr_tx" ] || return 1
             [ "$_mr_po" = "$_mr_pn" ] || return 1
-            _mr_kre='^(.+)::\+([1-9][0-9]*)$'
-            if [[ $_mr_tx =~ $_mr_kre ]]; then
-                _mr_tx="${BASH_REMATCH[1]}" _mr_k="${BASH_REMATCH[2]}"
+            _mr_kre='^(.*)::\+([0-9]+)$'
+            _mr_full="::$_mr_tx"
+            if [[ $_mr_full =~ $_mr_kre ]]; then
+                _mr_tx="${BASH_REMATCH[1]#::}" _mr_k="${BASH_REMATCH[2]}"
+                [ -n "$_mr_tx" ] || return 1
+                case "$_mr_k" in 0*) return 1 ;; esac
                 [ "$_mr_k" -le 30 ] || return 1
             fi
-            _mr_tn="$(git cat-file blob "$2:$_mr_pn" 2>/dev/null | awk -v t="$_mr_tx" -v k="$_mr_k" '
+            _mr_tn="$(git cat-file blob "$2:$_mr_pn" 2>/dev/null | NEEDLE="$_mr_tx" awk -v k="$_mr_k" '
+                BEGIN { t = ENVIRON["NEEDLE"] }
                 { a[NR] = $0 }
-                $0 == t { c++; at = NR }
+                index($0, t) > 0 { c++; at = NR }
                 END { if (c == 1 && (at + k) in a) print a[at + k]; else exit 1 }')" || return 1
             ;;
         *)
