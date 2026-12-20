@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: with the activation file present, the Telegram grants loader reads a signed document as managed and locks on a tampered or missing one, never falling back to unmanaged (https://bun.sh/docs/cli/test)
-# not-shown: no live bridge or plugin calls the loader yet; the control.db schema and the production root-owner check are covered by the bun suites (https://bun.sh/docs/cli/test)
+# evidence: with the activation file present, the Telegram grants loader reads a signed document as managed and locks on a tampered or missing one, never falling back to unmanaged; a new control.db gets the committed schema and one with a missing trigger is refused (https://bun.sh/docs/cli/test)
+# not-shown: no live bridge or plugin calls the loader yet; the foreign-schema case, the schema constraints and the production root-owner check are covered by the bun suites (https://bun.sh/docs/cli/test)
 # verify: feature
 # mutate: scripts/telegram/authz.ts:314
 # tools: bun
@@ -57,13 +57,23 @@ put("himmel-grants.json", JSON.stringify({ ...envelope, doc_b64: other }));
 await show("tampered grants");
 unlinkSync(`${dir}/himmel-grants.json`);
 await show("missing grants");
+const { openControlDb, checkControlDb } = await import(`${repo}/scripts/telegram/testlib-control-schema.ts`);
+const db = openControlDb(`${dir}/control.db`);
+console.log("new control db: accepted");
+db.exec("DROP TRIGGER telegram_operator_no_delete");
+let verdict = "accepted";
+try { checkControlDb(db); } catch { verdict = "refused"; }
+db.close();
+console.log(`control db missing a trigger: ${verdict}`);
 JS
 
 out="$(bun "$w/probe.mjs" "$repo" "$w" 2>&1)" || fail "the probe did not run"
 printf '%s\n' "$out"
 want="signed grants: mode managed, operator 111
 tampered grants: mode locked, operator none
-missing grants: mode locked, operator none"
-[ "$out" = "$want" ] || fail "the loader did not stay locked"
+missing grants: mode locked, operator none
+new control db: accepted
+control db missing a trigger: refused"
+[ "$out" = "$want" ] || fail "the loader or the schema check gave another answer"
 
 echo "EVIDENCE-CLAIM holds"
