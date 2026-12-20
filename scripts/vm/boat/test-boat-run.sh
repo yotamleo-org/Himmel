@@ -130,6 +130,19 @@ mutant_fails "another skip reason" '.[0].stdout += "[SKIP] scripts/fx/test-unrel
 mutant_fails "a zero-sized shard" '.[0].stdout |= sub("OK: all [0-9]+"; "OK: all 0")'
 mutant_fails "shards that never overlapped" '.[0] |= (.start -= 100 | .end -= 100)'
 
+echo "== frozen suite list =="
+list="$HERE/poc-suites.txt"
+record="$HERE/poc-suites.qualified"
+check "poc-suites-valid: the record is for this list" test "$(jq -r .list_sha256 "$record")" = "$(sha256sum "$list" | cut -d' ' -f1)"
+check "poc-suites-valid: every listed suite passed at widths 2, 3 and 6" jq -e --rawfile l "$list" \
+    '($l | split("\n") | map(select(. != "" and (startswith("#") | not))) | sort) as $want
+     | (.widths | keys) == ["2", "3", "6"]
+     and all(.widths[]; (.suites | keys) == $want and all(.suites[]; .pass == true and .seconds < 540))' "$record"
+(cd "$REPO_ROOT" && bash scripts/ci/run-shell-tests.sh --list --only-list scripts/vm/boat/poc-suites.txt) >"$WORK/out" 2>"$WORK/err"; rc=$?
+check "golden-preflight-real-list: discovery exits 0" rc_is 0
+check "golden-preflight-real-list: the run set equals the list" test "$(sed -n 's/^\[RUN \] \([^ ]*\).*$/\1/p' "$WORK/out" | sort)" = "$(grep -vE '^(#|$)' "$list" | sort)"
+check "golden-recipe parses" bash -n "$HERE/golden-recipe.sh"
+
 echo "== a boat result certifies nothing =="
 head40="$(printf '%040d' 7)"
 mark="<!-- himmel:evidence-$head40 -->"
