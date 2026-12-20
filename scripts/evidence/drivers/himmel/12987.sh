@@ -36,7 +36,7 @@ run_suites() {
     echo "$label: ${s#"$ROOT"/} rc=$rc"
     if [ "$rc" -ne 0 ]; then
       bad=$((bad + 1))
-      grep -m 3 -E 'FAIL|Error' "$tmpd/out" | sed 's/^/    /'
+      grep -m 3 -E 'FAIL|Error' "$tmpd/out" | sed "s|$ROOT/||g; s|$tmpd|<tmp>|g; s/^/    /"
     fi
   done
 }
