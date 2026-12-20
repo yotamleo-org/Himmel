@@ -508,6 +508,28 @@ left="$(find "$EVIDENCE_RUN_DIR" "$HOME/himmel_tmp" -maxdepth 2 -name 'himmel-ev
 [ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
 new_runs="$(new_real_runs)"
 [ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
+DW="$W/docs"
+mkdir -p "$DW"
+printf 'browser\n' > "$DW/active"
+printf 'scripts/config-ui/public/report.js\n' > "$DW/changed"
+for doc in marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL.md docs/handover/worker-sections/live-proof.md; do
+    for want in 'E2E: browser <id>[, <id>…]' 'E2E: vm <id>[, <id>…]' 'A POC is valid only at ticket time' \
+        'Name every registered browser journey' 'add a new row in the same PR' "On a \`feat\` title, register at least one new journey" \
+        'at the exact head' 'browser-tui; paths: scripts/config-ui/' 'Every remaining runtime path goes to Check 26' \
+        'Only a generated dependency-only PR may lack a ticket key'; do
+        grep -qF -- "$want" "$ROOT/$doc" && pass "worker-docs: $doc says $want" || bad "worker-docs: $doc lacks $want"
+    done
+    awk '/^```text$/ { on = 1; b = ""; next } /^```$/ { if (on && b ~ /(^|\n)E2E: /) printf "%s%c", b, 0; on = 0; next } on { b = b $0 "\n" }' "$ROOT/$doc" > "$DW/blocks"
+    n=0
+    while IFS= read -r -d '' block; do
+        n=$((n + 1))
+        printf '%s' "$block" > "$DW/proof"
+        runq bash "$REQ" e2e --proof "$DW/proof" --changed "$DW/changed" --title 'fix(config-ui): a change' \
+            --main-registry "$ROOT/scripts/verify/e2e-proofs.tsv" --head-registry "$ROOT/scripts/verify/e2e-proofs.tsv" --active "$DW/active"
+        [ "$RC" -eq 0 ] && [ "$(last_line)" = "$OK" ] && pass "worker-docs: $doc example $n passes the verb" || bad "worker-docs: $doc example $n (rc=$RC out=$OUT)"
+    done < "$DW/blocks"
+    [ "$n" -gt 0 ] && pass "worker-docs: $doc has an E2E example" || bad "worker-docs: $doc has no E2E example"
+done
 if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
     bash "$ROOT/scripts/lint/check-no-tmp-literal.sh" --range origin/main >/dev/null 2>&1 && pass "check-no-tmp-literal passes against origin/main" || bad "check-no-tmp-literal failed"
 else
