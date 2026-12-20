@@ -141,6 +141,8 @@ BUCKET="$(resolve_bucket)" || BUCKET=""
 CHIEF="${PS_CHIEF:-${BUCKET##*/}}"
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$OUT" 2>/dev/null; }
 
+bounded 60 bash "$HERE/retire-units.sh" >>"$OUT" 2>&1 </dev/null || log "retire-units failed"
+
 drain="skip-no-bucket"
 if [ -n "$BUCKET" ] && [ -d "$BUCKET" ]; then
     if bounded 120 "${DRAIN_CMD[@]}" --bucket "$BUCKET" --chief "$CHIEF" >>"$OUT" 2>&1 </dev/null; then drain=ok; else drain=fail; fi

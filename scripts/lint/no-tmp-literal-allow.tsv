@@ -60,3 +60,11 @@
 ^scripts/evidence/drivers/himmel/11773\.sh$	^# (evidence|not-shown):|CLAUDE_CODE_TMPDIR=/tmp"$|a scratch /tmp and temp root	the claim headers, claude's own scratch folder and the step label name the paths
 ^scripts/t3/provider-instances\.sh$	CLAUDE_CODE_TMPDIR=/tmp([^/A-Za-z0-9_-]|$)|CLAUDE_CODE_TMPDIR", value: "/tmp"	claude's own scratch folder stays at /tmp, until its move lands
 ^scripts/t3/test-provider-instances\.sh$	CLAUDE_CODE_TMPDIR\)" /tmp$|/dev/shm/t3pi|"value":"/tmp	the rows that check claude's own scratch folder, a RAM temp root and a foreign TMPDIR
+^scripts/test-claude-openrouter\.sh$	/dev/shm/or-atime	the never-opened probe needs a filesystem that records atime; home is noatime
+^scripts/vm/microvm/poc\.sh$	/tmp/(result|snap)\.	bundle paths inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/poc\.sh$	/tmp/w$|/tmp/w;|> /tmp/local	battery writes inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/poc\.sh$	touch /tmp/marker	M4 probe payloads committed in the guest; the import must refuse them
+^scripts/vm/microvm/poc\.sh$	grep -rqF -f - 	the key-copy scan reads /tmp for a leaked key and writes nothing
+^scripts/vm/microvm/image/guest-agent\.sh$	^mount -t tmpfs |^mkdir -p /dev/pts /dev/shm	guest VM init mounts its own RAM filesystems
+^scripts/vm/microvm/image/guest-dispatch\.sh$	mktemp /tmp/run\.	runs inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/test-poc-station\.sh$	s\|/tmp/\|	rewrites the guest script paths into the suite sandbox
