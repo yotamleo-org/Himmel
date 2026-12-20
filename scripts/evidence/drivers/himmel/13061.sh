@@ -17,6 +17,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13061.XXXXXX")" || setup "no scratch directory" #
 trap 'rm -rf "$w"' EXIT
 
 now="$(date +%s)"
+fx="fixture-or-value-$$"
 cat >"$w/config.json" <<EOF
 {"version":1,"ledger_path":"$w/ledger.json","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00","key_id":"key-a","reset_at":"2099-01-01T00:00:00Z"}}}
 EOF
@@ -45,11 +46,11 @@ SHIM
 chmod +x "$w/claude" "$w/ps"
 : >"$w/kills.log"
 
-printf 'the prompt\n' | env -i PATH="$PATH" HOME="$w" TMPDIR="$w" \
+printf 'the prompt\n' | env -i PATH="$w:$PATH" HOME="$w" TMPDIR="$w" \
     BASH_ENV="$w/kill-shim.sh" KILL_LOG="$w/kills.log" STUB_STDIN="$w/stdin.seen" \
     HIMMEL_API_CREDIT_CONFIG="$w/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$w/snapshot.json" \
     HIMMEL_API_CREDIT_STATE="$w/ledger.json" HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A HIMMEL_API_KEY_ID=key-a \
-    ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key-0000 HIMMEL_API_CLAUDE_BIN="$w/claude" HIMMEL_API_JOB_ID=job-ev \
+    ANTHROPIC_API_KEY="$fx" HIMMEL_API_CLAUDE_BIN="$w/claude" HIMMEL_API_JOB_ID=job-ev \
     HIMMEL_FLEET_CAP=4 HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$w/slots" FLEET_PS_CMD="$w/ps" FLEET_PROC="$w" \
     CADENCE_USAGE_LEDGER="$w/bank-ledger" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$w/native.json" \
     HIMMEL_API_FALLBACK=off HIMMEL_API_ALERT_CMD="$w/ps" HIMMEL_API_ALERT_DIR="$w/alerts" \
