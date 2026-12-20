@@ -2,6 +2,7 @@
 # verify: feature
 # evidence: the storage foundation creates himmel-state.db, review.db and himmel-telemetry.db from the canonical plus staged spec schemas (the default openers read the canonical ones alone) in WAL with foreign keys on and each database's busy_timeout; all three pass integrity_check with no foreign-key violation, refuse an orphan row, re-open without migrating again, open read-only without writing, and share no table but their own meta and imports
 # mutate: scripts/lib/sqlite-store.mjs:157
+# not-shown: any live station database or caller, schema activation, migrate-all.sh, cutovers, imports, and the Bun binding (https://bun.sh/docs/api/sqlite), which the suite runs and this driver does not
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
