@@ -9,7 +9,9 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 SCAN="$HERE/scan-stream.mjs"
 # shellcheck source=../../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
-WORK="$(tmpdir)" || exit 1
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+WORK="$(himmel_tmp_mkdir boat-test)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_BOAT_TEST=1
 
@@ -82,6 +84,13 @@ check "host-key-fingerprint-only: exit 0" rc_is 0
 check "host-key-fingerprint-only: only the fingerprint" test "$(cat "$WORK/out")" = "$want"
 scan hostkey "ssh-rsa AAAAB3NzaC1yc2E"; withheld "a non-ed25519 host key is refused" "malformed-host-key"
 scan bogus x; check "an unknown mode is a usage error" rc_is 2
+
+echo "== fixture self-checks =="
+selfcase="$WORK/selfcheck"
+timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
+cat "$WORK/out"
+check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
+check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
 
 echo "$((CASES - FAILED))/$CASES passed"
 [ "$FAILED" -eq 0 ]
