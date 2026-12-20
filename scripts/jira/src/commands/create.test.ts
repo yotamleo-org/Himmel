@@ -2287,7 +2287,7 @@ describe('create — core label from the Agent detail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     out = [];
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { out.push(String(s)); });
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { out.push(String(s)); });
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
