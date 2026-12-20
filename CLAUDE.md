@@ -60,7 +60,7 @@ carry forward the ticket, branch, worktree, dirty or committed state, first-comm
 trailers, review owed, unresolved findings and remaining steps.
 
 For content lookup, run `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
-In Claude Code, issue each search alone so a hook rewrite can run. For structural
+Batch independent searches and reads into one response. For structural
 questions, use the graph instructions below. Extract only from scratchpad copies.
 
 For Jira, run `node <primary-checkout>/scripts/jira/dist/index.js <op>` with
