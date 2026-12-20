@@ -1216,7 +1216,14 @@ out=$(ACCT=A BATCH_STUB_EXHAUSTED=A,B GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --na
 echo "T76: a run that waited out another run's submit resumes that batch instead of resubmitting"
 C76="$WS/c76"; new_corpus "$C76"; batch_reset
 mkdir -p "$C76/graphify-out/.promote.lock"
-GRAPHIFY_SEMANTIC_LOCK_WAIT=60 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t76 --corpus-root "$C76" --corpus-class himmel-code --backend claude-api > "$WS/t76-b.out" &
+mkdir -p "$WS/slowpoll"
+cat > "$WS/slowpoll/sleep" <<'EOF'
+#!/bin/sh
+[ "$1" != 1 ] || set -- 5
+exec /bin/sleep "$@"
+EOF
+chmod +x "$WS/slowpoll/sleep"
+PATH="$WS/slowpoll:$PATH" GRAPHIFY_SEMANTIC_LOCK_WAIT=60 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t76 --corpus-root "$C76" --corpus-class himmel-code --backend claude-api > "$WS/t76-b.out" &
 t76_b=$!
 for _ in $(seq 1 50); do grep -q 'chunk: call-cap' "$WS/t76-b.out" && break; sleep 0.2; done
 sleep 1

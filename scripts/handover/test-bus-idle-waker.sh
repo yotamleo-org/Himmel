@@ -489,6 +489,7 @@ CNT="$tmp/cnt"
 mkdir -p "$CNT/only" "$CNT/proc/4242" "$CNT/broot/log" "$CNT/broot/cur"
 for prog in stat sleep date cat wc tr tail awk git node dirname rm mkdir uname; do
   real="$(command -v "$prog" 2>/dev/null)" || continue
+  [ "$prog" != rm ] || { real=/bin/rm; [ -x "$real" ] || real=/usr/bin/rm; }
   [ -x "$real" ] || continue
   printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec %s "$@"\n' "$BASH" "$prog" "$CNT/starts" "$real" > "$CNT/only/$prog"
   chmod +x "$CNT/only/$prog"
