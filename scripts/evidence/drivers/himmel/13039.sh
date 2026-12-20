@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: claude-openrouter --print-env prints the launch settings with no key, and the proof verifiers accept only a complete host log paired with a clean teardown.
 # verify: feature
-# mutate: scripts/vm/microvm/poc.sh:219
+# mutate: scripts/vm/microvm/poc.sh:220
 set -u
 # not-shown: no real GCP call, VM or model call; the image build, the guest boot over hybrid vsock (https://man7.org/linux/man-pages/man7/vsock.7.html) and every live host phase are unproven here.
 
