@@ -164,7 +164,7 @@ build() {
     clipboard_dnd_off || die "could not turn the clipboard and drag-and-drop off on $CLONE_NAME"
     vm_boot
     vm_ssh "rm -rf $stage && mkdir -p $stage" || die "could not stage in the guest"
-    for f in guest-provision.sh job-started-hook.sh egress-refresh.sh; do
+    for f in guest-provision.sh job-started-hook.sh egress-refresh.sh check25-tools.sh; do
         vm_ssh "cat > $stage/$f" < "$REPO_ROOT/scripts/vm/ci-runner/$f" || die "staging $f failed"
     done
     vm_ssh "sudo bash $stage/guest-provision.sh $REPO" || die "guest provisioning failed"
