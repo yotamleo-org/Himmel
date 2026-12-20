@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A pull request that edits a trust path which is not a selector path now gets the impacted selection plus the pr-tier line instead of the full sweep, while a selector path edit and a run outside impacted mode stay full.
+# not-shown: the real CI runner, the shard planner and a live pull request; the driver replays the selector on a throwaway fixture repo. See https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md
 # verify: feature
 # mutate: scripts/ci/impacted-selection.sh:120
 set -u
