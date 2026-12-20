@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: gcp-worker.sh builds a nested GCP worker with both lifetime flags, and the station driver removes only the resources carrying its run token on every exit.
-# not-shown: no real GCP call; gcloud is a fake, so the live first-up, the spike and the POC phases are unproven here.
-# mutate: scripts/vm/microvm/poc.sh:41
+# evidence: the station driver delivers its revision to the host and the host spike passes only for a checksum-verified VMM whose guest answers on vsock, with the run's resources torn down on every exit.
+# not-shown: no real GCP call and no VM; gcloud, the VMM and the image tools are fakes, so the live first-up, the guest boot and the POC phases are unproven here.
+# mutate: scripts/vm/microvm/poc.sh:152
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -20,5 +20,10 @@ echo "2. the station driver against a fake gcloud"
 [ -f scripts/vm/microvm/test-poc-station.sh ] || fail "no station driver"
 log=$(bash scripts/vm/microvm/test-poc-station.sh 2>&1) || { grep '^FAIL' <<< "$log" | head -n 5; fail "the station driver suite failed"; }
 grep -E '^ok - .*(teardown|foreign|interrupt|SIGTERM)' <<< "$log"
+
+echo "3. the host spike"
+for line in "a passing spike prints HOST-REV" "a checksum mismatch is refused" "a missing /dev/kvm is refused" "a silent guest times out" "the host gets the driver checkout's revision"; do
+    grep -m1 "^ok - $line" <<< "$log" || fail "the spike does not show: $line"
+done
 
 echo "EVIDENCE-CLAIM holds"
