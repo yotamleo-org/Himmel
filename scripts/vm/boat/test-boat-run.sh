@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# test-boat-run.sh — offline self-test for the boat.dev backend.
+# Promise: bytes returned from a boat sandbox are released only after the real scanner, the boat key shapes and the needle count all pass.
+# shellcheck disable=SC2016
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+SCAN="$HERE/scan-stream.mjs"
+# shellcheck source=../../lib/prim.sh
+. "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
+WORK="$(tmpdir)" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_BOAT_TEST=1
+
+FAILED=0
+CASES=0
+check() {
+  local label="$1"; shift
+  CASES=$((CASES + 1))
+  if "$@"; then echo "PASS $label"; else echo "FAIL $label"; FAILED=$((FAILED + 1)); fi
+}
+rc_is() { [ "$rc" -eq "$1" ]; }
+said() { grep -qF -- "$1" "$WORK/err"; }
+empty_out() { [ ! -s "$WORK/out" ]; }
+OR_KEY="sk-""or-v1-0123456789abcdefghijklmnopqrstuvwxyz"
+BOAT_KEY="boat""_0123456789abcdefghijklmnop"
+TOKEN="job-token-4f2c9a7e1b"
+
+scan() {
+  local mode="$1" input="$2"; shift 2
+  printf '%s' "$input" | env BOAT_SCAN_NEEDLES="$TOKEN" "$@" node "$SCAN" "$mode" >"$WORK/out" 2>"$WORK/err"
+  rc=$?
+}
+reply() { node -e 'process.stdout.write(JSON.stringify({exitCode:0,stdout:process.argv[1],stderr:process.argv[2]}))' -- "$1" "$2"; }
+withheld() {
+  check "$1: exit 3" rc_is 3
+  check "$1: reason" said "$2"
+  check "$1: nothing released" empty_out
+  check "$1: no returned secret on stderr" bash -c '! grep -qF -e "$0" -e "$1" -e "$2" "$3"' "$OR_KEY" "$BOAT_KEY" "$TOKEN" "$WORK/err"
+}
+
+echo "== scan helper =="
+scan response "$(reply 'all tests passed' 'warning: none')"
+check "scan-clean-released: exit 0" rc_is 0
+check "scan-clean-released: output" grep -qF '"stdout":"all tests passed"' "$WORK/out"
+scan response "$(reply "key $OR_KEY" '')";  withheld scan-stdout-key-withheld "scanner=1"
+scan response "$(reply 'ok' "$OR_KEY")";    withheld scan-stderr-only-key-withheld "scanner=1"
+scan response "$(reply "$BOAT_KEY" '')";    withheld scan-boat-key-shape-withheld "boat-shape=1"
+scan response "$(reply "x $TOKEN y" '')";   withheld scan-token-returned-withheld "needle=1"
+scan text "{\"error\":\"$OR_KEY\"}";        withheld scan-error-body-text-withheld "scanner=1"
+scan text '{"model":"m","usd":0}';          check "a clean receipt is released" rc_is 0
+scan events "$(printf '{"type":"stdout","data":"%s"}\n{"type":"stdout","data":"%s"}\n{"type":"exit","exitCode":0}\n' "${BOAT_KEY:0:9}" "${BOAT_KEY:9}")"
+withheld scan-split-across-events "boat-shape=1"
+scan events '{"type":"stdout","data":"hi"}'; withheld scan-missing-exit-event "missing-exit-code"
+node -e 'process.stdout.write(JSON.stringify({exitCode:0,stdout:"a ".repeat(2200000),stderr:""}))' > "$WORK/big.json"
+env BOAT_SCAN_NEEDLES="$TOKEN" node "$SCAN" response <"$WORK/big.json" >"$WORK/out" 2>"$WORK/err"; rc=$?
+withheld scan-over-cap-withheld "over-cap"
+scan response '{"exitCode":0,"stdout":"x"}'; withheld scan-missing-stream-withheld "missing-stream"
+scan response '{"exitCode":0,"stdout":"x","stderr":"","truncated":true}'; withheld scan-vendor-truncation-withheld "vendor-truncation"
+printf 'process.exit(2);\n' > "$WORK/broken.mjs"
+scan response "$(reply ok '')" HIMMEL_BOAT_SCAN_SCANNER="$WORK/broken.mjs"; withheld scan-scanner-error-withheld "scanner-failure"
+scan response "$(reply ok '')" HIMMEL_BOAT_SCAN_PRODUCER=false; withheld scan-producer-fails-withheld "scanner-failure"
+printf '#!/bin/sh\nprintf clean\nexit 1\n' > "$WORK/partial"; chmod +x "$WORK/partial"
+scan response "$(reply ok '')" HIMMEL_BOAT_SCAN_PRODUCER="$WORK/partial"; withheld scan-partial-producer-withheld "scanner-failure"
+mkdir -p "$WORK/nobash"; printf '#!/bin/sh\nexit 0\n' > "$WORK/nobash/bash"; chmod +x "$WORK/nobash/bash"
+scan response "$(reply ok '')" PATH="$WORK/nobash:$PATH"; withheld scan-no-status-line-withheld "scanner-failure"
+scan response "$(reply ok '')" HIMMEL_BOAT_TEST=0 HIMMEL_BOAT_SCAN_PRODUCER=false
+check "scanner seams are ignored outside test mode" rc_is 0
+
+env BOAT_SCAN_NEEDLES= node "$SCAN" witness >"$WORK/out" 2>"$WORK/err"; rc=$?
+check "scan witness: all three hit and the control is clean" grep -qx 'witness openrouter=ok boat=ok canary=ok clean=ok' "$WORK/out"
+check "scan witness: exit 0" rc_is 0
+env HIMMEL_BOAT_SCAN_SCANNER="$WORK/broken.mjs" node "$SCAN" witness >"$WORK/out" 2>"$WORK/err"; rc=$?
+check "scan witness: a broken scanner fails it with exit 3" rc_is 3
+
+echo "== host key =="
+ssh-keygen -q -t ed25519 -N '' -C job@boat -f "$WORK/hk"
+want="$(ssh-keygen -lf "$WORK/hk.pub" | cut -d' ' -f2)"
+scan hostkey "$(cat "$WORK/hk.pub")"
+check "host-key-fingerprint-only: exit 0" rc_is 0
+check "host-key-fingerprint-only: only the fingerprint" test "$(cat "$WORK/out")" = "$want"
+scan hostkey "ssh-rsa AAAAB3NzaC1yc2E"; withheld "a non-ed25519 host key is refused" "malformed-host-key"
+scan bogus x; check "an unknown mode is a usage error" rc_is 2
+
+echo "$((CASES - FAILED))/$CASES passed"
+[ "$FAILED" -eq 0 ]
