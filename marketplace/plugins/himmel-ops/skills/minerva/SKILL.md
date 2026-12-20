@@ -355,6 +355,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
      chief runs `sign-check` (Stage 2's Sign check) and signs.
 
+  Round 8 and on are the chief's call under standing decision 1656, recorded in a
+  decision file that quotes it.
+
   A round that does not fit the budget never turns into a full round by itself: only
   the operator's `round-reset` rethinks.
 - **Critic-only fold route.** After a restore the files are the bytes round r-1 sealed,

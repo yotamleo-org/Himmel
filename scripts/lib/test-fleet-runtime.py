@@ -3307,6 +3307,15 @@ class KeyHeld(unittest.TestCase):
             with mock.patch.object(self.fr, 'process_state', return_value='live'):
                 self.assertTrue(self.fr.key_held(self.bucket, 'AB2-15'), (doc_name, title))
 
+    def test_a_worker_label_is_not_a_ticket_key(self):
+        self.assertEqual(self.fr.title_keys('# N1-2 V2-3 AB2-15 T-4'), ['AB2-15', 'T-4'])
+        self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-N1-2-worker.md'), ['TEST-7'])
+
+    def test_a_positional_key_on_another_op_is_refused(self):
+        p = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'owners', 'TEST-7'], env=self.env, capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('only for key-held', p.stderr)
+
     def test_live_owner_of_another_key_does_not_hold_this_one(self):
         self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)
 

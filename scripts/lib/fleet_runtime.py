@@ -618,7 +618,7 @@ def marker(doc, skip=None):
         return ''
 
 
-PROJECT_PATTERN = r'[A-Z][A-Z0-9]*'
+PROJECT_PATTERN = r'[A-Z](?:[A-Z][A-Z0-9]*)?'
 KEY_PATTERN = PROJECT_PATTERN + r'-[0-9]+'
 TITLE_KEY_RE = re.compile(r'(' + PROJECT_PATTERN + r')-(\d+)((?:\s*\(?\s*(?:[/+,&]\s*)+\(?\s*\d+\b)*)')
 
@@ -1076,8 +1076,7 @@ def key_held(bucket, key):
                 continue
             if row.get('ownership') == 'unverified':
                 raise Refused('key-held: unverified ownership of %s in %s' % (doc, path))
-            if resolve(doc, str(path)) is None:
-                continue
+            resolve(doc, str(path))
             record = row.get('attempt')
             if not record:
                 state = worker_state(doc, 5, ownership=True)
@@ -1338,6 +1337,8 @@ def main():
         return 10
     args = parser.parse_args(options)
     try:
+        if args.key and args.op != 'key-held':
+            raise Refused('a positional key is only for key-held')
         if args.op == 'key-held':
             held = key_held(args.bucket, args.key)
             if not held:
