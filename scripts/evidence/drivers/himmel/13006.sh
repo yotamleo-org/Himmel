@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: vm-maintain.sh openrouter points a test VM's codex at OpenRouter and stores the key through ssh stdin only, and the login probe then reads codex as live; a VM with no key is told to run that station command
+# verify: fix
 # mutate: scripts/vm/vm-maintain.sh:306
-# not-shown: a real VM, real ssh, the real secrets resolver, a real OpenRouter key or a model call
 set -u
+# not-shown: a real VM, real ssh, the real secrets resolver, a real OpenRouter key or a model call (https://openrouter.ai/docs)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "setup error: $1"; exit 2; }
