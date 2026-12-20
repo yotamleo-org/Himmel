@@ -724,13 +724,14 @@ function composeProfiles(registry, list, opts) {
   });
   const enabledPlugins = {};
   for (const r of resolved) for (const [id, on] of Object.entries(r.enabledPlugins)) enabledPlugins[id] = enabledPlugins[id] || on;
-  const allow = [...new Set(resolved.flatMap((r) => r.permissions?.allow ?? []))];
-  const deny = (resolved[0].permissions?.deny ?? []).filter((t) => resolved.every((r) => r.permissions?.deny?.includes(t)));
-  const permissions = { ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) };
+  const deny = new Set(resolved.flatMap((r) => r.permissions?.deny ?? []));
+  const allow = [...new Set(resolved.flatMap((r) => r.permissions?.allow ?? []))]
+    .filter((rule) => !deny.has(rule) && !deny.has(rule.split('(', 1)[0]));
+  const permissions = { ...(allow.length ? { allow } : {}), ...(deny.size ? { deny: [...deny] } : {}) };
   const environment = [...new Set(resolved.flatMap((r) => r.autoMode?.environment ?? []))];
   const autoAllow = [...new Set(resolved.flatMap((r) => r.autoMode?.allow ?? []))];
   const autoMode = { ...(environment.length ? { environment } : {}), ...(autoAllow.length ? { allow: autoAllow } : {}) };
-  return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...(resolved.every((r) => r.disableWorkflows) ? { disableWorkflows: true } : {}), ...(Object.keys(autoMode).length ? { autoMode } : {}), ...listingSettings(registry, members, enabledPlugins, opts) };
+  return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...(resolved.some((r) => r.disableWorkflows) ? { disableWorkflows: true } : {}), ...(Object.keys(autoMode).length ? { autoMode } : {}), ...listingSettings(registry, members, enabledPlugins, opts) };
 }
 
 function listingSettings(registry, names, enabledPlugins, opts) {

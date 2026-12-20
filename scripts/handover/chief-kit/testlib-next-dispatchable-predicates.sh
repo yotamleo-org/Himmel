@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-brief-lint.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -375,7 +376,7 @@ check "10222 stale-nojira: no live read" "" "$(cat "$Q7/jira.calls")"
 q7run healthy NEXT_DISPATCH_JIRA_CMD="$Q7/jira-live" -- --priority-pool-only
 has "10222 stale-nojira control: a healthy run reads the blocker" "$(cat "$Q7/jira.calls")" "HIMMEL-9815"
 
-Q7E="$WORK/q7e/HIMMEL"; mkdir -p "$Q7E"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7e/HIMMEL.versions.tsv"; M="$Q7E"; MK_BARE=1 mk $KP-9818 "To Do" High '[]' '["v1.0.1"]' '[]' "no proof" "Edit scripts/q7/g.sh only."; M="$Q7M"
+Q7E="$WORK/q7e/HIMMEL"; mkdir -p "$Q7E"; cp "$WORK/q7m/HIMMEL.versions.tsv" "$WORK/q7e/HIMMEL.versions.tsv"; M="$Q7E"; MK_BARE=1 mk "$KP"-9818 "To Do" High '[]' '["v1.0.1"]' '[]' "no proof" "Edit scripts/q7/g.sh only."; M="$Q7M"
 q6run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_MIRROR="$Q7E" -- --priority-pool-only
 has "10222 stale-empty: rows=0" "$(q7line 2)" "# stale-gh rows=0 "
 q7_never stale-empty
@@ -572,7 +573,7 @@ p_run() {
     local offline=--no-classify
     [ "$P_LIVE" = 0 ] || offline=""
     P_OUT="$(PATH="$P_PATH" NEXT_DISPATCH_DEADLINE="$P_LIMIT" NEXT_DISPATCH_JIRA_CLI="$P_CLI" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_BODY_CACHE="${P_CACHE:-$P/cache.json}" NEXT_DISPATCH_READER="$P_READER" NEXT_DISPATCH_GH_CMD="$P_GH" NEXT_DISPATCH_JIRA_CMD="$P_JIRA" \
-        bash "$P_SUT" $offline --workers-dir "$P/state/workers" "$@" 2> "$P/stderr")"; P_RC=$?
+        bash "$P_SUT" ${offline:+"$offline"} --workers-dir "$P/state/workers" "$@" 2> "$P/stderr")"; P_RC=$?
 }
 p_list() { p_run --why --dispositions --top 100 --doc "$P/bucket/chief.md"; }
 p_owed() { bash "$HERE/owe.sh" "$@" --bucket "$P/bucket"; }
@@ -843,7 +844,7 @@ p_run --why-ticket HIMMEL-11001; p_verdict P3 0; has 'P3 predicate readiness sco
 p_list; has 'P3 listing readiness scope' "$P_OUT" 'files=scripts/lib/rd.sh'
 for marker in $'Readiness ruling: scoped\nWrites: scripts/lib/rd.sh' $'ordinary note\nWrites: scripts/lib/rd.sh'; do
     p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'; p_comment "$marker"
-    p_run --why-ticket $KP-11001; p_verdict "P4(a/b) predicate $marker" 0; lacks 'P4(a/b) predicate raises no scope gate' "$P_OUT" 'no-scope'
+    p_run --why-ticket "$KP"-11001; p_verdict "P4(a/b) predicate $marker" 0; lacks 'P4(a/b) predicate raises no scope gate' "$P_OUT" 'no-scope'
     p_list; has 'P4(a/b) listing is an unknown scope' "$P_OUT" 'files=?'; lacks 'P4(a/b) listing asks no chief note' "$P_OUT" "NEEDS-CHIEF-NOTE $KP-11001"
 done
 p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'
@@ -2682,14 +2683,14 @@ cl69() {
     : > "$CLASSIFY69_LOG"; r69 "$1" --top "$2" > "$WORK/cl69.out"
     printf '%s %s\n' "$(grep -c '^call ' "$CLASSIFY69_LOG")" "$(grep -c '^key ' "$CLASSIFY69_LOG")"
 }
-nm69 c1 nover; for n in 7031 7032 7033; do ip69 $n; done; for n in 7041 7042 7043 7044 7045 7046 7047 7048 7049 7050; do td69 $n; done; MC1="$M"
+nm69 c1 nover; for n in 7031 7032 7033; do ip69 "$n"; done; for n in 7041 7042 7043 7044 7045 7046 7047 7048 7049 7050; do td69 "$n"; done; MC1="$M"
 c1="$(cl69 "$MC1" 4)"; c1keys="${c1#* }"
 [ "$c1keys" -le 4 ] && pass "10769 T-C1: top 4 over 3 RESUME and 10 To Do classifies at most 4 keys ($c1)" || fail "10769 T-C1: classified $c1 (calls keys), want at most 4 keys"
-nm69 c3 nover; for n in 7051 7052 7053 7054 7055 7056; do ip69 $n; done; for n in 7061 7062 7063 7064 7065 7066 7067 7068 7069 7070; do td69 $n; done; MC3="$M"
+nm69 c3 nover; for n in 7051 7052 7053 7054 7055 7056; do ip69 "$n"; done; for n in 7061 7062 7063 7064 7065 7066 7067 7068 7069 7070; do td69 "$n"; done; MC3="$M"
 c3="$(cl69 "$MC3" 4)"
 check "10769 T-C3: RESUME rows fill --top and the prefetch still runs: 2 calls, 4 keys" "2 4" "$c3"
 check "10769 T-C3: and the listing ends in 2 fresh rows" "RESUME:HIMMEL-7051,RESUME:HIMMEL-7052,LOCAL:HIMMEL-7061,LOCAL:HIMMEL-7062" "$(k69 < "$WORK/cl69.out")"
-nm69 c2 nover; for n in 7071 7072 7073; do ip69 $n; done; for n in 7081 7082 7083 7084 7085 7086; do td69 $n; done; MC2="$M"
+nm69 c2 nover; for n in 7071 7072 7073; do ip69 "$n"; done; for n in 7081 7082 7083 7084 7085 7086; do td69 "$n"; done; MC2="$M"
 BLOCK69="$KP-7081 $KP-7082 $KP-7083 $KP-7084"
 c2="$(cl69 "$MC2" 4)"
 check "10769 T-C2: 4 BLOCKED fresh rows: 2 RESUME and the 2 unblocked fresh rows" "RESUME:HIMMEL-7071,RESUME:HIMMEL-7072,LOCAL:HIMMEL-7085,LOCAL:HIMMEL-7086" "$(k69 < "$WORK/cl69.out")"
@@ -2747,8 +2748,8 @@ has "11391 R6: under the proof budget" "$P_OUT" "# proof=1/2"
 has "11391 R6: and no build slot is used" "$P_OUT" "# pool=0/1,LOW"
 lacks "11391 R6: a pool that printed a proof row is not empty" "$P_OUT" "POOL-EMPTY"
 
-p_reset; nm91 r8; mk91 9801 "In Progress" Medium '[]' v1.1.3; p_part $KP-9801 9801 owed proof
-pv="$(p_validation $KP-9801)"; p_step $KP-9801 "$pv" worker 'Fix scripts/lib/next.sh'; p_owed close --id "$pv" --key KEEP >/dev/null
+p_reset; nm91 r8; mk91 9801 "In Progress" Medium '[]' v1.1.3; p_part "$KP"-9801 9801 owed proof
+pv="$(p_validation "$KP"-9801)"; p_step "$KP"-9801 "$pv" worker 'Fix scripts/lib/next.sh'; p_owed close --id "$pv" --key KEEP >/dev/null
 run91p --top 2 --doc "$P/bucket/chief.md"
 has "11391 R8: a proof replaced by a worker step is a build RESUME row" "$(printf '%s\n' "$P_OUT" | grep "^RESUME	$KP-9801")" "files=scripts/lib/next.sh"
 lacks "11391 R8: and no proof line counts it" "$P_OUT" "# proof="
@@ -2766,7 +2767,7 @@ gold91_pool="$(printf '%s\n' "$head91"; row91 RESUME 6931 v1.0.1; row91 RESUME 6
 check "11391 R11: one band and no proof row: the plain output is the base output" "$gold91_plain" "$(r69 "$MP69" --no-classify --top 3 | grep -v '^# source ')"
 check "11391 R12: one band and no proof row: the pool output is the base output" "$gold91_pool" "$(r69 "$MQ1" --no-classify --top 4 --doc "$DQ1" --priority-pool-only | grep -v '^# source ')"
 
-M="$P/mirror"; p_reset; p_mk $KP-11009; p_part $KP-11009 7003 owed proof; p_list
+M="$P/mirror"; p_reset; p_mk "$KP"-11009; p_part "$KP"-11009 7003 owed proof; p_list
 has "11391 R13: a partial-merge proof row is a RESUME row" "$P_OUT" "RESUME	$KP-11009"
 has "11391 R13: counted by the proof line" "$P_OUT" "# proof=1/150"
 has "11391 R13: dispositioned as listed" "$P_OUT" "# disposition $KP-11009 listed RESUME"
@@ -2843,8 +2844,8 @@ has "10944 N4: a mid-line Writes: none (no code) is the ticket's own statement" 
 has "10944 N8: a one-line readiness: ruled Writes: reads" "$(w44 4413)" "# scope $KP-4413 readiness comment 2026-11-27T10:00: scripts/lib/a.sh reads=-"
 has "10944 N8.state: a readiness comment's specs/ path is a no-write scope" "$(w44 4414)" "# scope $KP-4414 readiness comment 2026-11-27T11:00: - reads=-"
 for n in 4401 4407 4410 4412 4413 4414; do
-    lacks "10944 N7: --why-ticket $KP-$n raises no no-scope gate" "$(w44 $n)" " no-scope:"
-    has "10944 N7: the listing lists $KP-$n" "$(row44 $n)" "$KP-$n"
+    lacks "10944 N7: --why-ticket $KP-$n raises no no-scope gate" "$(w44 "$n")" " no-scope:"
+    has "10944 N7: the listing lists $KP-$n" "$(row44 "$n")" "$KP-$n"
 done
 has "10944 N11: an ambiguous name beside a specs/ path stays held" "$(note44 4417 "$l44")" "$KP-4417"
 has "10944 N11.rd: and so does a readiness comment naming the same" "$(note44 4418 "$l44")" "$KP-4418"

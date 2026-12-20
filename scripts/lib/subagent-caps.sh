@@ -24,22 +24,47 @@ SUBAGENT_CAPS_ENV=(
     "CLAUDE_CODE_SUBAGENT_MODEL=sonnet"
     "CLAUDE_CODE_SUBAGENT_EFFORT=medium"
 )
-_sc_tmp=""
-case "${BASH_SOURCE[0]}" in */*) _sc_dir="${BASH_SOURCE[0]%/*}" ;; *) _sc_dir=. ;; esac
-# shellcheck source=himmel-tmp.sh
-# shellcheck disable=SC1091
-if [ -r "$_sc_dir/himmel-tmp.sh" ] && . "$_sc_dir/himmel-tmp.sh" && _sc_root="$(himmel_tmp_root)"; then
-    case "${TMPDIR:-}" in
-        "$_sc_root"/session.*) [ -d "$TMPDIR" ] && _sc_tmp="$TMPDIR" ;;
-    esac
-    if [ -n "$_sc_tmp" ] || _sc_tmp="$(himmel_tmp_mkdir session)"; then
-        SUBAGENT_CAPS_ENV+=("TMPDIR=$_sc_tmp" "CLAUDE_CODE_TMPDIR=/tmp")
+SUBAGENT_CAPS_PLANNED=""
+case "${BASH_SOURCE[0]}" in */*) _sc_lib_dir="${BASH_SOURCE[0]%/*}" ;; *) _sc_lib_dir=. ;; esac
+subagent_caps_prepare_launch() {
+    local root tmp="" p
+    if [ -n "$SUBAGENT_CAPS_PLANNED" ]; then
+        if ( umask 077 && mkdir -p "${SUBAGENT_CAPS_PLANNED%/*}" && mkdir "$SUBAGENT_CAPS_PLANNED" ); then
+            SUBAGENT_CAPS_PLANNED=""
+            return 0
+        fi
+        SUBAGENT_CAPS_PLANNED=""
+        set -- "${SUBAGENT_CAPS_ENV[@]}"
+        SUBAGENT_CAPS_ENV=()
+        for p in "$@"; do
+            case "$p" in TMPDIR=*|CLAUDE_CODE_TMPDIR=*) ;; *) SUBAGENT_CAPS_ENV+=("$p") ;; esac
+        done
+        return 1
     fi
-fi
-unset _sc_dir _sc_root _sc_tmp
+    for p in "${SUBAGENT_CAPS_ENV[@]}"; do
+        case "$p" in TMPDIR=*) return 0 ;; esac
+    done
+    # shellcheck source=himmel-tmp.sh
+    # shellcheck disable=SC1091
+    if [ -r "$_sc_lib_dir/himmel-tmp.sh" ] && . "$_sc_lib_dir/himmel-tmp.sh" && root="$(himmel_tmp_root)"; then
+        case "${TMPDIR:-}" in
+            "$root"/session.*) [ -d "$TMPDIR" ] && tmp="$TMPDIR" ;;
+        esac
+        if [ -z "$tmp" ] && [ "${SUBAGENT_CAPS_LAZY:-}" = 1 ]; then
+            tmp="$(mktemp -u "$root/session.XXXXXX" 2>/dev/null)" || tmp="$root/session.p$$x$RANDOM"
+            SUBAGENT_CAPS_PLANNED="$tmp"
+        fi
+        if [ -n "$tmp" ] || tmp="$(himmel_tmp_mkdir session)"; then
+            SUBAGENT_CAPS_ENV+=("TMPDIR=$tmp" "CLAUDE_CODE_TMPDIR=/tmp")
+        fi
+    fi
+    return 0
+}
+subagent_caps_prepare_launch
 
 subagent_caps_export() {
     local pair
+    [ -z "$SUBAGENT_CAPS_PLANNED" ] || subagent_caps_prepare_launch
     for pair in "${SUBAGENT_CAPS_ENV[@]}"; do
         export "${pair?}"
     done

@@ -73,6 +73,7 @@
     {
       "name": "telegram-himmel",
       "source": "./plugins/telegram-himmel",
+      "version": "0.0.27",
       "description": "[yotamleo fork] Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. Forked from telegram@claude-plugins-official v0.0.6 — see marketplace/plugins/telegram-himmel/README.md.",
       "author": {
         "name": "Anthropic (upstream) / yotamleo (fork)"
@@ -124,21 +125,6 @@
         "vendored",
         "skills",
         "context-floor"
-      ]
-    },
-    {
-      "name": "i-have-adhd",
-      "source": "./plugins/i-have-adhd",
-      "description": "[himmel vendor, no carried delta] ayghri/i-have-adhd's Claude Code plugin, copied verbatim at commit 1ecea199: one disable-model-invocation skill (/i-have-adhd) that shapes output for an ADHD reader, plus a SessionStart hook that injects it only when ~/.claude/.i-have-adhd-always exists. No per-prompt hook, no network, no writes. See marketplace/plugins/i-have-adhd/README.md.",
-      "author": {
-        "name": "Ayoub G. (upstream) / yotamleo (vendor)"
-      },
-      "license": "MIT",
-      "keywords": [
-        "himmel",
-        "vendored",
-        "output-style",
-        "adhd"
       ]
     },
     {

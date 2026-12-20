@@ -57,6 +57,7 @@ const LISTED = [
   ['gemini-4-carbon', 4, 20, 0.20, 4, 4],
   ['gemini-4-argon', 4, 20, 0.20, 4, 4],
   ['gemini-4-hydrogen', 1.50, 7.50, 0.075, 1.50, 1.50],
+  ['gemini-helium', 1.50, 7.50, 0.075, 1.50, 1.50],
   ['gemini-3.8-flash', 0.75, 3.75, 0.075, 0.75, 0.75],
 ];
 
@@ -1077,12 +1078,58 @@ test('xAI and Gemini 3.1 Pro tiers switch at 200,000 prompt tokens', () => {
   assert.deepEqual(rateOf('gemini-3.1-pro', 200_001), [4, 18, 0.40]);
 });
 
-test('every model in the OpenAI API price file is priced by the table', () => {
-  const file = JSON.parse(readFileSync(fileURLToPath(new URL('../../api-lane/openai-prices.json', import.meta.url)), 'utf8'));
-  for (const [id, p] of Object.entries(file.models)) {
-    const row = priceFor(id, rows);
-    assert.ok(row, `${id} is unpriced`);
-    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
+const LATER_AS_OF = { 'gemini-helium': '2026-12-20' };
+
+const JSON_ERA_API_LANE_PRICES = {
+  openai: { as_of: '2026-12-11', models: {
+    'gpt-daybreak-blue-latest': [4, 0.40, 20], 'gpt-6.3-astra': [8, 0.40, 40], 'gpt-6.2-astra': [8, 0.40, 40],
+    'gpt-6.2-sol': [2, 0.10, 10], 'gpt-6-astra': [10, 1, 50], 'gpt-6.1-sol': [2, 0.10, 10], 'gpt-6.1-terra': [1, 0.05, 5],
+    'gpt-6-luna': [0.10, 0.01, 0.50], 'gpt-6-sol': [2, 0.20, 10], 'gpt-5.6-sol': [4, 0.40, 20], 'gpt-5.6-terra': [2, 0.20, 12],
+    'gpt-5.6-luna': [0.20, 0.02, 1.20], 'gpt-5.4-mini': [0.75, 0.075, 4.50], 'gpt-5.4-nano': [0.20, 0.02, 1.25],
+    'gpt-5-mini': [0.25, 0.025, 2], 'gpt-5-nano': [0.05, 0.005, 0.40] } },
+  gemini: { as_of: '2026-12-03', models: {
+    'gemini-4-carbon': [4, 0.20, 20, 2, 10], 'gemini-4-neon': [3, 0.15, 15, 1.5, 7.5],
+    'gemini-4-hydrogen': [1.5, 0.075, 7.5, 0.75, 3.75], 'gemini-helium': [1.5, 0.075, 7.5, 0.75, 3.75],
+    'gemini-3.5-flash-lite': [0.30, 0.03, 2.5, 0.15, 1.25],
+    'gemini-3.1-flash-lite': [0.25, 0.025, 1.5, 0.125, 0.75], 'gemini-3-flash-preview': [0.50, 0.05, 3, 0.25, 1.5],
+    'gemini-2.5-flash-lite': [0.10, 0.01, 0.40, 0.05, 0.20, false] } },
+};
+
+test('model-prices.tsv prices every API lane model at its old rate and date, and no other model on a lane', () => {
+  const mismatches = [];
+  for (const [lane, want] of Object.entries(JSON_ERA_API_LANE_PRICES)) {
+    const ids = rows.filter((r) => r.api?.lane === lane).map((r) => r.prefix);
+    if (new Set(ids).size !== ids.length) mismatches.push(`${lane}: a model has two rows`);
+    for (const id of ids) if (!Object.hasOwn(want.models, id)) mismatches.push(`${lane}: ${id} was not on the lane`);
+    for (const [id, old] of Object.entries(want.models)) {
+      const row = mp.apiPriceFor?.(lane, id, rows);
+      if (!row) { mismatches.push(`${lane}: ${id} has no row`); continue; }
+      const rate = [row.input, row.cacheRead, row.output, ...(lane === 'gemini' ? [row.api.batchInput, row.api.batchOutput] : [])];
+      if (!row.api.effort) rate.push(false);
+      if (JSON.stringify(rate) !== JSON.stringify(old) || row.api.asOf !== (LATER_AS_OF[id] ?? want.as_of)) {
+        mismatches.push(`${lane}: ${id} ${JSON.stringify(rate)} ${row.api.asOf} != ${JSON.stringify(old)} ${LATER_AS_OF[id] ?? want.as_of}`);
+      }
+      if (priceFor(id, rows) !== row) mismatches.push(`${lane}: ${id} prefix-matches another row first`);
+    }
   }
-  assert.ok('gpt-daybreak-blue-latest' in file.models);
+  const total = Object.values(JSON_ERA_API_LANE_PRICES).reduce((n, l) => n + Object.keys(l.models).length, 0);
+  console.log(`api lane price comparison: ${mismatches.length} mismatches over ${total} model ids`);
+  assert.deepEqual(mismatches, []);
+});
+
+test('an API lane matches its model id exactly and only on its own lane', () => {
+  assert.equal(mp.apiPriceFor('openai', 'gpt-5-nano', rows)?.prefix, 'gpt-5-nano');
+  assert.equal(mp.apiPriceFor('openai', 'gpt-5-nano-2026', rows), null);
+  assert.equal(mp.apiPriceFor('gemini', 'gpt-5-nano', rows), null);
+  assert.equal(mp.apiPriceFor('gemini', 'gemini-4-argon', rows), null);
+  assert.equal(mp.apiPriceFor('gemini', 'gemini-3.1-pro', rows), null);
+  assert.equal(mp.apiPriceFor('openai', 'claude-opus-5-5', rows), null);
+});
+
+test('the price loader and table are trust paths, so a rate change needs a trust-reviewed GO', () => {
+  const list = readFileSync(new URL('../../ci/ci-trust-paths.txt', import.meta.url), 'utf8')
+    .split('\n').filter((l) => l !== '' && !l.startsWith('#')).map((l) => new RegExp(l));
+  for (const p of ['scripts/lanes/model-price.mjs', 'scripts/lanes/lib/model-prices.tsv']) {
+    assert.ok(list.some((re) => re.test(p)), `${p} matches no ci-trust-paths.txt pattern`);
+  }
 });

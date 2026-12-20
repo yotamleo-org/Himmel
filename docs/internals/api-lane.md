@@ -586,10 +586,10 @@ Costs are whole micro-dollars, rounded up.
 
 ### Prices
 
-`scripts/api-lane/openai-prices.json` holds the standard-tier rates in USD per 1M tokens (`input`,
-`cached_input`, `output`) per model, with the date and the source page. A model that is not in the table is
-refused. To add or change a model, edit that file from the pricing page and update `as_of`; a rate may have at
-most three decimal places.
+`scripts/lanes/lib/model-prices.tsv` holds the standard-tier rates in USD per 1M tokens (input, cache read,
+output) per model; a row the OpenAI lane dispatches carries `openai` and the date its rates were read in its lane
+columns. A model with no `openai` row (matched by exact id) is refused. To add or change a model, edit its row from
+the pricing page and update the date; a rate may have at most three decimal places.
 
 ### The router's fallback from a spent Codex bank
 
@@ -651,10 +651,11 @@ most 65536. The call settles at the priced usage: cached input (implicit caching
 cached rate, thinking tokens as output. A 429 settles at zero and marks nothing; a 401, a 403, or the 400 Google
 answers an unknown key with, marks the key rejected (exit 6).
 
-`scripts/api-lane/gemini-prices.json` holds the Paid-tier Standard and Batch text rates in USD per 1M tokens, copied
-from [the Gemini API pricing page](https://aistudio.google.com/docs/pricing), with `as_of`. Only text rates are
-listed (the launchers send text only); models whose text price changes on a later date or is tiered by prompt size
-are left out, and a model not listed is refused.
+`scripts/lanes/lib/model-prices.tsv` holds the Paid-tier Standard and Batch text rates in USD per 1M tokens, copied
+from [the Gemini API pricing page](https://aistudio.google.com/docs/pricing); a row the Gemini lane dispatches carries
+`gemini`, the date and the batch rates in its lane columns. Only text rates are listed (the launchers send text only);
+models whose text price changes on a later date or is tiered by prompt size have no `gemini` row, and a model with
+none is refused.
 
 `scripts/api-lane/gemini-batch.mjs` runs many prompts as ONE inline `batchGenerateContent` job at the batch rate, for
 non-interactive callers:

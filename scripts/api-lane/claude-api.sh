@@ -136,6 +136,12 @@ api_runtime_exit() {
 }
 trap api_runtime_exit EXIT
 
+# A just-forked subshell still holds our traps, so end it with SIGKILL: https://www.gnu.org/software/bash/manual/bash.html#Signals
+drop_timer() {
+  [ -z "${1:-}" ] || { kill -KILL "$1" && wait "$1"; } 2>/dev/null
+  return 0
+}
+
 redact() {
   local s="$1" v
   [ -z "$KEY" ] || s="${s//"$KEY"/[key]}"
@@ -673,19 +679,20 @@ CALL_TIMEOUT_S="${HIMMEL_API_CALL_TIMEOUT_S:-3600}"
 [[ "$CALL_TIMEOUT_S" =~ ^[1-9][0-9]{0,8}$ ]] || CALL_TIMEOUT_S=3600
 if [ "$HAS_PROMPT" != 1 ]; then
   [ ! -t 0 ] || { NO_FB="there is no prompt to keep"; refuse "the prompt must be an argument or piped on stdin; stdin is a terminal"; }
+  trap 'kill "${READ_PID:-}" 2>/dev/null; drop_timer "${READ_WD:-}"; exit 143' TERM INT HUP
   PROMPT_FILE="$(mktemp "${TMPDIR:-/tmp}/claude-api-prompt.XXXXXX")" || { PROMPT_FILE=""; refuse "no scratch file"; }
   chmod 600 "$PROMPT_FILE"
   # shellcheck disable=SC2094 # the write and read handles on one file are the point
   exec 4>"$PROMPT_FILE" 5<"$PROMPT_FILE" 3<"$PROMPT_FILE" 6<"$PROMPT_FILE" || { NO_FB="the prompt could not be kept"; refuse "could not open the stdin prompt scratch file"; }
   head -c 8388609 <&0 >&4 3<&- 4<&- 5<&- 6<&- &
   READ_PID=$!
-  ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
-    sleep "$CALL_TIMEOUT_S" & wait $!; kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
+  ( end=$((SECONDS + CALL_TIMEOUT_S + 1))
+    while kill -0 "$READ_PID" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
+    [ "$SECONDS" -lt "$end" ] || kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- 6<&- &
   READ_WD=$!
-  trap 'kill "$READ_PID" "$READ_WD" 2>/dev/null; exit 143' TERM INT HUP
-  wait "$READ_PID" || { kill "$READ_WD" 2>/dev/null; NO_FB="the prompt could not be kept"
+  wait "$READ_PID" || { drop_timer "$READ_WD"; NO_FB="the prompt could not be kept"
     refuse "could not buffer the stdin prompt (read failed or stdin stayed open for ${CALL_TIMEOUT_S}s)"; }
-  kill "$READ_WD" 2>/dev/null
+  drop_timer "$READ_WD"
   trap - TERM INT HUP
   exec 4>&-
   [ "$(wc -c <&5)" -le 8388608 ] || { NO_FB="the prompt could not be kept"; refuse "the stdin prompt is over 8 MiB"; }
@@ -748,7 +755,7 @@ stop_call() {
 # shellcheck disable=SC2329 # invoked from the signal trap below
 on_signal() {
   trap '' TERM INT HUP
-  [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2>/dev/null
+  drop_timer "$WATCHDOG_PID"
   if stop_call; then _API_CALL_REAPED=1; fi
   sweep_scrub_stubs
   settle_dead; exit 143
@@ -775,13 +782,14 @@ fi
   "${LAUNCH_CMD[@]}" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
   "${TOOL_ARGS[@]}" --max-budget-usd "$BUDGET" --output-format json ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} ) >"$OUT" <&3 3<&- 6<&- &
 CALL_PID=$!
-( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
-  sleep "$WATCHDOG_S" & wait $!; : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
+( end=$((SECONDS + WATCHDOG_S + 1))
+  while [ "$SECONDS" -lt "$end" ]; do sleep 1 >/dev/null 2>&1; done
+  : >"$OUT.timeout"; stop_call ) 3<&- 6<&- &
 WATCHDOG_PID=$!
 wait "$CALL_PID"
 RC=$?
 _API_CALL_REAPED=1
-kill "$WATCHDOG_PID" 2>/dev/null
+drop_timer "$WATCHDOG_PID"
 trap 'STOPPED=1' TERM INT HUP
 sweep_scrub_stubs
 

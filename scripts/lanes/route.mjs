@@ -265,6 +265,7 @@ function computeFacts(table, snapshot, ask) {
     finding: ask.phase === 're-judge' && ask.delta_class === 'finding',
     first_non_trust: ask.phase === 'first' && ask.delta_class === 'non-trust',
     first: ask.phase === 'first' ? 'yes' : 'no',
+    judge_trust: ask.kind === 'judge' && ask.delta_class === 'trust',
   };
 }
 
@@ -1867,6 +1868,12 @@ export function lintTable(table, { registry, agents, paragraphs }) {
   if (!Array.isArray(rules?.placeholder_reasons) || !rules.placeholder_reasons.every((v) => typeof v === 'string')) gaps.push('reason_rules.placeholder_reasons must be an array of strings');
   for (const key of Object.keys(rules ?? {})) {
     if (!['min_reason_chars', 'placeholder_reasons'].includes(key)) gaps.push(`unexpected reason_rules key ${key}`);
+  }
+  for (const [kind, ids] of Object.entries(table.claude_instances ?? {})) {
+    if (!kinds.has(kind)) gaps.push(`claude_instances names kind ${kind}, which has no row`);
+    if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string' && /^claudeAgent_[a-z0-9-]+$/.test(id))) {
+      gaps.push(`claude_instances.${kind} must list claudeAgent_<profile> ids, never the bare claudeAgent`);
+    }
   }
   return gaps;
 }

@@ -1,0 +1,5 @@
+# Read-only corpus entries an adopter guard refuses today: id<TAB>guard<TAB>slice that fixes it<TAB>reason.
+# test-adopter-corpus-zero-refusals.sh: a listed entry must still be refused, a fix removes its line, the list only shrinks; empty in A5.
+rm-r-scratch-dir	block-destructive-commands	A5	a recursive rm of a scratch directory is refused as destructive with no scratch-root allowance
+agent-explore	guard-retask-channel	A5	a plain Agent call with no RETASK block is refused; Route guards must run only when the Route module is on
+agent-explore	guard-subagent-model	A5	a plain Agent call off the maintainer route table is refused; Route guards must run only when the Route module is on

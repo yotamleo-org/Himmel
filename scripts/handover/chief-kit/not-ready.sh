@@ -169,6 +169,7 @@ MARKERS = {
     'rounds-error': ('rounds', 'error', ('({ key, error: e.message })',)),
     'quota-pause': ('dispatcher', '# quota-pause', ("printf '# quota-pause %s\\n'",)),
     'gh-stall': ('dispatcher', '# gh-stall', ("printf '# gh-stall %s\\n'",)),
+    'pool-timeout': ('tick', '# pool-timeout', ('printf "# pool-timeout POOL-TIMEOUT ',)),
     'dropped-from': ('dispatcher', '# dropped from ', ("'# dropped from %s: %d of %d To Do (%s)'",)),
 }
 
@@ -251,7 +252,7 @@ def read_snapshot(now):
     if now - written >= int(os.environ['NR_TTL']):
         raise Unusable('dispatcher pass %ds old' % (now - written))
     lines = data.decode('utf-8', 'replace').split('\n')
-    if lines[0].startswith((M('quota-pause'), M('gh-stall'))):
+    if lines[0].startswith((M('quota-pause'), M('gh-stall'), M('pool-timeout'))):
         raise Unusable(lines[0])
     for line in lines:
         m = re.match(re.escape(M('dropped-from')) + r'(\S+):', line)

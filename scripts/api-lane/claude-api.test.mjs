@@ -3,6 +3,8 @@
 // credential/selector mismatch, provider-flag precedence, key leakage to
 // non-API children, lost source metadata, settling unverified cost.
 import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -13,11 +15,6 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 const PROC = { skip: !existsSync('/proc/self/stat') && 'managed-fleet runtime needs /proc' };
-
-const [PART, PARTS] = /^([1-9]\d*)\/([1-9]\d*)$/.test(process.env.CLAUDE_API_TEST_PART ?? '')
-  ? process.env.CLAUDE_API_TEST_PART.split('/').map(Number) : [1, 1];
-let registered = 0;
-const test = (...args) => { if (registered++ % PARTS === PART - 1) nodeTest(...args); };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCH = join(HERE, 'claude-api.sh');
@@ -1028,6 +1025,32 @@ test('a launcher stopped while it buffers a stdin prompt removes the scratch fil
   assert.notEqual(code, 'hung', 'the launcher outlived its TERM');
   assert.deepEqual(promptFiles(f), [], 'left behind after a stop while buffering');
   assert.equal(f.called(), false);
+});
+
+test('a timer subshell is only ever signalled uncatchably, so it cannot run the launcher cleanup', () => {
+  const f = fixture();
+  const shim = join(f.dir, 'kill-shim.sh');
+  writeFileSync(shim, [
+    'kill() {',
+    '  local p',
+    '  if [ "$1" != -KILL ]; then',
+    '    for p in "$@"; do',
+    '      [ -n "$p" ] || continue',
+    '      if [ "$p" = "${READ_WD:-}" ] || [ "$p" = "${WATCHDOG_PID:-}" ]; then',
+    '        echo "$p" >> "$KILL_SHIM_LOG"; [ -z "${SCRATCH_CWD:-}" ] || rm -rf -- "$SCRATCH_CWD"',
+    '      fi',
+    '    done',
+    '  fi',
+    '  builtin kill "$@"',
+    '}',
+  ].join('\n'));
+  const log = join(f.dir, 'kill-shim.log');
+  const r = f.run(STDIN_ONLY, { ...withStdin(f), BASH_ENV: shim, KILL_SHIM_LOG: log }, { input: PROMPT });
+  assert.doesNotMatch(r.stderr, /claude-api-cwd[^\n]*No such file/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(seenStdin(f), PROMPT);
+  assert.equal(existsSync(log), false, 'a timer subshell got a catchable signal');
+  assert.doesNotMatch(r.stderr, /Killed/);
 });
 
 test('a launcher stopped during the subscription fallback still writes the fallback launch record', async () => {

@@ -202,7 +202,7 @@ assert.equal(code('workflowGuard', 'subagent_park', 'true'), 0);
 assert.equal(code('workflowGuard', 'subagent_park', '"true"'), 1);
 assert.equal(code('workflowGuard', 'no_such_key', 'true'), 1);
 assert.equal(code('limit', 'subagentCaps.spawnDepth', '0'), 1);
-assert.equal(code('limit', 'usageCapThreshold', '101'), 1);
+for (const retired of ['usageCapThreshold', 'apiMaxConcurrent']) assert.match(cli('validate', 'limit', retired, '1').stdout, /unknown policy limit/, retired);
 assert.equal(code('limit', 'fleetCap', '4'), 0);
 assert.equal(code('limit', 'no.such', '4'), 1);
 assert.equal(limitName('policy.limits.subagentCaps.spawnDepth'), 'subagentCaps.spawnDepth');

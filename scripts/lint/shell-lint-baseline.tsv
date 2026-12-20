@@ -418,6 +418,7 @@ scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
 scripts/hooks/guard-judge-writes.sh	gnu-flag	2
 scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
+scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/inject-doc-freshness.sh	errexit	1
 scripts/hooks/inject-initiative.sh	errexit	1
@@ -730,12 +731,16 @@ scripts/telegram/restart-bridge.sh	errexit	1
 scripts/telegram/restart-bridge.sh	gnu-flag	1
 scripts/telegram/test-auto-action.sh	mktemp	1
 scripts/telegram/test-phi-egress-guard-parity.sh	mktemp	2
+scripts/test-adopt-adopted-cmds.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-features.sh	errexit	12
 scripts/test-adopt-hooks-chain.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-hooks-gates.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-hooks-gates.sh	mktemp	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
+scripts/test-adopt-native-gates.sh	errexit	3	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-only-hooks.sh	errexit	1
 scripts/test-adopt-provenance.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
+scripts/test-adopt-qmd-jira.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
+scripts/test-adopt-user-luna.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-wizard.sh	errexit	2	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt.sh	errexit	4
 scripts/test-check-ci.sh	mktemp	1

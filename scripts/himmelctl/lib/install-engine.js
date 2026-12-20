@@ -4,14 +4,16 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
-const { parseDotEnv, scopeConfigPathToCtx } = require('./probes.js');
+const { parseDotEnv, scopeConfigPathToCtx, isStarterProject } = require('./probes.js');
 function resolveSecrets(root, names) {
   try { return require('../../lib/resolve-secrets.mjs').resolveSecrets(root, names); } catch (_e) { return {}; }
 }
 const lunaConfig = require('./luna-config.js');
 const { resolveBash: resolveHookBash } = require('../../hooks/run-hook-with-bash.js');
 
-const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability'];
+const { optInFlags } = require('./helpers.js');
+
+const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability', 'cadence'];
 
 const INSTALL_TARGETS = {
   wire: ['statusline', 'pretooluse-hooks'],
@@ -60,7 +62,7 @@ function buildEntry(item, ctx, diagnosticState) {
     case 'plugins':
       return {
         cmd: 'bash',
-        args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : [])],
+        args: [path.join(scriptsDir, 'machine-setup', 'install-plugins.sh'), '--scope', ctx.scope, ...(ctx.scope === 'project' ? ['--strip-user-enable'] : []), ...(isStarterProject(ctx) ? ['--plugin-set', 'starter'] : [])],
         ...(ctx.scope === 'user' ? { watchEnabledPlugins: userEnabledPluginsWatch(ctx.env) } : {}),
       };
     case 'qmd': {
@@ -109,6 +111,8 @@ function buildEntry(item, ctx, diagnosticState) {
       }
       return { cmd: 'bash', args: [path.join(scriptsDir, 'observability', 'install-stack.sh'), 'install'] };
     }
+    case 'cadence':
+      return { cmd: 'bash', args: [path.join(ctx.repoRoot, item.probe.script), 'converge'] };
     case 'dep': {
       const tool = depToolName(item, ctx);
       const pkg = platform === 'darwin' && tool === 'npm' ? 'node' : tool;
@@ -214,8 +218,10 @@ function planInstall(items, ctx) {
     const install = representative.install;
     const built = buildEntry(representative, ctx, diagnosticState);
     const depIds = (groupDeps.get(groupId) || []).map((g) => groupRepresentativeId.get(g)).filter(Boolean);
-    if (install.type === 'adopt' && built.args && groupItems.every((it) => ADOPT_ONLY_HOOKS_ITEMS.has(it.id))) {
-      built.args = [...built.args, '--only-hooks'];
+    if (install.type === 'adopt' && built.args) {
+      built.args = groupItems.every((it) => ADOPT_ONLY_HOOKS_ITEMS.has(it.id))
+        ? [...built.args, '--only-hooks']
+        : [...built.args, ...optInFlags(ctx.answers, { repoRoot: ctx.repoRoot, env: ctx.env, scope: ctx.scope })];
     }
     const entry = { id: representative.id, type: install.type, deps: depIds, ...built };
     if (COALESCE_TYPES.has(install.type)) entry.coalesceKey = install.type;

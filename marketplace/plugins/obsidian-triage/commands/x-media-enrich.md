@@ -247,7 +247,16 @@ ends inside one 600 s Bash tool call: no clip starts once the budget is spent,
 and each subprocess timeout (download 3 min, each `ffmpeg` transcode/recompress
 5 min, whisper 30 min per video) is capped at the time left. The run then prints
 `x-media-fetch: N not started (budget ...)`; those clips are untouched and stay
-in the queue for the next run. A subprocess that exceeds its cap is a retryable failure for that
+in the queue for the next run. After the first clip of a run, a clip also does
+not start when less than one bounded fetch is left (the two page waits plus
+10 s, and the 10 s pacing wait; 43 s by default), and a download or transcode
+the budget cuts off records no failure. The first clip had the whole run, so
+its timeout is recorded.
+
+The page fetch waits up to `X_MEDIA_ARTICLE_WAIT_MS` (default 15000) for the
+tweet, then up to `X_MEDIA_SETTLE_MS` (default 8000) for its media requests.
+
+A subprocess that exceeds its cap is a retryable failure for that
 clip (it keeps `x_media_pending` and records `media_last_error`); the batch
 continues. `X_MEDIA_BUDGET_S=0` runs without a budget.
 
@@ -260,6 +269,16 @@ queue, and a new clip is reached the night it arrives. A backfill is a series of
 budgeted runs: repeat the Step 2 command, each run one foreground Bash call with
 the tool timeout at 600000, until it prints no `remaining` and no `not started`
 line.
+
+An fxtwitter probe runs no browser and waits `X_MEDIA_REPROBE_DELAY_S`
+(default 1 s) first; a page fetch keeps its 10 s wait.
+
+`--backfill-articles --apply` counts the link recovery and the re-probe against
+the same budget. The re-probe stops when it is spent and prints
+`x-media-fetch: N not re-probed (budget ...)`; the next run probes those, so
+repeat until that line is gone too. After a re-probe, the first clip also needs
+room for one bounded fetch. The link recovery subprocess is not cut off
+mid-run, and a standalone `--reprobe-no-video` has no budget.
 
 ### Long videos
 
