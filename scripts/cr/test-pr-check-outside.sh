@@ -26,7 +26,7 @@ for f in pr-check-outside.sh review-round.sh anchor-handoff.sh base-resolver.sh 
          known-findings.sh known-findings.json critic-pre-existing-tag.py panel-first-pass.sh; do
     cp "$HERE/$f" "$A/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
+for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
     cp "$HERE/../lib/$f" "$A/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$A/scripts/guardrails/lib.sh"
