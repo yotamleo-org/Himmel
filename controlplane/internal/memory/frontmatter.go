@@ -50,8 +50,11 @@ func parseFrontmatter(raw string) (map[string]field, string) {
 			key = ""
 			continue
 		}
-		key, block = name, false
+		key, block = strings.TrimSpace(name), false
 		value = strings.TrimSpace(value)
+		if key == "kind" {
+			value, _, _ = strings.Cut(value, " #")
+		}
 		var f field
 		switch {
 		case value == "|" || value == "|-" || value == ">" || value == ">-":
@@ -72,5 +75,9 @@ func parseFrontmatter(raw string) (map[string]field, string) {
 }
 
 func unquote(s string) string {
-	return strings.Trim(strings.TrimSpace(s), "'\"")
+	s = strings.TrimSpace(s)
+	if len(s) > 1 && s[0] == s[len(s)-1] && (s[0] == '\'' || s[0] == '"') {
+		return s[1 : len(s)-1]
+	}
+	return s
 }

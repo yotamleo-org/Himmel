@@ -137,6 +137,13 @@ func TestParseFrontmatter(t *testing.T) {
 	}
 }
 
+func TestParseScalars(t *testing.T) {
+	fields, _ := parseFrontmatter("---\nkind : fact  # why\ndescription: 'a\"\n---\n")
+	if fields["kind"].value != "fact" || fields["description"].value != "'a\"" {
+		t.Fatalf("%+v", fields)
+	}
+}
+
 func TestLoadRules(t *testing.T) {
 	rules, err := loadRules(rulesJSON)
 	if err != nil || !reflect.DeepEqual(rules.Kinds, []string{"fact", "convention", "quirk", "preference", "lesson"}) {
@@ -217,6 +224,9 @@ func TestHandoff(t *testing.T) {
 	done := &Handoff{State: "ticket", BodySHA256: sum}
 	if !empty.Open("x") || done.Open("x") || !done.Open("y") || (&Handoff{State: "unresolved"}).Open("y") {
 		t.Fatal("open rule")
+	}
+	if (&Handoff{State: "dismissed", BodySHA256: strings.ToUpper(sum)}).Open("x") {
+		t.Fatal("digest case re-opened a note")
 	}
 }
 

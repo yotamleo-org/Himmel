@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Handoff is the guardrail slot in a note's frontmatter (A.6 P7). It is
@@ -70,5 +71,5 @@ func (h *Handoff) Open(body string) bool {
 	if h.State != "ticket" && h.State != "dismissed" {
 		return false
 	}
-	return h.BodySHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+	return !strings.EqualFold(h.BodySHA256, fmt.Sprintf("%x", sha256.Sum256([]byte(body))))
 }

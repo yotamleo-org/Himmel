@@ -31,7 +31,9 @@ func breaches(f *ast.File) []string {
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch v := n.(type) {
 		case *ast.SelectorExpr:
-			if slices.Contains(writers, v.Sel.Name) {
+			x, _ := v.X.(*ast.Ident)
+			raw := x != nil && x.Name == "syscall" && v.Sel.Name != "O_NONBLOCK"
+			if raw || slices.Contains(writers, v.Sel.Name) {
 				bad = append(bad, v.Sel.Name)
 			}
 		case *ast.BasicLit:
@@ -69,8 +71,8 @@ func TestImportsAndNoWrites(t *testing.T) {
 		t.Fatal("too few files checked", checked)
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "x.go",
-		`package x; import (_ "os/exec"; _ "himmel/controlplane/internal/sign"); func f() { os.WriteFile("himmel-state.db", nil, 0) }`, 0)
-	if err != nil || len(breaches(f)) != 4 {
+		`package x; import (_ "os/exec"; _ "himmel/controlplane/internal/sign"); func f() { os.WriteFile("himmel-state.db", nil, 0); syscall.Sync() }`, 0)
+	if err != nil || len(breaches(f)) != 5 {
 		t.Fatal("the check does not catch a violation", err)
 	}
 }

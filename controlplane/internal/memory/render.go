@@ -23,7 +23,11 @@ func Render(identity string, stores ...Store) (string, guardprompt.Estimate, err
 		if summary == "" {
 			summary, _, _ = strings.Cut(strings.TrimSpace(e.Body), "\n")
 		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", e.Slug, e.Kind, strings.TrimSpace(strings.TrimLeft(summary, "#")))
+		name := e.Slug
+		if e.Kind != "" {
+			name += " (" + e.Kind + ")"
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", name, strings.TrimSpace(strings.TrimLeft(summary, "#")))
 	}
 	return guardprompt.RenderEstimate(identity, b.String())
 }
