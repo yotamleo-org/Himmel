@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a bare adopt.sh re-run over an existing qmd himmel collection and jira CLI build names --with-qmd and --with-jira and runs neither step, and a machine with neither gets no note.
-# verify: feature
+# verify: fix
 # mutate: scripts/adopt.sh:1576
 # not-shown: a real claude plugin install, stubbed here (https://code.claude.com/docs/en/plugins); the --with-guard-plugin opt-in is driver 13009's and the docs wording is not exercised
 set -u
