@@ -449,7 +449,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
             _READY_CHECK_ARMED=1 _RCD_DEADLINE_AT="$rcd_at" TMPDIR="$rcd_tmpdir" _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" \
                 _rcd_child "$_TIMEOUT_BIN" -k 5 "$rcd_s" bash "$SELF_DIR/${0##*/}" "$@" || rcd_rc=$?
         else
-            _READY_CHECK_ARMED=1 _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" _rcd_child bash "$SELF_DIR/${0##*/}" "$@" || rcd_rc=$?
+            _READY_CHECK_ARMED=1 TMPDIR="$rcd_tmpdir" _RCD_REFUSED="$rcd_ref" GH_READ_REFUSED_FILE="$rcd_ref" _rcd_child bash "$SELF_DIR/${0##*/}" "$@" || rcd_rc=$?
         fi
         if [ "$rcd_rc" -ne 0 ] && _rcd_report "$rcd_ref" "$rcd_pr" "$rcd_sha"; then
             rm -f "$rcd_ref"
@@ -693,6 +693,11 @@ ROLLUP_LATEST_DEFS='
                          else ($row.state // "?") end),
                 success: ($is_checkrun and $row.conclusion == "SUCCESS"),
                 cancelled: ($is_checkrun and $row.status == "COMPLETED" and $row.conclusion == "CANCELLED"),
+                status: ($row.status // ""),
+                conclusion: ($row.conclusion // ""),
+                job: (if $is_checkrun and (($row.detailsUrl | type) == "string") then
+                          ([$row.detailsUrl | scan("^https://[^/]+/[^/]+/[^/]+/actions/runs/[0-9]+/job/([0-9]+)$")[0] | tonumber] | first // null)
+                      else null end),
                 run: (if $is_checkrun and (($row.detailsUrl | type) == "string") then
                           ([$row.detailsUrl | scan("^https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)/job/[0-9]+$")[0] | tonumber] | first // null)
                       else null end)
@@ -1863,9 +1868,18 @@ $(core_key "$core_k")"
     fi
 fi
 
+ev_proof_of() {
+    local ev_json
+    ev_json=$(node "$ev_cli" --draft "$1" --sections Proof) && printf '%s' "$ev_json" | jq -er '.Proof'
+}
 ev_decide() {
-    local key="$1" md="$2" ev_json ev_proof out rc=0 last
-    if ! ev_json=$(node "$ev_cli" --draft "$md" --sections Proof) || ! ev_proof=$(printf '%s' "$ev_json" | jq -er '.Proof'); then
+    local key="$1" md="$2" ev_proof="" got=0 out rc=0 last
+    if [ -z "$c25e_dir" ]; then
+        ev_proof=$(ev_proof_of "$md") && got=1
+    elif [ -f "$c25e_dir/$key.proof" ]; then
+        ev_proof=$(cat "$c25e_dir/$key.proof") && got=1 # read-sink-ok: our own mktemp snapshot
+    fi
+    if [ "$got" -ne 1 ]; then
         echo "FAIL unread ($key: cannot read the Proof section of its jira mirror)"
         return 0
     fi
@@ -1904,6 +1918,8 @@ if [ "$ONLY7" -eq 0 ]; then
     ev_cli="$SELF_DIR/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"
     ev_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || ev_title=""
     ev_out=""; ev_krc=0; ev_keys=""; ev_changed=""; ev_dir=""; ev_pages=""
+    ev_keys_read=0; ev_keyless_dep=0; ev_unread_proof=""
+    c25e_dir=$(mktemp -d "${TMPDIR:?}/ready-check-25e.XXXXXX" 2>/dev/null) || c25e_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: 25e FAILs scratch-unavailable below
     if [ -z "$ev_title" ]; then
         ev_out="FAIL unread (cannot read the PR title)"
     elif [ ! -f "$ev_lib/ticket-status.sh" ] || [ ! -f "$ev_lib/jira-project.sh" ]; then
@@ -1916,7 +1932,9 @@ if [ "$ONLY7" -eq 0 ]; then
             ticket_keys_from_title "$ev_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++'
         ) || ev_krc=$?
         [ "$ev_krc" -ne 0 ] || [ -n "$ev_keys" ] || ev_krc=1
+        case "$ev_krc" in 0|1) ev_keys_read=1 ;; esac
         if [ "$ev_krc" -eq 1 ] && dep_pr_generated; then
+            ev_keyless_dep=1
             ev_out="PASS not required (exempt: dependency-only PR)"
         elif [ "$ev_krc" -eq 1 ]; then
             ev_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
@@ -1935,6 +1953,13 @@ if [ "$ONLY7" -eq 0 ]; then
         else
             ev_changed=$(printf '%s\n%s\n' "$files_json" "$ev_prev" | awk 'NF')
             ev_req_any=0; ev_why=""; ev_refused=""
+            for ev_k in $ev_keys; do
+                [ -n "$c25e_dir" ] || break
+                if [ ! -f "$ev_dir/$ev_k.md" ] || ! ev_proof_of "$ev_dir/$ev_k.md" > "$c25e_dir/$ev_k.proof"; then
+                    rm -f "$c25e_dir/$ev_k.proof"
+                    ev_unread_proof="${ev_unread_proof:-$ev_k}"
+                fi
+            done
             for ev_k in $ev_keys; do
                 if [ ! -f "$ev_dir/$ev_k.md" ]; then
                     ev_res="FAIL unread ($ev_k jira mirror)"
@@ -2020,6 +2045,173 @@ pr_name_status() {
     [ "$pr_ns_done" -eq 1 ]
 }
 
+c25e_why=""
+c25e_fail() { c25e_why="$1"; return 1; }
+c25e_gh() {
+    local out
+    if ! out=$("$GH" "$@"); then
+        [ -s "${_RCD_REFUSED:-/dev/null}" ] && exit 2
+        return 1
+    fi
+    printf '%s' "$out"
+}
+c25e_policy() {
+    local entry oid
+    entry=$(git ls-tree "$1" -- "$2" 2>/dev/null) || return 1  # swallow-ok: rc 1 FAILs its caller as unread
+    : > "$3" || return 1
+    [ -n "$entry" ] || return 0
+    oid=$(printf '%s\n' "$entry" | awk '{ print $3 }')
+    git cat-file blob "$oid" > "$3" 2>/dev/null
+}
+c25e_browser() {
+    local d="$c25e_dir" rows run runs rj best="" best_no=-1 tie=0 attempt jobs job state att f want
+    local kind id target spec title entry node_rc
+    rows=$(printf '%s' "${rollup:-}" | jq -c "$ROLLUP_LATEST_DEFS"'
+        rollup_rows | map(select(.is_checkrun and .name == "e2e" and .workflow == "config-ui e2e"))' 2>/dev/null) \
+        || { c25e_fail "unread statusCheckRollup"; return 1; }
+    [ "$(printf '%s' "$rows" | jq 'length')" != 0 ] || { c25e_fail "no config-ui e2e run at the head"; return 1; }
+    printf '%s' "$rows" | jq -e 'all(.[]; .run != null and .job != null)' >/dev/null || { c25e_fail "a config-ui e2e check has no run or job id"; return 1; }
+    runs=$(printf '%s' "$rows" | jq -r '[.[].run] | unique | .[]')
+    for run in $runs; do
+        rj=$(c25e_gh api "repos/$owner/$repo/actions/runs/$run") || { c25e_fail "unread run $run"; return 1; }
+        printf '%s' "$rj" | jq -e '(.run_number | type) == "number" and (.run_attempt | type) == "number"' >/dev/null 2>&1 \
+            || { c25e_fail "unread run $run"; return 1; }
+        state=$(printf '%s' "$rj" | jq -r '.run_number')
+        if [ "$state" -gt "$best_no" ]; then
+            best="$run"; best_no="$state"; tie=0
+            printf '%s' "$rj" > "$d/run.json" || { c25e_fail "scratch unavailable"; return 1; }
+        elif [ "$state" -eq "$best_no" ]; then
+            tie=1
+        fi
+    done
+    [ "$tie" -eq 0 ] || { c25e_fail "two config-ui e2e runs share run_number $best_no"; return 1; }
+    [ "$(jq -r '.head_sha' "$d/run.json")" = "$SHA" ] || { c25e_fail "run $best is not at the head (head_sha)"; return 1; }
+    attempt=$(jq -r '.run_attempt' "$d/run.json")
+    jobs=$(c25e_gh api "repos/$owner/$repo/actions/runs/$best/attempts/$attempt/jobs?per_page=100") \
+        || { c25e_fail "unread jobs of run $best attempt $attempt"; return 1; }
+    job=$(printf '%s' "$jobs" | jq -r '[.jobs[] | select(.name == "e2e")] | if length == 1 then "\(.[0].id) \(.[0].status)/\(.[0].conclusion)" else empty end' 2>/dev/null) || job=""  # swallow-ok: no job row FAILs below
+    [ -n "$job" ] || { c25e_fail "run $best attempt $attempt has no single e2e job"; return 1; }
+    [ "${job#* }" = "completed/success" ] || { c25e_fail "the e2e job of run $best attempt $attempt is ${job#* }"; return 1; }
+    state=$(printf '%s' "$rows" | jq -r --argjson run "$best" --argjson job "${job%% *}" '
+        map(select(.run == $run and .job == $job))
+        | if length == 0 then "none"
+          else (map(select((.status == "COMPLETED" and .conclusion == "SUCCESS") | not) | "\(.status)/\(.conclusion)") | first // "ok") end')
+    case "$state" in
+        ok) ;;
+        none) c25e_fail "no check for the current attempt of run $best"; return 1 ;;
+        *) c25e_fail "the e2e check of run $best is $state"; return 1 ;;
+    esac
+    att=$(c25e_gh api "repos/$owner/$repo/actions/runs/$best/artifacts?per_page=100") || { c25e_fail "unread artifacts of run $best"; return 1; }
+    state=$(printf '%s' "$att" | jq '[.artifacts[] | select(.name == "config-ui-e2e-attest")] | length' 2>/dev/null) || { c25e_fail "unread artifacts of run $best"; return 1; }  # swallow-ok: rc checked, FAILs as unread
+    case "$state" in
+        1) ;;
+        0) c25e_fail "attestation missing on run $best"; return 1 ;;
+        *) c25e_fail "attestation ambiguous on run $best"; return 1 ;;
+    esac
+    c25e_gh run download "$best" -R "$owner/$repo" -n config-ui-e2e-attest -D "$d/att" >/dev/null \
+        || { c25e_fail "attestation unread (download of run $best failed)"; return 1; }
+    att="$d/att/e2e-attest.json"
+    jq -e '.schema == 3 and (.tests | type) == "array"' "$att" >/dev/null 2>&1 || { c25e_fail "attestation unread (run $best)"; return 1; }
+    for f in head_sha run_id run_attempt; do
+        case "$f" in head_sha) want="\"$SHA\"" ;; run_id) want="$best" ;; *) want="$attempt" ;; esac
+        jq -e --argjson want "$want" ".$f == \$want" "$att" >/dev/null 2>&1 || { c25e_fail "attestation $f does not match run $best"; return 1; }
+    done
+    for f in .github/workflows/config-ui-e2e.yml scripts/evidence/e2e-attest.mjs; do
+        entry=$(git ls-tree refs/remotes/origin/main -- "$f" 2>/dev/null) || entry=""  # swallow-ok: an empty entry FAILs toolchain-not-main
+        state=$(git ls-tree "$SHA" -- "$f" 2>/dev/null) || state=""  # swallow-ok: an empty entry FAILs toolchain-not-main
+        [ -n "$entry" ] && [ "$entry" = "$state" ] || { c25e_fail "toolchain-not-main ($f)"; return 1; }
+    done
+    while read -r _ kind id target; do
+        [ "$kind" = browser ] || continue
+        spec="${target%%::*}"; title="${target#*::}"
+        entry=$(git ls-tree "$SHA" -- "$spec" 2>/dev/null) || entry=""  # swallow-ok: an empty entry FAILs as not a regular file
+        case "$entry" in "100644 blob "*) ;; *) c25e_fail "journey $id: $spec is not a regular file at the head"; return 1 ;; esac
+        node_rc=0
+        C25E_MJS="$SELF_DIR/../../evidence/e2e-attest.mjs" node -e '
+            const { pathToFileURL } = require("url"), [att, spec, title] = process.argv.slice(1);
+            import(pathToFileURL(process.env.C25E_MJS).href).then((m) => {
+                process.exit(m.passes(JSON.parse(require("fs").readFileSync(att, "utf8")), spec, title) ? 0 : 1);
+            }).catch(() => process.exit(2));' "$att" "$spec" "$title" </dev/null || node_rc=$?
+        [ "$node_rc" -eq 0 ] || { c25e_fail "journey $id did not pass once on run $best ($spec :: $title)"; return 1; }
+    done < "$d/required"
+}
+c25e_vm() {
+    local kind id key rc out why file top
+    while read -r _ kind id _; do
+        [ "$kind" = vm ] || continue
+        top=$(git rev-parse --show-toplevel 2>/dev/null) || { c25e_fail "unread repository"; return 1; }  # swallow-ok: rc checked, FAILs as unread
+        why="no key declares it"
+        for key in $ev_keys; do
+            grep -qx -- "$id" <<< "$(bash "$ev_req" e2e --declared "$c25e_dir/$key.proof" </dev/null 2>/dev/null)" || continue  # swallow-ok: no declaring key leaves the row unproven, which FAILs
+            file="${HIMMEL_VERIFY_HOME:-$HOME/.himmel/verify}/$SHA/t2/$key/$id.json"
+            rc=0
+            out=$(bash "$SELF_DIR/../../verify/t2.sh" --verify-receipt "$file" --head "$SHA" --key "$key" --id "$id" --repo "$top" </dev/null 2>&1) || rc=$?
+            [ "$rc" -ne 0 ] || { why=""; break; }
+            why="$key: $(printf '%s\n' "$out" | tail -n 1)"
+        done
+        [ -z "$why" ] || { c25e_fail "vm journey $id has no passing receipt ($why)"; return 1; }
+    done < "$c25e_dir/required"
+}
+c25e_run() {
+    local d="$c25e_dir" rc=0 last="" key extra=""
+    [ "$ev_keys_read" -eq 1 ] || { c25e_fail "unread keys"; return 1; }
+    [ -n "$ev_keys" ] || [ "$ev_keyless_dep" -eq 1 ] || { c25e_fail "no ticket key"; return 1; }
+    [ -n "$d" ] || { c25e_fail "scratch unavailable"; return 1; }
+    : > "$d/proof" || { c25e_fail "scratch unavailable"; return 1; }
+    for key in $ev_keys; do
+        [ "$ev_unread_proof" != "$key" ] && [ -f "$d/$key.proof" ] || { c25e_fail "unread proof $key"; return 1; }
+        { cat "$d/$key.proof" && printf '\n'; } >> "$d/proof" || { c25e_fail "unread proof $key"; return 1; } # read-sink-ok: our own mktemp snapshot
+    done
+    pr_fetch || { c25e_fail "unread head ($pr_mb_err)"; return 1; }
+    pr_name_status || { c25e_fail "unread changes"; return 1; }
+    printf '%s\n' "$pr_ns_rows" | awk -F'\t' '
+        NF < 2 { next }
+        { for (i = 2; i <= NF; i++) if ($i ~ /^"/) exit 3 }
+        $1 ~ /^R/ { print $2; print $3; next }
+        $1 ~ /^C/ { print $3; next }
+        { print $2 }' > "$d/changed" || { c25e_fail "unread changes (a quoted path)"; return 1; }
+    c25e_policy refs/remotes/origin/main scripts/verify/e2e-proofs.tsv "$d/main-registry" || { c25e_fail "unread main-registry"; return 1; }
+    c25e_policy "$SHA" scripts/verify/e2e-proofs.tsv "$d/head-registry" || { c25e_fail "unread head-registry"; return 1; }
+    c25e_policy refs/remotes/origin/main scripts/verify/e2e-active "$d/active" || { c25e_fail "unread active"; return 1; }
+    [ "$ev_keyless_dep" -eq 0 ] || extra=--keyless
+    bash "$ev_req" e2e --proof "$d/proof" --changed "$d/changed" --title "$ev_title" --main-registry "$d/main-registry" \
+        --head-registry "$d/head-registry" --active "$d/active" ${extra:+"$extra"} </dev/null > "$d/out" 2> "$d/err" || rc=$?
+    if [ -s "$d/out" ] && [ "$(tail -c 1 "$d/out" | wc -l | tr -d ' ')" = 1 ]; then last=$(tail -n 1 "$d/out"); fi
+    case "$rc $last" in
+        "0 e2e: required"|"0 e2e: not required ("*")") ;;
+        "1 e2e: FAIL "*) c25e_fail "${last#e2e: FAIL }"; return 1 ;;
+        "2 "*)
+            last=$(sed -n 's/^required\.sh: \(unread [^:]*\).*/\1/p' "$d/err" | head -n 1)
+            c25e_fail "${last:-e2e output unrecognised}"; return 1 ;;
+        *) c25e_fail "e2e output unrecognised"; return 1 ;;
+    esac
+    awk '$1 == "require"' "$d/out" > "$d/required" || { c25e_fail "scratch unavailable"; return 1; }
+    if grep -q '^require browser ' "$d/required"; then c25e_browser || return 1; fi
+    c25e_vm
+}
+c25e_verified() {
+    local d="$c25e_dir" p
+    local -a paths=()
+    while IFS= read -r p; do paths+=("$p"); done < <(awk '
+        FILENAME == ARGV[1] { active[$1] = 1; next }
+        $1 == "path" && ($2 in active) { sub(/^path [^ ]+ /, ""); print }' "$d/active" "$d/out")
+    : > "$d/verified.tmp" || return 1
+    [ "${#paths[@]}" -eq 0 ] || bash "$ev_req" runtime "${paths[@]}" > "$d/verified.tmp" || return 1
+    mv "$d/verified.tmp" "$d/25e-verified"
+}
+if [ "$ONLY7" -eq 0 ]; then
+    if c25e_run && { c25e_verified || c25e_fail "cannot write the verified paths"; }; then
+        if [ -s "$c25e_dir/required" ]; then
+            echo "[PASS] 25e. required journeys passed at the head: $(awk '{ printf "%s%s", s, $3; s = ", " }' "$c25e_dir/required")"
+        else
+            echo "[PASS] 25e. not required (no active-kind path)"
+        fi
+    else
+        echo "[FAIL] 25e. $c25e_why"
+        mark_fail
+    fi
+fi
+
 if [ "$ONLY7" -eq 0 ]; then
     if [ "${READY_CHECK_LIVE_VERIFY:-0}" != 1 ]; then
         echo "NOTE 26. not re-run (status read)"
@@ -2070,6 +2262,7 @@ if [ "$ONLY7" -eq 0 ]; then
         fi
         [ -z "$c26_dir" ] || rm -rf "$c26_dir"
     fi
+    [ -z "$c25e_dir" ] || rm -rf "$c25e_dir"
 fi
 
 # shellcheck disable=SC2016  # python program text

@@ -1,32 +1,26 @@
 #!/usr/bin/env bash
-# evidence: each config UI test is attested on its own, and a VM receipt re-signed for another ticket is refused
+# evidence: a ready check refuses a config UI change whose required browser journey nobody named, even under an evidence opt-out
 # verify: feature
-# mutate: scripts/verify/t2.sh:332
+# mutate: scripts/handover/chief-kit/ready-check.sh:2211
 set -u
-# not-shown: the merge gates that will read these, the VM run itself, and the Playwright (https://playwright.dev/docs/intro) browser run that the committed report stands in for
+# not-shown: the real Actions API (https://docs.github.com/en/rest/actions/workflow-runs), a real browser run and the VM receipts; a stub gh and fixture repositories stand in
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
+ROOT="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+suite=scripts/handover/chief-kit/test-ready-check-25e.sh
+[ -f "$ROOT/$suite" ] || fail "no 25e suite in the tree under test"
 fx="$(mktemp -d "${TMPDIR:?}/ev-13043.XXXXXX")" || fail "no fixture dir" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf -- "$fx"' EXIT
-H=0123456789012345678901234567890123456789
-att="$(GITHUB_WORKSPACE=/repo node scripts/evidence/e2e-attest.mjs scripts/evidence/fixtures/e2e-attest/report.json "$H" 42 1 2>/dev/null)" || fail "no per-test attestation"
-jq -r '.tests[] | "\(.title): expected \(.expected_status), got \(.statuses|join(","))"' <<<"$att" || fail "unreadable attestation"
-grep -qF '"statuses":["failed","passed"]' <<<"$att" || fail "a retried test lost its first failure"
+mkdir -p "$fx/copy" || fail "no copy dir"
+cp -a "$ROOT/." "$fx/copy/" || fail "cannot copy the tree"
+rm -rf -- "$fx/copy/.git"
+git -C "$fx/copy" init -q || fail "cannot init the copy"
+git -C "$fx/copy" add -A || fail "cannot stage the copy"
+git -C "$fx/copy" -c user.name=e -c user.email=e@e commit -q -m copy || fail "cannot commit the copy"
 
-mkdir -p "$fx/.config/himmel" || fail "cannot make the key dir"
-printf '%064d\n' 7 >"$fx/.config/himmel/go-hmac.key" || fail "cannot write the test key"
-export HOME="$fx"
-. scripts/verify/t2.sh
-declare -F t2_receipt_body >/dev/null || fail "no receipt writer"
-row="$(printf 'vm-a\tvm\t{"harness":"scripts/vm/h.sh","argv":["scripts/vm/h.sh"],"asserts":["boots"]}\t^scripts/vm/')"
-printf 'PASS boots\nRESULT: 0 failure(s)\n' >"$fx/out" || fail "cannot write the harness output"
-t2_receipt_body "$H" "$H" TEST-1 vm-a "$row" "$H" 0 "$fx/out" >"$fx/good" || fail "no receipt"
-t2_receipt_verify "$fx/good" "$H" "$H" TEST-1 vm-a "$row" "$H" "$H" || fail "the receipt's own ticket was refused"
-echo "the receipt passes for its own ticket"
-wrong="$(jq -cS '.key="TEST-2" | del(.mac)' "$fx/good")" || fail "cannot edit the receipt"
-jq -c --arg m "$(t2_receipt_mac "$wrong")" '. + {mac:$m}' <<<"$wrong" >"$fx/wrong" || fail "cannot re-sign"
-out="$(t2_receipt_verify "$fx/wrong" "$H" "$H" TEST-1 vm-a "$row" "$H" "$H")" && fail "a receipt re-signed for another ticket passed"
-echo "$out"
-[ "$out" = "receipt: FAIL key" ] || fail "refused for another reason: $out"
+out="$(cd "$fx/copy" && CASES=25e-optout-ui TMPDIR="$fx" bash "$suite" 2>&1)"
+printf '%s\n' "$out" | grep -F '25e-optout-ui'
+printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui control: 25e PASS' || fail "the named journey control did not pass"
+printf '%s\n' "$out" | grep -qx 'ok - 25e-optout-ui' || fail "the unnamed journey was not refused"
 echo "EVIDENCE-CLAIM holds"

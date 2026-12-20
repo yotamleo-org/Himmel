@@ -100,6 +100,105 @@ check "26be enforce: exit 1" "$rc" "1"
 unset C26_STUB_MODE C26_STUB_RC C26_NAMES_DUMP
 cp "$tmp/check26.real" "$C26_ANCHOR/scripts/verify/check26.sh"
 
+ROOT="$(cd "$HERE/../../.." && pwd)"
+SIDE="$tmp/side"
+mkdir -p "$SIDE/stub" "$SIDE/bin" "$SIDE/home/.config/himmel" "$C26_ANCHOR/scripts/lib" "$C26_ANCHOR/marketplace/plugins/himmel-ops/scripts"
+printf '%064d\n' 7 > "$SIDE/home/.config/himmel/go-hmac.key"
+cp "$ROOT/scripts/evidence/secret-scan.mjs" "$C26_ANCHOR/scripts/evidence/"
+cp "$ROOT/scripts/lib/go-gate.sh" "$C26_ANCHOR/scripts/lib/go-gate.sh"
+cp "$ROOT"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$C26_ANCHOR/marketplace/plugins/himmel-ops/scripts/"
+cat > "$C26_ANCHOR/scripts/evidence/record.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --print-header ] || exec bash "$REAL_RECORD" --print-header "$2"
+side="" out="" ticket="" ref="" dref="" expect=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --side) side="$2"; shift 2 ;; --out) out="$2"; shift 2 ;; --ticket) ticket="$2"; shift 2 ;;
+        --ref) ref="$2"; shift 2 ;; --driver-ref) dref="$2"; shift 2 ;; --expect) expect="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+case "$side" in before) transcript="EVIDENCE-CLAIM fails: setup" ;; mutant) transcript="EVIDENCE-CLAIM fails: mutant" ;; *) transcript="EVIDENCE-CLAIM holds" ;; esac
+mkdir -p "$out"
+printf '%s\n' "$transcript" > "$out/transcript.txt"
+printf 'scripts/x/run.sh\n' > "$out/opened.txt"
+blob=$(git rev-parse "$dref:scripts/evidence/drivers/himmel/${ticket#*-}.sh")
+sha=$(openssl dgst -sha256 < "$out/opened.txt" | sed 's/^.* //')
+claim=holds; ex=0
+[ "$expect" = holds ] || { claim="fails: setup"; ex=1; }
+printf '{"mode":"verify","side":"%s","ref":"%s","test":false,"exit":%s,"claim":"%s","sandbox":"bwrap","driver_blob":"%s","opened_sha256":"%s","run":"0"}\n' \
+    "$side" "$ref" "$ex" "$claim" "$blob" "$sha" > "$out/side.json"
+STUB
+export REAL_RECORD="$ROOT/scripts/evidence/record.sh"
+printf '#!/bin/sh\nexit 0\n' > "$SIDE/bin/bwrap"
+cat > "$SIDE/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = "api repos/acme/repo/issues/77/comments?per_page=100&page=1" ]; then
+    jq -nc --arg h "$STUB_HEAD" --arg d "$(printf '%064d' 1)" '[{author_association:"OWNER",html_url:"u",
+        body:("[manifest.json](u) sha256 `" + $d + "`\n<!-- himmel:evidence-" + $h + " -->")}]'
+    exit 0
+fi
+exec bash "$SIDE_GH" "$@"
+STUB
+chmod +x "$SIDE/bin/bwrap" "$SIDE/bin/gh"
+export SIDE_GH="$tmp/bin/gh" PATH="$SIDE/bin:$PATH"
+RUN_HOME="$SIDE/home"
+
+put() { mkdir -p "$(dirname "$REPO/$1")" && printf '%s\n' "${@:2}" > "$REPO/$1"; }
+git -C "$REPO" checkout -q --detach origin/main
+put scripts/verify/e2e-proofs.tsv "j1	browser	scripts/config-ui/tests/e2e/a.e2e.ts::one	^scripts/config-ui/"
+put scripts/verify/e2e-active browser
+put scripts/config-ui/a.ts a0
+put scripts/x/run.sh "echo base"
+git -C "$REPO" add -A
+git -C "$REPO" commit -q -m "chore: live base"
+git -C "$REPO" push -q -f origin HEAD:refs/heads/main
+LIVE_BASE=$(git -C "$REPO" rev-parse HEAD)
+live_pr() {
+    git -C "$REPO" checkout -q --detach "$LIVE_BASE"
+    put "$1" changed
+    [ "$2" != drv ] || put scripts/evidence/drivers/himmel/100.sh '#!/usr/bin/env bash' '# evidence: demo' '# not-shown: nothing' '# verify: fix' "# mutate: $1:1" ': driver'
+    git -C "$REPO" add -A
+    git -C "$REPO" commit -q -m "fix(x): [$KP-100] live change"
+    SHA=$(git -C "$REPO" rev-parse HEAD)
+    git -C "$C26_ANCHOR" fetch -q "$REPO" "$SHA"
+    STUB_FILES=$(git -C "$REPO" diff --name-only "$LIVE_BASE" "$SHA")
+    export STUB_FILES
+    seed_ledger_ok
+    rm -f "$C26_LEDGER"
+}
+live_proof() { mkdir -p "$tmp/mirror"; printf '## Proof\n\nEvidence: before-after\n%s\n' "$1" > "$tmp/mirror/$KP-100.md"; }
+
+live_pr scripts/x/run.sh drv
+for mode in observe enforce; do
+    printf '%s\n' "$mode" > "$C26_ANCHOR/scripts/verify/gate-mode"
+    rm -f "$C26_LEDGER"
+    live_proof ""
+    rc=0; out="$(run)" || rc=$?
+    check "25e-modes $mode control: exit 0" "$rc" "0"
+    [ "$rc" = 0 ] || printf '%s\n' "$out" | grep -F -e '[FAIL]' -e ' 26. '
+    contains "25e-modes $mode control: 25e passes" "$out" "[PASS] 25e."
+    check "25e-modes $mode control: a pass ledger row for the head and mode" "$(jq -r '"\(.verdict) \(.head) \(.mode)"' "$C26_LEDGER" | tail -n 1)" "pass $SHA $mode"
+    live_proof "E2E: nonsense"
+    rc=0; out="$(run)" || rc=$?
+    check "25e-modes $mode: a malformed E2E line exits 1" "$rc" "1"
+    contains "25e-modes $mode: through 25e" "$out" "[FAIL] 25e. malformed line: E2E: nonsense"
+done
+
+printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
+live_proof ""
+live_pr scripts/config-ui/a.ts drv
+rc=0; out="$(run)" || rc=$?
+contains "c26-interval: a UI PR with a driver is unread ui-not-judged" "$out" "unread ui-not-judged"
+contains "c26-interval: and 25e blocks it" "$out" "[FAIL] 25e. required journey j1 not named"
+check "c26-interval: exit 1" "$rc" "1"
+live_pr scripts/config-ui/a.ts none
+rc=0; out="$(run)" || rc=$?
+contains "c26-interval: a UI PR without a driver has no driver" "$out" "26. no driver"
+contains "c26-interval: and 25e blocks it too" "$out" "[FAIL] 25e. required journey j1 not named"
+check "c26-interval: exit 1 without a driver" "$rc" "1"
+unset RUN_HOME STUB_FILES
+
 unset READY_CHECK_LIVE_VERIFY READY_CHECK_ANCHOR
 reset_stubs
 

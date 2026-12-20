@@ -628,7 +628,7 @@
 # instead of the poll after that many passes in a row that offered nothing, attempted nothing and ran no tick,
 # and the first pass with an event or work puts the poll back; CHIEF_WAIT_TICK_TIMEOUT
 # seconds a tick may run before it counts as failed (default 120), so a hung
-# tick cannot freeze the Telegram path (CHIEF_WAIT_SAMPLE_WATCH=0: no inbox/cp wake check during that tick; CHIEF_WAIT_PR_WATCH_REST=0: no pr-watch gh reads while the inbox poller is active); CHIEF_WAIT_FAIL_WAKE consecutive
+# tick cannot freeze the Telegram path (CHIEF_WAIT_SAMPLE_WATCH=0: no inbox wake check during that tick); CHIEF_WAIT_FAIL_WAKE consecutive
 # failed samples before a tick-fail wake (default 3); CHIEF_WAIT_TICK / CHIEF_WAIT_USAGE
 # replace tick.sh / the bank verdict command (tests); CHIEF_WAIT_PAGE_CMD
 # replaces the Telegram sender (called as `$CMD <text>`, tests) and
@@ -758,7 +758,6 @@ inotify_max="${CHIEF_WAIT_INOTIFY_MAX_SEC:-15}"
 case "$inotify_max" in ''|0|*[!0-9]*) inotify_max=15 ;; esac
 liveness_sec="${CHIEF_WAIT_LIVENESS_SEC:-5}"
 case "$liveness_sec" in ''|0|*[!0-9]*) liveness_sec=5 ;; esac
-cp_p1_wait=0
 idle_poll_default=1
 [ -z "$inotify_bin" ] || idle_poll_default=5
 idle_poll="${CHIEF_WAIT_IDLE_POLL_SEC:-$idle_poll_default}"
@@ -852,11 +851,6 @@ if ! himmel_flock -n 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFO
     exit 3
 fi
 cp_dir="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
-cp_events_dir="$inbox.wait.cp-events"
-cp_cursor_file="$inbox.wait.cp-cursor"
-cp_flag_file="${PR_POLL_STATE_DIR:-$HOME/.himmel/state/pr-poll}/watchdog.P0.flag"
-cp_flag_seen="$inbox.wait.cp-flagseen"
-cp_healthy_sh="${CHIEF_WAIT_PR_POLL_HEALTHY:-$REPO/scripts/lib/pr-poll-healthy.sh}"
 if grep -qF -- "$inbox" "$cp_dir/chief-target.json" 2>/dev/null && ! timeout -k 2 10 bash "${CHIEF_WAIT_CHIEF_TARGET:-$HERE/chief-target.sh}" confirm --inbox "$inbox" >/dev/null 2>&1 9>&-; then
     echo "WARN cp-target-unconfirmed $inbox" >&2
 fi
@@ -1053,24 +1047,17 @@ sample_wake_check() {
         bash "$HERE/inbox-follow.sh" --once "$inbox" 9>&- || { exit_reason='inbox-error'; exit 1; }
         exit_reason='wake-telegram'; exit 0
     fi
-    if cp_events_wake || cp_flag_wake; then
-        : > "$sample_abort_stamp"
-        child_stop; wait "$child_pid" 2>/dev/null; child_pid=""
-        exit_reason='wake-cp-pr'; exit 0
-    fi
     return 1
 }
 nap_sig_top=""
-nap_sig() { stat -c '%s %Y' -- "$inbox" "$cp_events_dir" "$cp_flag_file" 2>/dev/null; }  # gnu-ok: Linux-only kit; swallow-ok: a path that does not exist yet just drops out of the signature
+nap_sig() { stat -c '%s %Y' -- "$inbox" 2>/dev/null; }  # gnu-ok: Linux-only kit; swallow-ok: a path that does not exist yet just drops out of the signature
 nap_dir="${inbox%/*}"; [ "$nap_dir" != "$inbox" ] || nap_dir=.
-nap_include="/($(printf '%s' "${inbox##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')|[^/]*\.evt|watchdog\.P0\.flag)\$"
+nap_include="/($(printf '%s' "${inbox##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g'))\$"
 nap() {
     local nrc nap_paths
     if [ -n "$inotify_bin" ]; then
         case "$1" in ''|0|*[!0-9]*) ;; *)
             nap_paths=("$nap_dir")
-            [ ! -d "$cp_events_dir" ] || nap_paths+=("$cp_events_dir")
-            [ ! -d "${cp_flag_file%/*}" ] || nap_paths+=("${cp_flag_file%/*}")
             "$inotify_bin" -qq -t "$1" -e modify,create,close_write,moved_to --include "$nap_include" "${nap_paths[@]}" >/dev/null 2>&1 9>&- &
             child_pid=$!
             if [ "$(nap_sig)" != "$nap_sig_top" ]; then
@@ -3668,92 +3655,6 @@ size_wake() {
     printf '%s\n' "$total" > "$size_file.tmp" && mv -f "$size_file.tmp" "$size_file"
     printf 'WAKE size rows=%s\n%s\n' "$total" "$(printf '%s\n' "$out" | tail -n +2)"
 }
-cp_inbox_active() {
-    [ -r "$cp_dir/chief-target.json" ] || return 1
-    jq -e --arg i "$inbox" 'any((.chiefs // {})[]; .mode == "native-waiter" and .inbox == $i and .state == "active")' "$cp_dir/chief-target.json" >/dev/null 2>&1
-}
-cp_cov_head=""
-cp_row_covered() {
-    local nwo="$1"
-    cp_cov_head=""
-    cp_inbox_active || return 1
-    [ "$nwo" != '{owner}/{repo}' ] || nwo="$(gate_nwo 2>/dev/null)"  # swallow-ok: an unresolved repo reads as not covered, so the row is polled
-    [ -n "$nwo" ] || return 1
-    cp_cov_head="$(CP_STATE_DIR="$cp_dir" bash "$cp_healthy_sh" "$nwo" "$2" "$inbox" </dev/null 2>/dev/null 9>&-)" || return 1  # swallow-ok: an unhealthy or foreign-routed row is not covered, so the row is polled
-    cp_cov_head="${cp_cov_head#head=}"
-}
-cp_events_wake() {
-    local cursor=0 f base seq line sect cls created dsecs kinds fbody now max=0 n_p0=0 n_p1=0 n_ride=0 p1_age_from="" p1_dsecs=120 all_kinds="" out="" tag
-    [ -d "$cp_events_dir" ] || return 1
-    cp_inbox_active || return 1
-    [ ! -r "$cp_cursor_file" ] || IFS= read -r cursor < "$cp_cursor_file"
-    case "$cursor" in ''|*[!0-9]*|?????????????*) cursor=0 ;; esac
-    cursor=$((10#$cursor))
-    now="$(date +%s)"
-    for f in "$cp_events_dir"/[0-9]*.evt; do
-        [ -f "$f" ] || continue
-        base="${f##*/}"; seq="${base%%-*}"
-        case "$seq" in ''|*[!0-9]*) continue ;; esac
-        seq=$((10#$seq))
-        [ "$seq" -gt "$cursor" ] || continue
-        [ -r "$f" ] || break
-        [ "$seq" -le "$max" ] || max="$seq"
-        cls=""; created=0; dsecs=120; kinds=""; sect=h; fbody=""
-        while IFS= read -r line; do
-            if [ "$sect" = h ]; then
-                case "$line" in
-                    class:\ *) cls="${line#class: }" ;;
-                    created:\ *) created="${line#created: }" ;;
-                    digest_secs:\ *) dsecs="${line#digest_secs: }" ;;
-                    kinds:\ *) kinds="${line#kinds: }" ;;
-                    ---) sect=b ;;
-                esac
-            else
-                fbody="$fbody${fbody:+$'\n'}$line"
-            fi
-        done < "$f"
-        case "$created" in ''|*[!0-9]*) created=0 ;; esac
-        case "$dsecs" in ''|*[!0-9]*) dsecs=120 ;; esac
-        case "$cls" in
-            p0) n_p0=$((n_p0 + 1)); tag=P0 ;;
-            p1) n_p1=$((n_p1 + 1)); tag=P1; if [ -z "$p1_age_from" ]; then p1_age_from="$created"; p1_dsecs="$dsecs"; fi ;;
-            ride) n_ride=$((n_ride + 1)); tag=RIDE ;;
-            *) continue ;;
-        esac
-        all_kinds="$all_kinds,$kinds"
-        out="$out${out:+$'\n'}$(printf '%s\n' "$fbody" | sed "s/^/$tag /")"
-    done
-    [ "$max" -gt 0 ] || return 1
-    all_kinds="$(printf '%s' "${all_kinds#,}" | tr ',' '\n' | LC_ALL=C sort -u | paste -sd, -)"
-    if [ "$n_p0" -eq 0 ]; then
-        if [ "$n_p1" -eq 0 ]; then
-            [ "$n_ride" -gt 0 ] || return 1
-            if housekeeping_add cp-ride "$all_kinds" "$(printf '%s' "$out" | tr '\n' ';')"; then
-                printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
-                return 0
-            fi
-            printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
-            return 1
-        fi
-        [ $((now - p1_age_from)) -ge "$p1_dsecs" ] || { cp_p1_wait=$((p1_age_from + p1_dsecs - now)); return 1; }
-    fi
-    printf 'WAKE cp-pr %s\n' "$all_kinds"
-    printf '%s\n' "$out" | cap_lines "$wake_cap" "... +" " more cp-pr lines in $cp_events_dir"
-    printf '%s\n' "$max" | atomic_write "$cp_cursor_file"
-}
-cp_flag_wake() {
-    local cur="" seen=""
-    if [ ! -f "$cp_flag_file" ]; then
-        [ ! -e "$cp_flag_seen" ] || rm -f "$cp_flag_seen"
-        return 1
-    fi
-    cp_inbox_active || return 1
-    IFS= read -r cur < "$cp_flag_file"
-    [ ! -r "$cp_flag_seen" ] || IFS= read -r seen < "$cp_flag_seen"
-    [ "$cur" != "$seen" ] || return 1
-    printf 'WAKE cp-pr poller-down\n%s\n' "$cur"
-    printf '%s\n' "$cur" | atomic_write "$cp_flag_seen"
-}
 prwatch_at_file="$inbox.wait.prwatch.at"
 pr_watch_wake() {
     local rows now last pr head com rev repo st pj rj nh nc nr ns detail repo_arg repo_tag gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}"
@@ -3769,14 +3670,6 @@ pr_watch_wake() {
         [ -n "$pr" ] || continue
         repo_arg=(); repo_tag=""
         [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
-        if cp_row_covered "$repo" "$pr" && [ "${#cp_cov_head}" -eq 40 ] && [ -z "${cp_cov_head//[0-9a-f]/}" ]; then
-            [ "$head" != "$cp_cov_head" ] || continue
-            timeout -k 2 40 bash "$HERE/fleet-manifest.sh" watch "$legs_from" set "$pr" ${repo_arg[@]+"${repo_arg[@]}"} --head "$cp_cov_head" </dev/null >/dev/null 2>&1 9>&- || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed save is retried next interval, never a wake
-            [ "$head" != - ] || continue
-            printf 'WAKE pr-watch %s%s head %s→%s\n' "$pr" "$repo_tag" "${head:0:7}" "${cp_cov_head:0:7}"
-            return 0
-        fi
-        [ "${CHIEF_WAIT_PR_WATCH_REST:-1}" != 0 ] || ! cp_inbox_active || continue
         pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
         rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"  # swallow-ok: an unparsed reply fails the checks below
@@ -4644,7 +4537,6 @@ while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
     renudge_sampled=""
-    cp_p1_wait=0
     [ -z "$inotify_bin" ] || nap_sig_top="$(nap_sig)"
     inbox_fence || { exit_reason='inbox-error'; exit 1; }
     bash "$HERE/inbox-follow.sh" --peek "$inbox" 9>&-; rc=$?
@@ -4655,8 +4547,6 @@ while :; do
     elif [ "$rc" -ne 1 ]; then
         exit_reason='inbox-error'; exit 1
     fi
-    if cp_events_wake; then exit_reason='wake-cp-pr'; exit 0; fi
-    if cp_flag_wake; then exit_reason='wake-cp-pr'; exit 0; fi
     # swallow-ok: a missing .woke marker reads empty, so the wake is simply not suppressed
     if [ -n "$succession" ] && [ "$(sed -n 1p "$succ_file.woke" 2>/dev/null)" != "$succession" ] && [ "$(date +%s)" -ge "${next_succ:-0}" ]; then
         next_succ=$(( $(date +%s) + ${CHIEF_WAIT_SUCCESSION_SEC:-15} ))
@@ -5068,7 +4958,6 @@ while :; do
         [ "$nap_room" -le "$inotify_max" ] || nap_room="$inotify_max"
         [ "$nap_room" -le "$liveness_sec" ] || nap_room="$liveness_sec"
         if [ -n "$succession" ] || [ -s "$inbox.relay-on-live" ]; then [ "$nap_room" -le 2 ] || nap_room=2; fi
-        if [ "$cp_p1_wait" -gt 0 ] && [ "$nap_room" -gt "$cp_p1_wait" ]; then nap_room="$cp_p1_wait"; fi
         nap "$nap_room"
     else
         nap "$poll"

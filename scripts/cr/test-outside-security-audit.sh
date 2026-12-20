@@ -28,7 +28,9 @@ for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js known-findings.
 for f in outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
 EXCEPT_FIX="$A/scripts/ci/fixtures/maintainer-except-contexts.txt"
 mkdir -p "$A/scripts/ci/fixtures" && cp "$HERE/../ci/fixtures/maintainer-except-contexts.txt" "$EXCEPT_FIX"
-EXCEPT_NAME=$(grep -vE '^[[:space:]]*(#|$)' "$EXCEPT_FIX" | sed -n 1p)
+. "$HERE/../lib/maintainer-except-contexts.sh" || exit 1
+EXCEPT_NAME=$(maintainer_except_contexts "$A" | sed -n 1p)
+printf 'second-listed-name\n' >> "$EXCEPT_FIX"
 cp "$HERE/../ci/outside-lint-surface.txt" "$A/scripts/ci/"
 AUDIT="$A/scripts/cr/outside-security-audit.sh"
 PERSP="$A/scripts/cr/perspectives/outside-security.md"
@@ -243,9 +245,8 @@ mv "$EXCEPT_FIX" "$tmp/except-fixture.aside"
 reset; audit
 mv "$tmp/except-fixture.aside" "$EXCEPT_FIX"
 eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120" "T3.22 adopter machine (no maintainer fixture): check-ci gets no --except-context"
-if [ "$rc" -ne 6 ]; then pass "T3.22 adopter machine: stage 1 completes, no die 6 (rc=$rc)"; else fail "T3.22 adopter machine: stage 1 died 6: $err"; fi
+eq "$rc" 0 "T3.22 adopter machine: stage 1 completes and the audit succeeds"
 eq "$(called)" yes "T3.22 adopter machine: the audit goes on to the critic"
-eq "$(grep -cvE '^[[:space:]]*(#|$)' "$EXCEPT_FIX")" 1 "T3.22 the maintainer fixture lists exactly one name: the audit passes only the first"
 reset; newpr 'mkdir -p .github/workflows && echo x > .github/workflows/x.yml'
 audit; expect_none "T3.3 a diff touching the lint surface" 6
 has "$err" "16d" "T3.3 the lint-surface refusal names 16d"
