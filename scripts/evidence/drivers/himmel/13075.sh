@@ -13,6 +13,6 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 echo "1. bash scripts/verify/test-check26.sh"
 out="$(bash scripts/verify/test-check26.sh 2>&1)"
 printf '%s\n' "$out" | grep -E '^(ok|FAIL) - 26p'
-printf '%s\n' "$out" | grep -q '^ok - 26p2: ' || fail "a backend config-ui module with a driver was not judged"
-printf '%s\n' "$out" | grep -q '^ok - 26p: ' || fail "a real UI path is no longer unread"
+grep -q '^ok - 26p2: ' <<< "$out" || fail "a backend config-ui module with a driver was not judged"
+grep -q '^ok - 26p: ' <<< "$out" || fail "a real UI path is no longer unread"
 echo "EVIDENCE-CLAIM holds"
