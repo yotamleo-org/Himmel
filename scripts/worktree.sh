@@ -1977,10 +1977,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
 
         if [ "$unlock_pending" -eq 1 ]; then
-            if ! git -C "$PRIMARY_WORKTREE" worktree unlock "$wt" >/dev/null 2>&1; then
-                echo "WARN clean-garden: $br stale lock could not be released — kept ($wt)" >&2
-                SKIPPED=$((SKIPPED+1)); continue
-            fi
+            git -C "$PRIMARY_WORKTREE" worktree unlock "$wt" >/dev/null 2>&1 || { echo "WARN clean-garden: $br stale lock could not be released — kept ($wt)" >&2; SKIPPED=$((SKIPPED+1)); continue; }
             echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
         fi
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
