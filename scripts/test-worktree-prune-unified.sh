@@ -77,7 +77,7 @@ commit_in() { git -C "$1" add -A && git -C "$1" commit -q -m "$2"; }
 
 run_prune() {
     (
-        export PATH="$STUB_DIR:$PATH" STATES_FILE="$STATES" HANDOVER_DIR="$TMP_ROOT/handover"
+        export PATH="$STUB_DIR:$PATH" STATES_FILE="$STATES" HANDOVER_DIR="$TMP_ROOT/handover" WORKTREE_ORPHAN_HOURS="${PRUNE_IDLE_HOURS:-6}"
         cd "$REPO" || exit 1
         set +e
         out=$(bash "$WORKTREE_SH" prune "$@" 2>&1)
@@ -200,11 +200,13 @@ git -C "$REPO" add nonl.txt && git -C "$REPO" commit -q -m "main gets nonl.txt w
 git -C "$REPO" update-ref refs/remotes/origin/main main
 out=$(run_prune --apply)
 expect "5: landed tree kept without the flag" "$out" is_dir "$W_LANDED"
-out=$(run_prune --plan --include-landed)
+out=$(PRUNE_IDLE_HOURS=0 run_prune --plan --include-landed)
 expect "5: plan names the backup ref" "$out" has "$out" "refs/himmel-prune-backup/"
 expect "5: plan wrote no backup ref" "$out" test -z "$(git -C "$REPO" for-each-ref refs/himmel-prune-backup)"
 landed_tip=$(git -C "$REPO" rev-parse feat/landed)
 out=$(run_prune --apply --include-landed)
+expect "5: a recently active landed tree is kept" "$out" is_dir "$W_LANDED"
+out=$(PRUNE_IDLE_HOURS=0 run_prune --apply --include-landed)
 expect "5: landed tree removed" "$out" is_gone "$W_LANDED"
 expect "5: backup ref holds the old tip" "$out" test "$(git -C "$REPO" for-each-ref --format='%(objectname)' 'refs/himmel-prune-backup/*/feat/landed')" = "$landed_tip"
 expect "5: unlanded tree kept" "$out" is_dir "$W_UNLANDED"

@@ -67,12 +67,12 @@ Flags:
                         backup ref is only printed).
   --apply               (prune) Execute the removals. This is the default; the
                         flag only states it and conflicts with --plan/--dry-run.
-  --report              (prune) Also print the full accounting dump of remote
-                        orphan branches, which also refreshes the remote-tracking
-                        refs; off by default so the nightly prune stays fast.
                         A locked tree is released only on an exact-head merged
                         PR, with no reason on the lock or a dead claude agent
                         pid in it, and never on macOS.
+  --report              (prune) Also print the full accounting dump of remote
+                        orphan branches, which also refreshes the remote-tracking
+                        refs; off by default so the nightly prune stays fast.
   --include-landed      (prune) Tier B (GitHub only): also remove a clean tree,
                         T3 trees included, whose PR is not open and >=95% of
                         whose added lines are already on origin/main (a branch
@@ -1930,7 +1930,12 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             echo "KEEP clean-garden: $br ($wt): landed, but it holds untracked or ignored files that a backup ref would not save" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
-        if [ "$tier_b" -eq 1 ] && { resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
+        if [ "$tier_b" -eq 0 ] && t3_tree "$wt" && ! tier_a_proven; then
+            keep_class "$wt" t3
+            echo "KEEP clean-garden: $br ($wt): T3 worktree without an exact-head merged-PR proof" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+        if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
             keep_class "$wt" live
             echo "KEEP clean-garden: $br ($wt): landed, but a RESUME brief or a live worker doc names it" >&2
             SKIPPED=$((SKIPPED+1)); continue
@@ -2020,7 +2025,14 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
 
         if [ "$unlock_pending" -eq 1 ]; then
-            git -C "$PRIMARY_WORKTREE" worktree unlock "$wt" >/dev/null 2>&1 || { echo "WARN clean-garden: $br stale lock could not be released — kept ($wt)" >&2; SKIPPED=$((SKIPPED+1)); continue; }
+            now_reason=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain | awk -v p="$wt" '$0 == "worktree " p { f = 1; next } f && /^locked/ { sub(/^locked ?/, ""); print; exit } f && /^$/ { exit }')
+            if [ "$now_reason" != "${WT_LOCK_REASONS[$i]}" ] || ! lock_reason_stale "$now_reason"; then
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br lock changed during the prune — kept ($wt)" >&2
+                note_stuck "$wt" "merged, but its lock changed during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+            git -C "$PRIMARY_WORKTREE" worktree unlock "$wt" >/dev/null 2>&1 || { keep_class "$wt" live; note_stuck "$wt" "merged, but its stale lock could not be released"; echo "WARN clean-garden: $br stale lock could not be released — kept ($wt)" >&2; SKIPPED=$((SKIPPED+1)); continue; }
             echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
         fi
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
