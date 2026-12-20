@@ -407,6 +407,13 @@ STUB
 
     ui_pr
     save=${TMPDIR:-}
+    unset TMPDIR
+    export READY_CHECK_DEADLINE=0
+    pass "25e-inputs unwrapped run with no TMPDIR"
+    unset READY_CHECK_DEADLINE
+    [ -z "$save" ] || export TMPDIR="$save"
+
+    ui_pr
     export TMPDIR="$tmp/no-such-dir"
     deny "25e-inputs no scratch" "scratch unavailable"
     export TMPDIR="$save"
