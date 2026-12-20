@@ -8,6 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKTREE_SH="$SCRIPT_DIR/worktree.sh"
 QUEUE_LOCK="$SCRIPT_DIR/handover/queue-lock.sh"
 
+[ "$(uname -s)" != Darwin ] || { echo "SKIP: needs /proc and the Linux stale-lock rule"; exit 0; }
 PASS=0
 FAIL=0
 bad() { echo "  FATAL SETUP: $1" >&2; exit 1; }

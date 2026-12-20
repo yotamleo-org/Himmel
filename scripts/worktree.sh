@@ -68,8 +68,11 @@ Flags:
   --apply               (prune) Execute the removals. This is the default; the
                         flag only states it and conflicts with --plan/--dry-run.
   --report              (prune) Also print the full accounting dump of remote
-                        orphan branches; off by default so the nightly prune
-                        stays fast.
+                        orphan branches, which also refreshes the remote-tracking
+                        refs; off by default so the nightly prune stays fast.
+                        A locked tree is released only on an exact-head merged
+                        PR, with no reason on the lock or a dead claude agent
+                        pid in it, and never on macOS.
   --include-landed      (prune) Tier B (GitHub only): also remove a clean tree,
                         T3 trees included, whose PR is not open and >=95% of
                         whose added lines are already on origin/main (a branch
@@ -180,7 +183,9 @@ while [ $# -gt 0 ]; do
             case "${2:-}" in
                 ''|*[!0-9]*) echo "ERR worktree: --max: needs a whole number" >&2; exit 2 ;;
             esac
-            MAX_REMOVALS="$((10#$2))"; shift 2 ;;
+            MAX_REMOVALS="$((10#$2))"
+            [ "$MAX_REMOVALS" -ge 1 ] || { echo "ERR worktree: --max: needs a number of at least 1" >&2; exit 2; }
+            shift 2 ;;
         --health)            HEALTH=1; shift ;;
         --orphans)           ORPHANS=1; shift ;;
         --verbose|-v)        VERBOSE=1; shift ;;
@@ -620,7 +625,9 @@ lock_reason_stale() {
     case "$reason" in
         "claude agent "*" (pid "[0-9]*")")
             pid="${reason##*(pid }"; pid="${pid%)}"
+            case "$pid" in ''|*[!0-9]*) return 1 ;; esac
             kill -0 "$pid" 2>/dev/null && return 1
+            [ ! -d "/proc/$pid" ] || return 1
             return 0 ;;
     esac
     return 1
@@ -640,7 +647,7 @@ landed_enough() {
     while IFS= read -r -d '' f; do
         out=$(
             { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
-            | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+/ { next } /^\+/ { if ($0 !~ /^\+[[:space:][:punct:]]*$/) { t++; if (substr($0, 2) in m) h++ } } END { print t + 0, h + 0 }') || return 1
+            | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+ (b\/|\/dev\/null)/ { next } /^\+/ { if ($0 !~ /^\+[[:space:][:punct:]]*$/) { t++; if (substr($0, 2) in m) h++ } } END { print t + 0, h + 0 }') || return 1
         total=$((total + ${out% *})); hit=$((hit + ${out#* }))
     done < <(git -C "$PRIMARY_WORKTREE" diff --name-only -z "$base" "$tip" 2>/dev/null)
     [ "$total" -gt 0 ] || return 1
@@ -1921,6 +1928,11 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         if [ "$tier_b" -eq 1 ] && { [ -n "$strays" ] || ! superseded_ignored_ok "$wt"; }; then
             keep_class "$wt" dirty
             echo "KEEP clean-garden: $br ($wt): landed, but it holds untracked or ignored files that a backup ref would not save" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+        if [ "$tier_b" -eq 1 ] && { resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): landed, but a RESUME brief or a live worker doc names it" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
