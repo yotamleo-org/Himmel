@@ -3056,6 +3056,10 @@ STUB_PR_FILES_JSON='[{"filename":"scripts/ci/ci-trust-paths.txt"}]' \
 assert_gh_has "3895-d: base-sourced read" "ci-trust-paths.txt?ref=main"
 STUB_PR_FILES_JSON='[{"filename":"docs/x.yml","previous_filename":".github/workflows/ci.yml"}]' \
     tp_run 21 "3895-d2: a rename out of .github/ → exit 21"
+for f in maintainer-except-contexts.txt cr-first-check-classes.tsv; do
+    STUB_PR_FILES_JSON="[{\"filename\":\"scripts/ci/fixtures/$f\"}]" \
+        tp_run 21 "13005: a PR editing the policy fixture $f → exit 21"
+done
 
 STUB_PR_FILES_JSON='[{"filename":"README.md"},{"filename":"docs/a.md"}]' \
     tp_run 0 "3895-e: non-trust PR, no GO → merged"

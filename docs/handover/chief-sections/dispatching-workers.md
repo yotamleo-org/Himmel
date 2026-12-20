@@ -357,18 +357,16 @@ definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and
 effort (pass the effort on the call where the Agent tool offers it): `research` and
 `draft` on `sonnet` at medium, `implement` on `sonnet` at medium, `review` on `sonnet`
-at high, `audit` on `opus` at high, `docs`, `critic-spec` and `critic-plan` on `sonnet`
-at high (while the spec critic's class is open, a `critic-spec` call on `opus` under the
-class ruling below also passes). A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
+at high, `audit` on `opus` at medium, `docs` on `sonnet` at medium, `critic-spec` and
+`critic-plan` on `sonnet` at high (while the spec critic's class is open, a `critic-spec`
+call on `opus` under the class ruling below also passes). A call at a higher effort than its
+row needs one step to the row's next rung, written `ROUTE: <kind> +1 <authority>`;
+`guard-subagent-model.sh` denies a call whose model or effort differs from its route. A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
 <reason>`, with its `ESCALATION:` line below. A named agent needs no ROUTE line. The
 `TIER:`, `EFFORT:` and `ESCALATION:` lines described here go below the ROUTE line.
-A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no
-`EFFORT: <reason>` (or `ESCALATION: <reason>`) line in its prompt is denied by
-`guard-agent-model.sh` (same reason test as `TIER:`); a `TIER:` line alone does not rescue it.
-A dispatch on any other model at those efforts with no `EFFORT:` line draws a warning only,
-and so does an Opus dispatch with no effort set at all (it inherits the session's effort): set
-`effort: medium` on the call. An effort equal to the named agent's own `effort:` frontmatter,
-such as `judge` at `high`, draws no warning.
+Set `effort` on every Opus call (an unset effort inherits the session's): `medium` is the default, and a
+higher effort needs its row's next rung by a step line, not an `EFFORT:` line. A call that names
+the effort of its own agent's `effort:` frontmatter, such as `judge` at `medium`, matches that agent's row.
 
 A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
 on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
@@ -386,11 +384,11 @@ Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus mod
 Opus is for the one hard call: put the reason on that line.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.
-Standing operator rulings keep four helper classes on Opus at high effort, and
-a chief that follows the table over them is wrong (decision 1618 item 3 has since
-moved docs work, mockups and HTML renders to Sonnet at high): audits (backlog, version,
-done, collision or drift audits, decision explainers, spend measurement),
-docs work, mockups and HTML renders, and spec critics. Over 2026-11-01 and
+Standing operator rulings keep four helper classes on their own routes, and
+a chief that follows the table over them is wrong (decision 1618 item 3 moved docs work
+to Sonnet, and decision 1777 item 2 lowered the Opus defaults to medium): audits (backlog,
+version, done, collision or drift audits, decision explainers, spend measurement), docs work,
+mockups and HTML renders, and spec critics. Over 2026-11-01 and
 2026-11-02 these classes were about 87 % of the chief `general-purpose` Opus
 spend (22.98 $-eq a day, measured in
 `specs/audits/*-chief-helper-spend-2026-11-05.md` in the state
@@ -398,16 +396,19 @@ repo); the rest was one root-cause investigation (a hard call) and a 0.07
 triage. A tier move alone therefore cannot bring that spend under 15 a day.
 The rules:
 
-1. **Ruled class: `general-purpose`, Opus, high.** Dispatch it as
+1. **Ruled class: `general-purpose`, routed by its first line.** Dispatch it as
    `general-purpose`, not as a named agent. The named agents' rows above stay as
    they are: 9 of 29 Opus helper dispatches from 2026-11-01 to 2026-11-05 were a named agent
    (`ticket-auditor`, `page-reviewer`, `brief-drafter`, `edit-runner`) passed
    `model: opus`, which contradicts its own row. Put `TIER: operator-ruling
-   <decision or ruling> (<class>)` and `EFFORT: operator-ruling, <class> runs at
-   high` in the prompt so both warnings pass with a real reason. The first line is
-   `ROUTE: audit` for an audit or decision explainer and `ROUTE: critic-spec` for a
-   spec critic. Docs work, mockups and HTML renders open `ROUTE: docs` and run on
-   `sonnet` at high with one Opus review pass (decision 1618 item 3).
+   <decision or ruling> (<class>)` in the prompt. The first line is
+   `ROUTE: audit` for an audit or decision explainer (Opus at medium; one step reaches
+   Opus at high) and `ROUTE: critic-spec` for a spec critic (high, its class pending on
+   ticket 11866). Docs work opens `ROUTE: docs` and runs on `sonnet` at medium with one Opus
+   review pass (decisions 1618 item 3 and 1777 item 2); an Opus-high docs review needs the invoking
+   session's Effort exception line. Mockups and HTML renders are the stated exception: they stay an
+   Opus-high exception, with no default, because a rendered page is judged by eye and no router row
+   measures it.
 2. **One audit per question per window.** Before dispatching an audit, list
    the state repo's `specs/audits/` and query it for the same question and
    window. If another chief already has a report, read it and do not dispatch a

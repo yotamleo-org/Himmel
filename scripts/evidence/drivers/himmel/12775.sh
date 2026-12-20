@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a clean test edit pushes without a marker, but a stale or incomplete certificate, an uncertified second push and an unreviewed PR are refused
-# not-shown: hosted CI, live critics, the optional local CodeRabbit adapter and the network. The fixture runs a single test and uses system ShellCheck.
-# mutate: scripts/cr/pr-check-prepublish.sh:365
+# verify: refactor
+# mutate: scripts/cr/pr-check-prepublish.sh:505
+# not-shown: hosted CI, live critics, the optional local CodeRabbit adapter and the network. The fixture runs a single test and uses system ShellCheck. (https://git-scm.com/docs/githooks)
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER
