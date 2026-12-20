@@ -68,7 +68,9 @@ http.createServer((req, res) => {
       const hit = answers.find(([k]) => prompt.includes(k));
       let msg = { role: "assistant", content: process.env.STUB_BAD ? "nope" : hit ? hit[1] : "?" };
       if (b.tools && !process.env.STUB_BAD) msg = { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: b.tools[0].function.name, arguments: '{"path":"notes.txt"}' } }] };
-      return send(200, { choices: [{ message: msg }], usage: { prompt_tokens: 40, completion_tokens: 12, cost: 0.0001 } });
+      const usage = { prompt_tokens: 40, completion_tokens: 12, cost: Number(process.env.STUB_COST || 0.0001) };
+      if (process.env.STUB_NOCOST) delete usage.cost;
+      return send(Number(process.env.STUB_STATUS || 200), { choices: [{ message: msg }], usage });
     }
     send(404, {});
   });
@@ -365,6 +367,99 @@ check "a guest with a wrong run token fails every case" rc_is 1
 guest HIMMEL_SLIM_PROXY_TOKEN="$GTOKEN" bash "$RUNNER" --billed --proxy http://example.com:80 --family claude
 check "a guest proxy URL off loopback refused" rc_is 3
 kill "$HP_PID" 2>/dev/null; wait "$HP_PID" 2>/dev/null
+
+echo "== receipt: cost source =="
+line_has() { grep -q -- "$1" "$WORK/rc.log"; }
+one_call() {
+  local label="$1" http="$2" src="$3" usd="$4"; shift 4
+  start_stub "$@"; : > "$WORK/rc.log"
+  start_proxy --log "$WORK/rc.log" --daily-log "$WORK/pd-rc.jsonl" --daily-max 100
+  check "$label: http $http" test "$(post "$body" -H "x-slim-token: $PTOKEN")" = "$http"
+  check "$label: usd_source $src" line_has "\"usd\":$usd,\"usd_source\":\"$src\""
+  kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
+}
+one_call proxy-usd-source-upstream 200 upstream '0.0001'
+one_call proxy-reported-zero-upstream 200 upstream '0' STUB_COST=0
+one_call proxy-usd-source-worst-case 200 worst-case '[0-9.e-]*' STUB_NOCOST=1
+one_call proxy-usd-source-error-zero 500 error-zero '0' STUB_NOCOST=1 STUB_STATUS=500
+one_call proxy-usd-source-transport 502 transport-worst-case '[0-9.e-]*' STUB_DROP=1
+
+echo "== dispatch check =="
+RUN_DIR="$WORK/rundir"; mkdir -p "$RUN_DIR"
+cat > "$RUN_DIR/check" <<'STUB'
+#!/bin/bash
+d="$(cd "$(/usr/bin/dirname "$0")" && pwd)"
+echo lease >> "$d/leases"
+/usr/bin/env | /usr/bin/cut -d= -f1 > "$d/envnames"
+[ "$(/usr/bin/wc -l < "$d/leases")" -le "$(/bin/cat "$d/allow")" ] || { echo deny; exit 0; }
+echo allow
+/bin/cat >/dev/null
+echo released >> "$d/released"
+STUB
+chmod +x "$RUN_DIR/check"
+daily_rows() { grep -vc '"model":"none"' "$WORK/pd-dc.jsonl" 2>/dev/null || true; }
+dc_proxy() {
+  local allow="$1"; shift
+  echo "$allow" > "$RUN_DIR/allow"; rm -f "$RUN_DIR/leases" "$RUN_DIR/released" "$WORK/pd-dc.jsonl"
+  start_stub; : > "$WORK/rc.log"
+  start_proxy --log "$WORK/rc.log" --daily-log "$WORK/pd-dc.jsonl" "$@"
+}
+dc_proxy 2 --dispatch-check "$RUN_DIR/check"
+check "proxy-dispatch-check-refuses: 403" test "$(post "$body" -H "x-slim-token: $PTOKEN")" = 403
+check "proxy-dispatch-check-refuses: not-sent line" line_has '"status":403,"ms":0,"usd":0,"usd_source":"not-sent"'
+check "proxy-dispatch-check-refuses: no chat call" no_chat
+check "proxy-dispatch-check-refuses: daily spend unchanged" test "$(daily_rows)" = 0
+kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
+check "proxy-dispatch-check-refuses: request count unchanged" line_has '"event":"exit","requests":0,"spent_usd":0'
+dc_proxy 3 --dispatch-check "$RUN_DIR/check"
+check "an allowed dispatch check serves the request" test "$(post "$body" -H "x-slim-token: $PTOKEN")" = 200
+check "every upstream call took and released a lease" test "$(grep -c . "$RUN_DIR/leases")/$(grep -c . "$RUN_DIR/released")" = 3/3
+check "proxy-dispatch-check-env: only PATH and HOME plus the shell's own" bash -c '! grep -qvxE "PATH|HOME|PWD|SHLVL|_" "$0"' "$RUN_DIR/envnames"
+kill -TERM "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
+dc_proxy 0 --dispatch-check "$RUN_DIR/check"
+wait "$PXY_PID" 2>/dev/null; rc=$?
+check "proxy-dispatch-check-startup-refused: exit 5" rc_is 5
+check "proxy-dispatch-check-startup-refused: never listened" test ! -e "$WORK/pp.json"
+check "proxy-dispatch-check-startup-refused: no upstream call" no_requests
+dc_proxy 1 --dispatch-check "$RUN_DIR/check"
+wait "$PXY_PID" 2>/dev/null; rc=$?
+check "proxy-dispatch-check-startup-refused: before GET /key exits 5" rc_is 5
+check "proxy-dispatch-check-startup-refused: one GET logged" test "$(cat "$WORK/requests.log")" = "GET /credits"
+dc_proxy 9 --dispatch-check "$RUN_DIR/not-there"
+wait "$PXY_PID" 2>/dev/null; rc=$?
+check "proxy-dispatch-check-spawn-error: exit 5" rc_is 5
+check "proxy-dispatch-check-spawn-error: no upstream call" no_requests
+dc_proxy 0
+check "proxy-without-dispatch-check-unchanged" test "$(post "$body" -H "x-slim-token: $PTOKEN")" = 200
+kill -KILL "$PXY_PID"; wait "$PXY_PID" 2>/dev/null
+check "proxy-closed-log: a killed proxy writes no exit line" bash -c '! grep -q "\"event\":\"exit\"" "$0"' "$WORK/rc.log"
+
+echo "== runner host-proxy options =="
+start_stub
+hp() { run env -u HIMMEL_BILLED_OK OPENROUTER_TEST_API_KEY="$FAKE" HIMMEL_VERIFY_DIR="$WORK/verify-hp" timeout 20 bash "$RUNNER" --billed --host-proxy --port-file "$RUN_DIR/port.json" "$@"; }
+rm -f "$RUN_DIR/port.json" "$RUN_DIR/receipt.jsonl"
+hp --proxy-log "$RUN_DIR/receipt.jsonl" --proxy-ttl 1
+check "host-proxy-log-written: proxy ends at its ttl" rc_is 0
+check "host-proxy-log-written: receipt holds the exit line" grep -q '"event":"exit"' "$RUN_DIR/receipt.jsonl"
+start_stub
+hp --proxy-log "$RUN_DIR/receipt.jsonl" --proxy-ttl 1
+check "host-proxy-log-reused-refused" rc_is 2
+check "host-proxy-log-reused-refused: before any upstream call" no_requests
+hp --proxy-log "$RUN_DIR/no-dir/receipt.jsonl" --proxy-ttl 1; check "host-proxy-log-unwritable" rc_is 2
+hp --proxy-log "$RUN_DIR/port.json" --proxy-ttl 1; check "host-proxy-log-unwritable: the port file is refused" rc_is 2
+hp --proxy-log "$WORK/outside.jsonl" --proxy-ttl 1; check "host-proxy-log-path-denied: outside the run directory" rc_is 2
+hp --proxy-log "$WORK/vault/receipt.jsonl" --proxy-ttl 1; check "host-proxy-log-path-denied: inside a vault" rc_is 3
+for t in 0 901 abc 1.5; do
+  hp --proxy-ttl "$t"; check "host-proxy-ttl-validated: $t refused" rc_is 2
+done
+billed --proxy-ttl 5; check "host-proxy-ttl-validated: refused outside host mode" rc_is 2
+printf '#!/bin/bash\n' > "$WORK/outside-check"; chmod +x "$WORK/outside-check"
+hp --proxy-dispatch-check "$WORK/outside-check" --proxy-ttl 1; check "a dispatch check outside the run directory refused" rc_is 2
+check "no option refusal reached upstream" no_requests
+
+echo "== boat model case =="
+check "model-case is the first shipped case" test "$(head -1 "$DATA")" = "$(cat "$REPO_ROOT/scripts/vm/boat/model-case.jsonl")"
+check "model-case passes the proxy validator" node "$PROXY" --check-dataset "$REPO_ROOT/scripts/vm/boat/model-case.jsonl" 1 128
 
 echo "$((CASES - FAILED))/$CASES passed"
 [ "$FAILED" -eq 0 ]
