@@ -191,6 +191,7 @@
 # making a partial run look like a pass.
 #
 # bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
+readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -2338,9 +2339,99 @@ fi
 
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
+_suite_slot_default() {
+  if [ "$1" -ge 20 ] && [ "$2" -ge 25165824 ]; then echo 4
+  elif [ "$1" -ge 20 ] && [ "$2" -ge 16777216 ]; then echo 3
+  elif [ "$1" -ge 12 ] && [ "$2" -ge 12582912 ]; then echo 2
+  else echo 1
+  fi
+}
+_flock_bin=""
+for _fb in /usr/bin/flock /bin/flock; do
+  if [ -x "$_fb" ]; then _flock_bin=$_fb; break; fi
+done
+if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${SUITE_HOST_LOCK_FLOCK:-}" ]; then
+  _flock_bin=""
+  [ ! -x "$SUITE_HOST_LOCK_FLOCK" ] || _flock_bin=$SUITE_HOST_LOCK_FLOCK
+fi
+_host_lock_ok=0
+if [ -n "$_flock_bin" ] && "$_flock_bin" -E 75 -n -s 9 9</dev/null 2>/dev/null; then _host_lock_ok=1; fi  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
 suite_slots=1
-[ "$sandbox_active" -eq 0 ] || [ "$_ncpu" -lt 16 ] || suite_slots=2
+if [ "$sandbox_active" -eq 1 ] && [ "$_host_lock_ok" -eq 1 ]; then
+  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns a second slot
+  case "$_mem_kib" in ''|*[!0-9]*) _mem_kib=0 ;; esac
+  suite_slots=$(_suite_slot_default "$_ncpu" "$_mem_kib")
+fi
 [ -z "${SUITE_SLOTS:-}" ] || suite_slots=$(_suite_num SUITE_SLOTS "$SUITE_SLOTS" 1)
+_host_lock="" host_lock_waited=0 _host_lock_nested=0 _host_lock_parent_mode=""
+if [ "${SUITE_LOCK:-1}" != 0 ]; then
+  _hl_marker_path=""
+  if [ "${list_only:-0}" -eq 0 ] && [ -n "${HIMMEL_SUITE_HOST_LOCK_HELD:-}" ]; then
+    case "$HIMMEL_SUITE_HOST_LOCK_HELD" in
+      "$HIMMEL_SUITE_HOST_LOCK_PROTOCOL":[sx]:?*)
+        _hl_marker_path=${HIMMEL_SUITE_HOST_LOCK_HELD#*:*:}
+        _host_lock_parent_mode=${HIMMEL_SUITE_HOST_LOCK_HELD#*:}
+        _host_lock_parent_mode=${_host_lock_parent_mode%%:*} ;;
+      *) echo "run-shell-tests.sh: the parent runner holds a host suite lock of another protocol (HIMMEL_SUITE_HOST_LOCK_HELD is not version $HIMMEL_SUITE_HOST_LOCK_PROTOCOL) — refusing every suite" >&2
+         exit 2 ;;
+    esac
+  fi
+  if [ -z "$_flock_bin" ]; then
+    if [ "$suite_slots" -gt 1 ]; then
+      printf 'WARN: SUITE_SLOTS=%s needs the host suite lock for run-alone exclusion — using 1 slot\n' "$suite_slots" >&2
+      suite_slots=1
+    fi
+  elif [ "${list_only:-0}" -eq 0 ]; then
+    if [ -n "${SUITE_HOST_LOCK:-}" ]; then
+      _host_lock=$SUITE_HOST_LOCK
+    elif [ -n "$_hl_marker_path" ]; then
+      _host_lock=$_hl_marker_path
+    elif [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${TMPDIR:-}" ]; then
+      _host_lock="$TMPDIR/himmel-shell-suite-host"
+    else
+      # shellcheck source=../lib/himmel-tmp.sh
+      # shellcheck disable=SC1091
+      if { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
+        _host_lock=$(himmel_suite_host_lock) || _host_lock=""
+      fi
+    fi
+    case "$_host_lock" in ''|/*) ;; *) _host_lock="$PWD/$_host_lock" ;; esac
+    if [ "$_host_lock_ok" -ne 1 ] || [ -z "$_host_lock" ]; then
+      echo "run-shell-tests.sh: host suite lock indeterminate — refusing" >&2
+      exit 2
+    fi
+    if [ "$_host_lock" = "$_hl_marker_path" ]; then
+      _host_lock_nested=1
+    elif ! (umask 077 && mkdir -p "${_host_lock%/*}"); then
+      echo "run-shell-tests.sh: cannot create the directory of the host suite lock $_host_lock — refusing" >&2
+      exit 2
+    fi
+  fi
+fi
+_host_lock_take() {
+  host_lock_waited=0
+  [ -n "$_host_lock" ] && [ "$_host_lock_nested" -eq 0 ] || return 0
+  exec 7>>"$_host_lock.gate" 8>>"$_host_lock.rw" || { echo "run-shell-tests.sh: cannot open the host suite lock $_host_lock — refusing" >&2; exit 2; }
+  _host_lock_flock -x 7
+  _host_lock_flock "$1" 8
+  exec 7>&-
+}
+_host_lock_flock() {
+  local _rc
+  while :; do
+    _rc=0
+    "$_flock_bin" -E 75 -w 1 "$1" "$2" || _rc=$?  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
+    case "$_rc" in
+      0) return 0 ;;
+      75) host_lock_waited=$((host_lock_waited + 1))
+          [ $((host_lock_waited % 60)) -ne 1 ] || printf 'WAITING: host suite lock %s (run-alone exclusion across slots)\n' "$_host_lock" >&2 ;;
+      *) echo "run-shell-tests.sh: flock failed (rc=$_rc) on the host suite lock $_host_lock — refusing" >&2; exit 2 ;;  # prim-ok: error message naming the tool
+    esac
+  done
+}
+_host_lock_drop() {
+  [ -z "$_host_lock" ] || [ "$_host_lock_nested" -eq 1 ] || exec 8>&-
+}
 
 # shellcheck disable=SC2016  # expands inside the sandbox
 _SBX_REAP='"$@" 9>&-; rc=$?
@@ -2498,13 +2589,15 @@ parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.t
 parallel_deny=""
 _parallel_deny_load() {
   local _pd_glob _pd_reason
-  [ -r "$parallel_deny_file" ] || return 1
+  local _pd_text
+  [ -f "$parallel_deny_file" ] || return 1
+  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1  # swallow-ok: an unreadable deny list returns 1 and the caller refuses the run
   parallel_deny=""
   while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
     case "$_pd_glob" in ''|'#'*) continue ;; esac
     parallel_deny="${parallel_deny}${_pd_glob}
 "
-  done < "$parallel_deny_file"
+  done <<< "$_pd_text"
 }
 _suite_parallel_denied() {
   local _p
@@ -2816,8 +2909,10 @@ elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
 else
   suite_jobs=1
 fi
-if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
-  if ! _parallel_deny_load; then
+_deny_unknown=0
+if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
+  _deny_unknown=1
+  if [ "$suite_jobs" -gt 1 ]; then
     printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
     suite_jobs=1
   fi
@@ -2895,6 +2990,8 @@ _suite_attempts() {
   first_rc=""
   first_log=""
   _prior_secs=0
+  if [ "${suite_alone:-0}" -eq 1 ]; then _host_lock_take -x; else _host_lock_take -s; fi
+  run_start=$((run_start + host_lock_waited))
   while :; do
   suite_tmp='' log='' survfile=''
   if [ -n "${_lane_live:-}" ]; then
@@ -2940,7 +3037,16 @@ _suite_attempts() {
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
-    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
+    if [ -n "$_host_lock" ]; then
+      _hl_mode=$_host_lock_parent_mode
+      if [ "$_host_lock_nested" -eq 0 ]; then
+        _hl_mode=s
+        [ "${suite_alone:-0}" -eq 0 ] || _hl_mode=x
+      fi
+      # shellcheck disable=SC2030
+      export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
+    fi
+    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -2950,7 +3056,7 @@ _suite_attempts() {
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) 9>&- &
+    fi ) 8>&- 9>&- &
   watch_pid=$!
   set +m
   exec 9>&-
@@ -3078,6 +3184,7 @@ WITNESSMSGS
   fi
   break
   done
+  _host_lock_drop
   suite_end=$SECONDS
 }
 
@@ -3459,13 +3566,11 @@ while IFS= read -r suite <&3; do
   fi
 
   suite_alone=0
+  if [ "$_deny_unknown" -eq 1 ] || _suite_parallel_denied "$suite_key"; then
+    suite_alone=1
+  fi
   if [ "$suite_jobs" -gt 1 ]; then
-    if _suite_parallel_denied "$suite_key"; then
-      suite_alone=1
-      _lanes_drain
-    else
-      _lane_free
-    fi
+    if [ "$suite_alone" -eq 1 ]; then _lanes_drain; else _lane_free; fi
   fi
 
   if [ "$stopped" -eq 1 ]; then
@@ -3485,6 +3590,11 @@ while IFS= read -r suite <&3; do
 "
     manifest_add "unrun ${mf_rel:-}"
     continue
+  fi
+
+  if [ "$suite_alone" -eq 1 ] && [ "$_host_lock_nested" -eq 1 ]; then
+    printf '[FAIL] %s — run-alone suite nested under a shared host lock\n' "$suite"
+    exit 2
   fi
 
   if [ "$suite_jobs" -le 1 ] || [ "$suite_alone" -eq 1 ]; then
