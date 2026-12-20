@@ -15,6 +15,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/go-batch-test.XXXXXX")" || { echo "FAIL: mktem
 trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 export HOME="$tmp/home"; mkdir -p "$HOME"
+. "$HERE/../../lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$HERE/../../.." "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
+SCRIPT="$tmp/np/scripts/handover/chief-kit/go-batch.sh"
 
 PASS=0; FAIL=0
 check() {
@@ -186,7 +188,8 @@ case "$MSG2" in *CN-N1-tok*) FAIL=$((FAIL + 1)); echo "FAIL 2 a worker message q
 
 MUT="$tmp/m/scripts/handover/chief-kit"
 mkdir -p "$tmp/m/scripts/handover" "$MUT"
-ln -s "$HERE/../../lib" "$tmp/m/scripts/lib"
+cp -R "$HERE/../../lib" "$tmp/m/scripts/lib"
+cp "$HERE/../../chokepoints.json" "$tmp/m/scripts/chokepoints.json"
 ln -s "$HERE/../../cr" "$tmp/m/scripts/cr"
 for f in "$HERE"/*.sh; do ln -s "$f" "$MUT/$(basename "$f")"; done
 rm -f "$MUT/go-batch.sh"
@@ -545,7 +548,7 @@ GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_t
 check "GB4c: v1 still uses the caller's root" "$GB4" "$legacy45"
 check "GB4c: v1 under another inherited root still differs" "$([ -n "$GB4c" ] && [ "$GB4c" != "$legacy45" ] && echo differs)" differs
 SPY5="$tmp/m5/scripts/handover/chief-kit"
-mkdir -p "$SPY5"; ln -s "$HERE/../../lib" "$tmp/m5/scripts/lib"; ln -s "$HERE/../../cr" "$tmp/m5/scripts/cr"
+mkdir -p "$SPY5"; cp -R "$HERE/../../lib" "$tmp/m5/scripts/lib"; cp "$HERE/../../chokepoints.json" "$tmp/m5/scripts/chokepoints.json"; ln -s "$HERE/../../cr" "$tmp/m5/scripts/cr"
 for f in "$HERE"/*.sh; do [ "$(basename "$f")" = go-deliver.sh ] || ln -s "$f" "$SPY5/$(basename "$f")"; done
 printf '. %q || return 1\ngd_worker_token() { printf "%%s\\n" "${4:-<none>}" >> %q; return 1; }\n' "$HERE/go-deliver.sh" "$tmp/m5/root.log" > "$SPY5/go-deliver.sh"
 bash "$SPY5/go-batch.sh" --dry-run --doc "$tmp/chief-rec.md" --fleet "$tmp/fleet-rec.json" >/dev/null 2>&1

@@ -26,6 +26,7 @@ Each entry point compares its toolchain files with `refs/remotes/origin/main` an
 | 6 | `publish.sh` | Uploads the gated bundle to the evidence host and posts one comment on the PR. When `gh pr comment --attach` is available it also uploads `before-after.mp4` as a GitHub attachment and puts that URL in the comment, so the video plays in the comment; otherwise the comment links the release copy. |
 | 7 | `prove.sh` | After merge, re-records at the merge commit and writes the proof artifact the proof ledger accepts. |
 | - | `required.sh` | Decides whether a PR needs evidence, and whether a PR comment satisfies it. Read by ready-check check 25. |
+| - | `verify.py` | The one verifier. Prepublish, the rehearsal and ready-check check 26 all call it, so one driver gets one verdict. See [The unified verifier](#the-unified-verifier). |
 
 The pilot driver is `scripts/evidence/drivers/himmel/12408.sh`. It exercises `required.sh decide` and `match` on fixture files.
 
@@ -70,6 +71,22 @@ record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --
 Two helpers share the entry point. `record.sh --print-header <driver>` prints the `verify`, `mutate`, `tools` and `capture` header lines as `key<TAB>value`, and refuses a repeated or out-of-header one. `record.sh --probe <file>` prints the video size of a file, read by `ffprobe` inside the sandbox.
 
 A driver that needs `bun` names it on a `# tools: bun` header line. The recorder then binds the host binary read-only at `/run/tools/bin`. Any other name, `playwright` included for now, refuses `tool-missing`.
+
+## The unified verifier
+
+`scripts/evidence/verify.py` runs as `python3 -I` from the repository under test, with `--anchor` naming the trusted checkout. It reads the title keys, the merge base and a `git diff --name-status -M -z` file, then prints one line per key: `evidence <KEY> pass|fail|unread|skip|not-required <receipt|-> <reason>`. Exit 0 is pass or not-required, 1 fail, 3 unread, 4 skip, 2 usage.
+
+| Profile | Caller | Reuse |
+|---|---|---|
+| `collect`, `prepublish` | `pr-check-prepublish.sh` | A signed receipt and a signed Before cache are reused. |
+| `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
+| `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
+
+- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`. A deletions-only refactor takes no mutate line. A driver the PR does not touch is grandfathered as a `fix` and runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
+- **Receipts.** `<git-common-dir>/evidence/receipts/<sha256>.json`, keyed by head, driver blob and merge-base tree, signed with the `go-gate.sh` message MAC. A missing key or a bad MAC means no reuse.
+- **Refusal words.** One table maps every `EVIDENCE-REFUSED` word to fail or unread. An unlisted word is `fail unknown-<word>`.
+- **Platforms.** Linux runs the sides in bwrap. Darwin runs them under `sandbox-exec` only when `scripts/evidence/macos-sandbox.sb` exists, otherwise the key is `skip no-sandbox`. A side with `platform: darwin` and `trace: deferred-linux` may omit `opened.txt`; such a receipt is never spot-checked.
+- `verify.py --decide` prints the evidence decision, `--replay` re-judges a stored receipt, and `--gate-mode` prints the Check 26 mode.
 
 ## Toolchain pin
 

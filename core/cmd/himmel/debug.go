@@ -13,7 +13,7 @@ import (
 func debugShell(args []string, stdin io.Reader, stdout io.Writer) error {
 	ast := slices.Equal(args, []string{"shell", "--ast"})
 	if !ast && !slices.Equal(args, []string{"shell"}) {
-		return errors.New("usage: himmel-core debug shell [--ast]")
+		return errors.New("usage: himmel debug shell [--ast]")
 	}
 	file, err := shell.Parse(stdin)
 	if err != nil {
