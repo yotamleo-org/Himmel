@@ -51,7 +51,7 @@ build_repo_template() {
         cp "$SCRIPT_DIR/$f" "$REPO_TEMPLATE/scripts/cr/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
-    for f in chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+    for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
         cp "$LIB_DIR/$f" "$REPO_TEMPLATE/scripts/lib/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
@@ -387,7 +387,7 @@ jg_record() {
 jg_case() {
     local f
     make_repo || exit 1
-    for f in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
+    for f in station-id.cjs policy-home.cjs go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
         cp "$LIB_DIR/$f" "$tmp/scripts/lib/$f" || { echo "FAIL: cp $f into the judge-go case failed" >&2; exit 1; }
     done
     git -C "$tmp" add scripts/lib

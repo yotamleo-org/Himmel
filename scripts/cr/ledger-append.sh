@@ -73,7 +73,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair loop-stop suggestion-check"
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair loop-stop suggestion-check station-import"
 reason_codes=("scope-creep:disproved,deferred" "by-design:disproved" "pre-existing:deferred,disproved" "wrong:disproved" "duplicate:disproved,deferred" "polish:deferred" "post-cap:deferred" "dismissed-unverified:disproved")
 case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
 case " $la_kinds batch " in
@@ -90,7 +90,7 @@ scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
 suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
 reason_code="" stop_kind="" size0_n="" size_n="" ratio_v="" key_v="" heads_v=""
-run_id="" dispatch_sha="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
+bundle_file="" run_id="" dispatch_sha="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
   --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;;
@@ -141,6 +141,11 @@ while [ $# -gt 0 ]; do case "$1" in
       --candidates) cands_j="$2" ;; --verify) verify_j="$2" ;; --paid-calls) paid_j="$2" ;;
     esac
     shift 2;;
+  --bundle)
+    if [ "$kind" != station-import ] || [ "$#" -lt 2 ]; then
+      echo "ledger-append.sh: --bundle requires a value and the station-import kind" >&2; exit 2
+    fi
+    bundle_file="$2"; shift 2;;
   --pr) pr="$2"; shift 2;; --mac) mac="$2"; shift 2;;
   --scope) scope="$2"; shift 2;; --base-sha) base_sha="$2"; shift 2;; --from) from_sha="$2"; shift 2;;
   --impacted) impacted_n="$2"; shift 2;; --unverdicted) unverdicted_n="$2"; shift 2;;
@@ -154,6 +159,24 @@ while [ $# -gt 0 ]; do case "$1" in
   --count) count_n="$2"; shift 2;;
   *) echo "ledger-append.sh: unknown $1" >&2; exit 2;;
 esac; done
+
+if [ "$kind" = station-import ]; then
+  [ -n "$bundle_file" ] || { echo "ledger-append.sh: station-import requires --bundle <file>" >&2; exit 2; }
+  ledger="${CR_LEDGER:-}"
+  if [ -z "$ledger" ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+    ledger="$common/cr-critic-scores.jsonl"
+  fi
+  exec node "${_kf_default%/*}/claude-floor.mjs" station-import "$bundle_file" "$ledger"
+fi
+
+STATION=""
+case "$kind" in
+  suggestion-check|station-import|batch) ;;
+  *) STATION="$(node "${_kf_default%/*}/../lib/station-id.cjs" id)" || {
+       echo "ledger-append.sh: cannot resolve this station's id - NOTHING was written" >&2; exit 2; } ;;
+esac
+export STATION
 
 if [ "$kind" = lineage ]; then
   git check-ref-format "refs/heads/$branch" >/dev/null &&
@@ -181,7 +204,7 @@ if [ "$kind" = lineage ]; then
       process.exit(2);
     }
     const row = signLineage({ kind: "lineage", branch: e.BRANCH, kind_of: e.KIND_OF,
-      family: e.FAMILY, model: e.MODEL, source: e.SOURCE, actor: e.ACTOR });
+      family: e.FAMILY, model: e.MODEL, source: e.SOURCE, actor: e.ACTOR, station_id: e.STATION });
     if (!row) {
       console.error("ledger-append.sh: lineage cannot be signed (no readable GO key)");
       process.exit(14);
@@ -263,6 +286,7 @@ if [ "$kind" = pair ]; then
     set("paid_calls", json("--paid-calls", e.PAID, (v) => v !== null && typeof v === "object", "a JSON object or array"));
     row.result = e.RESULT;
     set("reason", e.REASON);
+    row.station_id = e.STATION;
     fs.appendFileSync(e.LEDGER, JSON.stringify(row) + "\n");
     process.stdout.write(JSON.stringify(row) + "\n");
   '
@@ -272,7 +296,7 @@ fi
 if [ "$kind" = "batch" ]; then
   [ -n "$ops_file" ] || { echo "ledger-append.sh: batch requires --ops-file <path> (one JSON array of argv strings per line)" >&2; exit 2; }
   [ -f "$ops_file" ] && [ ! -L "$ops_file" ] || { echo "ledger-append.sh: --ops-file '$ops_file' is not a regular file" >&2; exit 2; }
-  OPS_KINDS="$la_kinds" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
+  OPS_KINDS="${la_kinds% station-import}" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 let text;
 try { text = fs.readFileSync(e.OPS_FILE, "utf8"); } catch (_) {
@@ -808,6 +832,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
   // Every amend is signed so the gate readers honour it (ledger-amend-auth.js);
   // a fixture copy run without that helper writes it unsigned.
   const signAmend=(rec)=>{
+    rec.station_id=e.STATION;
     try { require(e.AMEND_AUTH).sign(rec); }
     catch(err){ process.stderr.write("ledger-append.sh: amend written unsigned ("+err.message.split("\n")[0]+")\n"); }
     return rec;
@@ -1233,7 +1258,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         // ignored when either side predates fingerprints or omits text.
         const compareFingerprint=("fingerprint" in priorEff)&&("fingerprint" in rec);
         const compareDispositionSeverity=("disposition_severity" in priorEff)&&("disposition_severity" in rec);
-        const norm=(o)=>{const c={...o}; delete c.ts; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
+        const norm=(o)=>{const c={...o}; delete c.ts; delete c.station_id; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
         if(norm(priorEff)!==norm(rec)){
           const priorWithVerdict={...priorEff,verdict:rec.verdict};
           if(rec.reason) priorWithVerdict.reason=rec.reason;
@@ -1264,6 +1289,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
         // identical content: quiet no-op success, same as the single-row path.
         continue;
       }
+      rec.station_id=e.STATION;
       fs.appendFileSync(led, JSON.stringify(rec)+"\n");
       parsed.push(rec);
       // One confirmation per fresh finding row, same shape as the amend lines, so a
@@ -1557,7 +1583,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       // ignored when either side predates fingerprints or omits text.
       const compareFingerprint=("fingerprint" in priorEff)&&("fingerprint" in rec);
       const compareDispositionSeverity=("disposition_severity" in priorEff)&&("disposition_severity" in rec);
-      const norm=(o)=>{const c={...o}; delete c.ts; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
+      const norm=(o)=>{const c={...o}; delete c.ts; delete c.station_id; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
       if(norm(priorEff)!==norm(rec)){
         const priorWithVerdict={...priorEff,verdict:rec.verdict};
         if(rec.reason) priorWithVerdict.reason=rec.reason;
@@ -1778,6 +1804,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       +showHead(e.HEAD_)+" already exists - nothing written (dedup on head+model).\n");
     process.exit(0);
   }
+  rec.station_id=e.STATION;
   fs.appendFileSync(led, JSON.stringify(rec)+"\n");
   // A finding append confirms itself (the batch loop above prints the same line).
   if(e.KIND==="finding") process.stderr.write("ledger-append.sh: appended finding "+e.ID+" at "+showHead(e.HEAD_)
