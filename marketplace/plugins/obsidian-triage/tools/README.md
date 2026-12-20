@@ -305,7 +305,8 @@ python x-media-fetch.py ~/Documents/luna --backfill-articles --apply            
 python x-media-fetch.py ~/Documents/luna --backfill-articles --apply --limit 0   # everything
 ```
 
-`--apply` runs three steps, each capped by `--limit`:
+`--apply` runs three steps, each capped by `--limit` (step 1 counts only the
+clips it rewrites):
 
 1. `fxtwitter-enrich.mjs --recover-articles --apply` swaps a pre-fix article
    section for one that keeps links and embeds. The old section is found by

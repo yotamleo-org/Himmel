@@ -1495,10 +1495,12 @@ async function recoverArticles(args) {
     const { fm, body, present } = parseFrontmatter(readFileSync(clip, "utf-8"));
     return present && isXSource(fm.source || "") && LEGACY_ARTICLE_RE.test(body);
   });
-  const batch = args.limit > 0 ? candidates.slice(0, args.limit) : candidates;
-  console.log(`fxt-enrich recover-articles: ${candidates.length} candidate(s), ${batch.length} in this run${args.apply ? "" : " (dry run; pass --apply to write)"}`);
+  const cap = args.limit > 0 ? args.limit : candidates.length;
+  console.log(`fxt-enrich recover-articles: ${candidates.length} candidate(s)${args.apply ? "" : " (dry run; pass --apply to write)"}`);
   let failed = 0;
-  for (const clip of batch) {
+  let recovered = 0;
+  for (const clip of args.apply ? candidates : candidates.slice(0, cap)) {
+    if (recovered >= cap) break;
     if (!args.apply) {
       console.log(`PLAN ${relative(args.vault, clip).split(sep).join("/")}`);
       continue;
@@ -1506,6 +1508,7 @@ async function recoverArticles(args) {
     const res = await trackClipWrite(clip, () => recoverOne(clip, args.vault, { skipRateLimit: !!process.env.FXT_FIXTURE }), { dryRun: false });
     const prefix = { v: "OK  ", o: "SKIP", "~": "PART" }[res.glyph] || "FAIL";
     console.log(`${prefix} ${res.message}`);
+    if (res.glyph === "v") recovered++;
     if (res.glyph === "x") failed++;
   }
   return failed > 0 ? 3 : 0;

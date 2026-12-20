@@ -1307,6 +1307,9 @@ after="$(sums)"
 FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply >"$t27/apply2.out" 2>&1
 assert "Test27: a second apply changes nothing" yes "$([ "$(sums)" = "$after" ] && echo yes || echo no)"
 assert "Test27: only the hand-edited clip stays a candidate" yes "$(has 'recover-articles: 1 candidate(s)' "$t27/apply2.out")"
+legacy_clip "$t27/Clippings/z.md" 5
+FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply --limit 1 >"$t27/limit.out" 2>&1
+assert "Test27: a clip that is left alone does not use up --limit" yes "$(has '[Graph from here.](https://example.com/graph)' "$t27/Clippings/z.md")"
 
 total=$((pass + fail))
 echo ""
