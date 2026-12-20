@@ -14,6 +14,10 @@ import { resolveLanes, resolveLaneInventory, formatCodexHealth, buildCtx, fmtCtx
 import { applyLaneOverride, applyProfileAllowlist, writeProfileAllowlist } from '../set-lane-override.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const policyHome = makeTmpDir('lanes-policy-home-');
+process.env.HOME = policyHome;
+process.env.HIMMEL_POLICY_FOLLOWS_HOME = '1';
+process.env.HIMMEL_LANE_POLICY_PATH = join(policyHome, 'lane-policy.json');
 const RESOLVER = join(TEST_DIR, '..', 'resolve.mjs');
 const REG = JSON.parse(readFileSync(join(TEST_DIR, '..', 'lanes.json'), 'utf8'));
 const ctx = (o = {}) => ({ env: o.env ?? {}, pathHas: (c) => (o.paths ?? []).includes(c), installed: o.installed ?? {} });
