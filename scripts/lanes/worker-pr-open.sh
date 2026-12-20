@@ -341,12 +341,11 @@ size_note_real() {
 holds_py="$HERE/../handover/chief-kit/holds.py"
 OW_LINE=""
 holds_narrow_check() {
-    local mode="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo out="" rc=0 err off=0
+    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo out="" err
     if [ -z "$key" ] || [ -z "$doc" ]; then
         OW_LINE="outside-writes: unavailable (no hold key)"
         return 0
     fi
-    if [ -e "${HOME:-}/.himmel/state/holds/OFF" ]; then off=1; fi
     if ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ] \
         || ! repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
         OW_LINE="outside-writes: unavailable (holds.py cannot run)"
@@ -354,17 +353,10 @@ holds_narrow_check() {
     fi
     repo="${repo%/.git}"
     err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-holds-err.XXXXXX") || { OW_LINE="outside-writes: unavailable (mktemp failed)"; return 0; }
-    out=$(python3 -I "$holds_py" narrow --check --key "$key" --repo "$repo" --doc "$doc" --base "$BASE" 2>"$err") || rc=$?
+    out=$(python3 -I "$holds_py" narrow --check --key "$key" --repo "$repo" --doc "$doc" --base "$BASE" 2>"$err") || true # swallow-ok: an overlap or fault never refuses the PR; the body line and stderr carry it
     OW_LINE=$(printf '%s\n' "$out" | awk '/^outside-writes:/ && !done { print; done = 1 }')
     if [ -z "$OW_LINE" ]; then OW_LINE="outside-writes: unavailable (holds.py gave no answer)"; fi
-    if [ "$mode" = gate ]; then
-        if [ "$rc" -eq 1 ] && [ "$off" -eq 0 ] && grep '^holds:' "$err" >/dev/null; then
-            cat "$err" >&2
-            rm -f "$err"
-            return 1
-        fi
-        cat "$err" >&2
-    fi
+    cat "$err" >&2
     rm -f "$err"
     return 0
 }
@@ -485,10 +477,7 @@ if [ -z "$existing_pr" ]; then
         body_contract_check || exit 1
         set_pr_size_body_line
     fi
-    if ! holds_narrow_check gate; then
-        echo "ERR worker-pr-open: refused — a file of this PR is held by a live rival (see above); message your chief with the HOLD-ASK line, then open the PR" >&2
-        exit 1
-    fi
+    holds_narrow_check
     holds_set_body_line
     # Capture stdout (the PR URL) and stderr (diagnostics, plus the
     # CodeRabbit-trigger confirmation) into SEPARATE streams —
@@ -518,7 +507,7 @@ else
             exit 1
         fi
     fi
-    holds_narrow_check print
+    holds_narrow_check
     holds_set_body_line
     measure_pr_size || echo "WARN worker-pr-open: $PR_SIZE_ERR; the body says unmeasured" >&2
     set_pr_size_body_line

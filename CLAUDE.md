@@ -42,7 +42,7 @@ A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model a
 Raising effort on one model is not a tier change. A reason never lifts a budget cap or an egress block. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
 Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent.
-Single-writer (many readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
+One writer per file per tree (PRs may overlap). Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never
 widens permissions (`docs/internals/retask-channel.md`).
 

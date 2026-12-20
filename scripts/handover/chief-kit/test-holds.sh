@@ -1439,7 +1439,8 @@ run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --
 same "T5 F1 a narrowed pr row aged 2 h, its holder's lock held, refuses --push" "$RC" 1
 contains "T5 F1 the --push refusal names the holder" "$ERR" "$K1"
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" python3 -I "$SUT" narrow --check --key "$K2" --repo "$GC" --doc "$gcdoc_b" --base main --label beta
-same "T5 F1 a narrowed pr row aged 2 h refuses narrow --check" "$RC" 1
+same "T5 F1 a narrowed pr row aged 2 h does not refuse narrow --check" "$RC" 0
+contains "T5 F1 narrow --check warns on the rival row" "$ERR" "WARN holds: q1.txt is also held by $K1"
 contains "T5 F1 narrow --check names the holder" "$ERR" "$K1"
 contains "T5 F2 a doc with no Writes line still runs the rival check, the line is unavailable" "$OUT" "outside-writes: unavailable (no Writes line)"
 GW="$(gcwt narrowed)"

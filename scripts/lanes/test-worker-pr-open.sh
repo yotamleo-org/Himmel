@@ -1011,33 +1011,31 @@ assert_eq "no doc: the open exits 0" "0" "$rc_h5"
 assert_eq "no doc: the body says why" "outside-writes: unavailable (no hold key)" "$(ow_line)"
 assert_eq "no doc: no row is published" "" "$(hrow scripts/a.sh)"
 
-echo "TEST: PR claim — a PR file a live rival holds refuses the open and names it; a grant opens it"
+echo "TEST: PR claim — a PR file another worker holds warns with the file and opens; a write in one tree still refuses"
 hreset
 D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 put_rival scripts/a.sh
 hbranch feat/acme-3031-h6 scripts/a.sh
 err_h6=$(run_h 2>&1 >/dev/null); rc_h6=$?
-assert_eq "rival: the open is refused (rc=1)" "1" "$rc_h6"
-contains "rival: stderr is a holds: line naming the holder" "$err_h6" "holds: scripts/a.sh is held by ACME-9999"
-not_contains "rival: no PR is created" "$(cat "$ARGV_LOG")" "pr create"
+assert_eq "rival: the open is not refused (rc=0)" "0" "$rc_h6"
+contains "rival: stderr warns with the file and holder" "$err_h6" "WARN holds: scripts/a.sh is also held by ACME-9999"
+contains "rival: the PR is created" "$(cat "$ARGV_LOG")" "pr create"
 assert_eq "rival: the rival's row is untouched" "$(trow "$H_RIVAL" rival "$DR" brief '')" "$(hrow scripts/a.sh)"
-printf 'granted\t2026-11-06T00:00:00Z\tchief\tsess\n' > "$(hfile scripts/a.sh).grant.$H_KEY"
-run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h6g=$?
-assert_eq "rival: a granted file opens (rc=0)" "0" "$rc_h6g"
-contains "rival: a granted open reaches pr create" "$(cat "$ARGV_LOG")" "pr create"
+not_contains "rival: no deny event, so no grant ask" "$(cat "$H_REG/events.log")" "$(printf '\tdeny\t')"
+err_h6h=$(printf '{"tool_input":{"file_path":"%s"},"cwd":"%s"}' "$H_REPO/scripts/a.sh" "$H_REPO" \
+    | HIMMEL_CONSOLE_LEG=1 HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$HERE/../hooks/check-write-hold.sh" 2>&1 >/dev/null); rc_h6h=$?
+assert_eq "rival: the same file in one tree is still refused at write time (rc=2)" "2" "$rc_h6h"
+contains "rival: the write refusal names the holder" "$err_h6h" "scripts/a.sh is held by ACME-9999"
 
-echo "TEST: PR claim — a doc with no Writes line still refuses a rival's file and claims the PR's files (F2)"
+echo "TEST: PR claim — a doc with no Writes line warns on a rival's file and claims the PR's other files (F2)"
 hreset
 D1="$HANDOVER_DIR/u/r/ACME-8801-w.md"
 printf '# worker doc, no Writes line\n' > "$D1"
 put_rival scripts/a.sh
 hbranch feat/acme-3031-h6w scripts/a.sh scripts/b.sh
 err_h6w=$(run_h 2>&1 >/dev/null); rc_h6w=$?
-assert_eq "no Writes, rival: the open is refused (rc=1)" "1" "$rc_h6w"
-contains "no Writes, rival: stderr names the holder" "$err_h6w" "holds: scripts/a.sh is held by ACME-9999"
-printf 'granted\t2026-11-06T00:00:00Z\tchief\tsess\n' > "$(hfile scripts/a.sh).grant.$H_KEY"
-run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h6x=$?
-assert_eq "no Writes, granted: the open exits 0" "0" "$rc_h6x"
+assert_eq "no Writes, rival: the open exits 0" "0" "$rc_h6w"
+contains "no Writes, rival: stderr names the holder" "$err_h6w" "WARN holds: scripts/a.sh is also held by ACME-9999"
 assert_eq "no Writes: the line is unavailable" "outside-writes: unavailable (no Writes line)" "$(ow_line)"
 assert_eq "no Writes: the PR's unheld file gets a pr row" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/b.sh)"
 
@@ -1161,8 +1159,8 @@ hreset
 D1=$(hdoc ACME-8801-w.md "scripts/c.sh")
 put_rival scripts/a.sh
 hbranch feat/acme-3031-h14 scripts/a.sh scripts/c.sh
-run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h14=$?
-assert_eq "bypass control: without a bypass the rival refuses (rc=1)" "1" "$rc_h14"
+run_h >/dev/null 2>"$TMP_ROOT/h.err"
+contains "bypass control: without a bypass the rival is warned" "$(cat "$TMP_ROOT/h.err")" "WARN holds: scripts/a.sh"
 mkdir -p "$H_REG"
 : > "$H_REG/OFF"
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h14a=$?

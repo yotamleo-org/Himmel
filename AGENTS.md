@@ -28,7 +28,7 @@ The chief, lane chief or sub-chief named in your brief directs the work. Act wit
 brief's Writes scope and your granted permissions. You can write the named
 state-repo specs, plans, audits and records, push your branch and open or update its PR
 after `/pr-check`. Chief workers and sessions with tracked file holds use `scripts/lanes/worker-pr-open.sh`
-to check for conflicts before opening a PR and record its files afterward. Other granted
+to report overlapping files before opening a PR (a warning, never a refusal) and record its files afterward. Other granted
 sessions use their lane's PR command. Use the handover skill to edit handover records.
 
 Report `READY` in Results and hold for the chief's fresh `GO <pr> <head>`
@@ -39,7 +39,8 @@ Escalate scope or project-rule changes, guard relaxations, hard floors and decis
 under standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
 
 Delegate independent, sizeable work and verify your own changes. Give each child a complete brief and a
-fresh retask nonce. Keep one writer per file. A revision requires a direct
+fresh retask nonce. Separate workers' PRs may touch the same files; solve conflicts at merge. Within one tree,
+helpers may share a folder but keep one writer per file. A revision requires a direct
 message quoting the nonce and cannot widen permissions. A narrowing or halt
 needs no nonce. Before assigning a role, resolve its minimum class, effort and allowed chain from the lane router (`scripts/lanes/route.mjs`). Leaf helpers never delegate. If no eligible route is available, report the gap. State reversible implementation assumptions and proceed; report the result, checks and blockers. On compaction retain the ticket,
 worktree, branch, dirty or committed state, attestations, outstanding review and next step.

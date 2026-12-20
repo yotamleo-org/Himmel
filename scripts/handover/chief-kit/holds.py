@@ -662,7 +662,7 @@ def free_route_of(rel):
     return grant_route(rel, rel, trust) if trust is not None else 'any'
 
 
-def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False):
+def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen=None, free_route=False, refused_event='deny'):
     """-> 'claimed' | 'own' | 'granted' | 'skipped' | 'fault' | 'refused:<message>' | 'free:<chief|operator>'."""
     norm = normalize(repo, path)
     if norm is None:
@@ -723,7 +723,7 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
         state = judge.row_state(fields, mtime)
         if state == 'alive':
             if seen is None:
-                log_event('deny', rel, key, fields[0])
+                log_event(refused_event, rel, key, fields[0])
             else:
                 sig = '\t'.join(clean(x) for x in [rel, key] + fields)
                 if sig not in seen[0] and sig not in seen[1]:
@@ -2078,7 +2078,7 @@ def outside_of(files, pairs, repo):
 
 
 def rival_message(repo, judge, path, key, branch):
-    """None, 'fault' (the row cannot be read) or the refusal text for a file a live rival holds. Reads only: no row is made."""
+    """None, 'fault' (the row cannot be read) or the warning line for a file a live rival holds. Reads only: no row is made."""
     norm = normalize(repo, path)
     if norm is None:
         return None
@@ -2106,8 +2106,8 @@ def rival_message(repo, judge, path, key, branch):
         return None
     state = judge.row_state(fields, mtime)
     if state == 'alive':
-        log_event('deny', rel, key, fields[0])
-        return refusal(rel, fields, key)
+        log_event('overlap', rel, key, fields[0])
+        return 'WARN holds: %s is also held by %s (%s, %s)' % (rel, fields[0], fields[1], fields[3])
     if state == 'unknown':
         fault('holder liveness unproven', rel, key)
         return 'fault'
@@ -2199,8 +2199,8 @@ def free_unchanged(repo, key, keep, doc):
 
 
 def op_narrow(a):
-    """--check: print `outside-writes: <files>`, `none` or `unavailable (<reason>)`; exit 1 (the holder on stderr) when a PR file
-    is held by a live rival with no grant. It makes no row. --apply/--pr-park: the PR's files become the key's rows (source pr,
+    """--check: print `outside-writes: <files>`, `none` or `unavailable (<reason>)`; a PR file that a live rival holds with no
+    grant is named in a WARN on stderr and the exit is still 0 (separate workers' PRs may overlap). It makes no row. --apply/--pr-park: the PR's files become the key's rows (source pr,
     a claim stays claim, each with the doc, label and PR number). --apply frees other unnumbered rows for this doc only after
     complete registration, except for a Series doc. --pr-park retains broader holds and emits PR-PARK-REGISTERED only once
     all non-exempt diff paths have this doc's PR rows. A registration fault may leave the rows already made but frees nothing."""
@@ -2224,7 +2224,7 @@ def op_narrow(a):
             line = 'outside-writes: unavailable (no Writes line)'
         else:
             line = 'outside-writes: ' + (clean(', '.join(outside)) if outside else 'none')
-        refused, faulted = [], False
+        rivals, faulted = [], False
         if not bypass:
             judge = Judge(repo, time.time() + CHECK_BUDGET)
             for f in files:
@@ -2232,13 +2232,11 @@ def op_narrow(a):
                 if m == 'fault':
                     faulted = True
                 elif m:
-                    refused.append(m)
-        if refused:
-            print(line)
-            for m in refused:
-                sys.stderr.write(m + '\n')
-            sys.stderr.write('holds: refused by the PR open. Bypass: WRITE_HOLD_OK=1 in the launching shell\n')
-            return 1
+                    rivals.append(m)
+        for m in rivals:
+            sys.stderr.write(m + '\n')
+        if rivals:
+            sys.stderr.write('WARN holds: the PR is not refused for this overlap; solve any conflict at merge\n')
         print('outside-writes: unavailable (register unreadable)' if faulted else line)
         return 0
     if bypass:
@@ -2266,7 +2264,7 @@ def op_narrow(a):
         if st == 'ok' and (row[0] == a.key or (row[3] == 'pr' and row[2] == '' and row[4] == pr and row[0] == 'PR-' + pr)):
             faulted = not retag_row(repo, rel, a.key, a.label, a.doc, pr) or faulted
         else:
-            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr) not in ('claimed', 'own') or faulted
+            faulted = claim_one(repo, judge, rel, a.key, a.label, a.doc, 'pr', pr, refused_event='overlap') not in ('claimed', 'own') or faulted
     if faulted or any(l.startswith(SERIES_LEAD) for l in text.splitlines()) or not registered_rows(repo, required, a.key, a.doc, pr):
         return 0
     if park_mode:
@@ -2350,9 +2348,9 @@ def build_parser():
     g = sp.add_mutually_exclusive_group(required=True)
     g.add_argument('--staged', action='store_true', help='the staged files (the commit hook)')
     g.add_argument('--push', action='store_true', help='the files the branch adds over its base (the push hook)')
-    sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and refuses a rival\'s file; --apply/--pr-park makes the PR\'s files the key\'s rows')
+    sp = add('narrow', op_narrow, help='a PR open or park: --check names the files outside Writes and warns on a rival\'s file; --apply/--pr-park makes the PR\'s files the key\'s rows')
     g = sp.add_mutually_exclusive_group(required=True)
-    g.add_argument('--check', action='store_true', help='print the outside-writes line; exit 1 on a file a live rival holds; change nothing')
+    g.add_argument('--check', action='store_true', help='print the outside-writes line; warn on a file a live rival holds; change no row')
     g.add_argument('--apply', action='store_true', help='the PR\'s files become the key\'s rows, the rest of this doc\'s unnumbered rows are freed')
     g.add_argument('--pr-park', action='store_true', help='register holds for origin/<base>...HEAD without freeing broader holds; acknowledge complete registration for parking')
     for o in ('--key', '--repo', '--doc', '--base'):
