@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: adding code to worker-impl keeps all eleven tool denials and leaves workflows disabled.
-# not-shown: other combinations and conflicting grants are covered by the resolver tests.
+# verify: fix
 # mutate: scripts/lanes/plugin-profiles.mjs:727
 set -uo pipefail
+# not-shown: other combinations and conflicting grants (resolver tests cover them), and deny precedence in a live session (https://code.claude.com/docs/en/permissions)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
