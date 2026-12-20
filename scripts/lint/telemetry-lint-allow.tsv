@@ -105,6 +105,7 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	bash "$c26_helper"	scripts/v
 gate-edge	scripts/verify/check26.sh	bash "$required"	-	unresolved word
 gate-edge	scripts/verify/check26.sh	bash "$record"	-	unresolved word
 gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command position
+gate-edge	scripts/verify/check26.sh	python3 -I "$verify"	scripts/evidence/verify.py	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	${_sbx[@]+"${_sbx[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx_head[@]}"	-	variable or substitution in command position
