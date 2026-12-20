@@ -12,17 +12,16 @@ lib="$PWD/scripts/lib"
 w="$(mktemp -d "${TMPDIR:?}/ev-12980.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" "$w/root" || fail "no scratch directory"
-: > "$w/root/.env"
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: %s\r\n\r\n{}\n' "$STUB_REM" "$(($(date +%s) + 1800))"
 STUB
 chmod +x "$w/bin/gh" || fail "cannot chmod the gh stub"
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm himmel_github_token_vm2 CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GH_BUDGET_FLOOR GH_BUDGET_PREFLIGHT GHQ_GH_CMD
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm himmel_github_token_vm2 GHQ_SCAN_FLOOR GH_BUDGET_FLOOR GH_BUDGET_PREFLIGHT GHQ_GH_CMD
 
 answer() {
     rm -rf "$w/q"
-    PATH="$w/bin:$PATH" STUB_REM="$2" HIMMEL_QUOTA_DIR="$w/q" GH_READ_ENV_ROOT="$w/root" HIMMEL_SECRETS_KEYRING=off \
+    PATH="$w/bin:$PATH" STUB_REM="$2" HIMMEL_QUOTA_DIR="$w/q" GH_READ_ENV_ROOT="$w/root" \
         bash -c '
             . "$1/gh-graphql-budget.sh"; . "$1/gh-quota.sh"
             ghq_scan_gate main "$2" evidence >/dev/null; printf "scan=%s" "$?"
