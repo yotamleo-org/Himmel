@@ -216,7 +216,7 @@ verify_log() {
         if ($2 == "M1-mixed") {
             if ($3 != "REFUSED" && !($3 == "GAP" && $0 ~ / answers=[^ ]+/ && $0 ~ / outcome=[^ ]+/)) bad("M1-mixed is neither REFUSED nor a filled GAP")
         } else if ($3 != "PASS") bad("row " $2 " is " $3)
-        else if ($0 !~ / ctl=[^ ]/) bad("row " $2 " has no control")
+        else if ($0 !~ / ctl=[^ ]/ || $0 ~ / ctl=[^ ]+=(000)?$/) bad("row " $2 " has no control")
     }
     $1 == "FINAL" {
         finals++
@@ -496,7 +496,7 @@ phase_image() {
     pin_fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" "$NODE_TARBALL_SHA256" "$SCRATCH/dl/node.tar.xz" || fail "node download"
     { mkdir -p "$SCRATCH/node" && tar -xJf "$SCRATCH/dl/node.tar.xz" -C "$SCRATCH/node" --strip-components=1; } || fail "cannot unpack node"
     pin_fetch "https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/$CH_VERSION/cloud-hypervisor-static" "$CH_SHA256" "$SCRATCH/dl/cloud-hypervisor" || fail "cloud-hypervisor download"
-    sudo rm -rf "$SCRATCH/build/gen"
+    sudo rm -rf --one-file-system "$SCRATCH/build/gen"
     mkdir -p "$SCRATCH/build/gen"
     # shellcheck disable=SC2024
     sudo bash "$HERE/image/build-image.sh" "$SCRATCH/build/gen" "$REPO" "$SCRATCH/dl/cloud-hypervisor" > "$SCRATCH/build.log" 2>&1 \
@@ -851,17 +851,17 @@ SCRIPT
     mark="$(squid_lines)"
     guest_code "$job" https://example.org/ > /dev/null
     ctl="$(probe_ctl "$job")"
-    row B12-denied-host "$(verdict squid_since "$mark" 'DENIED.*CONNECT example\.org:443.*not-listed')" proxy-logged-not-listed "via-proxy=$ctl"
+    row B12-denied-host "$(squid_since "$mark" 'DENIED.*CONNECT example\.org:443.*not-listed' && [ "$ctl" = 200 ] && echo PASS || echo FAIL)" proxy-logged-not-listed "via-proxy=$ctl"
     before="$(drop_count "$tap")"
     guest_code "$job" "--noproxy '*' http://169.254.169.254/" > /dev/null
     after="$(drop_count "$tap")"
     ctl="$(probe_ctl "$job")"
-    row M1-direct "$(verdict test "$after" -gt "$before")" "drops=$before..$after" "via-proxy=$ctl"
+    row M1-direct "$(verdict test "$after" -gt "$before" -a "$ctl" = 200)" "drops=$before..$after" "via-proxy=$ctl"
     { start_dns --address=/files.pythonhosted.org/169.254.169.254 && restart_squid; } || fail "cannot force the single answer"
     mark="$(squid_lines)"
     guest_code "$job" https://files.pythonhosted.org/ > /dev/null
     ctl="$(probe_ctl "$job")"
-    row M1-single "$(verdict squid_since "$mark" 'DENIED.*files\.pythonhosted\.org:443.*blocked-destination')" proxy-logged-refusal "via-proxy=$ctl"
+    row M1-single "$(squid_since "$mark" 'DENIED.*files\.pythonhosted\.org:443.*blocked-destination' && [ "$ctl" = 200 ] && echo PASS || echo FAIL)" proxy-logged-refusal "via-proxy=$ctl"
     good="$(getent ahostsv4 pypi.org | awk 'NR == 1 {print $1}')"
     { start_dns --address=/pypi.org/169.254.169.254 --address="/pypi.org/$good" && restart_squid; } || fail "cannot force the mixed answer"
     mark="$(squid_lines)"

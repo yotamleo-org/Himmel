@@ -107,4 +107,4 @@ install -m 0755 "$vmm" "$out/cloud-hypervisor"
     printf '%s\n' "$hooks"
     (cd "$out" && sha256sum vmlinuz initramfs.cpio.gz rootfs.img cloud-hypervisor)
 } > "$out/image.lock"
-rm -rf "$fs" "$tree" "$dl"
+rm -rf --one-file-system "$fs" "$tree" "$dl"

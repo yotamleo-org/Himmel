@@ -343,6 +343,8 @@ vlog "$T/host.ok"
 rejects "a GAP on another row" "row B9-credential-read is GAP" -e 's/^ROW B9-credential-read PASS/ROW B9-credential-read GAP answers=a outcome=b/'
 rejects "a GAP with no outcome" "neither REFUSED nor a filled GAP" -e 's/ outcome=.*$//'
 rejects "a PASS with an empty ctl" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=/'
+rejects "a failed control value" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=via-proxy=000/'
+rejects "an empty control value" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=via-proxy=/'
 rejects "a FAIL row" "row M1-single is FAIL" -e 's/^ROW M1-single PASS/ROW M1-single FAIL/'
 rejects "a missing row" "row M3-placeholder-scope appears 0 times" -e '/^ROW M3-/d'
 rejects "a BASE after the first TURN" "BASE late follows the first TURN" -e '/^TURN 1 /a BASE late x'
