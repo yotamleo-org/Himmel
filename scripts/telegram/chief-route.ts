@@ -993,9 +993,6 @@ function foldReclass(rows: LedgerRow[]): { rows: LedgerRow[]; invalid: string[] 
 }
 
 let ledgerTurn: Promise<unknown> = Promise.resolve();
-function withLedgerLock<T>(specs: string, key: string, fn: () => Promise<T>): Promise<T> {
-  return queueLedgerLock(() => flockedLedger(specs, key, fn));
-}
 function queueLedgerLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = ledgerTurn.then(fn);
   ledgerTurn = run.catch(() => {});
@@ -1601,7 +1598,7 @@ export function capLine(key: string, rows: Rows): string {
   if (info.cap_source === "listed") return "cap 5 (in flight when the size rule began)";
   if (info.cap_source === "pending") return "cap pending (the first seal sets it from the size: S 3, M 5, L 6, XL 6, else 5)";
   if (info.cap_source === "unknown") return `cap unknown (pin fault: ${info.pin_fault}; repair: round-repin ${key} --size …${resetWouldBeAccepted(rows) ? ` or round-reset ${key}` : ""})`;
-  if (info.cap_source === "repinned") return `cap ${info.cap} (${info.cap_size ?? info.rule}, repinned by decision ${rows.filter(r => r.row === "repin").at(-1)?.decision})`;
+  if (info.cap_source === "repinned") return `cap ${info.cap} (${info.cap_size ?? info.rule}, repinned by decision ${rows.filter(r => r.row === "repin" && r.epoch === info.epoch).at(-1)?.decision})`;
   return info.cap_size ? `cap ${info.cap} (${info.cap_size}, pinned)` : `cap ${info.cap} (no size: ${info.cap_reason}, pinned)`;
 }
 export function refuseBlocked(rows: Rows): void {

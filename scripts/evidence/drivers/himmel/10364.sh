@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a capped review round proves only what its ledger records: a round above the cap needs its opening row, a seal row belongs to its epoch, a repeated finding id is refused, a CRLF plan is read as its LF twin, a symlinked ledger is refused, and a reset keeps open operator-critical findings (rows of the bun suite, https://bun.sh/docs/cli/test)
 # not-shown: a live signing run against the operator's real ledgers; the rows build their ledgers in a scratch specs tree (https://bun.sh/docs/cli/test)
-# mutate: scripts/telegram/chief-route.ts:1377
+# mutate: scripts/telegram/chief-route.ts:1374
 # tools: bun
 set -u
 

@@ -2594,7 +2594,7 @@ print('micro-r8 ok')
 MSMICRO
 mkdir -p "$WORK/ms-micro"
 o="$(python3 -I "$WORK/ms_micro.py" "$TSROUTE" "$HERE/critic-seal.sh" "$HERE/../../hooks/guard-judge-write-scope.sh" "$WORK/ms-micro" 2>&1)"; rc=$?
-{ [ "$rc" = 0 ] && ms_has "$o" "micro-r8 ok"; } && pass "R9 an L design's r8 micro verdict is in the writer scope and the judge write guard allows it" || fail "R9 rc=$rc: $o"
+{ [ "$rc" = 0 ] && ms_has "$o" "micro-r8 ok"; } && pass "R15 an L design's r8 micro verdict is in the writer scope and the judge write guard allows it" || fail "R15 rc=$rc: $o"
 o="$(msck r8 "$HERE" "$TSSIGN" "$MS_K-x.md" < "$WORK/ms1.added")"; rc=$?
 { [ "$rc" = 0 ] && ms_has "$o" "returns=14 "; } && pass "R8 all 14 critic return names match spec-sign's SERIES" || fail "R8 rc=$rc: $o"
 o="$(printf '%s\n' "$MS_DIR/$MS_K-x.md.critic-spec-1.md" | msck r8 "$HERE" "$TSSIGN" "$MS_K-x.md")"; rc=$?
