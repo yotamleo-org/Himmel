@@ -130,6 +130,33 @@ mutant_fails "another skip reason" '.[0].stdout += "[SKIP] scripts/fx/test-unrel
 mutant_fails "a zero-sized shard" '.[0].stdout |= sub("OK: all [0-9]+"; "OK: all 0")'
 mutant_fails "shards that never overlapped" '.[0] |= (.start -= 100 | .end -= 100)'
 
+echo "== a boat result certifies nothing =="
+head40="$(printf '%040d' 7)"
+mark="<!-- himmel:evidence-$head40 -->"
+comment() { jq -cn --arg b "$1" '[{author_association: "OWNER", html_url: "https://example.invalid/c/1", body: $b}]' >"$WORK/comments.json"; }
+matches() { bash "$REPO_ROOT/scripts/evidence/required.sh" match --comments "$WORK/comments.json" --head "$head40" >"$WORK/out" 2>"$WORK/err"; rc=$?; }
+report="boat run r1 complete: OK: all 20 run suites passed skipped=0 on $head40"
+comment "$report"
+matches; check "boat-result-fails-evidence-match" rc_is 1
+comment "$report"$'\n'"$mark"
+matches; check "boat-result-fails-evidence-match: with the marker and no manifest" rc_is 1
+comment "[manifest.json](https://example.invalid/m) sha256 \`$(printf '%064d' 1)\`"$'\n'"$mark"
+matches; check "boat-result-fails-evidence-match: a same-head evidence control passes" rc_is 0
+
+hx="$WORK/holds"
+mkdir -p "$hx/bin" "$hx/root"
+printf '#!/bin/sh\necho %s\n' "'{\"version\":\"2.0.0\"}'" >"$hx/bin/curl"
+printf '#!/bin/sh\necho v2.0.0\n' >"$hx/bin/gh"
+chmod +x "$hx/bin/curl" "$hx/bin/gh"
+echo '{"name":"fx","dependencies":{"pkg":"^1.0.0"}}' >"$hx/root/package.json"
+echo '{"lockfileVersion":3,"packages":{"":{},"node_modules/pkg":{"version":"1.0.0"}}}' >"$hx/root/package-lock.json"
+: >"$hx/root/.pre-commit-config.yaml"
+held() { echo '{"holds":[{"eco":"npm","key":"pkg","current":"'"$1"'","latest_reviewed":"2.0.0"}]}' >"$hx/holds.json"; PATH="$hx/bin:$PATH" python3 "$REPO_ROOT/scripts/upstreams/pin-scan.py" "$hx/root" "$hx/holds.json" >"$WORK/out" 2>&1; }
+held 1.0.0; check "boat-result-holds-stay-held: before a report" grep -q 'pkg 1.0.0 .*: HELD' "$WORK/out"
+printf '%s\n' "$report" "pkg 2.0.0 passed on boat" >"$hx/root/boat-report.txt"
+held 1.0.0; check "boat-result-holds-stay-held: after a report" grep -q 'pkg 1.0.0 .*: HELD' "$WORK/out"
+held 0.9.0; check "boat-result-holds-stay-held: a changed current reads BEHIND" grep -q 'pkg 1.0.0 .*: BEHIND' "$WORK/out"
+
 echo "== fixture self-checks =="
 selfcase="$WORK/selfcheck"
 timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?

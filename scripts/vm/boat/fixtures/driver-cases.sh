@@ -857,6 +857,25 @@ model-optin-required)
     boat run --plan trial --waves 2 --model-check --log "$CASE/run.log"
     ok "exit 2" rc_is 2
     ok "no request" no_requests ;;
+integration-trial)
+    model_setup
+    model_run
+    ok "exit 0" rc_is 0
+    ok "three starts" test "$(starts)" = 3
+    ok "phase order" test "$(jq -r .step "$CASE/run.log" | uniq | grep -xE 'start|manifest|wave|e1-serve|e3|model|done' | tr '\n' ' ')" = "start manifest wave e1-serve e3 model done "
+    ok "served" test "$(model_result)" = served:
+    ok "all deleted" all_deleted
+    ok "every entry settled" jq -e 'all(.entries[]; .state == "settled") and .inventory == "clear"' "$CASE"/state/runs/*.json
+    ok "one ledger row per sandbox" test "$(ledger_rows)" = 3 ;;
+integration-paid20)
+    run_setup paid20
+    boat run --plan paid20 --waves 3,6 --billed --guard-proof --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "twelve starts" test "$(starts)" = 12
+    ok "both waves accepted" test "$(jq -r 'select(.step == "wave") | .shards' "$CASE/run.log" | tr '\n' ' ')" = "3 6 "
+    ok "the third proof start is refused locally" grep -q guard-refused-as-expected "$CASE/run.log"
+    ok "all deleted" all_deleted
+    ok "one ledger row per sandbox" test "$(ledger_rows)" = 12 ;;
 commands-overlap-lock-released)
     run_setup
     fake '.shard_barrier = 2'
