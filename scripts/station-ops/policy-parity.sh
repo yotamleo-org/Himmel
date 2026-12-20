@@ -3,6 +3,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+. "$ROOT/scripts/lib/himmel-tmp.sh"
 PROBE_OUT=""
 trap '[ -z "$PROBE_OUT" ] || rm -f "$PROBE_OUT" "$PROBE_OUT.timeout"' EXIT
 
@@ -11,7 +12,11 @@ die() { printf '%s\n' "$1" >&2; exit 2; }
 probe_t3() {
     local pid wd rc=0
     command -v t3 >/dev/null 2>&1 || die "t3 environment list failed: t3 not on PATH"
-    PROBE_OUT="$(mktemp "${TMPDIR:-/tmp}/t3-probe.XXXXXX")" || die "t3 environment list failed: exit 1"
+    local tdir="${TMPDIR:-}"
+    if [ -z "$tdir" ]; then
+        { tdir="$(himmel_tmp_root)" && (umask 077 && mkdir -p "$tdir"); } || die "t3 environment list failed: no temp dir"
+    fi
+    PROBE_OUT="$(mktemp "$tdir/t3-probe.XXXXXX")" || die "t3 environment list failed: exit 1"
     set -m
     t3 environment list --json > "$PROBE_OUT" 2>/dev/null < /dev/null &
     pid=$!

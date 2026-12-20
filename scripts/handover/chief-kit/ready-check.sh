@@ -1251,7 +1251,7 @@ else
         if [ "$item4_cov" -eq 0 ]; then
             if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${RC_ITEM4_PAUSE:-}" ]; then
                 echo "item4-paused"
-                IFS= read -r _ < "$RC_ITEM4_PAUSE"
+                IFS= read -r _
             fi
             item4_plain=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
                 fromjson? | select(.head == $h and .status == "ok") |

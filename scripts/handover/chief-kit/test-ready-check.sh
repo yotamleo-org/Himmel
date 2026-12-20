@@ -2084,13 +2084,14 @@ contains "a legacy row is local" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA 
 rs_clear; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"; rs_row "$BR" "$SHA" glm mac-mini > "$rs_mac/cr-critic-scores.jsonl"
 rs_export "$SHA" "$BR" p.bundle
 mkfifo "$tmp/rs-go" "$tmp/rs-out"
-( READY_CHECK_DEADLINE=0 RC_ITEM4_PAUSE="$tmp/rs-go" run > "$tmp/rs-out" 2>&1 ) &
+exec 8<>"$tmp/rs-go"
+( READY_CHECK_DEADLINE=0 RC_ITEM4_PAUSE=1 run <&8 > "$tmp/rs-out" 2>&1 ) &
 rs_bg=$!
 exec 7< "$tmp/rs-out"
 while IFS= read -r rs_line <&7; do [ "$rs_line" != item4-paused ] || break; done
 rs_import p.bundle; check "a paused item 4 blocks the import" "$?" "2"
 contains "a paused item 4 names the reason" "$(cat "$tmp/rs-imp.out")" "item-4 evaluation in progress"
-echo go > "$tmp/rs-go"
+echo go >&8
 rs_rest="$(cat <&7)"; exec 7<&-; wait "$rs_bg"
 contains "the paused run printed its verdict" "$rs_rest" "[PASS] 4."
 check "its marker is gone" "$(find "$rs_git/cr-station.readers" -type f | wc -l | tr -d ' ')" "0"
@@ -2200,7 +2201,7 @@ rs_export "$SHA" "$BR" k.bundle
 for sig in TERM KILL; do
     rm -rf "$rs_git/cr-station"; rs_row "$BR" "$SHA" codex overlord > "$LEDGER"
     rm -f "$tmp/rs-out"; mkfifo "$tmp/rs-out"
-    ( READY_CHECK_DEADLINE=0 RC_ITEM4_PAUSE="$tmp/rs-go" run > "$tmp/rs-out" 2>&1 ) &
+    ( READY_CHECK_DEADLINE=0 RC_ITEM4_PAUSE=1 run <&8 > "$tmp/rs-out" 2>&1 ) &
     rs_bg=$!
     exec 7< "$tmp/rs-out"
     while IFS= read -r rs_line <&7; do [ "$rs_line" != item4-paused ] || break; done

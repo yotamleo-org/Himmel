@@ -2098,7 +2098,7 @@ reset_ov
 printf '{"kind":"avail","head":"%s","model":"own","status":"ok","station_id":"overlord"}\n' "$H40" > "$OS_"
 imp "$tmp/A.bundle"; check "P publication rc" "$?" "0"
 check "P rows land byte for byte, local rows keep their station" "$(grep -c '"station_id":"mac-mini"' "$OS_"):$(grep -c '"station_id":"overlord"' "$OS_")" "3:1"
-check "P imported rows are the bundle's bytes" "$(tail -n 3 "$OS_")" "$(jq -r '.rows[]' "$tmp/A.bundle")"
+check "P imported rows are the bundle's bytes" "$(tail -n 3 "$OS_")" "$(jq -r '.rows[]' "$tmp/A.bundle")"  # read-sink-ok: fixture ledger this test creates
 check "P the outcome line" "$(cat "$tmp/imp.out")" "imported mac-mini bundle for ${H40:0:8}: 3 rows (0 already present), floor artifact written"
 before="$(snap "$ov_dir")"
 imp "$tmp/A.bundle"; check "P a repeat import changes nothing" "$?:$(snap "$ov_dir")" "0:$before"
@@ -2109,13 +2109,13 @@ reset_ov; mkdir -p "$ov_dir/cr-floor"; echo '{}' > "$ov_dir/cr-floor/$H40.json";
 imp "$tmp/A.bundle"; check "P an artifact clash exits 2 and writes nothing" "$?:$(snap "$ov_dir")" "2:$before"
 reset_ov; before="$(snap "$ov_dir")"
 HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=post-preflight-artifact imp "$tmp/A.bundle"; check "P an artifact appearing after preflight exits 2" "$?" "2"
-check "P and leaves no journal, tmp or row" "$(find "$ov_dir" -name '*.tmp.*' -o -name .pending.json | wc -l | tr -d ' '):$(wc -c < "$OS_" | tr -d ' ')" "0:0"
+check "P and leaves no journal, tmp or row" "$(find "$ov_dir" -name '*.tmp.*' -o -name .pending.json | wc -l | tr -d ' '):$(wc -c < "$OS_" | tr -d ' ')" "0:0"  # read-sink-ok: fixture ledger this test creates
 resign "$tmp/A.bundle" "$tmp/noart" 'b.artifact=null'
 reset_ov; imp "$tmp/noart"; check "P a bundle with no artifact imports" "$?:$(grep -c 'floor artifact none' "$tmp/imp.out")" "0:1"
 
 for f in artifact bundle journal-append; do
   reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=$f imp "$tmp/A.bundle"; check "F $f exits 5" "$?" "5"
-  check "F $f leaves the publish journal, no row, no lock" "$(jq -r .phase "$ov_dir/cr-station/.pending.json"):$(wc -c < "$OS_" | tr -d ' '):$([ -e "$ov_dir/cr-station.import.lock" ] && echo l)" "publish:0:"
+  check "F $f leaves the publish journal, no row, no lock" "$(jq -r .phase "$ov_dir/cr-station/.pending.json"):$(wc -c < "$OS_" | tr -d ' '):$([ -e "$ov_dir/cr-station.import.lock" ] && echo l)" "publish:0:"  # read-sink-ok: fixture ledger this test creates
   imp "$tmp/A.bundle"; check "F $f rerun resumes to one copy" "$?:$(grep -c . "$OS_"):$([ -e "$ov_dir/cr-station/.pending.json" ] && echo p)" "0:3:"
 done
 reset_ov; HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=journal imp "$tmp/A.bundle"; check "F journal exits 5 with nothing published" "$?:$(find "$ov_dir" -type f ! -name cr-critic-scores.jsonl | wc -l | tr -d ' ')" "5:0"
@@ -2125,7 +2125,7 @@ imp "$tmp/A.bundle"; check "L a held lock exits 2 and names it" "$?:$(grep -c cr
 check "L and touches nothing" "$(snap "$ov_dir"):$([ -d "$ov_dir/cr-station.import.lock" ] && echo held)" "$before:held"
 rmdir "$ov_dir/cr-station.import.lock"; imp "$tmp/A.bundle"; check "L a retry after release succeeds" "$?" "0"
 reset_ov; mkdir "$ov_dir/cr-station.readers"; : > "$ov_dir/cr-station.readers/$$"
-imp "$tmp/A.bundle"; check "L a live reader refuses" "$?:$(grep -c 'item-4 evaluation in progress' "$tmp/imp.err"):$(wc -c < "$OS_" | tr -d ' ')" "2:1:0"
+imp "$tmp/A.bundle"; check "L a live reader refuses" "$?:$(grep -c 'item-4 evaluation in progress' "$tmp/imp.err"):$(wc -c < "$OS_" | tr -d ' ')" "2:1:0"  # read-sink-ok: fixture ledger this test creates
 rm "$ov_dir/cr-station.readers/$$"; : > "$ov_dir/cr-station.readers/999999999"
 imp "$tmp/A.bundle"; check "L a dead reader is ignored" "$?" "0"
 reset_ov
@@ -2157,7 +2157,7 @@ local_row='{"kind":"avail","head":"z","model":"own","status":"ok","station_id":"
 expect="$local_row
 $(jq -r '.rows[]' "$tmp/A.bundle")"
 reset_ov; printf '%s' "$local_row" > "$OS_"; imp "$tmp/A.bundle"
-check "N a missing final newline is completed" "$(cat "$OS_")" "$expect"
+check "N a missing final newline is completed" "$(cat "$OS_")" "$expect"  # read-sink-ok: fixture ledger this test creates
 reset_ov; printf '%s' "$local_row" > "$OS_"
 blocklen=$(( $(printf '%s\n' "$(jq -r '.rows[]' "$tmp/A.bundle")" | wc -c) + 1 ))
 HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT=append:$((blocklen - 1)) imp "$tmp/A.bundle"; check "N one byte short exits 6" "$?" "6"

@@ -236,7 +236,7 @@ expect() {
     if [ "$3" = 0 ]; then lacks "$1 LAST advanced" "$(cat "$ST/station-periodic.last")" LAST-SEED
     else check "$1 LAST unchanged" "$(cat "$ST/station-periodic.last")" LAST-SEED; fi
 }
-fresh() { check "$1 snapshot is a fresh emit" "$(cat "$SNAP")" "$(reference)"; }
+fresh() { check "$1 snapshot is a fresh emit" "$(cat "$SNAP")" "$(reference)"; }  # read-sink-ok: fixture file under this test's scratch dir
 
 bind_file "$UA"; solo_cfg "$UA"
 pass
@@ -275,14 +275,14 @@ expect "P9 raw key" "parity=ok t3parity=fail" 1; fresh "P9"
 
 gen .; cp "$CFG" "$W/cfg.bak"; echo '{' > "$CFG"; pass
 expect "P10 emit failure" "parity=fail t3parity=fail" 1
-check "P10 prior snapshot kept" "$(cat "$SNAP")" old
+check "P10 prior snapshot kept" "$(cat "$SNAP")" old  # read-sink-ok: fixture file under this test's scratch dir
 contains "P10 emit message" "$outfile" "local config unreadable"
 cp "$W/cfg.bak" "$CFG"
 
 gen .; cp "$GEN" "$W/before.json"
 bash "$HERE/policy-parity.sh" t3-publish <(echo '{}') <(echo '{}') <(echo '{}') >/dev/null 2>&1
 check "P11 failed publish rc" "$?" 2
-check "P11 generation kept" "$(cat "$GEN")" "$(cat "$W/before.json")"
+check "P11 generation kept" "$(cat "$GEN")" "$(cat "$W/before.json")"  # read-sink-ok: fixture file under this test's scratch dir
 pass; expect "P11 after failed publish" "t3parity=ok" 0
 
 jq -c '.envelopes.peer.preferences.newWorktreesStartFromOrigin=false' "$W/good.json" > "$W/A.json"
