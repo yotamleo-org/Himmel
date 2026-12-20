@@ -2,7 +2,7 @@
 # evidence: closure-pack writer scopes are per ticket: a second ticket opens its scope while the first is live, the same ticket is still refused, and --restore closes only its own ticket's scope.
 # mutate: scripts/telegram/chief-route.ts:2366
 # tools: bun
-# not-shown: --after-check beside a second live scope (chief-route.test.ts covers it) and two writers started at once (the unchanged lock serialises them, https://man7.org/linux/man-pages/man2/flock.2.html)
+# not-shown: --after-check beside a second live scope (chief-route.test.ts covers it) and two writers started at once (the unchanged lock serialises them, https://linux.die.net/man/2/flock)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
