@@ -764,7 +764,7 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
             else:
                 sig = '\t'.join(clean(x) for x in [rel, key] + fields)
                 if sig not in seen[0] and sig not in seen[1]:
-                    log_event('deny', rel, key, fields[0])
+                    log_event(refused_event, rel, key, fields[0])
                 seen[1].add(sig)
             return 'refused:' + refusal(rel, fields, key)
         if free_route:
@@ -1438,7 +1438,7 @@ def op_sync_prs(a):
             break
         m = re.search(r'[A-Za-z][A-Za-z0-9]*-\d+', tkey)
         key = m.group(0) if m else 'PR-%s' % pr
-        claim_one(repo, judge, path, key, 'branch:%s' % head, '', 'pr', pr, seen=seen)
+        claim_one(repo, judge, path, key, 'branch:%s' % head, '', 'pr', pr, seen=seen, refused_event='overlap')
     if not cut and seen[1] != seen[0]:
         sync_denied_write(repo, seen[1])
     for d in (slug_dir(repo), slug_dir(repo, '_abs')):

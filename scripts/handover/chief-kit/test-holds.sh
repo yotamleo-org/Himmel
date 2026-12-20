@@ -861,9 +861,10 @@ DHA="$(mkdoc "$K1-hold-a.md")"
 lock_hold "$DHA"
 put_row scripts/tdup.sh "$K1" alpha "$DHA"
 printf '5065\tfeat/no-key\tno key in the title\tscripts/tdup.sh\n' > "$W/pr-files-dup.tsv"
-dup_denies() { grep -c "	deny	scripts/tdup.sh	PR-5065	$1\$" "$EVENTS" || true; }
+dup_denies() { grep -c "	overlap	scripts/tdup.sh	PR-5065	$1\$" "$EVENTS" || true; }
 run env HOLDS_GH="$W/bin/gh-open" python3 -I "$SUT" sync-prs --repo "$R" --files-from "$W/pr-files-dup.tsv"
-same "sync-prs over a file a live row holds logs the deny" "$(dup_denies "$K1")" 1
+same "sync-prs over a file a live row holds logs the overlap" "$(dup_denies "$K1")" 1
+same "sync-prs logs no deny for an overlap, so no grant ask" "$(grep -c "	deny	scripts/tdup.sh	PR-5065" "$EVENTS" || true)" 0
 run env HOLDS_GH="$W/bin/gh-open" python3 -I "$SUT" sync-prs --repo "$R" --files-from "$W/pr-files-dup.tsv"
 same "a second sync-prs over the same held file and the same holder logs no second deny" "$(dup_denies "$K1")" 1
 DHB="$(mkdoc "$K2-hold-b.md")"
