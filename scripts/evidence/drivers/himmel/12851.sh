@@ -23,7 +23,7 @@ cat > "$w/table" <<EOF
 540|999|540|bash|2400|20261201000500|/usr/bin/bash $root/scripts/merge-on-green.sh --pr 1
 600|601|600|bash|2400|20261201000700|/usr/bin/bash -c -l source $snap/snapshot-bash-1700-live.sh && eval 'sleep 95'
 601|1|601|claude|360000|20261201000800|/opt/u/.local/bin/claude
-660|400|660|zsh|2400|20261201000900|/usr/bin/zsh -c source $snap/snapshot-zsh-ytltxjgburvw.sh && eval 'sleep 94'
+660|400|660|zsh|2400|20261201000900|/usr/bin/zsh -c source $snap/snapshot-zsh-abcdefghij.sh && eval 'sleep 94'
 EOF
 
 echo "census over a table with two leaked session shells (501, and 660 with the current snapshot name) and five look-alikes (510 nested, 520 no marker, 530 young, 540 watcher, 600 under a live claude)"
