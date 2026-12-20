@@ -638,6 +638,22 @@ test('each design add-on profile enables its set on base, never the design core 
   }
 });
 
+test('creative is the design core plus the imagegen, motion, 3d, diagram and slides add-ons: 27 plugins, a T3 instance', () => {
+  const kit = ['design-imagegen', 'design-motion', 'design-3d', 'design-diagram', 'design-slides'];
+  const spec = REG.profiles.creative;
+  assert.ok(spec, 'profile creative missing');
+  assert.equal(spec.uiProfile, true);
+  assert.equal(spec.artifact, true);
+  const want = [...new Set([...DESIGN_CORE, ...kit.flatMap((k) => DESIGN_ADDONS[k])])];
+  assert.deepEqual([...spec.enable].sort(), [...want].sort());
+  assert.equal(new Set(spec.enable).size, spec.enable.length, 'no duplicate enable ids');
+  const on = Object.entries(resolveProfile(REG, 'creative', { installed: [] }).enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.equal(on.length, 27, on.join(' '));
+  for (const id of [...want, ...REG.base]) assert.ok(on.includes(id), `creative must enable ${id}`);
+  const list = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs'), '--list'], { encoding: 'utf8' });
+  assert.ok(list.stdout.split('\n').includes('creative'), 'provider-instances.sh derives claudeAgent_creative from --list');
+});
+
 test('no add-on id leaks into the design core and the superseded ui-ux-pro-max id is gone (PR2b)', () => {
   const addonIds = Object.values(DESIGN_ADDONS).flat().filter((i) => i !== 'playground@claude-plugins-official' && i !== 'taste-skill-core@himmel' && i !== 'builder-visual@himmel');
   for (const id of addonIds) assert.ok(!REG.profiles.design.enable.includes(id), `${id} must stay out of the design core`);
@@ -2051,7 +2067,7 @@ test('a profile list removes conflicting allows in either order and preserves un
   }
 });
 
-const ARTIFACT_PROFILES = ['user', 'design', 'design-motion', 'design-3d', 'design-imagegen', 'design-a11y', 'design-diagram', 'design-slides', 'design-reference', 'design-trial'];
+const ARTIFACT_PROFILES = ['user', 'design', 'creative', 'design-motion', 'design-3d', 'design-imagegen', 'design-a11y', 'design-diagram', 'design-slides', 'design-reference', 'design-trial'];
 const denies = (settings, tool) => (settings.permissions?.deny ?? []).includes(tool);
 
 test('a profile without artifact: true resolves with Artifact denied, one with it does not', () => {
@@ -2465,11 +2481,11 @@ test('local override: the CLI --t3-role-limits prints the effective per-role lim
   assert.equal(JSON.parse(out.stdout).chief, 450000);
 });
 
-test('every committed profile carries a purpose; uiProfile marks exactly the design* profiles', () => {
+test('every committed profile carries a purpose; uiProfile marks exactly the design* and creative profiles', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
     if (spec === null) continue;
     assert.ok(typeof spec.purpose === 'string' && spec.purpose.trim().length > 0, `${name} purpose`);
-    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-'), `${name} uiProfile`);
+    assert.equal(spec.uiProfile === true, name === 'design' || name.startsWith('design-') || name === 'creative', `${name} uiProfile`);
   }
   assert.deepEqual(validateRegistry(REG), []);
 });

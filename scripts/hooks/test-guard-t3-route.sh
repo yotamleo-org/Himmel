@@ -427,6 +427,47 @@ else
     fail "a hung router denies a Claude model whose provider is not resolved to claude (rc $rc)"
 fi
 
+wrap() { jq -c --arg p "${2:-$T}" '.tool_name as $n | .tool_name = ($p + "tool_call") | .tool_input = {name: ($n | sub("^.*__"; "")), arguments: .tool_input}' <<<"$1"; }
+WL_BAD=$(wrap "$(launch 'Follow the brief' claude-sonnet-5-5 high)")
+WL_OK=$(wrap "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)")
+WD_BAD=$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call"), tool_input: {name: "delegate_task", arguments: {target: {providerInstanceId: "codex", model: "gpt-6.2-sol"}, task: "unrouted"}}}')
+: >"$HIMMEL_ROUTE_LEDGER"
+for pfx in mcp__t3-code__ mcp__t3_code__ mcp__t3_code_direct__; do
+    run "R-W1: a wrapped unrouted launch is refused ($pfx)" 2 "has no route" "$(wrap "$(launch 'Follow the brief' claude-sonnet-5-5 high)" "$pfx")"
+done
+run "R-W1: a wrapped unrouted delegate_task is refused" 2 "has no route" "$WD_BAD"
+run "R-W2: a wrapped t3_thread_read exits 0 with no ledger row" 0 - "$(wrap '{"tool_name":"mcp__t3-code__t3_thread_read","tool_input":{"threadId":"T1"}}')"
+expect "R-W2: the wrapped read left no launch row" [ "$(rows '.tool == "mcp__t3-code__t3_thread_read"')" = 0 ]
+for bad in '{"arguments":{}}' '{"name":7,"arguments":{}}' '{"name":"no_such_tool","arguments":{}}' '{"name":"tool_call","arguments":{}}' \
+    '{"name":"t3_thread_launch","arguments":"x"}' '{"name":"t3_thread_launch","arguments":{"_wrapper":{}}}' '{"name":"a b","arguments":{}}' '"x"' 'null'; do
+    p=$(jq -cn --arg t "$T" --argjson i "$bad" '{tool_name: ($t + "tool_call"), tool_input: $i}')
+    run "R-W3: an unreadable wrapper is refused ($bad)" 2 "tool_call wrapper could not be read" "$p"
+    if grep -q '"permissionDecision":"deny"' "$OUT"; then pass "R-W3: it is a JSON deny ($bad)"; else fail "R-W3: it is a JSON deny ($bad)"; fi
+    run "R-W3: ROUTE_GUARD_OK does not lift it ($bad)" 2 "tool_call wrapper could not be read" "$p" ROUTE_GUARD_OK=1
+done
+run "R-W3: a tool_call with no tool_input is refused" 2 "tool_call wrapper could not be read" "$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call")}')"
+: >"$HIMMEL_ROUTE_LEDGER"
+run "R-W4: a wrapped routed launch is allowed" 0 - "$WL_OK"
+expect "R-W4: its ledger row names the inner tool" [ "$(rows '.event == "t3-launch" and .outcome == "allowed" and .tool == "mcp__t3-code__t3_thread_launch"')" = 1 ]
+run "R-W5: a wrapper-level modelSelection sibling is refused" 2 "keys beside name, arguments and toolSummary" "$(jq -c '.tool_input.modelSelection = {"instanceId":"x"}' <<<"$WL_OK")"
+run "R-W5: a numeric toolSummary is refused" 2 "keys beside name, arguments and toolSummary" "$(jq -c '.tool_input.toolSummary = 5' <<<"$WL_OK")"
+run "R-W5b: a string toolSummary beside name and arguments is allowed" 0 - "$(jq -c '.tool_input.toolSummary = "launch"' <<<"$WL_OK")"
+run "R-W5: ROUTE_GUARD_OK does not lift the sibling refusal" 2 "keys beside name, arguments and toolSummary" "$(jq -c '.tool_input.modelSelection = {}' <<<"$WL_OK")" ROUTE_GUARD_OK=1
+: >"$HIMMEL_ROUTE_LEDGER"
+run "R-W: ROUTE_GUARD_OK lifts a wrapped off-route launch like a direct one" 0 "ROUTE_GUARD_OK=1" "$WL_BAD" ROUTE_GUARD_OK=1
+expect "R-W: the lift is recorded as a bypass row on the inner tool" [ "$(rows '.outcome == "bypass" and (.tool | endswith("__t3_thread_launch"))')" -ge 1 ]
+
+NOLIB="$TMP/nolib"
+mkdir -p "$NOLIB"
+(cd "$HERE/../.." && git ls-files -co --exclude-standard -z scripts | tar --null -T - -cf -) | tar -xf - -C "$NOLIB" || fail "R-W6 setup"
+rm -f "$NOLIB/scripts/hooks/lib/t3-tool-call.sh"
+HOOK_REAL="$HOOK" HOOK="$NOLIB/scripts/hooks/guard-t3-route.sh"
+run "R-W6: with the lib unreadable a wrapped call is refused" 2 "tool_call wrapper cannot be read" "$WL_OK"
+run "R-W6: with the lib unreadable ROUTE_GUARD_OK does not lift it" 2 "tool_call wrapper cannot be read" "$WL_OK" ROUTE_GUARD_OK=1
+run "R-W6: with the lib unreadable a direct unrouted launch is still refused" 2 "has no route" "$(launch 'Follow the brief' claude-sonnet-5-5 high)"
+run "R-W6: with the lib unreadable a direct routed launch is still allowed" 0 - "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)"
+HOOK="$HOOK_REAL"
+
 echo "---"
 echo "passed $PASSED, failed $FAILED"
 [ "$FAILED" = 0 ]
