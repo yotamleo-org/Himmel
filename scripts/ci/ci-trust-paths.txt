@@ -36,6 +36,8 @@
 ^scripts/guardrails/([^/]+\.(json|txt)|check-git-env-scrub\.sh|graphify-fence\.sh|guard-gh\.sh|leak-classes\.sh|lesson-write-fence\.sh|lint-fail-open\.sh)$
 ^scripts/ci/(test-root-vitest-sandbox\.sh$|test-check-doc-literals\.sh$|test-check-taught-search-forms\.sh$|test-check-bash32-parse\.sh$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(sh|mjs|py|tsv|txt|service|timer)$)
 ^marketplace/plugins/obsidian-triage/tools/ensure-deps\.sh$
+# Policy read by CI helpers: the contexts check-ci.sh may drop and the check classes of the ci:go release.
+^scripts/ci/fixtures/(maintainer-except-contexts\.txt|cr-first-check-classes\.tsv)$
 
 # The suite selector and its libraries.
 ^scripts/cr/impacted-
