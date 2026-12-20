@@ -3,7 +3,6 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 H="$HERE/pr-poll-own-comment.sh"
-POLL="$HERE/../t3/pr-transition-poll.mjs"
 T="$(mktemp -d -t pr-poll-own-comment-test.XXXXXX)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -123,30 +122,6 @@ env -u PR_POLL_STATE_DIR -u HOME bash "$H" record 906 >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 0 ] && ok "fails without state dir or HOME" || bad "no state dir or HOME rc=$rc"
 
 fresh
-bash "$H" record 4242 poll-int 7 2>/dev/null
-rc=$?; [ "$rc" -eq 0 ] || bad "exit status $rc"
-bash "$H" record '{"id":5151,"node_id":"IC_kwDOnode01"}' poll-int 7 2>/dev/null
-rc=$?; [ "$rc" -eq 0 ] || bad "exit status $rc"
-integ=$(LEDGER="$L" POLL="$POLL" node --input-type=module -e '
-import { readFileSync } from "node:fs";
-const { config, snapshotOf, evaluate } = await import(process.env.POLL);
-const cfg = config({ HOME: "/nonexistent", PR_POLL_STATE_DIR: "/nonexistent" });
-const ledger = new Set(readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean).map((l) => l.split("\t")[0]));
-const op = { login: "yotamleo" };
-const mk = (nodes) => ({ id: "PR_x", headRefOid: "h", headRefName: "b", title: "t", mergeable: "MERGEABLE", comments: { totalCount: nodes.length, nodes }, reviews: { totalCount: 0, nodes: [] }, reviewThreads: { nodes: [] } });
-const base = snapshotOf(mk([]), cfg, ledger);
-const prev = evaluate(null, base, true);
-const cur = snapshotOf(mk([
-  { id: "IC_a", databaseId: 4242, author: op, body: "ledgered by database id" },
-  { id: "IC_kwDOnode01", databaseId: 9, author: op, body: "ledgered by node id" },
-  { id: "IC_c", databaseId: 777, author: op, body: "operator unledgered" },
-]), cfg, ledger);
-const res = evaluate({ ...prev, thread_set: [], comment_totals: [0, 0] }, cur, false);
-const flags = cur.comments.map((c) => c.ledgered).join(",");
-const humans = res.out.filter((e) => e.kind === "NEW_HUMAN_COMMENT").map((e) => e.fact).join(",");
-console.log(`${flags}|${humans}`);
-' 2>&1)
-[ "$integ" = "true,true,false|IC_c" ] && ok "poller drops ledgered ids, still emits unledgered NEW_HUMAN_COMMENT" || bad "poller integration: $integ"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

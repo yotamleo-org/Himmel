@@ -1484,7 +1484,7 @@ test('with --ticket and --leg, a +1 evidence step on a check output of this tick
   assert.equal(out(call('N3')).deviation.reason_source, 'evidence');
 });
 
-test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen kind bounds, chief decision 1802, and Gemini/Codex bank separation', () => {
+test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kind bounds, chief decision 1802, and Gemini/Codex bank separation', () => {
   const dir = makeTmpDir('route-multilane-');
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
   const v = (line, model, effort, extra = []) => helperCli(['--route-line', line, '--model', model, '--effort', effort, ...extra], env);
@@ -1508,11 +1508,13 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Hydrogen k
   assert.equal(v('ROUTE: design', 'gemini-4-carbon', 'medium', ['--instance', 'antigravity', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: design', 'gemini-4-neon', 'high', ['--instance', 'antigravity_design', '--role', 't3']).status, 0);
   assert.equal(v('ROUTE: design', 'gemini-4-neon', 'medium', ['--instance', 'antigravity_creative', '--role', 't3']).status, 1);
-  assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
-  assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
-  assert.equal(v('ROUTE: extract', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 0);
-  assert.equal(v('ROUTE: extract', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
+  assert.equal(v('ROUTE: implement', 'gemini-helium', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: build', 'gemini-helium', 'high', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity']).status, 0);
+  assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
   assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
 
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
   for (const e of ['max', 'persistent']) {
@@ -2232,4 +2234,20 @@ test('a row older than 6 hours does not count', () => {
   const old = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
   writeFileSync(f.ledger, ['x', 'y'].map((k) => `${JSON.stringify({ event: 'ask', key: k, key_digest: k, route_id: k, spare: { account: ACCT, at: old } })}\n`).join(''));
   assert.deepEqual(picked(f.run(design)), ['top', 'fable']);
+});
+
+test('claude_instances maps every specialized kind to worker profiles, never the bare claudeAgent', () => {
+  const map = loadTable().claude_instances;
+  for (const kind of ['build', 'implement', 'ship-only-resume', 'proof-run', 'spec', 'design', 'plan-writing', 'docs', 'docs-leg', 'draft', 'judge', 'audit', 'critic-plan', 'critic-spec', 'review', 'closure-round', 'release-manager', 'ui-implement']) {
+    assert.ok(map[kind]?.length, `no worker profile for ${kind}`);
+    assert.ok(!map[kind].includes('claudeAgent'), `bare claudeAgent listed for ${kind}`);
+  }
+});
+
+test('table lint refuses a claude_instances row that names no kind or lists the bare claudeAgent', () => {
+  const real = loadTable();
+  const lint = (claude_instances) => lintTable({ ...real, claude_instances }, lintInputs());
+  assert.match(lint({ build: ['claudeAgent'] }).join('\n'), /claude_instances\.build/);
+  assert.match(lint({ build: [] }).join('\n'), /claude_instances\.build/);
+  assert.match(lint({ nope: ['claudeAgent_auditor'] }).join('\n'), /nope, which has no row/);
 });

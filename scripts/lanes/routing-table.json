@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-29.1",
+  "version": "2026-12-19.1",
   "decisions": {
     "1589": "the operator asked for one modular router for model, effort and lane",
     "1618": "the operator answered rules 2 to 8 as recommended; rule 1 (which builds start on Opus) waits on the eval ticket 11710",
@@ -66,6 +66,27 @@
   },
   "agent_also_kinds": {
     "auditor": ["research"]
+  },
+  "$claude-instances": "the T3 instances (worker profiles) a Claude launch of a kind may run on, enforced by scripts/hooks/guard-t3-route.sh. The bare claudeAgent instance is never one of them. A kind absent here is unrestricted.",
+  "claude_instances": {
+    "build": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "implement": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "ship-only-resume": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "proof-run": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "spec": ["claudeAgent_worker-docs", "claudeAgent_signer"],
+    "design": ["claudeAgent_worker-docs", "claudeAgent_signer"],
+    "plan-writing": ["claudeAgent_worker-docs", "claudeAgent_signer"],
+    "docs": ["claudeAgent_worker-docs", "claudeAgent_signer"],
+    "docs-leg": ["claudeAgent_worker-docs", "claudeAgent_signer"],
+    "draft": ["claudeAgent_worker-docs", "claudeAgent_signer"],
+    "judge": ["claudeAgent_console-judge", "claudeAgent_auditor"],
+    "audit": ["claudeAgent_auditor"],
+    "critic-plan": ["claudeAgent_lane-review", "claudeAgent_auditor"],
+    "critic-spec": ["claudeAgent_lane-review", "claudeAgent_auditor"],
+    "review": ["claudeAgent_lane-review", "claudeAgent_auditor"],
+    "closure-round": ["claudeAgent_lane-review", "claudeAgent_auditor"],
+    "release-manager": ["claudeAgent_release-manager"],
+    "ui-implement": ["claudeAgent_design", "claudeAgent_code-ui"]
   },
   "rows": [
     { "id": "H1", "kinds": ["extract"], "family": "helper", "chain": "helper",
@@ -144,7 +165,7 @@
       "pending": {}, "ruling": {} },
     { "id": "H14", "kinds": ["browser-check"], "family": "helper", "chain": "helper",
       "frontier": { "benchmarks": { "aa-index-5.0.2": 1, "vals-index-2.3": 0.5 }, "band_floor": "standard", "q_floor": 0.97 },
-      "why": "browser-check: bounded browser or computer-use verification at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude, Neon or Hydrogen on Antigravity)",
+      "why": "browser-check: bounded browser or computer-use verification at standard medium (fills GPT-6.1 Terra on Codex, Sonnet on Claude, Neon or Helium on Antigravity)",
       "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
       "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
       "pending": {}, "ruling": {} },

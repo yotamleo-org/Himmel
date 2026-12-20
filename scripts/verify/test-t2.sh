@@ -190,5 +190,153 @@ check "--system has no sandbox" test "${SYS/bwrap/}" = "$SYS"
 USERS="$(bash -c '. "$1"; vmux() { case "$1" in *"id v-test-1 "*) return 1 ;; esac; }; t2_useradd TEST-1 && echo "$JOB_USER"' _ "$T2")"
 check "a taken guest user name gets a suffix" test "$USERS" = v-test-1-2
 
+FAKE2="$TMP/transport.sh"
+grep -v -E '^(t2_stage_job|t2_exec|vmux|os_release)\(\)' "$FAKE" >"$FAKE2"
+cat >>"$FAKE2" <<'EOF'
+os_release() { OS_ID=arch OS_VER=1; }
+t2_guest_cmd() { printf '%s' "$1"; }
+t2_exec() { (cd "$W/export" && bash -c "$1"); }
+vmux() {
+    case "$1" in
+        *' tee '*) cat >/dev/null ;;
+        'test -e '*) return 1 ;;
+        'tar -x -C '*) mkdir -p "$W/export" && tar -x -C "$W/export" ;;
+        'sudo -n cp -a '*) [ ! -e "$W/late" ] || echo 'echo EDITED' >>"$(cat "$W/late")" ;;
+        *) : ;;
+    esac
+}
+EOF
+
+RR="$TMP/receipt-repo"
+r() { git -C "$RR" -c user.email=t@t -c user.name=t "$@"; }
+HARNESS=scripts/vm/h.sh
+PROOFS=scripts/verify/e2e-proofs.tsv
+mkrow() { printf 'vm-a\tvm\t{"harness":"%s","argv":["%s","one two","--x"],"asserts":["a","b"]}\t%s' "$HARNESS" "$HARNESS" "$1"; }
+git init -q "$RR"
+mkdir -p "$RR/scripts/vm" "$RR/scripts/verify"
+printf '#!/usr/bin/env bash\necho "argv: $# $1 / $2"\necho "PASS a"\necho "PASS  b"\necho "RESULT: ${FAILURES:-0} failure(s)"\n' >"$RR/$HARNESS"
+chmod +x "$RR/$HARNESS"
+printf '# registry\n%s\n' "$(mkrow '^scripts/vm/')" >"$RR/$PROOFS"
+r add -A && r commit -qm base
+r update-ref refs/remotes/origin/main HEAD
+BASE="$(r rev-parse HEAD)"
+
+key_home() {
+    export HOME="$W/home"
+    mkdir -p "$HOME/.config/himmel"
+    [ "${1:-key}" = nokey ] || printf '%064d\n' 7 >"$HOME/.config/himmel/go-hmac.key"
+}
+receipt() {
+    local id="${1:-vm-a}" ticket="${2:-TEST-1}"
+    bash -c '. "$1"; . "$2"; t2_main --receipt --ticket "$4" --proof "$5" --repo "$3"' _ "$T2" "$FAKE2" "$RR" "$ticket" "$id" >"$W/out" 2>&1 # read-sink-ok: sources t2.sh and the suite-owned scratch fake
+}
+RF() { echo "$HIMMEL_VERIFY_HOME/$(r rev-parse HEAD)/t2/${1:-TEST-1}/vm-a.json"; }
+REAL_HOME="$HOME"
+
+world; key_home; receipt
+check "t2-receipt: a passing harness exits 0" test $? -eq 0
+F="$(RF)"
+check "t2-receipt: the receipt binds schema, head, tree, key, id and argv" \
+    jq -e --arg h "$BASE" --arg t "$(r rev-parse "HEAD^{tree}")" \
+    '.schema==2 and .head==$h and .tree==$t and .key=="TEST-1" and .id=="vm-a" and .argv==["scripts/vm/h.sh","one two","--x"] and .rc==0' "$F"
+check "t2-receipt: assertions and the final RESULT are recorded" jq -e '.passed==["a","b"] and .result_failures==0 and (.mac|type)=="string"' "$F"
+check "t2-receipt: argv reaches the harness unsplit" grep -qF 'argv: 2 one two / --x' "$W/out"
+check "t2-receipt: the guest runs an export of the head" test -x "$W/export/$HARNESS"
+
+world; key_home; echo "$RR/$HARNESS" >"$W/late"; receipt
+check "t2-receipt: an edit after the snapshot is absent from the exported bytes" \
+    test "$? $(grep -c EDITED "$W/out" "$W/export/$HARNESS" | tr '\n' ' ')" = "0 $W/out:0 $W/export/$HARNESS:0 "
+r checkout -q -- "$HARNESS"
+
+world; key_home; echo edit >>"$RR/$HARNESS"; receipt
+check "t2-receipt: a dirty tree exits 5" test $? -eq 5
+r checkout -q -- "$HARNESS"
+world; key_home; echo new >"$RR/untracked"; receipt
+check "t2-receipt: an untracked file exits 5" test $? -eq 5
+rm -f "$RR/untracked"
+world; key_home; receipt nope
+check "t2-receipt: an id that is not on main exits 6" test $? -eq 6
+check "t2-receipt: an unknown id touches no VM" test ! -s "$W/log"
+world; key_home; inlib 't2_main --receipt --ticket TEST-1' >/dev/null 2>&1
+check "t2-receipt: a missing --proof is a usage error" test $? -eq 2
+world; key_home nokey; receipt
+check "t2-receipt: with no key the mac is null" jq -e '.mac==null' "$(RF)"
+
+head_with() {
+    r checkout -q --detach "$BASE"
+    printf '%s\n' "$1" >"$RR/$HARNESS"
+    r commit -qam harness
+}
+head_with 'echo "PASS a"; echo "PASS b"'
+world; key_home; receipt
+check "t2-receipt: no RESULT line exits 1" test $? -eq 1
+head_with 'echo "PASS a"; echo "RESULT: 0 failure(s)"'
+world; key_home; receipt
+check "t2-receipt: a missing assertion exits 1" test $? -eq 1
+r checkout -q --detach "$BASE"
+
+sign() {
+    bash -c '. "$1"; j="$(jq -cS "del(.mac)" "$2")"; jq --arg m "$(t2_receipt_mac "$j")" ".mac=\$m" "$2" >"$2.new" && mv "$2.new" "$2"' _ "$T2" "$1" # read-sink-ok: sources t2.sh
+}
+verify() {
+    V="$(bash "$T2" --verify-receipt "${1:-$F}" --head "${2:-$BASE}" --key TEST-1 --id vm-a --repo "$RR" 2>/dev/null)"
+}
+refused_as() {
+    verify "${2:-}" "${3:-}"
+    [ $? -eq 1 ] && [ "$V" = "receipt: FAIL $1" ]
+}
+tampered() {
+    cp "$W/good.json" "$F"
+    jq "$2" "$W/good.json" >"$F"
+    sign "$F"
+    check "t2-verify: $1 is refused" refused_as "$3"
+}
+
+world; key_home; receipt
+F="$(RF)"
+cp "$F" "$W/good.json"
+verify
+check "t2-verify: a valid receipt passes" test $? -eq 0
+verify "$W/absent.json"
+check "t2-verify: a missing receipt exits 2" test $? -eq 2
+echo '{' >"$W/broken.json"; verify "$W/broken.json"
+check "t2-verify: an unreadable receipt exits 2" test $? -eq 2
+jq '.mac=null' "$W/good.json" >"$F"
+check "t2-verify: an unsigned receipt is refused" refused_as mac
+jq '.mac="0000000000000000000000000000000000000000000000000000000000000000"' "$W/good.json" >"$F"
+check "t2-verify: a bad mac is refused" refused_as mac
+tampered "another schema" '.schema=1' schema
+tampered "another head" '.head="0123456789012345678901234567890123456789"' head
+tampered "another tree" '.tree="0123456789012345678901234567890123456789"' tree
+tampered "another key" '.key="TEST-2"' key
+tampered "another id" '.id="vm-b"' id
+tampered "another row digest" '.row_sha256="00"' row_sha256
+tampered "another harness blob" '.harness_blob="00"' harness_blob
+tampered "another argv" '.argv=["scripts/vm/h.sh"]' argv
+tampered "a failing rc" '.rc=1' rc
+tampered "zero passes" '.passed=[]' passed
+tampered "a missing assertion" '.passed=["a"]' passed
+tampered "one failure" '.result_failures=1' result_failures
+cp "$W/good.json" "$F"
+r commit -q --allow-empty -m same-tree
+check "t2-verify: a receipt for another commit with the same tree is refused" refused_as head "$F" "$(r rev-parse HEAD)"
+r checkout -q --detach "$BASE"
+receipt vm-a TEST-2
+cp "$(RF TEST-2)" "$F"
+check "t2-verify: another key's receipt at the expected name is refused" refused_as key
+cp "$W/good.json" "$F"
+mkrow '^scripts/(vm|machine-setup)/' >"$W/row"
+r checkout -q -b rowmove "$BASE"
+printf '# registry\n%s\n' "$(cat "$W/row")" >"$RR/$PROOFS"
+r commit -qam rowmove
+r update-ref refs/remotes/origin/main HEAD
+r checkout -q --detach "$BASE"
+check "t2-verify: a changed main row is refused though it still covers" refused_as row_sha256
+r update-ref refs/remotes/origin/main "$BASE"
+head_with 'echo "PASS a"; echo "PASS b"; echo "RESULT: 0 failure(s)"'
+world; key_home; receipt
+check "t2-verify: a harness changed at the head is refused" refused_as harness_blob "$(RF)" "$(r rev-parse HEAD)"
+export HOME="$REAL_HOME"
+
 if [ "$FAILS" -eq 0 ]; then echo "all passed"; else echo "$FAILS failed"; fi
 [ "$FAILS" -eq 0 ]
