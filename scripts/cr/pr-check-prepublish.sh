@@ -283,54 +283,45 @@ suites() {
 }
 
 evidence_key() {
-    local key=$1 mirror result
+    local key=$1 mirror out rc=0 d
     mirror="$HOME/.himmel/state/jira-mirror/${key%%-*}/$key.md"
     if [ ! -r "$mirror" ] || ! node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs" \
         --draft "$mirror" --sections Proof | jq -er .Proof > "$tmp/proof"; then
         fail evidence "mirror unreadable" "sync the jira mirror"; return
     fi
     cat "$tmp/proof" >> "$tmp/proofs" || die "cannot save Proof"
-    if ! result=$(bash "$anchor/evidence/required.sh" decide --proof "$tmp/proof" --changed "$tmp/changed"); then
+    out=$(python3 -I "$HIMMEL_REPO/scripts/evidence/verify.py" --decide --head "$tip" --base "$mb" --keys "$key" --proof-dir "${mirror%/*}") || rc=$?
+    d=$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {print $3; exit}')
+    if [ "$rc" != 0 ] || { [ "$d" != required ] && [ "$d" != not-required ] && [ "$d" != opt-out ]; }; then
         fail evidence "unreadable input" "check $key Proof"; return
     fi
-    case "$result" in
-        "evidence: not required ("*")") skip evidence "$result"; return ;;
-        "evidence: required") ;;
-        *) fail evidence "unreadable input" "check $key Proof"; return ;;
-    esac
+    if [ "$d" != required ]; then
+        skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
+    fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
-    evidence_header "$key"
-}
-evidence_header() {
-    local key=$1 project drv header
-    project=$(printf '%s' "${key%%-*}" | tr '[:upper:]' '[:lower:]')
-    drv=scripts/evidence/drivers/$project/${key#*-}.sh
-    if ! git cat-file -e "$tip:$drv" 2>/dev/null; then fail evidence "no driver" "add a driver for $key"; return; fi
-    header=$(git show "$tip:$drv" | awk '
-        !/^#/ {exit}
-        /^# mutate:/ {n++; v=$0; sub(/^# mutate:[ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)}
-        END {if (n==1 && v ~ /^[A-Za-z0-9_.\/-]+:[1-9][0-9]*$/) print v}') || header=""
-    if [ -z "$header" ]; then fail evidence "no mutate header" "give $drv one '# mutate: <path>:<line>' header line"; return; fi
-    if ! git cat-file -e "$tip:${header%:*}" 2>/dev/null; then fail evidence "mutate path missing" "$drv names ${header%:*}, absent at this head"; return; fi
-    if [ -n "$mutate" ] && [ "$mutate" != "$header" ]; then fail evidence "mutate differs" "--mutate $mutate must equal the driver header $header"; fi
-    printf '%s\n' "$header" > "$tmp/ev-mutate-$key" || die "cannot save evidence mutate header"
 }
 evidence_run() {
-    local key=$1 side ref expect m
-    if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then skip evidence no-sandbox; return; fi
-    m=$mutate; [ -n "$m" ] || m=$(cat "$tmp/ev-mutate-$key") || m=""; if [ -z "$m" ]; then fail evidence "no mutant line" "pass --mutate path:line"; return; fi
-    evidence_status=0
-    for side in before after mutant; do
-        ref=$tip expect=fails
-        set --
-        case "$side" in
-            before) ref=$mb ;;
-            after) expect=holds ;;
-            mutant) set -- --base "$mb" --mutate "$m" ;;
-        esac
-        bash "$anchor/evidence/record.sh" --mode verify --ticket "$key" --driver-ref "$tip" --side "$side" \
-            --ref "$ref" --expect "$expect" --out "$tmp/$key-$side" "$@" || fail evidence "$side $key" "check the driver and mutation"
-    done
+    local key=$1 out rc=0 verdict reason mirror
+    mirror="$HOME/.himmel/state/jira-mirror/${key%%-*}/$key.md"
+    out=$(python3 -I "$HIMMEL_REPO/scripts/evidence/verify.py" --head "$tip" --base "$mb" --keys "$key" --title-file "$tmp/title" \
+        --names "$tmp/names" --profile prepublish --anchor "$HIMMEL_REPO" --proof-dir "${mirror%/*}") || rc=$?
+    read -r _ _ verdict _ reason <<< "$out"
+    case "$verdict" in
+        pass) evidence_status=0 ;;
+        not-required|skip) skip evidence "$reason" ;;
+        fail)
+            case "$reason" in
+                missing-evidence) fail evidence "no driver" "add a driver for $key" ;;
+                *) fail evidence "$reason" "fix the driver; verify.py named the failing rule" ;;
+            esac ;;
+        unread)
+            case "$reason" in
+                decision-unreadable) fail evidence "unreadable input" "check $key Proof" ;;
+                mirror-unreadable) fail evidence "mirror unreadable" "sync the jira mirror" ;;
+                *) fail evidence "unread $reason" "rerun, or report to the chief when it repeats" ;;
+            esac ;;
+        *) fail evidence "no verdict (verify.py exit $rc)" "run verify.py by hand" ;;
+    esac
 }
 evidence_decide() {
     local keys key
@@ -358,14 +349,14 @@ finish() {
 }
 
 check() {
-    local title="" body="" mutate=""
+    local title="" body=""
     local docs_status=0 evidence_status=skip suite_count=0
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;;
-            --mutate) mutate=$2 ;;
+            --mutate) die "--mutate is retired: put '# mutate: <path>:<line>' in the driver header" ;;
             *) die "unknown argument $1" ;;
         esac
         shift 2
@@ -382,6 +373,7 @@ check() {
     if [ -e "$cert" ] && [ "$(sed -n '3s/^head //p' "$cert")" != "$tip" ]; then rm -f "$cert" || die "cannot invalidate certificate"; fi
     mb=$(git merge-base "$base" "$tip") || die "no merge base"
     git diff --name-only --no-renames "$mb" "$tip" > "$tmp/changed" || die "cannot list paths"
+    git diff --name-status -M -z "$mb" "$tip" > "$tmp/names" || die "cannot list paths"
     mkdir -p "${cert%/*}" || die "no record directory"
     cp -- "$title" "$tmp/title" || die "unreadable title"
     cp -- "$body" "$tmp/body" || die "unreadable body"

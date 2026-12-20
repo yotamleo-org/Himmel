@@ -1783,6 +1783,10 @@ Shell scripts that implement `/pr-check` sub-steps. Called by the `/pr-check` co
 - `scripts/cr/cr-scores.sh` — generates a per-critic correctness scorecard from the ledger; surfaced via `/cr-scores`. Adds an estimated-token Usage section (per-model + cumulative) when the ledger holds `usage` records.
 - `scripts/cr/export-cr-training-data.py` + `scripts/cr/prefilter-rerank.py` — offline CR dataset exporter and post-critic shadow-mode confidence annotator (`Alibaba-NLP/gte-reranker-modernbert-base` INT8 ONNX under `~/.himmel/models/cr-prefilter/`; `crit`, `imp`, and escape-class findings are structurally protected, and missing weights degrade to a clean no-op). Tests: `scripts/cr/test-export-cr-training-data.py`, `scripts/cr/test-prefilter-rerank.sh`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).
 
+## Evidence verifier (`scripts/evidence/`)
+
+- `scripts/evidence/verify.py` — the one Check 25 and Check 26 evidence verifier: prepublish, the CI rehearsal and Check 26 call it, it runs driver sides through the sandboxed recorder, and it writes signed receipts. Tests: `scripts/evidence/test-verify.sh`.
+
 ## OpenRouter free-tier watcher (`scripts/openrouter/free-watch.sh`)
 
 Lean-invoke (no hook/daemon) watcher for free-model CHURN on OpenRouter —
