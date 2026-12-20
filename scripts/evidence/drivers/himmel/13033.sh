@@ -3,6 +3,7 @@
 # evidence: the optional-tools lint refuses a copy id with two owners and a retired copy id that returns, and accepts the committed registry.
 # mutate: scripts/install/optional-tools-lint.mjs:77
 set -u
+# not-shown: a live installer run, the station cache, a live control or telemetry database, and the installer's use of fs.rename (https://nodejs.org/api/fs.html#fspromisesrenameoldpath-newpath) during a real activation
 
 repo="$PWD"
 [ -f "$repo/scripts/install/optional-tools-lint.mjs" ] || { echo "setup: no lint"; echo "EVIDENCE-CLAIM fails: no-lint"; exit 1; }
