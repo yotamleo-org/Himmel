@@ -163,13 +163,13 @@ http.createServer((req, res) => {
     fs.appendFileSync(logFile, req.method + " " + req.url + "\n");
     if (req.url === "/credits") return send(200, { data: { total_credits: 50, total_usage: 0 } });
     if (req.url === "/key") return send(200, { data: { limit_remaining: 40 } });
-    const usage = { prompt_tokens: 40, completion_tokens: 12, cost: 0.0001 };
+    const usage = { prompt_tokens: 40, completion_tokens: 12, cost: Number(process.env.STUB_COST || 0.0001) };
     if (process.env.STUB_NOCOST) delete usage.cost;
     send(Number(process.env.STUB_STATUS || 200), { choices: [{ message: { role: "assistant", content: process.env.STUB_BAD ? "nope" : '{"status":"ok","count":3}' } }], usage });
   });
 }).listen(0, "127.0.0.1", function () { fs.writeFileSync(portFile, String(this.address().port)); });
 JS
-    env STUB_STATUS="${STUB_STATUS:-200}" STUB_BAD="${STUB_BAD:-}" STUB_NOCOST="${STUB_NOCOST:-}" node "$CASE/stub.js" "$CASE/up.port" "$CASE/upstream.log" &
+    env STUB_STATUS="${STUB_STATUS:-200}" STUB_BAD="${STUB_BAD:-}" STUB_NOCOST="${STUB_NOCOST:-}" STUB_COST="${STUB_COST:-}" node "$CASE/stub.js" "$CASE/up.port" "$CASE/upstream.log" &
     UP=$!
     for _ in $(seq 100); do [ -s "$CASE/up.port" ] && break; sleep 0.05; done
     cat >"$CASE/secrets-stub" <<EOF
@@ -188,9 +188,32 @@ EOF
     mkdir -p "$CASE/guest-home" && ln -s "$(cd "$BOAT/../../.." && pwd)" "$CASE/guest-home/himmel"
     fake ".ssh = {authorized_keys: \"$CASE/sshd/authorized_keys\", endpoint: \"127.0.0.1:2222\", host_key: \"$(cut -d' ' -f1,2 "$CASE/sshd/${SSHD_HOSTKEY:-host}.pub")\"} | .real_guest = [\"listen\", \"echo\", \"model\"]"
 }
+proxy_up() {
+    local d="$1"; shift
+    mkdir -p "$d"
+    env MAX_CASES=1 bash "$BOAT/../../verify/openrouter-slim-runner.sh" --billed --host-proxy --port-file "$d/port.json" \
+        --dataset "$BOAT/model-case.jsonl" --family claude --proxy-log "$d/receipt.jsonl" "$@" >"$d/out" 2>&1 &
+    for _ in $(seq 200); do [ -s "$d/port.json" ] && return 0; sleep 0.05; done
+    echo "bad $NAME: proxy did not start: $(cat "$d/out")"; exit 1
+}
+post() {
+    local to="$1" from="${2:-$1}" body
+    body="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").split("\n")[0]);process.stdout.write(JSON.stringify({model:"anthropic/claude-haiku-5.5",case:c.id,provider:"Anthropic",digest:require("crypto").createHash("sha256").update(JSON.stringify(c)).digest("hex")}))' "$BOAT/model-case.jsonl")"
+    curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "x-slim-token: $(jq -r .token "$from/port.json")" -d "$body" "http://127.0.0.1:$(jq -r .port "$to/port.json")/case"
+}
+accept() {
+    local HERE="$BOAT"
+    (
+        log() { :; }
+        log_event() { :; }
+        . "$BOAT/lib/boat-model.sh"
+        model_fail() { echo "$1"; return 5; }
+        model_accept "$CASE/r.jsonl" "$1"
+    )
+}
 model_run() { boat run --plan trial --waves 2 --billed --model-check --log "$CASE/run.log"; }
 model_result() { jq -r 'select(.step == "model") | .result + ":" + (.reason // "")' "$CASE/run.log"; }
-chats() { grep -c 'POST /chat/completions' "$CASE/upstream.log" 2>/dev/null || true; }
+chats() { cat "$CASE/upstream.log" 2>/dev/null | grep -c 'POST /chat/completions'; }
 all_deleted() { jq -e '.sandboxes | all(.deleted)' "$CASE/fake.json" >/dev/null; }
 token_sends() { jq -r 'select(.body.command == "# himmel:model 18765") | .body.stdin_sha' "$CASE/requests.jsonl" | grep -c . ; }
 
@@ -946,6 +969,191 @@ run-paid-waves-and-guard)
     ok "twelve starts" test "$(starts)" = 12
     ok "guard refused the third" grep -q guard-refused-as-expected "$CASE/run.log"
     ok "every id deleted" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+model-second-request-refused | model-sibling-token-refused | model-expired-token-refused)
+    model_setup
+    case "$NAME" in *expired*) proxy_up "$CASE/p1" --proxy-ttl 2 ;; *) proxy_up "$CASE/p1" ;; esac
+    case "$NAME" in
+        *second*)
+            ok "first request served" test "$(post "$CASE/p1")" = 200
+            ok "second request refused" test "$(post "$CASE/p1")" = 429
+            ok "one upstream request" test "$(chats)" = 1 ;;
+        *sibling*)
+            proxy_up "$CASE/p2"
+            ok "a sibling job's token is refused" test "$(post "$CASE/p2" "$CASE/p1")" = 403
+            ok "no upstream request" test "$(chats)" = 0
+            ok "control: its own token serves" test "$(post "$CASE/p2")" = 200 ;;
+        *)
+            ok "serves before its ttl" test "$(post "$CASE/p1")" = 200
+            sleep 3
+            ok "the token is dead after its ttl" test "$(post "$CASE/p1")" = 000
+            ok "one upstream request" test "$(chats)" = 1 ;;
+    esac ;;
+model-negative-cost-fails | model-other-run-spend-ignored)
+    case "$NAME" in *negative*) STUB_COST=-1 ;; esac
+    model_setup
+    if [ "$NAME" = model-other-run-spend-ignored ]; then
+        mkdir -p "$CASE/verify"
+        jq -cn --arg d "$(date -u +%F)" '{v: 1, date: $d, usd: 0.5, source: "another-run"}' >"$CASE/verify/openrouter-daily-spend.jsonl"
+    fi
+    model_run
+    if [ "$NAME" = model-other-run-spend-ignored ]; then
+        ok "exit 0" rc_is 0
+        ok "served at its own cost" test "$(model_result)" = served:
+    else
+        ok "exit 5" rc_is 5
+        ok "typed result" test "$(model_result)" = failed:bad-cost
+    fi
+    ok "all deleted" all_deleted ;;
+model-receipt-acceptance)
+    line='{"model":"anthropic/claude-haiku-5.5","status":200,"usd":0.0001,"usd_source":"upstream"}'
+    exitline='{"event":"exit","requests":1,"spent_usd":0.0001}'
+    guest_out="$(jq -cn '{exitCode: 0, stdout: ({cases_total: 1, cases_passed: 1, cases: [{id: "json-structured-output"}], cost_usd: 0.0001} | tojson)}')"
+    printf '%s\n%s\n' "$line" "$exitline" >"$CASE/r.jsonl"
+    ok "control: a good receipt is accepted" test -z "$(accept "$guest_out")"
+    ok "model-missing-exit-line-fails" test "$(printf '%s\n' "$line" >"$CASE/r.jsonl"; accept "$guest_out")" = no-exit-line
+    ok "model-missing-receipt-fails" test "$(rm -f "$CASE/r.jsonl"; accept "$guest_out" 2>/dev/null)" = receipt-withheld
+    printf '%s\n%s\n' "$line" "$exitline" >"$CASE/r.jsonl"
+    ok "model-case-mismatch-fails" test "$(accept "$(jq -c '.stdout |= sub("json-structured-output"; "other-case")' <<<"$guest_out")")" = artifact-mismatch
+    printf '%s\n%s\n' "$(jq -c '. + {err: ("sk-" + "or-v1-0123456789abcdefghijklmnop")}' <<<"$line")" "$exitline" >"$CASE/r.jsonl"
+    ok "scan-receipt-scanned" test "$(accept "$guest_out" 2>/dev/null)" = receipt-withheld ;;
+model-address-parsing)
+    . "$BOAT/lib/boat-model.sh"
+    addr() { model_address "$1" && echo "$SSH_HOST $SSH_PORT"; }
+    ok "endpoint-host-port-parsed" test "$(addr '{"sshEndpoint":"fwd.example:2201","machineIp":"203.0.113.9"}')" = "fwd.example 2201"
+    ok "machine-ip-port-22" test "$(addr '{"sshEndpoint":null,"machineIp":"203.0.113.9"}')" = "203.0.113.9 22"
+    for bad_port in 0 65536 22x ''; do
+        ok "endpoint-bad-port-refused: '$bad_port'" test -z "$(addr "{\"sshEndpoint\":\"fwd.example:$bad_port\"}")"
+    done
+    ok "a host that reads as an option is refused" test -z "$(addr '{"machineIp":"-oProxyCommand=x"}')" ;;
+ssh-hostile-config)
+    model_setup
+    mkdir -p "$HOME/.ssh"
+    printf 'Host *\n  HostName 203.0.113.66\n  Port 999\n  User evil\n  IdentityFile /etc/hostname\n  ProxyCommand false\n  StrictHostKeyChecking no\n' >"$HOME/.ssh/config"
+    cat >"$CASE/ssh.wrap" <<WRAP
+#!/bin/bash
+printf '%s ' "\$@" >>"$CASE/ssh-argv"
+echo >>"$CASE/ssh-argv"
+exec -a "\$0" "$CASE/bin/ssh.real" "\$@"
+WRAP
+    chmod 755 "$CASE/ssh.wrap"
+    mount --bind "$CASE/ssh.wrap" /usr/bin/ssh || { echo "bad $NAME: bind ssh recorder"; exit 1; }
+    model_run
+    ok "exit 0" rc_is 0
+    ok "ssh-effective-config: the hostile config is ignored" test "$(model_result)" = served:
+    want='^(-G )?-F none -i [^ ]+/model/job -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o HostKeyAlias=sbx_[0-9]+ -o StrictHostKeyChecking=yes -o UserKnownHostsFile=[^ ]+/model/known_hosts -o GlobalKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -p 2222 '
+    ok "ssh-argv-exact" test "$(grep -cE "$want(-N -R 127\.0\.0\.1:18765:127\.0\.0\.1:[0-9]+ )?user@127\.0\.0\.1 \$" "$CASE/ssh-argv")" = 2
+    ok "no other ssh call" test "$(grep -c . "$CASE/ssh-argv")" = 2
+    ok "host-key-not-released" test -z "$(grep -lF "$(cut -d' ' -f2 "$CASE/sshd/host.pub")" "$CASE/run.log" "$CASE/out" "$CASE/err")"
+    ok "model-processes-cleaned" test -z "$(pgrep -f "openrouter-host-proxy\.mjs.*$CASE" ; pgrep -f "ssh .*$CASE/.*model/job")" ;;
+billed-env-optin-accepted)
+    model_setup
+    export HIMMEL_BILLED_OK=1
+    boat run --plan trial --waves 2 --model-check --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "served" test "$(model_result)" = served:
+    ok "model-optin-bound-to-run: recorded as env" jq -e '.opt_in == "env"' "$CASE"/state/runs/*.json ;;
+model-withdrawal-after-check)
+    seed_live true
+    mkfifo "$CASE/hold"
+    bash "$RUN_SH" gate-check --run run1 --action model --hold <"$CASE/hold" >"$CASE/allow" 2>"$CASE/err" &
+    checker=$!
+    exec 7>"$CASE/hold"
+    for _ in $(seq 100); do [ -s "$CASE/allow" ] && break; sleep 0.05; done
+    ok "allowed" test "$(cat "$CASE/allow")" = allow
+    jq -cn --arg a "$ACCT" '{gate: "oc4", decision: "no", account_id: $a, plan: "both", date: "2026-12-20T10:00:00Z", recorded_by: "operator"}' >"$CASE/evidence/gates/withdraw.tmp"
+    mv "$CASE/evidence/gates/withdraw.tmp" "$CASE/evidence/gates/withdraw.json"
+    flock -n "$CASE/boat-account-$ACCT.lock" true; rc=$?
+    ok "the lease holds the account lock" test "$rc" != 0
+    exec 7>&-
+    wait "$checker"
+    boat gate-check --run run1 --action model
+    ok "the next check is denied" rc_is 2
+    ok "denied for the gate" said 'gate oc4'
+    jq '.opt_in = "none"' "$CASE/state/runs/run1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/state/runs/run1.json"
+    rm "$CASE/evidence/gates/withdraw.json"
+    boat gate-check --run run1 --action model
+    ok "model-optin-bound-to-run: a run without opt-in is refused" said 'no billed opt-in' ;;
+deny-root-luna-vault-path | deny-root-luna-vault | deny-root-handover-dir)
+    case "$NAME" in *vault-path) v=LUNA_VAULT_PATH ;; *luna-vault) v=LUNA_VAULT ;; *) v=HANDOVER_DIR ;; esac
+    model_setup
+    export "$v=$BOAT"
+    model_run
+    ok "launcher-deny-roots-kept: exit 5" rc_is 5
+    ok "typed setup failure" test "$(model_result)" = failed:proxy-setup
+    ok "no key resolved, no upstream call" test ! -e "$CASE/proxy-env" -a "$(chats)" = 0
+    ok "all deleted" all_deleted ;;
+receipt-reused-or-unwritable)
+    model_setup
+    mkdir -p "$CASE/p1"
+    : >"$CASE/p1/receipt.jsonl"
+    bash "$BOAT/../../verify/openrouter-slim-runner.sh" --billed --host-proxy --port-file "$CASE/p1/port.json" \
+        --dataset "$BOAT/model-case.jsonl" --family claude --proxy-log "$CASE/p1/receipt.jsonl" >"$CASE/err" 2>&1; rc=$?
+    ok "a reused receipt is refused" rc_is 2
+    ok "zero key resolutions" test ! -e "$CASE/proxy-env" ;;
+model-case-digest | model-dataset-invalid-is-setup-failure)
+    mkdir -p "$CASE/co"
+    cp -r "$BOAT/../.." "$CASE/co/scripts"
+    copy="$CASE/co/scripts/vm/boat"
+    echo 'not json' >"$copy/model-case.jsonl"
+    model_setup
+    RUN_SH="$copy/boat-run.sh"
+    if [ "$NAME" = model-dataset-invalid-is-setup-failure ]; then
+        cp "$copy/model-case.jsonl" "$CASE/inputs/model-case.jsonl"
+        jq -c --arg m "$(sha256sum "$copy/model-case.jsonl" | cut -d' ' -f1)" '.model_case_sha256 = $m' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+        want=failed:proxy-setup
+    else
+        want=failed:model-case-digest
+    fi
+    model_run
+    ok "exit 5" rc_is 5
+    ok "typed result" test "$(model_result)" = "$want"
+    ok "no upstream call" test "$(chats)" = 0
+    ok "all deleted" all_deleted ;;
+integration-failure-cleanup-golden | integration-failure-cleanup-fork | integration-failure-cleanup-fork-lost | integration-failure-cleanup-shard | integration-failure-cleanup-probe | integration-failure-cleanup-model | integration-failure-cleanup-teardown)
+    want=5 model=()
+    case "$NAME" in
+        *-model) STUB_STATUS=502 model=(--model-check); model_setup ;;
+        *) run_setup ;;
+    esac
+    case "$NAME" in
+        *-golden) fake '.guest = {recipe: {exitCode: 1}}' ;;
+        *-fork) fake '.faults = [{method: "POST", path: "/fork$", status: 400, times: -1}]' ;;
+        *-shard) fake '.guest = {shard: {stdout: "[FAIL] scripts/a/test-a.sh\n FAIL: 1\n", exitCode: 1}}' ;;
+        *-probe) fake '.guest = {"mark-read": {stdout: "own-present\npeer-present\n"}}' ;;
+        *-teardown) fake '.faults = [{method: "DELETE", path: "^/sandboxes/", status: 500, times: -1}]'; want=6 ;;
+        *-fork-lost) fake '.faults = [{method: "POST", path: "/fork$", status: 500, times: -1}]'; want=6 ;;
+    esac
+    boat run --plan trial --waves 2 --billed "${model[@]}" --log "$CASE/run.log"
+    ok "exit $want" rc_is "$want"
+    ok "a sandbox was started" test "$(jq '.sandboxes | length' "$CASE/fake.json")" -ge 1
+    if [ "$want" = 6 ]; then
+        ok "a delete was sent" test "$(count_req 'DELETE ')" -ge 1
+        ok "entries stay unsettled" jq -e 'any(.entries[]; .state != "settled")' "$CASE"/state/runs/*.json
+    else
+        ok "all deleted" all_deleted
+        ok "every entry settled or void" jq -e 'all(.entries[]; .state == "settled" or .state == "void")' "$CASE"/state/runs/*.json
+    fi ;;
+evidence-isolation-fault-live)
+    repo="$BOAT/../../.."
+    mkdir -p "$CASE/fault-bin" "$CASE/mutant"
+    printf '#!/bin/sh\nexit 1\n' >"$CASE/fault-bin/ip"
+    chmod +x "$CASE/fault-bin/ip"
+    cp -r "$repo/scripts" "$CASE/mutant/scripts"
+    line="$(sed -n 's/^# mutate: [^:]*:\([0-9]*\)$/\1/p' "$repo/scripts/evidence/drivers/himmel/13055.sh")"
+    sed "${line}s/.*//" "$repo/scripts/vm/boat/boat-run.sh" >"$CASE/mutant/scripts/vm/boat/boat-run.sh"
+    ev_run() { (cd "$1" && env PATH="$CASE/fault-bin:$PATH" TMPDIR="$CASE" bash scripts/evidence/drivers/himmel/13055.sh) >"$2" 2>&1; }
+    ev_run "$repo" "$CASE/head.t"; rc=$?
+    ok "head: the driver fails" rc_is 1
+    ok "head: a setup reason" grep -q '^EVIDENCE-CLAIM fails: setup-netns-rc-97$' "$CASE/head.t"
+    ev_run "$CASE/mutant" "$CASE/mutant.t"; rc=$?
+    ok "mutant: a setup reason" grep -q '^EVIDENCE-CLAIM fails: setup-netns-rc-97$' "$CASE/mutant.t"
+    printf 'EVIDENCE-CLAIM fails: no-boat-run\n' >"$CASE/base.t"
+    printf 'EVIDENCE-SETUP ok\nEVIDENCE-CLAIM holds\n' >"$CASE/good-head.t"
+    printf 'EVIDENCE-SETUP ok\nEVIDENCE-OBSERVED create=1 fork=2\nEVIDENCE-CLAIM fails: claim-3\n' >"$CASE/good-mutant.t"
+    ck() { bash "$HERE/check-evidence-transcripts.sh" "$CASE/base.t" "$1" "$2" 2>/dev/null; rc=$?; }
+    ck "$CASE/head.t" "$CASE/good-mutant.t"; ok "checker rejects the faulted head" rc_is 1
+    ck "$CASE/good-head.t" "$CASE/mutant.t"; ok "checker rejects the faulted mutant" rc_is 1
+    ck "$CASE/good-head.t" "$CASE/good-mutant.t"; ok "control: the good three pass" rc_is 0 ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"
