@@ -89,7 +89,16 @@ bind_helper() {
     if [ -L "$dir" ] || [ -L "$bind" ]; then
         deny "$bind is reached through a symlink"
     fi
+    if [ -e "$bind" ] && [ ! -f "$bind" ]; then
+        deny "$bind is not a regular file"
+    fi
     (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null  # swallow-ok: an existing binding refuses the create and is read next
+    IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
+    [ "$held" != "$key" ] || return 0
+    lock="$bind.lock"
+    # prim-ok: a try-lock that denies at once, so no wait or stale reclaim
+    mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write"  # swallow-ok: a failed lock is denied on this line
+    trap 'rmdir "$lock"' EXIT
     IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
     [ "$held" != "$key" ] || return 0
     [[ $held =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || deny "$bind does not hold a ticket key"

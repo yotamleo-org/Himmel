@@ -570,6 +570,19 @@ fence_denies H10-no-helper-identity "$(wpayload closure-writer - Edit "$CA")"
 fence_denies H11-helper-id-with-a-path "$(wpayload closure-writer ../x Edit "$CA")"
 route closure-pack "$CK" spec --specs "$SPECS" --restore
 chain_allows H12-writer-a-ticket-b-after-ticket-a-scope-ends "$(wpayload closure-writer ha Edit "$CA2")"
+KEYS="$SPECS/ledgers/spec-rounds/.helper-keys"
+printf '%s\n' "$CK" > "$KEYS/he"
+mkdir "$KEYS/he.lock"
+fence_denies H13-rebind-while-another-rebind-holds-the-lock "$(wpayload closure-writer he Edit "$CA2")"
+rmdir "$KEYS/he.lock"
+chain_allows H13-b-rebind-once-the-lock-is-free "$(wpayload closure-writer he Edit "$CA2")"
+mkdir "$KEYS/hf"
+fence_denies H14-binding-is-not-a-regular-file "$(wpayload closure-writer hf Edit "$CA2")"
+if grep -q 'not a regular file' "$T/err-H14-binding-is-not-a-regular-file"; then
+    ok "H14-b-the-deny-names-the-file-shape"
+else
+    bad "H14-b-the-deny-names-the-file-shape"
+fi
 
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
