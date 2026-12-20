@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a vm-lock waiter on the default 60 s interval takes a freed lock within seconds, still logs one WAITING line and keeps queue staleness at 180 s.
-# verify: perf
+# verify: fix
 # mutate: scripts/vm/vm-lock.sh:572
 # not-shown: the machine suite lock, the launch scripts, the bus waker and the graph refresh, which their own suites cover (https://www.gnu.org/software/bash/manual/bash.html)
 set -u
