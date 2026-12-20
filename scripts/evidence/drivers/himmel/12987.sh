@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # evidence: the macOS cadence matrix and concurrency suites pass when the python3 they run cannot import yaml, as on a stock Mac
 # verify: fix
-# mutate: scripts/lib/testlib-yaml-to-json.sh:41
+# mutate: scripts/ci/test-macos-cadence-matrix.sh:20
 set -u
 # not-shown: a real Mac mini (a PATH shim hides the yaml module from python3 instead) and the Ruby reader on a host with no ruby (the yaml-to-json helper test covers that path) (https://docs.python.org/3/library/sys.html#sys.modules)
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)" || exit 2
+ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}" || exit 2
 bad=0
 real_py="$(command -v python3)" || { echo "EVIDENCE-CLAIM fails: no python3 on PATH"; exit 1; }
 tmpd=$(mktemp -d "${TMPDIR:?}/nopyyaml.XXXXXX") || exit 2 # prim-ok: private shim dir in the recorder sandbox
