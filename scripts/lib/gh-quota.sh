@@ -498,4 +498,4 @@ ghq_mark_blocked() {
 }
 
 # shellcheck source=scripts/lib/gh-graphql-budget.sh
-declare -F ghb_read >/dev/null 2>&1 || . "$_GHQ_HERE/gh-graphql-budget.sh"
+declare -F ghb_read >/dev/null 2>&1 || [ ! -f "$_GHQ_HERE/gh-graphql-budget.sh" ] || . "$_GHQ_HERE/gh-graphql-budget.sh"

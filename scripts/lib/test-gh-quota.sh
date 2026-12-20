@@ -402,5 +402,10 @@ else
     pass "S2 shellcheck absent here (CI runs it)"
 fi
 
+mkdir -p "$W/nowrap"
+cp "$LIB" "$HERE/timeout-bin.sh" "$HERE/prim.sh" "$W/nowrap/"
+bash -c '. "$1"' _ "$W/nowrap/gh-quota.sh" >/dev/null 2>&1
+check "W1 sourcing without the gh-graphql-budget wrapper succeeds" "0" "$?"
+
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]
