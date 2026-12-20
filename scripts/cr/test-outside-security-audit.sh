@@ -25,7 +25,7 @@ A="$tmp/anchor"; LOG="$tmp/log"
 mkdir -p "$A/scripts/cr/perspectives" "$A/scripts/lib" "$A/scripts/ci" "$A/scripts/handover/chief-kit" "$LOG" "$tmp/bin"
 [ -f "$HERE/outside-security-audit.sh" ] && cp "$HERE/outside-security-audit.sh" "$A/scripts/cr/"
 for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js known-findings.json critics.json; do cp "$HERE/$f" "$A/scripts/cr/$f"; done
-for f in outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
+for f in station-id.cjs policy-home.cjs outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
 EXCEPT_FIX="$A/scripts/ci/fixtures/maintainer-except-contexts.txt"
 mkdir -p "$A/scripts/ci/fixtures" && cp "$HERE/../ci/fixtures/maintainer-except-contexts.txt" "$EXCEPT_FIX"
 . "$HERE/../lib/maintainer-except-contexts.sh" || exit 1

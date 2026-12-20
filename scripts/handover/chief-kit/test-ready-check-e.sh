@@ -17,6 +17,9 @@ cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
 [ ! -f "$HERE/../../cr/blast-scope.cjs" ] || cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/blast-scope.cjs"
 cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$HERE/../../cr/ledger-amend-auth.js" "$HERE/../../cr/review-round.sh" "$OUT_ANCHOR/scripts/cr/"
+cp "$HERE/../../cr/claude-floor.mjs" "$OUT_ANCHOR/scripts/cr/"
+mkdir -p "$OUT_ANCHOR/scripts/lib"
+cp "$HERE/../../lib/station-id.cjs" "$HERE/../../lib/policy-home.cjs" "$OUT_ANCHOR/scripts/lib/"
 cp "$HERE/../../chokepoints.json" "$OUT_ANCHOR/scripts/chokepoints.json"
 mkdir -p "$OUT_ANCHOR/scripts/evidence" "$OUT_ANCHOR/marketplace/plugins/himmel-ops/scripts"
 cp "$HERE/../../evidence/required.sh" "$OUT_ANCHOR/scripts/evidence/required.sh"
@@ -103,7 +106,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 2. statusCheckRollup: 2/2 checks completed SUCCESS/SKIPPED/NEUTRAL
 [PASS] 3. unresolved review threads = 0
 [PASS] 3b. every resolved CodeRabbit thread carries a reply
-[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok
+[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok; stations: local 1
 [PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
 [PASS] 6. every commit subject carries a ticket ID
 [PASS] 7. ticket coverage: every ask is done or deferred to an open ticket

@@ -1308,11 +1308,17 @@ signed. An amend is lowering when its `set` does any of these:
 - moves the finding to another `head`.
 
 **Who signs.** `ledger-append.sh` is the only amend writer, and it signs every
-amend it writes. It stamps `src: "ledger-append"` and `amend_mac`, an
-HMAC-SHA256 under the GO key (`~/.config/himmel/go-hmac.key`, domain
-`himmel-amend-v1`). The mac covers the branch, the target head, the finding
-id, the artifact, the perspective, the sorted `set` and `src`. So a mac copied
-onto another finding, head or branch does not verify.
+amend it writes. It stamps `src: "ledger-append"`, the writing station's
+`station_id` and `amend_mac`, an HMAC-SHA256 under the GO key
+(`~/.config/himmel/go-hmac.key`). There are two versions:
+
+- **v1** (domain `himmel-amend-v1`) covers the branch, the target head, the
+  finding id, the artifact, the perspective, the sorted `set` and `src`;
+- **v2** (domain `himmel-amend-v2`) covers the same fields plus `station_id`.
+  A row uses v2 exactly when it carries `station_id`. A malformed station id
+  never verifies.
+
+So a mac copied onto another finding, head, branch or station does not verify.
 
 **Who checks.** Each gate reader runs its amend rows through
 `scripts/cr/ledger-amend-auth.js` before merging them:
@@ -1326,11 +1332,62 @@ The helper drops a lowering amend that fails to verify, so the finding stays
 open. Amends that do not lower a finding (`agreed`, crit, a reason) pass
 unsigned. If the helper is missing, the reader fails closed.
 
-**Cutover.** The cutover is the file position of the first amend in that
-ledger that carries an `amend_mac`. Rows above it were written before signing
-existed and are honoured unsigned, so in-flight work is not re-blocked. Below
-it, every lowering amend must verify. With no GO key on the host (CI, a fresh
-station), nothing is signed and every amend is honoured, as before.
+**Cutover.** There are two, both by file position. Below the first amend that
+carries an `amend_mac`, every lowering amend must verify; rows above it predate
+signing and are honoured unsigned, so in-flight work is not re-blocked. Below
+the first amend that *verifies* under v2, a lowering amend without
+`station_id` is dropped even when its v1 mac is valid. A lowering amend
+stamped with another station's id counts only if its v2 mac verifies, wherever
+it sits. `filterRows` applies these whole-ledger rules; `isSignedAmend` stays
+per row and accepts a valid v1 or v2 mac. With no GO key on the reading host
+(CI, a fresh station), every amend is honoured, as before; an imported row was
+then authenticated only by its trusted bundle signature.
+
+| Writing station | Reading station | Imported lowering amend |
+|---|---|---|
+| same GO key as the reader | has a GO key | counts |
+| a different GO key | has a GO key | dropped, the finding stays blocking |
+| no key (unsigned) | has a GO key | dropped |
+| any | no key | counts |
+
+**Stations.** `scripts/lib/station-id.cjs` names a station: `.station.id` in
+`~/.himmel/config.json`, else the short host name. `ledger-append.sh` stamps it
+on every row it creates, and on signed lineage. A lineage row with a malformed
+id does not verify; one without the field still does. The `judge-go` and
+`evidence` rows stay unstamped and local.
+
+**Floor stamps.** A new floor stamp is v3: the signature also covers
+`station_id`. A foreign station's stamp verifies only against
+`trusted/<station>.pub` in the floor key directory
+(`~/.himmel/cr-floor-key`), which the operator copies there from that
+station's `signing.pub`. A v2 stamp verifies only against the local key.
+`floor-provenance.sh --stamp-line` prints which station and key verified.
+
+**Station bundles.** `claude-floor.mjs bundle-export <head> <branch> <ledger>
+<out>` writes the in-scope ledger rows and the floor artifact, signed by this
+station. `bundle-verify <file>` checks one; `bundle-import <file>` checks it and
+then runs `ledger-append.sh station-import`, which stores the bundle under
+`cr-station/` in the git dir and appends the missing rows byte for byte.
+
+| Exit | Meaning |
+|---|---|
+| 0 | imported, or an interrupted import completed |
+| 2 | refused, nothing changed by this run |
+| 5 | publication failed; rerun `bundle-import` with the same bundle |
+| 6 | the ledger append was interrupted; rerun `bundle-import` with the same bundle |
+| 7 | recovery needs a person: the journal does not parse, or other bytes followed the interrupted append |
+
+A pending journal (`cr-station/.pending.json`) blocks other imports until the
+same bundle finishes it.
+
+A killed `bundle-import` leaves `cr-station.import.lock` in the git dir, and
+nothing removes it on its own. Check that no import is running, `rmdir` it,
+then rerun `bundle-import` with the same bundle.
+
+**Item 4 coverage.** `ready-check.sh` refuses while an import holds the lock or
+is pending, and requires every foreign row in this head's scope to be covered
+by a stored bundle that verifies (`bundle-rows-check`). A PASS names the
+stations it rests on.
 
 - **Ceiling.** The signer shares the operator's uid. Any process running as
   that uid can read the key, or call `ledger-append.sh amend` itself. The
@@ -1378,6 +1435,47 @@ author set.
 `familyOf` maps model names to families by the token table in [`scripts/lib/model-family.cjs`](../../scripts/lib/model-family.cjs) (Anthropic, OpenAI, Google, xAI, DeepSeek, Alibaba, Zhipu, Moonshot, Meta, Mistral).
 To add a model, update the owner’s alias or token table when the existing
 tokens cannot identify it, and add a mapping case to `test-model-family.sh`.
+
+### Peer fetch
+
+`scripts/station-ops/policy-parity.sh` reports drift between two paired
+stations by item and station, never by value. `compare` covers `.policy`,
+`.himmel/project.conf`, the T3 binding, the T3 link and the T3 provider ids.
+`t3-compare` covers T3 preferences and MCP servers. Exit 0 means they match,
+1 drift, 2 a refused input, 3 stale evidence (older than 24 hours).
+
+**Config.** `.station.t3_environment_id` binds a station to its own T3
+environment id (`~/.t3/userdata/environment-id`). `.station.peer`, with `id`
+and `t3_environment_id`, names the other station; it is set on the pairing
+station only.
+
+`periodic-state.sh` runs the comparison on every pass, against one saved `emit`
+and one copy of the last published generation, and reports `parity=` and
+`t3parity=`. Scripts cannot call T3's MCP tools, so the chief on the paired
+station refreshes the generation at each chief start, and whenever a PERIODIC
+line shows `t3parity=fail-stale` or `fail-missing`:
+
+1. Run `policy-parity.sh t3-links` and check that the peer's environment id is
+   listed `reachable` and not expired. Otherwise stop and write nothing.
+2. For each of the two environments, note the time (`date -u +%FT%TZ`), then
+   call `t3_environment_read` and `t3_mcp_servers_read` with that
+   `environmentId`. Pipe the pair, in memory, to
+   `policy-parity.sh t3-reduce --station <slug>` on stdin as
+   `{"environment":{"requested":…,"captured_at":…,"result":…},"mcp_servers":{…}}`,
+   and keep the two envelopes in a scratch directory. No raw result is written.
+3. Run `delegate_task` on the peer environment (its Himmel project, a
+   non-maintainer provider instance, `isolation: "shared"`). The task runs
+   `bash scripts/station-ops/policy-parity.sh emit` and returns that output and
+   the checkout's `git rev-parse HEAD`.
+4. Run `policy-parity.sh t3-publish <peer-policy> <local-envelope>
+   <peer-envelope>`, then delete the three files. A failed step writes nothing;
+   the prior generation turns stale after 24 hours.
+
+To fix writable drift, run
+`policy-parity.sh t3-compare --apply-plan --reference <station>`. Each `apply`
+line is one `t3_environment_preferences_update` call that needs the operator's
+approval. Then repeat the fetch and `t3-compare` until it exits 0. `MANUAL`
+items and MCP servers are changed in T3 settings.
 
 ### Core gate bypasses — the signature is waived, never the spec
 
