@@ -15,7 +15,7 @@ for _ in $(seq 100); do [ -s "$CASE/fake.port" ] && break; sleep 0.05; done
 url="http://127.0.0.1:$(cat "$CASE/fake.port")/api/v1/me"
 printf %s "$key" >"$CASE/observe.key"
 got="$(env -i PATH=/usr/bin:/bin HOME="$CASE" /usr/bin/curl -q -sS --config <(printf 'header = "Authorization: Bearer %s"\n' "$key") "$url")"
-t positive-exchange test "$got" = '{"user":{"id":"acct_1"}}'
+t positive-exchange test "$got" = '{"ok":true,"type":"user.info","user":{"id":"acct_1"}}'
 t observer-records grep -qx 'argv0=/usr/bin/curl first=-q env=HOME,PATH key_in_argv=false body_in_argv=false' "$CASE/exec.log"
 /usr/bin/curl -q -sS -o /dev/null -H "x-leak: $key" "$url" 2>/dev/null
 t observer-sees-argv-leak grep -q 'key_in_argv=true' "$CASE/exec.log"

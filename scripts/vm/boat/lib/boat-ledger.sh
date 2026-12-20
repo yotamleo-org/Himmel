@@ -175,7 +175,7 @@ boat_admission() {
              else "missing-counter" end),
             (if $plan == "paid20" and ($l.startLimitsWithWallet != null) then "wallet-ceiling" else empty end),
             (windows | to_entries[] | .key as $k | .value as $span
-                | $l.startLimits[$k] as $w
+                | $l.starts[$k] as $w
                 | ([$s[] | select($now - (.send_at + .timeout) < $span)]) as $mine
                 | if ($w.limit | num) and ($w.used | num) then
                     ($mine | map(select(.result == "unknown" or (.answered_at // 0) >= $at)) | length) as $pending

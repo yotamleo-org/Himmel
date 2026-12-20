@@ -32,7 +32,7 @@ oc1_extra() {
 limits() {
     jq -cn '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
         sandboxPlanKey: "trial", subscriptionTrialEndsAt: "2026-12-27T00:00:00Z", trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
-        startLimits: {minute: {limit: 5, used: 0}, hour: {limit: 25, used: 0}, day: {limit: 75, used: 0}}}'
+        starts: {unlimited: false, minute: {limit: 5, used: 0}, hour: {limit: 25, used: 0}, day: {limit: 75, used: 0}}}'
 }
 fake() { jq -c "$1" "$CASE/fake.json" >"$CASE/fake.tmp" && mv "$CASE/fake.tmp" "$CASE/fake.json"; }
 
@@ -105,7 +105,7 @@ seed_live() {
     boat_append run "$(jq -cn --argjson d $((T0 + 7200)) --argjson s "$survives" '{run_id: "run1", plan: "trial", account_id: "acct_1", key_id: "key_1", cap_deadline: $d, opt_in: "flag",
         grant: {cleanup_survives_withdrawal: $s}, entries: [{op: "create", role: "golden", state: "live", id: "sbx_000001", ttl: 3600, reservation: {wall: 3600, weighted: 1800, hours: 0.5, usd: 0.018}}]}')"
     fake '.sandboxes = [{id: "sbx_000001", labels: {"himmel-run": "run1", "himmel-role": "golden"}, createdByApiKey: {id: "key_1"}}]
-        | .usage = {sbx_000001: {usd: 0.004, billableSeconds: 400, seconds: 800}}'
+        | .usage = {sbx_000001: {dollars: 0.004, seconds: 400, billingMultiplier: 0.5}}'
     : >"$CASE/requests.jsonl"
 }
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
@@ -268,7 +268,7 @@ enroll-refuses-nonempty-account)
     ok "exit 2" rc_is 2
     ok "no account record" test ! -e "$CASE/evidence/accounts/$ACCT.json" ;;
 enroll-refuses-used-starts)
-    fake '.limits.startLimits.day.used = 1'
+    fake '.limits.starts.day.used = 1'
     boat enroll
     ok "exit 2" rc_is 2 ;;
 wrong-principal-no-start)
@@ -297,12 +297,12 @@ admission)
     }
     adm; ok "control admits" rc_is 0
     refuses() { adm "$1" "${3:-$T0}" "${4:-{\}}"; ok "$2 refused" test "$rc:$(cat "$CASE/out")" = "4:$2"; }
-    refuses '.startLimits.minute = {limit: 12, used: 9}' remote-window-minute
-    adm '.startLimits.minute = {limit: 12, used: 8}'; ok "admission-at-8-of-12" rc_is 0
+    refuses '.starts.minute = {limit: 12, used: 9}' remote-window-minute
+    adm '.starts.minute = {limit: 12, used: 8}'; ok "admission-at-8-of-12" rc_is 0
     refuses '.activeSandboxes = 2' active-cap
     refuses '.nextStartDollars = 0.1' next-start-paid
     refuses '.nextStartDollars = null' next-start-paid
-    refuses 'del(.startLimits.hour.used)' missing-counter
+    refuses 'del(.starts.hour.used)' missing-counter
     refuses . stale-limits $((T0 - 31))
     refuses '.trialComputeUsedSeconds = 71000' trial-compute
     refuses '.subscriptionTrialEndsAt = "2026-12-20T12:30:00Z"' period-rollover
@@ -313,7 +313,7 @@ admission)
     export BOAT_NOW=$((T0 + 120)); adm . $((T0 + 120)); ok "window-minute-boundary-trial" rc_is 0
     export BOAT_NOW=$T0
     boat_start_record a5 60
-    refuses '.startLimits.minute.used = 3' remote-window-minute ;;
+    refuses '.starts.minute.used = 3' remote-window-minute ;;
 journal-crash-tail-applied)
     seed_live true
     lib

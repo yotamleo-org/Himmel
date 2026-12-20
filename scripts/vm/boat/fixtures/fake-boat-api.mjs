@@ -28,16 +28,19 @@ function route(s, method, url, headers, body) {
   const reply = (status, obj, extra) => ({ status, obj, extra });
   const sandbox = (id) => (s.sandboxes || []).find((b) => b.id === id && !b.deleted);
   let m;
-  if (method === "GET" && p === "/me") return reply(200, { user: { id: s.account_id } });
-  if (method === "GET" && p === "/limits") return reply(200, s.limits);
+  if (method === "GET" && p === "/me") return reply(200, { ok: true, type: "user.info", user: { id: s.account_id } });
+  if (method === "GET" && p === "/limits") return reply(200, { ok: true, type: "limits.info", ...s.limits });
   if (method === "GET" && p === "/sandboxes") {
     const all = (s.sandboxes || []).filter((b) => !b.deleted);
     const size = s.page_size || 100;
     const start = Number(url.searchParams.get("cursor") || 0);
     const items = all.slice(start, start + size);
     const hasMore = start + size < all.length;
-    return reply(200, { data: items, pageInfo: { hasMore, nextCursor: hasMore ? String(start + size) : null } });
+    return reply(200, { ok: true, type: "sandbox.list", sandboxes: items, pageInfo: { hasMore, nextCursor: hasMore ? String(start + size) : null, limit: size } });
   }
+  const started = (b) => (p === "/sandboxes"
+    ? { ok: true, type: "sandbox.created", status: "provisioning", ttlSeconds: b.ttlSeconds, sandbox: b }
+    : { ok: true, type: "sandbox.forking", id: b.id, status: "forking", sandbox: b });
   if (method === "POST" && (p === "/sandboxes" || /^\/sandboxes\/[^/]+\/fork$/.test(p))) {
     const source = p === "/sandboxes" ? null : sandbox(p.split("/")[2]);
     if (p !== "/sandboxes" && !source) return reply(404, { error: { code: "not_found" } });
@@ -46,7 +49,7 @@ function route(s, method, url, headers, body) {
     s.idempotency ||= {};
     if (s.idempotency[idem]) {
       if (s.idempotency[idem].sha !== sha(body)) return reply(409, { error: { code: "idempotency_key_reused" } });
-      return reply(200, sandbox(s.idempotency[idem].id) || { id: s.idempotency[idem].id });
+      return reply(202, started(sandbox(s.idempotency[idem].id) || { id: s.idempotency[idem].id }));
     }
     s.seq = (s.seq || 0) + 1;
     const box = {
@@ -64,35 +67,35 @@ function route(s, method, url, headers, body) {
     };
     (s.sandboxes ||= []).push(box);
     s.idempotency[idem] = { sha: sha(body), id: box.id };
-    return reply(201, box);
+    return reply(202, started(box));
   }
   if ((m = /^\/sandboxes\/([^/]+)$/.exec(p))) {
     const box = sandbox(m[1]);
     if (!box) return reply(404, { error: { code: "not_found" } });
-    if (method === "GET") return reply(200, box);
+    if (method === "GET") return reply(200, { ok: true, type: "sandbox.info", sandbox: box });
     if (method === "DELETE") {
       if (headers["x-ascii-confirm-delete"] !== box.id) return reply(409, { error: { code: "confirm_required" } });
       box.deleted = true;
       s.operations ||= {};
-      const op = "op_" + box.id.slice(4);
-      s.operations[op] = { id: op, kind: "sandbox.delete", targetId: box.id, status: s.delete_status || "completed" };
-      return reply(202, s.operations[op]);
+      const op = "bdop_" + sha(box.id).slice(0, 32);
+      s.operations[op] = { id: op, kind: "sandbox", targetId: box.id, reason: "explicit", status: s.delete_status || "completed" };
+      return reply(202, { ok: true, type: "deletion.operation", operation: s.operations[op] });
     }
   }
   if (method === "GET" && (m = /^\/deletion-operations\/([^/]+)$/.exec(p))) {
     const op = (s.operations || {})[m[1]];
-    return op ? reply(200, op) : reply(404, { error: { code: "not_found" } });
+    return op ? reply(200, { ok: true, type: "deletion.operation", operation: op }) : reply(404, { error: { code: "not_found" } });
   }
   if (method === "GET" && (m = /^\/sandboxes\/([^/]+)\/usage$/.exec(p))) {
     const u = (s.usage || {})[m[1]];
-    return u ? reply(200, u) : reply(404, { error: { code: "not_found" } });
+    return u ? reply(200, { ok: true, type: "sandbox.usage", sandboxId: m[1], ...u }) : reply(404, { error: { code: "not_found" } });
   }
-  if (method === "POST" && /^\/sandboxes\/[^/]+\/stop$/.test(p)) return reply(202, { id: "stp_000001", status: "pending" });
+  if (method === "POST" && /^\/sandboxes\/[^/]+\/stop$/.test(p)) return reply(202, { ok: true, type: "sandbox.stopping", id: p.split("/")[2], status: "archiving", operation: { id: "stop_000001", status: "pending" } });
   if (method === "GET" && (m = /^\/sandboxes\/([^/]+)\/stops\/[^/]+$/.exec(p))) {
     const box = sandbox(m[1]);
     const status = s.stop_status || "completed";
-    if (box && status === "completed") Object.assign(box, { state: "stopped", snapshotId: "snp_1" });
-    return reply(200, { id: "stp_000001", status });
+    if (box && status === "completed") Object.assign(box, { state: "archived", snapshotAvailable: true });
+    return reply(200, { ok: true, type: "stop.status", id: m[1], stop: { id: "stop_000001", status } });
   }
   return reply(404, { error: { code: "not_found" } });
 }

@@ -141,8 +141,8 @@ list_all() {
     while :; do
         api GET "/sandboxes?$query${cursor:+&cursor=$cursor}" || return $?
         [ "$API_STATUS" = 200 ] || return 5
-        jq -e '(.data | type) == "array" and (.pageInfo.hasMore | type) == "boolean" and all(.data[]; (.id | type) == "string")' <<<"$API_BODY" >/dev/null 2>&1 || return 5
-        items="$(jq -c --argjson a "$items" '$a + .data' <<<"$API_BODY")" || return 5
+        jq -e '(.sandboxes | type) == "array" and (.pageInfo.hasMore | type) == "boolean" and all(.sandboxes[]; (.id | type) == "string")' <<<"$API_BODY" >/dev/null 2>&1 || return 5
+        items="$(jq -c --argjson a "$items" '$a + .sandboxes' <<<"$API_BODY")" || return 5
         [ "$(jq -r .pageInfo.hasMore <<<"$API_BODY")" = true ] || break
         cursor="$(jq -r '.pageInfo.nextCursor // empty' <<<"$API_BODY")"
         [[ "$cursor" =~ ^[A-Za-z0-9._-]+$ ]] || return 5
@@ -216,7 +216,7 @@ cmd_enroll() {
     [ "$rc" = 0 ] || die "$rc" "account identity check failed"
     list_all "createdByApiKeyId=$KEY_ID" || die 5 "the sandbox list is unreadable"
     [ "$LIST" = "[]" ] || die 2 "the account already holds sandboxes of this key"
-    [ "$(jq -r '.startLimits.day.used' <<<"$LIMITS")" = 0 ] || die 2 "the account already used starts today"
+    [ "$(jq -r '.starts.day.used' <<<"$LIMITS")" = 0 ] || die 2 "the account already used starts today"
     ledger="$(bash "$REPO_ROOT/scripts/vm/vm-cost.sh" --path)" || die 2 "no ledger path"
     boat_enroll "$ledger" || die 2 "enrollment refused"
     echo "enrolled"
@@ -282,14 +282,14 @@ clean_entry() {
             api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || return
             [ "$API_STATUS" = 200 ] || { hold_entry "$i" unreadable-sandbox; return; }
             jq -e --arg id "$id" --arg k "$(jq -r .key_id <<<"$RUN")" --arg run "$(jq -r .run_id <<<"$RUN")" --arg role "$(jq -r .role <<<"$e")" \
-                '.id == $id and .createdByApiKey.id == $k and .labels["himmel-run"] == $run and .labels["himmel-role"] == $role' \
+                '.sandbox | .id == $id and .createdByApiKey.id == $k and .labels["himmel-run"] == $run and .labels["himmel-role"] == $role' \
                 <<<"$API_BODY" >/dev/null 2>&1 || { hold_entry "$i" identity-conflict; return; }
             now
             boat_cleanup_authority "$AUTH_PLAN" "$(jq -c .grant <<<"$RUN")" || { log "authority withdrawn before DELETE"; return; }
             set_entry "$i" '{"delete_intent":true}'
             api DELETE "/sandboxes/$id" "" "" "$id"
             rc=$?
-            op="$(jq -r 'select(.kind == "sandbox.delete") | .id // empty' <<<"$API_BODY" 2>/dev/null)"
+            op="$(jq -r '.operation | select(.kind == "sandbox") | .id // empty' <<<"$API_BODY" 2>/dev/null)"
             if [ "$rc" != 0 ] || [ "$API_STATUS" != 202 ] || ! [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]]; then hold_entry "$i" lost-operation; return; fi
             set_entry "$i" "$(jq -cn --arg o "$op" '{state: "deleting", operation: $o}')"
             clean_entry "$i" ;;
@@ -298,9 +298,9 @@ clean_entry() {
             [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" lost-operation; return; }
             for _ in 1 2 3; do
                 api GET "/deletion-operations/$op" || return
-                if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.id == $o and .kind == "sandbox.delete" and .targetId == $id' \
+                if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.operation | .id == $o and .kind == "sandbox" and .targetId == $id' \
                     <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi
-                case "$(jq -r .status <<<"$API_BODY")" in
+                case "$(jq -r .operation.status <<<"$API_BODY")" in
                     completed) set_entry "$i" '{"state":"deleted"}'; clean_entry "$i"; return ;;
                     pending|processing) wait_for 2 ;;
                     *) hold_entry "$i" operation-unproven; return ;;
@@ -308,7 +308,8 @@ clean_entry() {
             done ;;
         deleted)
             api GET "/sandboxes/$id/usage" || return
-            usage="$(jq -ce 'select((.usd | type) == "number" and (.billableSeconds | type) == "number" and (.seconds | type) == "number")' <<<"$API_BODY" 2>/dev/null)"
+            usage="$(jq -ce 'select((.dollars | type) == "number" and (.seconds | type) == "number" and (.billingMultiplier | type) == "number" and .billingMultiplier > 0)
+                | {usd: .dollars, billableSeconds: .seconds, seconds: (.seconds / .billingMultiplier)}' <<<"$API_BODY" 2>/dev/null)"
             [ "$API_STATUS" = 200 ] && [ -n "$usage" ] || usage="$(jq -c '{usd: .reservation.usd, billableSeconds: .reservation.weighted, seconds: .reservation.wall, worst: true}' <<<"$e")"
             booking="$(jq -cn --argjson u "$usage" '{usd: $u.usd, billableSeconds: $u.billableSeconds, seconds: $u.seconds, source: (if $u.worst then "boat-worst-case" else "boat-usage" end)}')"
             row="$(jq -cn --arg vm "$id" --arg a "$BOAT_ACCOUNT" --arg run "$(jq -r .run_id <<<"$RUN")" --arg t "$(cfg .ticket)" --argjson b "$booking" --argjson ts "$BOAT_NOW" \
