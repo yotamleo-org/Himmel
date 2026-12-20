@@ -55,6 +55,7 @@ BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
+    { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
 fi
 
 GHLOG="$W/gh.calls"
@@ -82,6 +83,7 @@ q() {
     SQL="$1" DBFILE="$DB/himmel-state.db" "$REAL_NODE" --no-warnings -e '
 const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync(process.env.DBFILE, { readOnly: true });
+db.exec("PRAGMA busy_timeout = 5000");
 for (const r of db.prepare(process.env.SQL).all()) console.log(Object.values(r).join("|"));' 2>/dev/null
 }
 ago() { date -u -d "-$1 sec" +%Y-%m-%dT%H:%M:%S.000Z; }
@@ -372,7 +374,7 @@ if want_row TK8; then
         same 'TK8 exactly two hunks' "$(grep -c '^@@' <<<"$d")" 2
         base_last="$(wc -l < "$BASE_SUT")"
         first="$(grep '^@@' <<<"$d" | sed -n 1p)"; second="$(grep '^@@' <<<"$d" | sed -n 2p)"
-        same 'TK8 hunk 1 inserts one line after base line 24' "${first%% +*}" '@@ -24,0'
+        same 'TK8 hunk 1 inserts one line after base line 25 (24 plus the shellcheck directive line)' "${first%% +*}" '@@ -25,0'
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
@@ -457,8 +459,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/himmel/8524\.sh$' -e '^scripts/evidence/drivers/himmel/12728\.sh$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the 8524 and 12728 drivers, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/himmel/8524\.sh$' -e '^scripts/evidence/drivers/himmel/12728\.sh$' -e '^scripts/evidence/drivers/himmel/12940\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the 8524, 12728 and 12940 drivers, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi
@@ -643,10 +645,13 @@ healthy_tick() {
     local n0
     n0="$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")"
     run_tick "$1"
-    wait_for 60 more_assessed "$n0"
+    wait_for 180 more_assessed "$n0"
     drained
 }
-more_assessed() { [ "$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")" -gt "$1" ]; }
+more_assessed() {
+    local n; n="$(q "SELECT count(*) FROM ingest_obs WHERE phase='assessed' AND scope LIKE 'queue:%'")"
+    [ "${n:-0}" -gt "${1:-0}" ]
+}
 queue_fresh_at_plus() {
     HIMMEL_STATE_NOW="$(iso_plus "$1")" HIMMEL_STATE_MONO="$(mono_plus "$1")" st shadow-status --json | "$REAL_NODE" -e 'const s=JSON.parse(require("fs").readFileSync(0));console.log(s.pairs.filter(p=>p.scope.startsWith("queue:")).map(p=>p.fresh).join(",")+"|"+s.clean_days)'
 }

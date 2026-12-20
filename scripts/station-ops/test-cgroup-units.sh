@@ -269,6 +269,10 @@ mk_box nice
 units nice-recipe
 chk nice "exit" 0 "$RC"
 has nice "worker rule is nice 10" "$D/out" '{ "name": "claude", "type": "Himmel-worker", "nice": 10 }'
+has nice "agy is a worker" "$D/out" '{ "name": "agy", "type": "Himmel-worker", "nice": 10 }'
+has nice "copilot is a worker" "$D/out" '{ "name": "copilot", "type": "Himmel-worker", "nice": 10 }'
+has nice "shell rules are neutralized" "$D/out" '# Neutralize the CachyOS default {bash,zsh,fish}.rules (Doc-View, negative nice) with name-only rules, no nice and no type:'
+has nice "bash gets a name-only rule" "$D/out" '{ "name": "bash" }'
 has nice "ananicy file is named" "$D/out" '# 1. Write /etc/ananicy.d/99-himmel-workers.rules with this content (kwin_wayland and plasmashell get no rule and are never downgraded):'
 has nice "the check runs under node" "$D/out" '# 4. Check the host: node scripts/himmelctl/bin.js cgroup precheck --host'
 hasnt nice "kwin_wayland gets no rule" "$D/out" '"name": "kwin_wayland"'

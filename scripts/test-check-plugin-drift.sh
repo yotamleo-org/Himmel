@@ -111,7 +111,7 @@ assert 'version_pin' not in gfy
 
 # Vendored trees pinned by commit get a commit_head row whose pin matches the
 # VENDORED.md record.
-for name in ('humanizer', 'i-have-adhd'):
+for name in ('humanizer',):
     vend = (root / 'marketplace/plugins' / name / 'VENDORED.md').read_text(encoding='utf-8')
     e = entries[name]
     assert e['kind'] == 'commit_head' and e['mode'] == 'pin', name

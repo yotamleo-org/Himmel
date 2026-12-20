@@ -5,7 +5,7 @@ import { FLEET } from "../agui-fleet-fixture";
 let h: AguiHarness;
 test.afterEach(async () => { await h?.stop(); });
 
-test("with an orphan row on screen the heading and rail label read Chief board and no text says console", async ({ page }) => {
+test("with an orphan row on screen the heading and rail label read Fleet, no label says Board, and no text says console", async ({ page }) => {
   test.skip(!aguiBuilt(), "agui-web/dist is not built: cd scripts/config-ui/agui-web && bun install && bun run build");
   h = await bootAgui("", { fleet: true });
   await page.route("**/api/agui/fleet", async (route) => {
@@ -17,9 +17,10 @@ test("with an orphan row on screen the heading and rail label read Chief board a
   await page.goto(h.url);
   const orphans = page.locator("#fleet-sec-orphans");
   await expect(orphans.getByRole("list", { name: "Orphan sessions" })).toContainText("no chief edge");
-  await expect(page.locator("header.top .run")).toHaveText("Chief board");
-  await expect(page.locator("nav.pages a[aria-current=page]")).toHaveText("Chief board");
-  await expect(page.getByRole("main", { name: "Chief board" })).toBeVisible();
+  await expect(page.locator("header.top .run")).toHaveText("Fleet");
+  await expect(page.locator("nav.pages a[aria-current=page]")).toHaveText("Fleet");
+  await expect(page.getByRole("main", { name: "Fleet" })).toBeVisible();
   const visible = await page.locator("body").innerText();
   expect(visible).not.toMatch(/console/i);
+  expect(visible).not.toMatch(/chief board/i);
 });

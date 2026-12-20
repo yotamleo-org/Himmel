@@ -15,7 +15,6 @@ test	(^|/)(tests?|__tests__|[^/]*-cases)/|(^|/)(test[-_]|testlib-)[^/]*$|\.(test
 vendor	^marketplace/plugins/claude-hud/		the vendored claude-hud fork, upstream comments kept as upstream wrote them
 vendor	^marketplace/plugins/lean-skills/		skill directories copied verbatim from obra/superpowers and mattpocock/skills
 vendor	^marketplace/plugins/pstack/skills/		the vendored pstack skills, byte-identical to cursor/plugins except the deviations VENDORED.md records
-vendor	^marketplace/plugins/i-have-adhd/hooks/		the two hooks copied verbatim from ayghri/i-have-adhd
 vendor	^scripts/guardrails/git-env-scrub-cases/		input a test reads verbatim: its comments are what the case checks
 vendor	^archive/		archived history
 vendor	(^|/)[^/]*fixtures?/		input a test reads verbatim

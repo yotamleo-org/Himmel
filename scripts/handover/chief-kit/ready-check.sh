@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/handover/chief-kit/ready-check.sh — mechanize the chief's READY
 # verification. Chief A ran this same
 # checklist by hand ~12 times on 2026-09-18 with zero variance; the fleet cap
@@ -467,18 +468,24 @@ usage() {
     local rc_primary
     rc_primary=$(git -C "$SELF_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || rc_primary=""
     case "$rc_primary" in */.git) rc_primary="${rc_primary%/.git}" ;; *) rc_primary="<primary-checkout>" ;; esac
-    echo "usage: ready-check.sh [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
+    echo "usage: ready-check.sh [--target <dir>] [--contract yes|no] [--observe] [--require-contract] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       ready-check.sh --only 7 <pr-number>   (ticket-coverage lint plus checks 14, 20, 21 and 24, for a worker before READY)" >&2
-    echo "       ready-check.sh --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
+    echo "       ready-check.sh [--target <dir>] --outside <pr-number>  (prints outside-pr: yes|no, the item 16 predicate)" >&2
     echo "       ready-check.sh --owner-review [--deadline <s>] <pr-number>...  (prints owner-review: required|not-required|unknown (...), one line per PR; exit 2 when any is unknown)" >&2
+    echo "--target <dir> gates the top level of the repository <dir> sits in (its gh repo and its CR ledger) in place of HIMMEL_REPO" >&2
     echo "it gates HIMMEL_REPO, else the primary checkout of this script's own tree (check 12 reads the primary checkout as its anchor, pulled to origin's tip), from any directory: bash '$rc_primary/scripts/handover/chief-kit/ready-check.sh' <pr-number> <full-40-hex-head-sha>" >&2
 }
 
 CONTRACT=""
 REQUIRE_CONTRACT=1
 OBSERVE=0
+TARGET=""
 while :; do
     case "${1:-}" in
+        --target)
+            [ -n "${2:-}" ] || { usage; echo "ready-check: --target takes a directory" >&2; exit 2; }
+            [ -z "$TARGET" ] || { usage; echo "ready-check: --target is given once" >&2; exit 2; }
+            TARGET="$2"; shift 2 ;;
         --contract)
             case "${2:-}" in
                 yes|no) ;;
@@ -491,6 +498,12 @@ while :; do
         *) break ;;
     esac
 done
+
+if [ -n "$TARGET" ] && { [ "${1:-}" = --only ] || [ "${1:-}" = --owner-review ]; }; then
+    usage
+    echo "ready-check: --target cannot be combined with $1" >&2
+    exit 2
+fi
 
 ONLY7=0
 PR_TITLE_READ=""
@@ -579,7 +592,15 @@ enter_gated_checkout() {
     local gate_dir
     git_env_scrub
     unset GH_REPO
-    gate_dir=$(gate_repo_dir ready-check "; nothing was judged" "; nothing was judged") || exit 2
+    if [ -n "$TARGET" ]; then
+        # swallow-ok: a target outside a work tree is refused on the same line (exit 2)
+        if ! gate_dir=$(cd -- "$TARGET" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$gate_dir" ]; then
+            echo "ready-check: the target ($TARGET) is not inside a git work tree; nothing was judged" >&2
+            exit 2
+        fi
+    else
+        gate_dir=$(gate_repo_dir ready-check "; nothing was judged" "; nothing was judged") || exit 2
+    fi
     if ! cd "$gate_dir"; then
         echo "ready-check: the gated checkout HIMMEL_REPO ($gate_dir) is not a directory; nothing was judged" >&2
         exit 2
@@ -598,6 +619,11 @@ fi
 owner="${nwo%%/*}"
 repo="${nwo#*/}"
 export GH_REPO="$nwo"
+# shellcheck source=../../lib/outside-contributors.sh
+. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
+if [ -n "$TARGET" ]; then
+    outside_origin_matches "$GH_REPO" || exit 2
+fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
@@ -631,9 +657,6 @@ refresh_snapshot_or_keep_last() {
 if [ "$ONLY7" -eq 0 ] && [ "$OWNER_MODE" -eq 0 ]; then
     refresh_snapshot_or_keep_last
 fi
-
-# shellcheck source=../../lib/outside-contributors.sh
-. "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
 
 if [ "$OUTSIDE_MODE" -eq 1 ]; then
     if ! op=$(outside_pr_of "$snapshot"); then
@@ -715,6 +738,10 @@ EOF
     rm -f "$rs_err"
     if ! printf '%s\n' "$rset" | awk -F'\t' -v g="$OR_GATE_CHECK" '$1 == g { f = 1 } END { exit !f }'; then
         echo "not-required (no-rule: $base_ref does not require $OR_GATE_CHECK)"; return 0
+    fi
+    if [ -n "$TARGET" ]; then
+        echo "unknown (gate: not run for a --target repository)"
+        return 0
     fi
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -1037,6 +1064,109 @@ if [ "$threads_ok" -eq 1 ]; then
     fi
 fi
 
+item4_floor_fallback() {
+    local ledger_f="$1" head="$2" branch="$3" pol="" rows="" cert floor lanes_ex lanes_bad
+    local need lane keys_ex cr_dir lib_dir art fields art_head art_base art_hash ref got fp_out fp_rc of_out of_rc
+    item4_floor_note="" item4_floor_why=""
+    lib_dir="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)" || return 1  # swallow-ok: no lib dir means no policy reader, which is not opted in
+    pol=$(
+        unset CR_FLOOR_FALLBACK
+        # shellcheck source=/dev/null
+        . "$lib_dir/load-dotenv.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable policy reader is not opted in
+        load_policy --root "$(_load_dotenv_primary_for "$SELF_DIR/../../..")" CR_FLOOR_FALLBACK 2>/dev/null || exit 1  # swallow-ok: an unreadable policy is not opted in
+        printf '%s' "${CR_FLOOR_FALLBACK:-}"
+    ) || pol=""
+    pol=$(printf '%s' "$pol" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ "$pol" = "claude-only" ] || return 1
+    _TIMEOUT_BIN=""
+    [ ! -f "$SELF_DIR/../../lib/timeout-bin.sh" ] || . "$SELF_DIR/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN runs the read unbounded
+    fb_nogo_rc=0
+    fb_nogo=$(
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/handover-path.sh" 2>/dev/null || { echo "verdict store unreadable / unresolvable: handover-path.sh cannot be sourced"; exit 2; }
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || { echo "verdict store unreadable / unresolvable: go-gate.sh cannot be sourced"; exit 2; }
+        declare -F go_nogo_after >/dev/null 2>&1 || { echo "verdict store unreadable / unresolvable: go_nogo_after is undefined"; exit 2; }
+        fb_anc=$(anchor_primary) || { echo "verdict store unreadable / unresolvable: anchor_primary failed"; exit 2; }
+        fb_rt=$(go_resolve_root "$fb_anc" 2>/dev/null) || { echo "verdict store unreadable / unresolvable: go_resolve_root failed"; exit 2; }  # swallow-ok: the failure is named and refused, never passed
+        fb_sc=$(go_verdict_scope "$fb_anc" "" 2>/dev/null) || { echo "verdict store unreadable / unresolvable: go_verdict_scope failed"; exit 2; }  # swallow-ok: the failure is named and refused, never passed
+        go_nogo_after "$fb_rt/$fb_sc/verdicts" "$PR" "$PWD" "$head" "" "$fb_sc" 2>&1
+    ) || fb_nogo_rc=$?
+    if [ "$fb_nogo_rc" -ne 0 ]; then
+        item4_floor_why="a judge verdict at the head is a NO-GO or unreadable, and the same-model floor never overrides it: $(printf '%s' "$fb_nogo" | tr '\n' ' ' | cut -c1-300)"
+        return 1
+    fi
+    cr_dir="$(cd "$SELF_DIR/../../cr" 2>/dev/null && pwd)" || { item4_floor_why="scripts/cr is missing"; return 1; }  # swallow-ok: a missing cr dir is a named refusal
+    [ -n "$branch" ] || { item4_floor_why="the PR's head branch is unreadable"; return 1; }
+    rows=$(ledger_grep "$ledger_f" "$head" 2>/dev/null | jq -R -s -r --arg h "$head" '
+        def norm: if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end;
+        def exhausted: .value.s == "unavailable" and ((.value.r | IN("quota", "quota-5h", "quota-long", "rate-limit")) or (.key == "coderabbit" and .value.r == "vacuous"));
+        [split("\n")[] | fromjson? | select(type == "object" and .kind == "avail" and .head == $h)] as $rows
+        | reduce $rows[] as $o ({tally: {}, floor: false, lanes: {}, cert: false};
+            ($o.model | norm) as $m | ($o.reason | norm) as $r | ($o.status | norm) as $s
+            | (if $s == "unavailable" and $r == "certify-refused" then .cert = true else . end)
+            | (if $s == "unavailable" and $r == "record-failed" and (.tally | has($m))
+               then .tally |= del(.[$m]) | (if $m == "claude-floor" then .floor = false else . end) else . end)
+            | (if $m != "" and ($m | IN("claude", "claude-floor", "codex-adv") | not)
+               then .lanes[$m] = {s: $s, r: $r} else . end)
+            | (if $s == "ok" then .tally[$m] = true | (if $m == "claude-floor" then .floor = true else . end) else . end))
+        | (.lanes | to_entries | map(select(exhausted))) as $ex
+        | (.lanes | to_entries | map(select(exhausted | not))) as $bad
+        | ["~" + (.cert | tostring), "~" + (.floor | tostring), "~" + ($ex | map(.key + "(reason=" + .value.r + ")") | join(", ")), "~" + ($bad | map(.key + "(status=" + .value.s + ",reason=" + (if .value.r == "" then "none" else .value.r end) + ")") | join(", ")), "~" + ($ex | map(.key) | join(" "))] | @tsv' 2>/dev/null) || rows=""
+    [ -n "$rows" ] || { item4_floor_why="the ledger rows at the head cannot be read"; return 1; }
+    IFS=$'\t' read -r cert floor lanes_ex lanes_bad keys_ex <<< "$rows"
+    cert=${cert#\~}; floor=${floor#\~}; lanes_ex=${lanes_ex#\~}; lanes_bad=${lanes_bad#\~}; keys_ex=${keys_ex#\~}
+    if [ "$cert" = "true" ]; then item4_floor_why="the critic panel recorded certify-refused at the head"; return 1; fi
+    if [ "$floor" != "true" ]; then item4_floor_why="no claude-floor avail status=ok row at the head (run scripts/cr/claude-floor-review.sh)"; return 1; fi
+    if [ -n "$lanes_bad" ]; then item4_floor_why="a non-Claude lane is not verified exhausted: $lanes_bad"; return 1; fi
+    need=$(
+        # shellcheck source=/dev/null
+        . "$lib_dir/critics-config.sh" 2>/dev/null || exit 1  # swallow-ok: an unreadable resolver is a named refusal just below
+        critics_config_resolve "$cr_dir" 2>/dev/null | jq -er '[(.panel // [])[] | select(.slug != "claude" and .provider != "github-app") | .slug] | join(" ")'
+    ) || need="?"
+    [ "$need" != "?" ] || { item4_floor_why="the critics config (critics.json + critics.local.json) cannot be read, so the non-Claude lanes are unknown"; return 1; }
+    for lane in $need; do
+        case " $keys_ex " in
+            *" $lane "*) ;;
+            *) item4_floor_why="configured non-Claude lane $lane has no exhausted avail row at the head (silence is not exhaustion)"; return 1 ;;
+        esac
+    done
+    [ -n "$lanes_ex" ] || lanes_ex="empty-panel"
+    art="$common_dir/cr-floor/$head.json"
+    [ -s "$art" ] || { item4_floor_why="no floor artifact at $art"; return 1; }
+    fields=$(ART="$art" node -e '
+      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
+            const ok = typeof a.head === "string" && typeof a.base === "string" &&
+                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
+                       a.session_id.trim() !== "" && Array.isArray(a.findings);
+            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
+      } catch (_) { console.log(""); }' 2>/dev/null) || fields=""
+    [ -n "$fields" ] || { item4_floor_why="floor artifact $art is malformed"; return 1; }
+    read -r art_head art_base art_hash <<< "$fields"
+    [ "$art_head" = "$head" ] || { item4_floor_why="floor artifact names head $art_head, not $head"; return 1; }
+    case "$art_base" in *[!0-9a-f]*|'') item4_floor_why="floor artifact base is not a commit sha"; return 1 ;; esac
+    # shellcheck source=/dev/null
+    if ! { [ -f "$lib_dir/review-default-base.sh" ] && . "$lib_dir/review-default-base.sh" 2>/dev/null && ref=$(cr_default_base_ref); }; then
+        item4_floor_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
+    fi
+    git merge-base --is-ancestor "$art_base" "$ref" 2>/dev/null || { item4_floor_why="floor artifact base ${art_base:0:8} is not on $ref"; return 1; }
+    got=$(git diff --no-color --no-ext-diff "$art_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null) || got=""  # swallow-ok: an unreadable diff fails the hash comparison just below
+    if [ -z "$got" ] || [ "$got" != "$art_hash" ]; then item4_floor_why="floor artifact diff hash does not match the diff ${art_base:0:8}...${head:0:8}"; return 1; fi
+    [ -f "$cr_dir/claude-floor.mjs" ] || { item4_floor_why="the stamp verifier $cr_dir/claude-floor.mjs is missing"; return 1; }
+    fp_rc=0
+    fp_out=$(node "$cr_dir/claude-floor.mjs" verify "$art" 2>&1) || fp_rc=$?
+    [ "$fp_rc" -eq 0 ] || { item4_floor_why="floor provenance stamp refused: ${fp_out#claude-floor: }"; return 1; }
+    [ -f "$cr_dir/clear-review-marker.sh" ] || { item4_floor_why="clear-review-marker.sh is missing"; return 1; }
+    of_rc=0
+    of_out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90} bash "$cr_dir/clear-review-marker.sh" --check-findings --tip "$head" "$branch" 2>&1 </dev/null) || of_rc=$?
+    if [ "$of_rc" -ne 0 ]; then
+        item4_floor_why="open finding(s) at the head (clear-review-marker.sh --check-findings exit $of_rc): $(printf '%s' "$of_out" | tr '\n' ' ' | cut -c1-300)"
+        return 1
+    fi
+    item4_floor_note="$lanes_ex"
+    return 0
+}
+
 common_dir=$(git rev-parse --git-common-dir 2>/dev/null)
 if [ -z "$common_dir" ]; then
     echo "[FAIL] 4. cannot resolve git-common-dir (git rev-parse --git-common-dir failed)"
@@ -1052,7 +1182,7 @@ else
         n_plain=$(ledger_grep "$ledger" "$SHA" 2>/dev/null | jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
             select((.kind == "avail" and (.model | type) == "string" and .model != ""
-                    and .model != "claude" and .model != "claude-floor" and .model != "codex-adv")
+                    and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
                 or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
                     and $b != "" and .branch == $b
                     and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
@@ -1174,9 +1304,37 @@ else
                 | [$rows[] | select(.kind == "avail" and .head == $h and .status == "ok" and .branch == $b and .model == "claude")
                     | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                 | [$rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
-                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
+                    and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not))] | length' 2>/dev/null) || n=0
         fi
-        if [ "${n:-0}" -ge 1 ]; then
+        floor_pass=0
+        if [ "${n:-0}" -lt 1 ] && [ "${n_plain:-0}" -lt 1 ] && [ "${n_cf:-0}" -lt 1 ]; then
+            if item4_floor_fallback "$ledger" "$SHA" "$ledger_branch"; then
+                floor_pass=1
+            elif [ -n "$item4_floor_why" ]; then
+                cf_notes="${cf_notes:+$cf_notes; }CR_FLOOR_FALLBACK=claude-only is set but the same-model floor is refused: $item4_floor_why"
+            fi
+        fi
+        sf_floor=""
+        if [ "$floor_pass" -eq 0 ] && [ "${n:-0}" -lt 1 ]; then
+            sf_line=$(bash "$SELF_DIR/../../cr/single-family.sh" 2>/dev/null) || sf_line=""  # swallow-ok: an unreadable resolver means no family is declared, so check 4 stays failed
+            sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_fam="${sf_line##*family=}"
+            if [ "$sf_mode" = declared ] && bash "$SELF_DIR/../../cr/floor-provenance.sh" --git-dir "$common_dir" --head "$SHA" --family "$sf_fam" >/dev/null 2>&1; then
+                sf_live=$(jq -R -n -r --arg h "$SHA" --arg m "${sf_fam}-floor" '
+                    reduce (inputs | fromjson? | select(type == "object")
+                        | select(.kind == "avail" and .model == $m and (.head | type) == "string" and (.head | length) >= 7 and (.head as $x | $h | startswith($x)))) as $r
+                        (false; if $r.status == "ok" then true
+                            elif $r.status == "unavailable" and (($r.reason // "") | tostring | ascii_downcase) == "record-failed" then false
+                            else . end)' < "$ledger" 2>/dev/null) || sf_live=""  # swallow-ok: an unreadable ledger leaves the floor unproven, so check 4 stays failed
+                if [ "$sf_live" = true ]; then
+                    n=1; sf_floor="$sf_fam"
+                fi
+            fi
+        fi
+        if [ -n "$sf_floor" ]; then
+            echo "[PASS] 4. CR ledger: signed $sf_floor floor review for $SHA ON THE DECLARED SINGLE-FAMILY FLOOR (same-model, NOT cross-model)"
+        elif [ "$floor_pass" -eq 1 ]; then
+            echo "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: $item4_floor_note)"
+        elif [ "${n:-0}" -ge 1 ]; then
             echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok"
         else
             echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"
@@ -1312,7 +1470,7 @@ cov_ledger_keys() {
         | (reduce range(10) as $_ ([$h]; . as $c | . + [$desc[] | select(. as $d | any($c[]; hm($d.head; .))) | .rev | select(. as $r | any($c[]; hm($r; .)) | not)] | unique)) as $chain
         | def inchain($x): any($chain[]; hm($x; .));
         [$rows[] | select(.kind == "avail" and $pb != "" and .branch == $pb and .status == "ok" and (.head | type == "string") and inchain(.head)
-            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "codex-adv") | not)
+            and (.model | type == "string") and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not)
             and ((.detail // "") | tostring | startswith("trivial-descendant") | not)) | {ln: ._ln, head}] as $cleanrows
         | ($cleanrows | map(.ln)) as $clean
         | (reduce ($rows[] | select(.kind == "amend" and (.set | type == "object") and (.target_head | type == "string") and (.target_head | length >= 7))) as $a ({}; .[ak($a; $a.target_head)] += [$a])) as $amends

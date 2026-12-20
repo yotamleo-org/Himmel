@@ -1,0 +1,8 @@
+{"kind": "impacted", "ts": "2026-12-10T08:05:00Z", "branch": "fix/acme-9101-v0", "head": "91a1000000000000000000000000000000000000", "impacted_n": 2, "rc": 1, "status": "ok"}
+{"kind": "round-scope", "ts": "2026-12-10T08:12:00Z", "branch": "fix/acme-9101-v0", "head": "91a1000000000000000000000000000000000000", "round": 1}
+{"kind": "impacted", "ts": "2026-12-10T09:10:00Z", "branch": "fix/acme-9101-v0", "head": "91a2000000000000000000000000000000000000", "impacted_n": 2, "rc": 0, "status": "ok"}
+{"kind": "round-scope", "ts": "2026-12-10T09:21:00Z", "branch": "fix/acme-9101-v0", "head": "91a2000000000000000000000000000000000000", "round": 2}
+{"kind": "impacted", "ts": "2026-12-10T12:10:00Z", "branch": "fix/acme-9102-v0", "head": "92b2000000000000000000000000000000000000", "impacted_n": 3, "rc": 2, "status": "ok"}
+{"kind": "round-scope", "ts": "2026-12-10T12:21:00Z", "branch": "fix/acme-9102-v0", "head": "92b2000000000000000000000000000000000000", "round": 1}
+{"kind": "impacted", "ts": "2026-12-10T13:05:00Z", "branch": "fix/acme-9102-v0", "head": "92b3000000000000000000000000000000000000", "impacted_n": 1, "rc": 0, "status": "ok"}
+{"kind": "round-scope", "ts": "2026-12-10T13:11:00Z", "branch": "fix/acme-9102-v0", "head": "92b3000000000000000000000000000000000000", "round": 2}

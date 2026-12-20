@@ -637,6 +637,176 @@ check "docs-audit critic-unavailable: exit 1" "$rc" "1"
 contains "docs-audit critic-unavailable: check 4 fails" "$out" "[FAIL] 4."
 seed_ledger_ok
 
+fl_home="$tmp/fl-home"; fl_off_home="$tmp/fl-off-home"; fl_keys="$tmp/fl-keys"
+mkdir -p "$fl_home/.himmel" "$fl_off_home/.himmel" || exit 1
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$fl_home/.himmel/config.json"
+printf '{"policy":{"CR_FLOOR_FALLBACK":""}}\n' > "$fl_off_home/.himmel/config.json"
+fl_nokey_home="$tmp/fl-nokey-home"
+mkdir -p "$fl_nokey_home/.himmel" || exit 1
+printf '{"policy":{}}\n' > "$fl_nokey_home/.himmel/config.json"
+export HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$fl_keys"
+node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
+fl_head="$(git -C "$REPO" rev-parse HEAD)"
+saved_sha="$SHA"; SHA="$fl_head"
+fl_row() {
+    (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
+        --branch feat/"$kp"-100-thing --head "$SHA" --model "$1" --status "$2" ${3:+--reason "$3"}) || exit 1
+}
+fl_artifact() {
+    local base diff
+    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
+    diff=$(git -C "$REPO" diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin) || exit 1
+    mkdir -p "$REPO/.git/cr-floor"
+    printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$SHA" "$base" "$diff" > "$tmp/fl-art.json"
+    printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$tmp/fl-reg.json"
+    node "$HERE/../../cr/claude-floor.mjs" sign "$tmp/fl-art.json" "$tmp/fl-reg.json" > "$REPO/.git/cr-floor/$SHA.json" || exit 1
+}
+fl_exhausted_ledger() {
+    : > "$LEDGER"
+    fl_row claude-floor ok
+    fl_row codex unavailable quota-long
+    fl_row gemini-api unavailable quota-5h
+}
+fl_artifact
+export HANDOVER_DIR="$cf_hd" USER_SLUG=tester
+
+reset_stubs
+RUN_HOME="$fl_off_home"
+fl_exhausted_ledger
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback empty policy: exit 1" "$rc" "1"
+contains "floor-fallback empty policy: check 4 fails" "$out" "[FAIL] 4."
+notcontains "floor-fallback empty policy: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+
+CR_FLOOR_FALLBACK=claude-only
+export CR_FLOOR_FALLBACK
+rc=0; out="$(run)" || rc=$?
+unset CR_FLOOR_FALLBACK
+check "floor-fallback process env cannot loosen: exit 1" "$rc" "1"
+contains "floor-fallback process env cannot loosen: check 4 fails" "$out" "[FAIL] 4."
+notcontains "floor-fallback process env cannot loosen: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+
+RUN_HOME="$fl_nokey_home"
+CR_FLOOR_FALLBACK=claude-only
+export CR_FLOOR_FALLBACK
+rc=0; out="$(run)" || rc=$?
+unset CR_FLOOR_FALLBACK
+check "floor-fallback policy key absent + inherited env cannot loosen: exit 1" "$rc" "1"
+contains "floor-fallback policy key absent + inherited env: check 4 fails" "$out" "[FAIL] 4."
+notcontains "floor-fallback policy key absent + inherited env: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+notcontains "floor-fallback policy key absent + inherited env: no false is-set diagnostic" "$out" "CR_FLOOR_FALLBACK=claude-only is set"
+
+RUN_HOME="$fl_home"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback operator claude-only, lanes exhausted: exit 0" "$rc" "0"
+contains "floor-fallback operator claude-only: audited PASS line" "$out" "[PASS] 4. CR ledger (ON THE SAME-MODEL FLOOR via policy.CR_FLOOR_FALLBACK=claude-only; exhausted: codex(reason=quota-long), gemini-api(reason=quota-5h))"
+
+: > "$LEDGER"
+fl_row claude-floor ok
+fl_row gemini-api unavailable quota-5h
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback a configured lane (codex) with no row at all: exit 1" "$rc" "1"
+contains "floor-fallback unrecorded configured lane: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback unrecorded configured lane: names the lane" "$out" "configured non-Claude lane codex has no exhausted avail row"
+
+fl_exhausted_ledger
+fl_nogo="$cf_hd/tester/tp-anchor/verdicts/q-fl-veto"
+mkdir -p "$fl_nogo" || exit 1
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT q-fl-veto - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: %s\nmodel: gemini-4-carbon\neffort: high\n\nblocking defect\n' "$SHA" "$PR" > "$fl_nogo/judge.md" || exit 1
+rc=0; out="$(HANDOVER_DIR="$cf_hd" USER_SLUG=tester run)" || rc=$?
+check "floor-fallback a NO-GO verdict at the head vetoes the floor: exit 1" "$rc" "1"
+contains "floor-fallback NO-GO at head: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback NO-GO at head: names the veto" "$out" "never overrides it"
+notcontains "floor-fallback NO-GO at head: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+rm -rf "$fl_nogo" || exit 1
+rc=0; out="$(HANDOVER_DIR="$tmp/cf-not-a-dir" USER_SLUG=tester run)" || rc=$?
+check "floor-fallback an unresolvable verdict store fails closed: exit 1" "$rc" "1"
+contains "floor-fallback unresolvable verdict store: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback unresolvable verdict store: names the resolution failure" "$out" "verdict store unreadable / unresolvable"
+notcontains "floor-fallback unresolvable verdict store: no same-model floor line" "$out" "ON THE SAME-MODEL FLOOR"
+
+: > "$LEDGER"
+fl_row claude-floor ok
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback a non-empty panel with no non-Claude row: exit 1" "$rc" "1"
+contains "floor-fallback no non-Claude row: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback no non-Claude row: names silence" "$out" "silence is not exhaustion"
+
+fl_exhausted_ledger
+fl_row codex unavailable timeout
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback timeout lane: exit 1" "$rc" "1"
+contains "floor-fallback timeout lane: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback timeout lane: names the lane" "$out" "codex(status=unavailable,reason=timeout)"
+
+: > "$LEDGER"
+fl_row claude-floor ok
+fl_row codex unavailable timeout
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback the only non-Claude lane timed out: exit 1" "$rc" "1"
+contains "floor-fallback only lane timed out: names the lane" "$out" "codex(status=unavailable,reason=timeout)"
+
+fl_exhausted_ledger
+fl_row gemini-api unavailable auth
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback auth lane: exit 1" "$rc" "1"
+contains "floor-fallback auth lane: check 4 fails" "$out" "[FAIL] 4."
+
+fl_exhausted_ledger
+fl_row coderabbit unavailable vacuous
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback vacuous coderabbit counts as exhausted: exit 0" "$rc" "0"
+contains "floor-fallback vacuous coderabbit: audited PASS line" "$out" "ON THE SAME-MODEL FLOOR"
+
+fl_exhausted_ledger
+fl_row codex unavailable vacuous
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback vacuous on a non-coderabbit lane: exit 1" "$rc" "1"
+
+: > "$LEDGER"
+fl_row codex unavailable quota-long
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback no claude-floor row: exit 1" "$rc" "1"
+contains "floor-fallback no claude-floor row: check 4 fails" "$out" "[FAIL] 4."
+
+: > "$LEDGER"
+fl_row claude ok
+fl_row codex unavailable quota-long
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback a session-written claude row is not the floor: exit 1" "$rc" "1"
+
+fl_exhausted_ledger
+cp "$REPO/.git/cr-floor/$SHA.json" "$tmp/fl-art.good"
+rm -f "$REPO/.git/cr-floor/$SHA.json"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback missing provenance: exit 1" "$rc" "1"
+contains "floor-fallback missing provenance: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback missing provenance: names the artifact" "$out" "no floor artifact"
+jq 'del(.stamp)' "$tmp/fl-art.good" > "$REPO/.git/cr-floor/$SHA.json"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback unsigned provenance: exit 1" "$rc" "1"
+contains "floor-fallback unsigned provenance: check 4 fails" "$out" "[FAIL] 4."
+jq '.diff_hash = "0000000000000000000000000000000000000000"' "$tmp/fl-art.good" > "$tmp/fl-art.forged"
+node "$HERE/../../cr/claude-floor.mjs" sign "$tmp/fl-art.forged" "$tmp/fl-reg.json" > "$REPO/.git/cr-floor/$SHA.json" || exit 1
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback forged diff hash: exit 1" "$rc" "1"
+contains "floor-fallback forged diff hash: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback forged diff hash: names the diff-hash mismatch" "$out" "floor artifact diff hash does not match the diff"
+cp "$tmp/fl-art.good" "$REPO/.git/cr-floor/$SHA.json"
+
+fl_exhausted_ledger
+printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"feat/%s-100-thing","head":"%s","model":"codex","finding_id":"codex-1","severity":"crit","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$kp" "$SHA" >> "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "floor-fallback open blocking finding: exit 1" "$rc" "1"
+contains "floor-fallback open blocking finding: check 4 fails" "$out" "[FAIL] 4."
+contains "floor-fallback open blocking finding: names the refusal" "$out" "open finding(s) at the head"
+
+RUN_HOME=
+SHA="$saved_sha"
+unset HIMMEL_POLICY_FOLLOWS_HOME CR_FLOOR_KEY_DIR HANDOVER_DIR USER_SLUG
+seed_ledger_ok
+
 reset_stubs
 STUB_COMMITS='[{"messageHeadline":"feat(x): ['"$KP"'-1] add thing","messageBody":"Security reviewed: manual"},{"messageHeadline":"fix(x): ['"$KP"'-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
@@ -1805,6 +1975,41 @@ contains "25 opt-out: and the row names the uncovered path" \
 oo_two="$(oo_row "Evidence: none - unit tests are full proof"$'\n'"Evidence: none (class: macos; paths: scripts/earlier/) - macOS-only keychain path")"
 contains "25 opt-out: the row keeps the first refusal note" "$oo_two" "no class and paths scope"
 contains "25 opt-out: and the second one" "$oo_two" "; no scope covers scripts/x/run.sh)"
+
+reset_stubs
+sf_home="$tmp/sf-home"; sf_keys="$tmp/sf-keys"
+mkdir -p "$sf_home/.himmel" "$sf_keys" || exit 1
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json" || exit 1
+HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null || exit 1
+sf_head=$(git -C "$REPO" rev-parse --verify HEAD) || exit 1
+sf_base=$(git -C "$REPO" rev-parse --verify refs/remotes/origin/main) || exit 1
+sf_hash=$(git -C "$REPO" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git -C "$REPO" hash-object --stdin) || exit 1
+sf_art="$REPO/.git/cr-floor/$sf_head.json"
+mkdir -p "$REPO/.git/cr-floor" || exit 1
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
+    "$sf_head" "$sf_base" "$sf_hash" > "$sf_art" || exit 1
+printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$tmp/sf-row.json" || exit 1
+HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" sign "$sf_art" "$tmp/sf-row.json" > "$sf_art.signed" && mv "$sf_art.signed" "$sf_art" || exit 1
+export CR_FLOOR_KEY_DIR="$sf_keys" HIMMEL_POLICY_FOLLOWS_HOME=1
+RUN_HOME="$sf_home"
+: > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, signed artifact but no ledger avail row: exit 1" "$rc" "1"
+contains "declared claude floor, signed artifact but no ledger avail row: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
+printf '{"kind":"avail","branch":"b","head":"%s","model":"claude-floor","status":"ok"}\n{"kind":"avail","branch":"b","head":"%s","model":"claude-floor","status":"unavailable","reason":"record-failed"}\n' "$sf_head" "$sf_head" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, signed artifact but record-failed after ok: exit 1" "$rc" "1"
+contains "declared claude floor, signed artifact but record-failed after ok: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
+printf '{"kind":"avail","branch":"b","head":"%s","model":"claude-floor","status":"ok"}\n' "$sf_head" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, signed artifact: exit 0" "$rc" "0"
+contains "declared claude floor, signed artifact: check 4 passes on the declared floor" "$out" "[PASS] 4. CR ledger: signed claude floor review for $sf_head ON THE DECLARED SINGLE-FAMILY FLOOR"
+rm -f "$sf_art"
+rc=0; out="$(run)" || rc=$?
+check "declared claude floor, no artifact: exit 1" "$rc" "1"
+contains "declared claude floor, no artifact: check 4 fails closed" "$out" "[FAIL] 4. CR ledger: no critic avail"
+unset CR_FLOOR_KEY_DIR HIMMEL_POLICY_FOLLOWS_HOME RUN_HOME
+seed_ledger_ok
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

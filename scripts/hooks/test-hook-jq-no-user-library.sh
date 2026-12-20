@@ -159,6 +159,7 @@ scripts/hooks/lib-test-write-fence-matrix.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
+scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	pending	-	-
 scripts/hooks/mcp-policy.sh	pending	-	-
 scripts/hooks/memory-bash-line-check.sh	pending	-	-
@@ -229,10 +230,9 @@ scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:120
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
 scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create.sh:285
-scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:96
-scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:153
-scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:288
-scripts/handover/chief-kit/ready-check.sh	text	scripts/cr/pr-check-prepublish.sh:301
+scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
+scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
+scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

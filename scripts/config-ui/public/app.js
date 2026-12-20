@@ -5,13 +5,17 @@ import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health
 import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, searchWithPins, togglePin } from "/roadmap.js";
 import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost } from "/cost.js";
+import { renderSoaks } from "/soaks.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
 import { renderReport, reportBar } from "/report.js";
-import { fleetDot, healthDot, navLinks, parseLanding, railMarkup } from "/nav.js";
+import { applyTheme, fleetDot, healthDot, landingPage, navLinks, parseLanding, railMarkup, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
+const themeStore = themeStorage();
+let theme = applyTheme(document.documentElement, storedTheme(themeStore));
+let layers, layersGen = 0;
 const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, graph: null, tile: null };
 let feed = null;
 let lastProbe = null;
@@ -84,6 +88,7 @@ const wfUi = { tab: "workflow", phase: null, step: null, walk: null, at: 0 };
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
+let soaksModel = null, soaksErr = false, soaksGen = 0;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify })), onVisit: () => { if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
@@ -92,7 +97,8 @@ const PAGES = [
   { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
   { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
-  { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
+  { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
+  { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
 let unmountPage = null;
@@ -159,11 +165,31 @@ function route() {
 addEventListener("hashchange", route);
 route();
 loadSources();
+loadLayers(landing ? currentPage.id : null);
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
   const waiting = shift && shift.state === "open" ? shift.waiting.length : 0;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, dots, waiting });
+  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, waiting, theme });
+}
+
+async function loadLayers(landedPage) {
+  const gen = ++layersGen;
+  try {
+    const r = await fetch("/api/layers", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (gen !== layersGen) return;
+    if (r.status === 401) { layers = { fleet: true }; return renderPages(); }
+    if (r.ok) {
+      const body = await r.json();
+      if (gen !== layersGen) return;
+      layers = body;
+    }
+  } catch (_) { }
+  if (gen !== layersGen) return;
+  const land = landingPage(currentPage.id, layers);
+  if (currentPage.id === landedPage && land !== landedPage) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
+  renderPages();
+  if (currentPage.id === "health" || currentPage.id === "shift") paint();
 }
 
 function pageBar() {
@@ -187,7 +213,7 @@ function healthPage(f) {
   if (healthView.project && !projects) return probeStatus();
   const cur = projects && projects.current;
   const other = healthView.project && cur && healthView.project !== cur;
-  const fleetLink = navLinks({ here: "console", token, current: "health", sources }).find((l) => l.id === "fleet");
+  const fleetLink = navLinks({ here: "console", token, current: "health", sources, layers }).find((l) => l.id === "fleet");
   const shown = other ? (otherFeed && otherFeed !== "none" ? otherFeed : null) : f;
   const view = { ...healthView, projects, project: healthView.project || cur, foreign: Boolean(other), fleetHref: fleetLink && fleetLink.href, unchecked: Boolean(other) && otherFeed === "none", chief: chiefLive(cur), himmelChief: chiefLive("himmel") };
   const legacy = shown && !other && healthView.mode !== "all" ? renderInventory(shown, state) : "";
@@ -316,7 +342,7 @@ async function loadMode() {
   new MutationObserver(lockWrites).observe($("#main"), { childList: true, subtree: true });
 }
 loadMode();
-function repaintForToken() { renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
+function repaintForToken() { loadLayers(); renderPages(); if (feed || currentPage.needsFeed === false) paint(); }
 if (!landing) adoptToken().then((ok) => { if (ok) repaintForToken(); });
 
 function loginHref() { return "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash); }
@@ -672,6 +698,17 @@ async function loadCost() {
     costModel = m; costErr = false;
   } catch (_) { if (gen !== costGen) return; costErr = true; }
   if (currentPage.id === "cost") paint();
+}
+async function loadSoaks() {
+  const gen = ++soaksGen;
+  try {
+    const r = await fetch("/api/soaks", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== soaksGen) return;
+    soaksModel = m; soaksErr = false;
+  } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
+  if (currentPage.id === "soaks") paint();
 }
 function costMount() {
   const main = $("#main");
@@ -1164,4 +1201,11 @@ document.addEventListener("click", (e) => {
   pagebarOpen = !pagebarOpen;
   $("#pagebar").classList.toggle("open", pagebarOpen);
   b.setAttribute("aria-expanded", String(pagebarOpen));
+});
+
+document.addEventListener("click", (e) => {
+  if (!(e.target.closest && e.target.closest("[data-theme-toggle]"))) return;
+  theme = toggleTheme(document.documentElement, themeStore);
+  renderPages();
+  $("#pages [data-theme-toggle]")?.focus();
 });
