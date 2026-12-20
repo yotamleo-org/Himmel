@@ -27,7 +27,7 @@ esac
 exit 0
 STUB
 chmod +x "$w/bin/gh" || fail "fixture stub"
-export W="$w" PATH="$w/bin:$PATH" GITHUB_REPOSITORY=acme/repo
+export W="$w" PATH="$w/bin:$PATH" GITHUB_REPOSITORY=a/b
 
 bwk="needs.ci-quick.outputs.bwk-awk-mktemp-gate != 'pass' && 'bwk-awk-mktemp-gate' || 'bwk-awk-mktemp-gate (deferred)'"
 jira="needs.ci-quick.outputs.jira-cli-smoke != 'pass' && 'jira-cli-smoke' || 'jira-cli-smoke (deferred)'"
