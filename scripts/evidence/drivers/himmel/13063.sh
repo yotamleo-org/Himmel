@@ -11,7 +11,8 @@ cd "$ROOT" || fail "no checkout"
 scan="$PWD/scripts/one-shot/no-himmel-check-names.sh"
 [ -f "$scan" ] || fail "no scan script at this ref"
 
-tmp="$(mktemp -d "${TMPDIR:?}/ev-scan.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+[ -n "${TMPDIR:-}" ] || fail "no TMPDIR"
+tmp="$(mktemp -d "$TMPDIR/ev-scan.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'find "$tmp" -delete 2>/dev/null' EXIT
 tree="$tmp/tree"
 mkdir -p "$tree/scripts/ci/fixtures" "$tree/scripts/cr" "$tmp/home"
