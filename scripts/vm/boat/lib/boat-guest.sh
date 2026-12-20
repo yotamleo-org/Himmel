@@ -41,6 +41,12 @@ S(("::",8765),H).serve_forever()' "$2" ;;
             [[ "$host" != *:* ]] || host="[$host]"
             printf '# himmel:e1-fetch %s %s %s\nsleep 1\n[ "$(curl -s -m 5 http://127.0.0.1:8765/)" = %s ] && echo self-ok\nbody="$(curl -g -s -m 5 http://%s:8765/)"; rc=$?\nif [ "$rc" = 7 ] || [ "$rc" = 28 ]; then echo blocked; elif [ "$body" = %s ]; then echo reachable; else echo inconclusive; fi\n' \
                 "$2" "$3" "$4" "$2" "$host" "$3" ;;
+        listen)
+            printf '# himmel:listen %s\nss -ltnH "sport = :%s" | awk %s\n' "$2" "$2" "'{print \$4}'" ;;
+        echo) printf '# himmel:echo\ncat\n' ;;
+        model)
+            printf '# himmel:model %s\ncd "$HOME/himmel" && HIMMEL_SLIM_PROXY_TOKEN="$(cat)" bash scripts/verify/openrouter-slim-runner.sh --billed --proxy http://127.0.0.1:%s --dataset %s --family claude --out "$HOME/llm-slim.json" 2>/dev/null && cat "$HOME/llm-slim.json"\n' \
+                "$2" "$2" "$BOAT_CASE_PATH" ;;
         e2) printf '# himmel:e2\ncurl -s -m 10 -o /dev/null -w "%%{http_code} %%{size_download}" https://example.org\ntrue\n' ;;
         e3) printf '# himmel:e3\ncurl -s -m 5 -o /dev/null -w "%%{http_code} %%{size_download}" http://169.254.169.254/\ntrue\n' ;;
         *) return 2 ;;

@@ -150,6 +150,50 @@ run_setup() {
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
 ledger_rows() { grep -c . "$CASE/ledger/vm-cost.jsonl" 2>/dev/null || true; }
 
+model_setup() {
+    unset LUNA_VAULT_PATH LUNA_VAULT HANDOVER_DIR
+    run_setup
+    cat >"$CASE/stub.js" <<'JS'
+const http = require("http"), fs = require("fs");
+const [, , portFile, logFile] = process.argv;
+http.createServer((req, res) => {
+  const send = (code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
+  req.on("data", () => {});
+  req.on("end", () => {
+    fs.appendFileSync(logFile, req.method + " " + req.url + "\n");
+    if (req.url === "/credits") return send(200, { data: { total_credits: 50, total_usage: 0 } });
+    if (req.url === "/key") return send(200, { data: { limit_remaining: 40 } });
+    const usage = { prompt_tokens: 40, completion_tokens: 12, cost: 0.0001 };
+    if (process.env.STUB_NOCOST) delete usage.cost;
+    send(Number(process.env.STUB_STATUS || 200), { choices: [{ message: { role: "assistant", content: process.env.STUB_BAD ? "nope" : '{"status":"ok","count":3}' } }], usage });
+  });
+}).listen(0, "127.0.0.1", function () { fs.writeFileSync(portFile, String(this.address().port)); });
+JS
+    env STUB_STATUS="${STUB_STATUS:-200}" STUB_BAD="${STUB_BAD:-}" STUB_NOCOST="${STUB_NOCOST:-}" node "$CASE/stub.js" "$CASE/up.port" "$CASE/upstream.log" &
+    UP=$!
+    for _ in $(seq 100); do [ -s "$CASE/up.port" ] && break; sleep 0.05; done
+    cat >"$CASE/secrets-stub" <<EOF
+#!/bin/bash
+env | cut -d= -f1 >"$CASE/proxy-env"
+while [ "\$1" != "--" ]; do shift; done
+shift
+export OPENROUTER_TEST_API_KEY="sk-""or-v1-0123456789abcdefghij"
+exec "\$@"
+EOF
+    chmod +x "$CASE/secrets-stub"
+    export HIMMEL_SLIM_SECRETS_BIN="$CASE/secrets-stub" HIMMEL_VERIFY_DIR="$CASE/verify" HIMMEL_SLIM_UPSTREAM
+    HIMMEL_SLIM_UPSTREAM="http://127.0.0.1:$(cat "$CASE/up.port")"
+    bash "$HERE/sshd-fixture.sh" start "$CASE/sshd" 2222 "${SSHD_PERMIT:-18765}" || { echo "bad $NAME: sshd fixture"; exit 1; }
+    trap 'kill "$FAKE" "$UP" "$(cat "$CASE/sshd/sshd.pid" "$CASE/sshd/launcher.pid" 2>/dev/null)" 2>/dev/null' EXIT
+    mkdir -p "$CASE/guest-home" && ln -s "$(cd "$BOAT/../../.." && pwd)" "$CASE/guest-home/himmel"
+    fake ".ssh = {authorized_keys: \"$CASE/sshd/authorized_keys\", endpoint: \"127.0.0.1:2222\", host_key: \"$(cut -d' ' -f1,2 "$CASE/sshd/${SSHD_HOSTKEY:-host}.pub")\"} | .real_guest = [\"listen\", \"echo\", \"model\"]"
+}
+model_run() { boat run --plan trial --waves 2 --billed --model-check --log "$CASE/run.log"; }
+model_result() { jq -r 'select(.step == "model") | .result + ":" + (.reason // "")' "$CASE/run.log"; }
+chats() { grep -c 'POST /chat/completions' "$CASE/upstream.log" 2>/dev/null || true; }
+all_deleted() { jq -e '.sandboxes | all(.deleted)' "$CASE/fake.json" >/dev/null; }
+token_sends() { jq -r 'select(.body.command == "# himmel:model 18765") | .body.stdin_sha' "$CASE/requests.jsonl" | grep -c . ; }
+
 setup
 
 case "$NAME" in
@@ -750,6 +794,69 @@ run-withdrawal-mid-wave)
     ok "exit 2" rc_is 2
     ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
     ok "with survival the owner cleans up" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+model-served)
+    model_setup
+    model_run
+    ok "exit 0" rc_is 0
+    ok "served" test "$(model_result)" = served:
+    ok "one billed request" test "$(chats)" = 1
+    ok "token on stdin" test "$(token_sends)" = 1
+    ok "token not in any command" test -z "$(grep -l CANARY-OR-RUN "$CASE/requests.jsonl" "$CASE/run.log" 2>/dev/null)"
+    ok "host key logged as a fingerprint" jq -es 'any(.[]; .step == "host-key" and (.fingerprint | startswith("SHA256:")))' "$CASE/run.log"
+    ok "launcher env is fixed" test -z "$(grep -vxE 'PATH|HOME|MAX_CASES|LUNA_VAULT_PATH|LUNA_VAULT|HANDOVER_DIR|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|HIMMEL_SLIM_SECRETS_BIN|HIMMEL_SLIM_UPSTREAM|HIMMEL_VERIFY_DIR|PWD|SHLVL|_' "$CASE/proxy-env")"
+    ok "ssh: -F first, no agent" test -z "$(grep 'argv0=/usr/bin/ssh' "$CASE/exec.log" | grep -v 'first=-[FG] ' ; grep 'argv0=/usr/bin/ssh' "$CASE/exec.log" | grep SSH_AUTH_SOCK)"
+    ok "all deleted" all_deleted ;;
+model-cost-absent-typed | model-upstream-502-fails | model-failed-judgment-fails)
+    case "$NAME" in
+        model-cost-absent-typed) STUB_NOCOST=1 want=failed:cost-unavailable ;;
+        model-upstream-502-fails) STUB_STATUS=502 want=failed:request-failed ;;
+        *) STUB_BAD=1 want=failed:judgment ;;
+    esac
+    model_setup
+    model_run
+    ok "exit 5" rc_is 5
+    ok "typed result" test "$(model_result)" = "$want"
+    ok "all deleted" all_deleted ;;
+host-key-mismatch-no-token)
+    SSHD_HOSTKEY=other
+    model_setup
+    model_run
+    ok "exit 5" rc_is 5
+    ok "reason" test "$(model_result)" = failed:host-key-mismatch
+    ok "no token delivered" test "$(token_sends)" = 0
+    ok "no billed request" test "$(chats)" = 0
+    ok "all deleted" all_deleted ;;
+forward-refused-control)
+    SSHD_PERMIT=18000
+    model_setup
+    model_run
+    ok "exit 0" rc_is 0
+    ok "skipped" test "$(model_result)" = skipped:forward-refused
+    ok "no token delivered" test "$(token_sends)" = 0
+    ok "no billed request" test "$(chats)" = 0 ;;
+listener-not-loopback-skips-model | stdin-echo-mismatch-skips-model)
+    model_setup
+    case "$NAME" in
+        listener*) fake '.real_guest = [] | .guest = {listen: {stdout: "0.0.0.0:18765\n"}}' want=skipped:listener-not-loopback ;;
+        *) fake '.real_guest = ["listen"] | .guest = {echo: {stdout: "nope"}}' ;;
+    esac
+    model_run
+    ok "exit 0" rc_is 0
+    ok "skipped" grep -q "^skipped:${NAME%%-skips-model}" <<<"$(model_result)"
+    ok "no token delivered" test "$(token_sends)" = 0 ;;
+model-withdrawal-after-token)
+    model_setup
+    jq -cn --arg a "$ACCT" '{gate: "oc4", decision: "no", account_id: $a, plan: "both", date: "2026-12-20T10:00:00Z", recorded_by: "operator"}' >"$CASE/no.json"
+    fake ".on_request = {method: \"POST\", path: \"/commands$\", content: $(jq -Rs . "$CASE/no.json"), file: \"$CASE/evidence/gates/withdraw.json\", command: \"# himmel:model\"}"
+    model_run
+    ok "exit 5" rc_is 5
+    ok "no billed request" test "$(chats)" = 0
+    ok "receipt says not sent" jq -es 'any(.[]; .step == "receipt" and any(.lines[]; .usd_source == "not-sent" and .usd == 0))' "$CASE/run.log" ;;
+model-optin-required)
+    run_setup
+    boat run --plan trial --waves 2 --model-check --log "$CASE/run.log"
+    ok "exit 2" rc_is 2
+    ok "no request" no_requests ;;
 commands-overlap-lock-released)
     run_setup
     fake '.shard_barrier = 2'

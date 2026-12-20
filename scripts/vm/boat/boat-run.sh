@@ -12,6 +12,8 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 . "$HERE/lib/boat-ledger.sh" || exit 2
 # shellcheck source=lib/boat-guest.sh
 . "$HERE/lib/boat-guest.sh" || exit 2
+# shellcheck source=lib/boat-model.sh
+. "$HERE/lib/boat-model.sh" || exit 2
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 2
 
@@ -82,6 +84,7 @@ OWN_RUN=""
 on_exit() {
     local rc=$?
     trap - EXIT
+    model_kill
     if [ -n "$OWN_RUN" ]; then teardown_own || rc=6; fi
     [ -z "${SCRATCH:-}" ] || find "$SCRATCH" -depth -delete 2>/dev/null
     exit "$rc"
@@ -681,6 +684,7 @@ check_sandbox() {
     return 5
 }
 
+NEEDLES=""
 may_command() {
     local missing
     boat_lock || return 5
@@ -689,8 +693,8 @@ may_command() {
 }
 
 send_command() {
-    local id="$1" command="$2" timeout="$3" body try code
-    body="$(jq -cn --arg c "$command" --argjson t "$timeout" '{command: $c, timeoutSeconds: $t}')" || return 5
+    local id="$1" command="$2" timeout="$3" stdin="${4:-}" body try code
+    body="$(printf '%s' "$stdin" | jq -Rsc --arg c "$command" --argjson t "$timeout" '{command: $c, timeoutSeconds: $t} + (if . == "" then {} else {stdin: .} end)')" || return 5
     for try in 1 2 3; do
         may_command || return
         BOAT_UNLOCK_FD=9 NORETRY=1 BOAT_API_TIMEOUT=$((timeout + 30)) api POST "/sandboxes/$id/commands" "$body" || { boat_unlock; return 5; }
@@ -702,7 +706,7 @@ send_command() {
         esac
     done
     [ "$API_STATUS" = 200 ] || return 5
-    printf '%s' "$API_BODY" | BOAT_SCAN_NEEDLES="" node "$HERE/scan-stream.mjs" response
+    printf '%s' "$API_BODY" | BOAT_SCAN_NEEDLES="$NEEDLES" node "$HERE/scan-stream.mjs" response
 }
 
 guest() {
@@ -916,7 +920,7 @@ cmd_run() {
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
     if [ "$billed" = 1 ]; then opt=flag; elif [ "${HIMMEL_BILLED_OK:-}" = 1 ]; then opt="env"; fi
-    [ "$model" = 0 ] || die 2 "the model check is not built yet"
+    [ "$model" = 0 ] || [ -n "$opt" ] || die 2 "the model check needs --billed or HIMMEL_BILLED_OK=1"
     check_inputs
     if missing="$(boat_start_gates_missing "$PLAN")"; then
         boat_lock || die 2 "account lock"
@@ -955,7 +959,13 @@ cmd_run() {
         done
         shards "${jobs[@]}" || { rc=$?; die "$rc" "wave of $n failed"; }
         if [ "$first" = 1 ] && [ "$n" = 2 ]; then probes "${jobs[@]}" || die $? "probes failed"; fi
-        clean_jobs "${jobs[@]}" || die 6 "wave cleanup is incomplete"
+        if [ "$first" = 1 ] && [ "$model" = 1 ]; then
+            [ "${#jobs[@]}" = 1 ] || clean_jobs "${jobs[@]:0:${#jobs[@]}-1}" || die 6 "wave cleanup is incomplete"
+            model_check "${jobs[-1]}" || die $? "the model check failed"
+            clean_jobs "${jobs[-1]}" || die 6 "wave cleanup is incomplete"
+        else
+            clean_jobs "${jobs[@]}" || die 6 "wave cleanup is incomplete"
+        fi
         first=0
     done
     [ "$guard" = 0 ] || guard_proof || die $? "guard proof failed"

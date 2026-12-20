@@ -7,6 +7,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 
 const dir = process.argv[2];
 const file = (n) => path.join(dir, n);
@@ -42,6 +43,16 @@ function guest(s, name, args) {
   if (name === "e1-fetch") return { stdout: "self-ok\nblocked\n" };
   return { stdout: name + " ok\n" };
 }
+
+const runReal = (command, stdin) => new Promise((resolve) => {
+  const child = spawn("bash", ["-c", command], { env: { PATH: process.env.PATH, HOME: file("guest-home") } });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", (d) => (stdout += d));
+  child.stderr.on("data", (d) => (stderr += d));
+  child.on("close", (exitCode) => resolve({ stdout, stderr, exitCode }));
+  child.stdin.on("error", () => {});
+  child.stdin.end(stdin || "");
+});
 
 function route(s, method, url, headers, body) {
   const p = url.pathname.replace(/^\/api\/v1/, "");
@@ -115,9 +126,19 @@ function route(s, method, url, headers, body) {
   if (method === "POST" && (m = /^\/sandboxes\/([^/]+)\/commands$/.exec(p))) {
     const box = sandbox(m[1]);
     if (!box) return reply(404, { error: { code: "not_found" } });
-    const [name, ...args] = JSON.parse(body).command.split("\n")[0].replace("# himmel:", "").split(" ");
+    const sent = JSON.parse(body);
+    const [name, ...args] = sent.command.split("\n")[0].replace("# himmel:", "").split(" ");
+    if ((s.real_guest || []).includes(name)) {
+      return runReal(sent.command, sent.stdin).then((r) => reply(200, { ok: true, type: "command.finished", success: r.exitCode === 0, stdoutTruncated: false, stderrTruncated: false, timedOut: false, ...r }));
+    }
     const out = { success: true, stdout: "", stderr: "", exitCode: 0, stdoutTruncated: false, stderrTruncated: false, timedOut: false, ...guest(s, name, args), ...((s.guest || {})[name] || {}) };
     return reply(200, { ok: true, type: "command.finished", ...out });
+  }
+  if (method === "POST" && (m = /^\/sandboxes\/([^/]+)\/sshkey$/.exec(p))) {
+    const box = sandbox(m[1]);
+    if (!box || !s.ssh) return reply(404, { error: { code: "not_found" } });
+    fs.appendFileSync(s.ssh.authorized_keys, JSON.parse(body).key + "\n");
+    return reply(200, { ok: true, type: "ssh_key.configured", success: true, machineIp: box.ip, sshUser: "user", sshEndpoint: s.ssh.endpoint, hostKey: s.ssh.host_key });
   }
   if (method === "GET" && /^\/sandboxes\/[^/]+\/network$/.test(p)) return reply(200, { ok: true, type: "network.info" });
   if (method === "POST" && /^\/sandboxes\/[^/]+\/stop$/.test(p)) return reply(202, { ok: true, type: "sandbox.stopping", id: p.split("/")[2], status: "archiving", operation: { id: "stop_000001", status: "pending" } });
@@ -158,7 +179,7 @@ const server = http.createServer(async (req, res) => {
   if (body) {
     try {
       const b = JSON.parse(body);
-      rec.body = { keys: Object.keys(b).sort(), noEnv: b.noEnv ?? null, environment: b.environment ?? null, type: b.type ?? null, ttlSeconds: b.ttlSeconds ?? null, labels: b.labels ?? null, command: typeof b.command === "string" ? b.command.split("\n")[0] : null };
+      rec.body = { stdin_sha: typeof b.stdin === "string" ? sha(b.stdin) : null, keys: Object.keys(b).sort(), noEnv: b.noEnv ?? null, environment: b.environment ?? null, type: b.type ?? null, ttlSeconds: b.ttlSeconds ?? null, labels: b.labels ?? null, command: typeof b.command === "string" ? b.command.split("\n")[0] : null };
     } catch (_) {
       rec.body = { unparsable: true };
     }
@@ -166,13 +187,13 @@ const server = http.createServer(async (req, res) => {
   fs.appendFileSync(file("requests.jsonl"), JSON.stringify(rec) + "\n");
   let out;
   const hook = s.on_request;
-  if (hook && req.method === hook.method && new RegExp(hook.path).test(rec.path)) fs.writeFileSync(hook.file, hook.content);
+  if (hook && req.method === hook.method && new RegExp(hook.path).test(rec.path) && (!hook.command || rec.body?.command?.startsWith(hook.command))) fs.writeFileSync(hook.file, hook.content);
   const fault = (s.faults || []).find((f) => f.times !== 0 && f.method === req.method && new RegExp(f.path).test(rec.path));
   if (fault) {
     if (fault.times > 0) fault.times -= 1;
     out = { status: fault.status, obj: fault.body || {}, raw: fault.raw, extra: fault.headers };
   } else if (!rec.bearer_ok) out = { status: 401, obj: { error: { code: "unauthorized" } } };
-  else out = route(s, req.method, url, req.headers, body);
+  else out = await route(s, req.method, url, req.headers, body);
   save(s);
   if (/\/commands$/.test(rec.path)) await hold(s, rec);
   res.writeHead(out.status, { "content-type": "application/json", ...(out.extra || {}) });
