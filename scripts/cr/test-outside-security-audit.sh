@@ -25,7 +25,12 @@ A="$tmp/anchor"; LOG="$tmp/log"
 mkdir -p "$A/scripts/cr/perspectives" "$A/scripts/lib" "$A/scripts/ci" "$A/scripts/handover/chief-kit" "$LOG" "$tmp/bin"
 [ -f "$HERE/outside-security-audit.sh" ] && cp "$HERE/outside-security-audit.sh" "$A/scripts/cr/"
 for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js known-findings.json critics.json; do cp "$HERE/$f" "$A/scripts/cr/$f"; done
-for f in outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
+for f in outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
+EXCEPT_FIX="$A/scripts/ci/fixtures/maintainer-except-contexts.txt"
+mkdir -p "$A/scripts/ci/fixtures" && cp "$HERE/../ci/fixtures/maintainer-except-contexts.txt" "$EXCEPT_FIX"
+. "$HERE/../lib/maintainer-except-contexts.sh" || exit 1
+EXCEPT_NAME=$(maintainer_except_contexts "$A" | sed -n 1p)
+printf 'second-listed-name\n' >> "$EXCEPT_FIX"
 cp "$HERE/../ci/outside-lint-surface.txt" "$A/scripts/ci/"
 AUDIT="$A/scripts/cr/outside-security-audit.sh"
 PERSP="$A/scripts/cr/perspectives/outside-security.md"
@@ -234,8 +239,14 @@ reset; audit STUB_CHECKCI_RC=1; expect_none "T3.3 check-ci exit 1" 6; eq "$(call
 reset; audit STUB_CHECKCI_RC=2; expect_none "T3.3 check-ci exit 2 (DEADLINE-PENDING)" 6
 has "$err" "check-ci" "T3.3 the refusal names check-ci"
 reset; audit CR_APP=0 CR_PROFILE=none CR_BOT_USER_ID=4242 CHECK_CI_DISTINCT_DEADLINE=1
-eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120 --except-context codeowner-review-gate" "T3.22 check-ci argv is exact"
+eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120 --except-context $EXCEPT_NAME" "T3.22 check-ci argv is exact, the excepted name read from the maintainer fixture"
 eq "$(cat "$LOG/checkci.env" 2>/dev/null)" "CR_APP=unset CR_PROFILE=unset CR_BOT_USER_ID=unset CHECK_CI_DISTINCT_DEADLINE=unset" "T3.22 check-ci sees the four vars unset"
+mv "$EXCEPT_FIX" "$tmp/except-fixture.aside"
+reset; audit
+mv "$tmp/except-fixture.aside" "$EXCEPT_FIX"
+eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120" "T3.22 adopter machine (no maintainer fixture): check-ci gets no --except-context"
+eq "$rc" 0 "T3.22 adopter machine: stage 1 completes and the audit succeeds"
+eq "$(called)" yes "T3.22 adopter machine: the audit goes on to the critic"
 reset; newpr 'mkdir -p .github/workflows && echo x > .github/workflows/x.yml'
 audit; expect_none "T3.3 a diff touching the lint surface" 6
 has "$err" "16d" "T3.3 the lint-surface refusal names 16d"

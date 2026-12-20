@@ -9,7 +9,7 @@ A docs change is judged against what the operator has already said about docs.
 The bar is `remarks.tsv` beside this file: one row per verbatim operator remark,
 with a one-line rule paraphrasing it, its date and its source. The quote is the
 authority; the rule is only a reading of it. Nothing is pattern-matched: every
-row is applied by judgement, on opus at high effort (decision 274).
+row is applied by judgement, on opus at medium effort (decisions 274 and 1777).
 
 Docs pages are `README.md`, `site/`, and any `.md` or `.html` under `docs/` a
 reader sees. `docs/archive/` and `docs/release/` are history and exempt.

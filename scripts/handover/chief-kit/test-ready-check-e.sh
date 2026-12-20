@@ -20,6 +20,8 @@ cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$
 cp "$HERE/../../chokepoints.json" "$OUT_ANCHOR/scripts/chokepoints.json"
 mkdir -p "$OUT_ANCHOR/scripts/evidence" "$OUT_ANCHOR/marketplace/plugins/himmel-ops/scripts"
 cp "$HERE/../../evidence/required.sh" "$OUT_ANCHOR/scripts/evidence/required.sh"
+mkdir -p "$OUT_ANCHOR/scripts/verify"
+cp "$HERE/../../verify/paths.tsv" "$OUT_ANCHOR/scripts/verify/paths.tsv"
 cp "$HERE"/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$OUT_ANCHOR/marketplace/plugins/himmel-ops/scripts/"
 cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$OUT_ANCHOR/scripts/cr/impacted-suites.sh"
 printf 'fixture outside-security perspective\n' > "$OUT_ANCHOR/scripts/cr/perspectives/outside-security.md"
@@ -108,6 +110,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
 [PASS] 25. evidence: not required (opt-out: ready-check fixture: no recordable path)
+[PASS] 25e. not required (no active-kind path)
 NOTE 26. not re-run (status read)
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
@@ -411,11 +414,13 @@ contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
 check "17d a title with no key is not a partial merge: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25e. no ticket key"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): '"$KP"'-100 thing without brackets' run)" || R17_RC=$?
 check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25e. no ticket key"
 contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-2\n'
 R17_RC=0; R17_OUT="$(STUB_BODY="$R17_HANDED" run)" || R17_RC=$?

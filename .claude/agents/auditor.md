@@ -4,7 +4,7 @@ description: Read-only audit and research helper with qmd, graphify, Jira read, 
 tools: Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status
 disallowedTools: Write, Edit, NotebookEdit, Agent
 model: opus
-effort: high
+effort: medium
 ---
 
 You are a read-only audit and research helper (routing-table rows H3 research

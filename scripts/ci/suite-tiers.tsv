@@ -136,6 +136,8 @@ scripts/ci/test-corpus-sandbox.sh	pr	guard
 scripts/ci/test-cr-first-measure.sh	pr	trust-path
 scripts/ci/test-escape-report.sh	pr	trust-path
 scripts/ci/test-fork-drift-issue.sh	pr	static-gate
+scripts/ci/test-gcp-image.sh	pr	trust-path
+scripts/evidence/test-parity.sh	pr	trust-path
 scripts/ci/test-gcp-net.sh	pr	trust-path
 scripts/ci/test-gcp-runner-autoscale.sh	pr	trust-path
 scripts/ci/test-gcp-runners.sh	pr	trust-path
@@ -550,7 +552,7 @@ scripts/handover/test-launch-record.sh	local	behaviour suite, new
 scripts/handover/test-lessons-sweep.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-librarian-cadence.sh	local	behaviour suite, new
 scripts/handover/test-librarian.sh	local	behaviour suite, new
-scripts/handover/test-merge-fork-pr.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/test-merge-fork-pr.sh	pr	trust-path
 scripts/handover/test-merge-forward-check.sh	pr	trust-path
 scripts/handover/test-merge-on-green-b.sh	pr	guard
 scripts/handover/test-merge-on-green-jira-end-state.sh	pr	guard
@@ -588,6 +590,7 @@ scripts/hermes/test-parity-guard.sh	pr	static-gate
 scripts/hermes/test-parity-measure.sh	pr	static-gate
 scripts/hermes/test-soul-markers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hermes/test-tier-coupling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/himmelctl/test/test-adopt-guard-optin.sh	pr	guard
 scripts/himmelctl/test/test-adopter-profile-lane-allowlist-cache-fallback.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-afk-approve.sh	pr	guard
 scripts/himmelctl/test/test-bridge-persistence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1263,6 +1266,7 @@ scripts/handover/chief-kit/test-drift-summary.sh	local	new, behaviour suite for 
 scripts/test-doctor-status-drift.sh	local	new, behaviour suite for the doctor C80 status-drift check, no gate role
 scripts/ci/test-macos-cadence-concurrency.sh	pr	trust-path
 scripts/ci/test-macos-cadence-matrix.sh	pr	trust-path
+scripts/ci/test-yaml-to-json.sh	pr	trust-path
 scripts/lib/test-afk-sudo.sh	pr	trust-path
 scripts/lib/test-config-audit.sh	pr	trust-path
 scripts/telegram/test-config-restore.sh	pr	guard

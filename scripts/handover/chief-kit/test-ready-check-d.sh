@@ -38,8 +38,10 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 OWN_C25="[FAIL] 25. evidence: unread (no ticket-status.sh or jira-project.sh at $own/scripts/lib)"
+OWN_C25E="[FAIL] 25e. unread keys"
 OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
-$OWN_C25"
+$OWN_C25
+$OWN_C25E"
 check "own-checkout .env: only checks 19, 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "own-checkout .env: check 19 fails closed without a timeout lib" "$out" "[FAIL] 19. suite evidence: no timeout binary"
 contains "own-checkout .env: check 6 (ticket ID) passes" "$out" "[PASS] 6."
@@ -560,7 +562,8 @@ for bo_m in run run7; do
         out="$(STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' run)" || true
         contains "bug-origin no key in title (run): line" "$out" "$BO_NOTBUG"
         check "bug-origin no key in title (run): the only FAILs are items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25e. no ticket key"
     else
         STUB_BODY="$BO_NONE" STUB_PR_TITLE='chore: tidy with no key' bo_row "bug-origin no key in title" "$bo_m" "$BO_NOTBUG"
     fi
@@ -617,7 +620,8 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 check "bug-origin broken lib: the only FAILs are the unread lib rows of items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: unread (cannot read the title's keys with $own/scripts/lib/ticket-status.sh)
-$OWN_C25"
+$OWN_C25
+$OWN_C25E"
 contains "bug-origin broken lib: not checked" "$out" "$BO_NOTCHECKED"
 notcontains "bug-origin broken lib: never the no-key PASS" "$out" "$BO_NOTBUG"
 

@@ -1713,37 +1713,6 @@ check_c124_vm_orphan() {
     fi
 }
 
-check_c125_pr_poll() {
-    local dir="${PR_POLL_STATE_DIR:-${HOME:-}/.himmel/state/pr-poll}" hb ts cad now age timer_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
-    if [ ! -f "$dir/enabled" ]; then
-        emit INFO C125-pr-poll "the station PR poller is not enabled (shadow or dark)"
-        return 0
-    fi
-    hb="$dir/heartbeat.json"
-    ts="$(jq -r 'if (.ts | type) == "number" then .ts else empty end' "$hb" 2>/dev/null)" || ts=""
-    cad="$(jq -r 'if (.cadence_s | type) == "number" and .cadence_s > 0 then .cadence_s else empty end' "$hb" 2>/dev/null)" || cad=""
-    now="$(date +%s)"
-    if ! command -v jq >/dev/null 2>&1; then
-        emit INFO C125-pr-poll "jq not on PATH — the PR poller heartbeat at $hb was not read"
-    elif [ -z "$ts" ] || [ -z "$cad" ]; then
-        emit WARN C125-pr-poll "the PR poller is enabled but its heartbeat at $hb is missing or unreadable" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-    else
-        age=$((now - ts))
-        if [ "$age" -ge $((3 * cad)) ]; then
-            emit WARN C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s): chiefs have fallen back to their own PR watches" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-        else
-            emit OK C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s)"
-        fi
-    fi
-    if ! command -v "$timer_bin" >/dev/null 2>&1; then
-        emit INFO C125-pr-poll-watchdog "no systemctl: the watchdog timer was not checked"
-    elif "$timer_bin" --user is-enabled --quiet himmel-pr-poll-watchdog.timer >/dev/null 2>&1 </dev/null; then
-        emit OK C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is enabled"
-    else
-        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"  # t13b-ok: doctor remediation hint string only, does not enable a unit
-    fi
-}
-
 check_c126_worktree_ceiling() {
     local lib="$REPO_ROOT/scripts/lib/worktree-ceiling.sh" ceiling alarm live
     [ -f "$lib" ] || return 0
@@ -5337,6 +5306,96 @@ check_c139_memory_structure() {
     fi
 }
 
+c141_human_kb() {
+    awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1fG", k / 1048576; else if (k >= 1024) printf "%.1fM", k / 1024; else printf "%dK", k }'
+}
+
+c141_cwds() {
+    local proc="${HIMMEL_DOCTOR_PROC:-/proc}" l
+    if [ -r "$proc/self/cwd" ]; then
+        for l in "$proc"/[0-9]*/cwd; do readlink "$l" 2>/dev/null; done
+    elif command -v lsof >/dev/null 2>&1; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} lsof -nP -a -d cwd -Fn 2>/dev/null </dev/null | sed -n 's/^n//p'
+    fi
+    return 0
+}
+
+check_c141_unlisted_t3_worktrees() {
+    local base="${HOME:-}/.t3/worktrees" common primary name dir dirp shown list line p q e n out kb left
+    local budget="${HIMMEL_DOCTOR_T3_SCAN_BUDGET:-20}" t0="$SECONDS" listed="" names="" sizes="" count=0 sized=0 total=0 capped=0
+    local top="" live="" nlive=0 tab=$'\t' lead msg
+    case "$budget" in ''|*[!0-9]*) budget=20 ;; esac
+    budget=$((10#$budget))
+    [ -n "${HOME:-}" ] || return 0
+    common="$(cd "$REPO_ROOT" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
+    if [ -z "$common" ] || ! list="$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null)"; then
+        emit INFO C141-unlisted-t3-worktrees "the T3 worktree folders were not checked: git cannot list this checkout's worktrees" "git -C $REPO_ROOT worktree list --porcelain"
+        return 0
+    fi
+    case "${common##*/}" in .git) primary="${common%/*}" ;; *) primary="$common" ;; esac
+    name="${primary##*/}"; name="${name%.git}"
+    dir="$base/$name"
+    # shellcheck disable=SC2088  # the display form, never expanded
+    shown="~/.t3/worktrees/$name"
+    if [ ! -d "$dir" ]; then
+        emit OK C141-unlisted-t3-worktrees "no T3 worktrees folder for $name ($shown)"
+        return 0
+    fi
+    dirp="$(cd "$dir" 2>/dev/null && pwd -P)" || dirp="$dir"
+    while IFS= read -r line; do
+        case "$line" in
+            "worktree "*)
+                p="${line#worktree }"
+                listed="$listed$p"$'\n'
+                q="$(cd "$p" 2>/dev/null && pwd -P)" && listed="$listed$q"$'\n'
+                ;;
+        esac
+    done <<< "$list"
+    for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [ -L "$e" ] && continue
+        [ -d "$e" ] || continue
+        n="${e##*/}"
+        grep -Fxq -- "$dir/$n" <<< "$listed" && continue
+        grep -Fxq -- "$dirp/$n" <<< "$listed" && continue
+        case $'\n'"$listed" in *$'\n'"$dir/$n/"* | *$'\n'"$dirp/$n/"*) continue ;; esac
+        count=$((count+1))
+        names="$names$n"$'\n'
+        left=$((budget - (SECONDS - t0)))
+        if [ "$left" -le 0 ]; then capped=1; continue; fi
+        out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 "$left"} du -sk -- "$e" 2>/dev/null </dev/null)" || true
+        kb="${out%%[[:space:]]*}"
+        case "$kb" in ''|*[!0-9]*) capped=1; continue ;; esac
+        sized=$((sized+1)); total=$((total+kb))
+        sizes="$sizes$kb$tab$n"$'\n'
+    done
+    if [ "$count" -eq 0 ]; then
+        emit OK C141-unlisted-t3-worktrees "every folder under $shown is a worktree git lists"
+        return 0
+    fi
+    if [ -n "$sizes" ]; then
+        while IFS="$tab" read -r kb n; do
+            [ -n "$n" ] || continue
+            top="$top${top:+, }$n ($(c141_human_kb "$kb"))"
+        done <<< "$(printf '%s' "$sizes" | LC_ALL=C sort -t "$tab" -k1,1nr | sed -n 1,5p)"
+        lead="largest: $top"
+    else
+        lead="first: $(printf '%s' "$names" | LC_ALL=C sort | sed -n 1,5p | paste -sd, - | sed 's/,/, /g')"
+    fi
+    out="$(c141_cwds | awk -v a="$dir/" -v b="$dirp/" '
+        index($0, a) == 1 { r = substr($0, length(a) + 1) }
+        index($0, b) == 1 { r = substr($0, length(b) + 1) }
+        r != "" { sub(/\/.*/, "", r); print r; r = "" }' | LC_ALL=C sort -u)"
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        grep -Fxq -- "$n" <<< "$names" || continue
+        nlive=$((nlive+1)); live="$live${live:+, }$n"
+    done <<< "$out"
+    msg="$count folders under $shown are not listed by git worktree: $(c141_human_kb "$total") in total; $lead"
+    [ "$capped" -eq 0 ] || msg="$msg; size scan capped at ${budget}s, $sized of $count sized, so the total is a lower bound"
+    [ "$nlive" -eq 0 ] || msg="$msg; live process inside: $live"
+    emit WARN C141-unlisted-t3-worktrees "$msg" "compare each folder with its branch (git branch -a, then git -C <folder> status) before removing it: git cannot say whether one holds unsaved work, so do not delete blindly"
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -5856,7 +5915,6 @@ run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
-run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
@@ -5872,6 +5930,7 @@ run_check C137 check_c137_luna_qmd_freshness
 run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
+run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

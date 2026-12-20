@@ -204,6 +204,7 @@ rgit() { git -C "$READY_REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign
 mkdir -p "$READY_REPO/scripts/ci" "$READY_REPO/docs"
 printf '^scripts/ci/\n' > "$READY_REPO/scripts/ci/ci-trust-paths.txt"
 printf 'x\n' > "$READY_REPO/scripts/ci/x.sh"
+rgit add -A && rgit commit -qm seed
 printf 'c\n' > "$READY_REPO/docs/c.md"
 rgit add -A && rgit commit -qm base
 JUDGED=$(rgit rev-parse HEAD)
@@ -1051,8 +1052,10 @@ orun "$NDOC"
 esc      "11022 a NO-GO at the current head" 5
 contains "11022 a NO-GO at the current head: the refusal names the qid" "$OUT" "qn"
 gofresh; verdict qn "**NO-GO** for head \`$JUDGED\`."; verdict qg "**GO** for head \`$NDOC\`."
+rgit push -qf origin "$JUDGED^:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 orun "$JUDGED"
 esc      "11022 a force-push back to the NO-GO head" 5
+rgit push -qf origin "$JUDGED:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 gofresh; verdict qn "**NO-GO** for head \`$JUDGED\`."; verdict qg "**GO** for head \`$NDOC\`."
 orun "$PSIB"
 esc      "11022 a head that descends the NO-GO head but not the GO head" 5
