@@ -618,7 +618,7 @@ def marker(doc, skip=None):
         return ''
 
 
-PROJECT_PATTERN = r'[A-Z](?:[A-Z][A-Z0-9]*)?'
+PROJECT_PATTERN = r'(?<![0-9A-Z])[A-Z](?:[A-Z][A-Z0-9]*)?'
 KEY_PATTERN = PROJECT_PATTERN + r'-[0-9]+'
 TITLE_KEY_RE = re.compile(r'(' + PROJECT_PATTERN + r')-(\d+)((?:\s*\(?\s*(?:[/+,&]\s*)+\(?\s*\d+\b)*)')
 

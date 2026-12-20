@@ -3310,6 +3310,8 @@ class KeyHeld(unittest.TestCase):
     def test_a_worker_label_is_not_a_ticket_key(self):
         self.assertEqual(self.fr.title_keys('# N1-2 V2-3 AB2-15 T-4'), ['AB2-15', 'T-4'])
         self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-N1-2-worker.md'), ['TEST-7'])
+        self.assertEqual(self.fr.title_keys('# W2A-3 xW2AB-4 AB2-15'), ['AB2-15'])
+        self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-W2A-3-worker.md'), ['TEST-7'])
 
     def test_a_positional_key_on_another_op_is_refused(self):
         p = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'owners', 'TEST-7'], env=self.env, capture_output=True, text=True, timeout=35)
