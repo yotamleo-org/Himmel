@@ -268,6 +268,8 @@ func TestGemini(t *testing.T) {
 	if o := one(t, obs[4:5], ""); o.Reason != ReasonMalformed {
 		t.Fatalf("%+v", o)
 	}
+	over := run(`{"buckets":[{"modelId":"over","remainingFraction":"1.00009"}]}`)
+	wantUnknown(t, one(t, over, "over"), ReasonMalformed)
 	wantUnknown(t, one(t, run(`{"buckets":[]}`), ""), ReasonMissing)
 	wantUnknown(t, one(t, run(`{}`), ""), ReasonMissing)
 	wantUnknown(t, one(t, run(`7`), ""), ReasonMalformed)
@@ -355,6 +357,9 @@ func TestTimeouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantUnknown(t, one(t, obs, Window5h), ReasonTimeout)
+	if _, err := pw.Write([]byte("x")); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("a timed-out stream stays open: %v", err)
+	}
 
 	obs, _ = c.ProbeStream(context.Background(), "codex", errReader{}, 1)
 	wantUnknown(t, one(t, obs, Window5h), ReasonTransport)

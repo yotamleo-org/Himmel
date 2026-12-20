@@ -73,7 +73,8 @@ func (c *Config) ProbeHTTP(ctx context.Context, id string, doer Doer, auth Auth,
 }
 
 // ProbeStream parses a stream provider's response (a forwarded statusline or a
-// CLI reply) within its timeout.
+// CLI reply) within its timeout. On timeout an r that is an io.Closer is closed,
+// which ends the pending read.
 func (c *Config) ProbeStream(ctx context.Context, id string, r io.Reader, now int64) ([]Observation, error) {
 	p, s, err := c.lookup(id, TransportStream)
 	if err != nil {
@@ -82,6 +83,9 @@ func (c *Config) ProbeStream(ctx context.Context, id string, r io.Reader, now in
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	body, reason := c.readBody(ctx, r)
+	if cl, ok := r.(io.Closer); ok && reason == ReasonTimeout {
+		_ = cl.Close()
+	}
 	if reason != ReasonNone {
 		return s.failAll(p, reason, now), nil
 	}

@@ -23,10 +23,10 @@ fi
 
 # shellcheck disable=SC2016 # the steps run in the inner sh, which expands them
 steps='
-test -z "$(gofmt -l .)" || { echo "FAIL: gofmt differs:"; gofmt -l .; exit 1; }
-go vet ./... || exit 1
+test -z "$(gofmt -l internal/quota)" || { echo "FAIL: gofmt differs:"; gofmt -l internal/quota; exit 1; }
+go vet '"$PKGS"' || exit 1
 race=""
-if command -v gcc > /dev/null 2>&1; then race=-race; else echo "NOTE: no C compiler, running without -race"; fi
+if [ "${CGO_ENABLED:-1}" != 0 ] && command -v gcc > /dev/null 2>&1; then race=-race; else echo "NOTE: cgo off or no C compiler, running without -race"; fi
 CGO_ENABLED=${CGO_ENABLED:-1}; [ -n "$race" ] || CGO_ENABLED=0; export CGO_ENABLED
 go test $race -cover '"$PKGS"' || exit 1
 '

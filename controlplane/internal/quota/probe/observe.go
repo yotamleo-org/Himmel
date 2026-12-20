@@ -276,8 +276,12 @@ func geminiBucket(c *Config, p Provider, window string, m map[string]json.RawMes
 	if !present {
 		return unknown(p, KindPct, window, ReasonMissing, now)
 	}
+	top, err := scaled(text, 4)
+	if err != nil || top > 10000 {
+		return unknown(p, KindPct, window, ReasonMalformed, now)
+	}
 	rem, err := floorScaled(text, 4)
-	if err != nil || rem > 10000 {
+	if err != nil {
 		return unknown(p, KindPct, window, ReasonMalformed, now)
 	}
 	resets, ok := epoch(m["resetTime"])
