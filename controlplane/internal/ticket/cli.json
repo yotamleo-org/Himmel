@@ -1,0 +1,7 @@
+{
+  "pre_send": [
+    "error: ",
+    "JIRA_(?:BASE_URL|PROJECT_KEY|EMAIL|API_TOKEN) is not set",
+    "jira create\\b[^\\n]*nothing was filed"
+  ]
+}
