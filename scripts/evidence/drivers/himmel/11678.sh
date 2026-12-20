@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
+# verify: feature
 # evidence: fleet_runtime.py key-held exits 0 and names the holder when a worker doc of the key has a live owner record, and exits 1 once that owner is dead or when no worker doc holds the key.
-# not-shown: the real chief fleet sidecar and the real worker spawn, replaced by a fixture sidecar and a sleeping child process.
 # mutate: scripts/lib/fleet_runtime.py:1093
 set -u
+# not-shown: the real chief fleet sidecar and the real worker spawn, replaced by a fixture sidecar and a sleeping child process read through procfs (https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html).
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 [ -r /proc/self/stat ] || fail "needs procfs to read a live owner identity"
-repo="$(pwd)"
+ROOT="${EVIDENCE_REPO:-$(pwd)}"
 w="$(mktemp -d "${TMPDIR:?}/ev-11678.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 export HOME="$w"
 sleep 120 &
@@ -17,7 +18,7 @@ trap 'kill "$child" 2>/dev/null; rm -rf "$w"' EXIT
 key=TEST-7
 doc="$w/$key-N1-worker.md"
 printf '# worker\n' > "$doc"
-python3 -I - "$repo" "$w" "$doc" "$child" <<'PY' || fail "could not write the fixture"
+python3 -I - "$ROOT" "$w" "$doc" "$child" <<'PY' || fail "could not write the fixture"
 import importlib.util, json, sys
 from pathlib import Path
 repo, w, doc, pid = sys.argv[1:]
@@ -29,7 +30,7 @@ anchor.write_text(json.dumps({'family': 'fam', 'attempts': {'a1': {'attempt_id':
 (Path(w) / 'chief.fleet.json').write_text(json.dumps({'workers': [{'doc': doc, 'label': 'w1'}], 'control': {'family': 'fam', 'anchor': str(anchor)}}))
 PY
 
-held() { python3 -I "$repo/scripts/lib/fleet_runtime.py" key-held "$1" --bucket "$w"; }
+held() { python3 -I "$ROOT/scripts/lib/fleet_runtime.py" key-held "$1" --bucket "$w"; }
 
 out="$(held "$key")"
 rc=$?
