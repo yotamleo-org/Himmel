@@ -99,6 +99,7 @@ case "$1 $2 $3" in
         name="$3"
         for a in "$@"; do case "$a" in --command=*) command="${a#--command=}" ;; esac; done
         case "$*" in
+            *journalctl*) op=ssh-diag ;;
             *openrouter-key*) op=ssh-first-up ;;
             *"git init"*) op=ssh-deliver ;;
             *" spike"*) op=ssh-spike ;;
@@ -139,6 +140,7 @@ case "$op" in
         esac ;;
     vm-delete) rm "$vm" ;;
     list) [ ! -e "$vm" ] || echo "$name" ;;
+    ssh-diag) echo "DIAG startup-script exit status 1" ;;
     ssh-first-up) printf '%s /run/himmel-worker/openrouter-key\nactive\n' "${KEY_MODE:-600}" ;;
     scp)
         case "$3" in
@@ -204,6 +206,11 @@ for spec in "ssh-first-up first-up" "ssh-spike first-up,spike" "ssh-poc first-up
     [ "$rc" = 1 ] && [ "$(phases)" = "$want" ] && torn && gone && empties && [ "$(count ' delete ')" = 2 ] \
         && ok "a failure at $at runs no later phase and tears down once" || bad "$at failure: rc=$rc phases=$(phases) out=$out"
 done
+sut FAIL_AT=ssh-first-up
+diag="$(grep -F journalctl <<< "$log")"
+[ "$(count 'journalctl')" = 1 ] && has "$diag" "systemctl status himmel-proofing-worker.service" && has "$diag" "journalctl -u google-startup-scripts.service -n 30" && ! has "$diag" "openrouter-key" \
+    && has "$(cat "$S/scratch/station.log")" "DIAG startup-script exit status 1" && [ "$(grep -E 'journalctl|instances delete' <<< "$log" | head -1 | grep -c journalctl)" = 1 ] \
+    && ok "a first-up timeout logs the worker's boot diagnostics once, before teardown" || bad "first-up diagnostics: log=$log out=$out"
 sut KEY_MODE=644
 [ "$rc" = 1 ] && [ "$(phases)" = first-up ] && gone && ok "a key file that is not mode 0600 fails first-up" || bad "mode 644 passed first-up (rc=$rc)"
 sut LIFETIME='43200\tSTOP'
