@@ -1,26 +1,32 @@
 #!/usr/bin/env bash
-# evidence: required.sh e2e refuses a config UI change whose covering browser journey no E2E: line names
+# evidence: each config UI test is attested on its own, and a VM receipt re-signed for another ticket is refused
 # verify: feature
-# mutate: scripts/evidence/required.sh:157
+# mutate: scripts/verify/t2.sh:332
 set -u
-# not-shown: the two merge gates that will call the verb, the VM kind, the feat rule, the keyless path, and the journey itself, which Playwright (https://playwright.dev/docs/intro) runs in a browser
+# not-shown: the merge gates that will read these, the VM run itself, and the Playwright (https://playwright.dev/docs/intro) browser run that the committed report stands in for
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 fx="$(mktemp -d "${TMPDIR:?}/ev-13043.XXXXXX")" || fail "no fixture dir" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf -- "$fx"' EXIT
-printf 'fleet-open\tbrowser\tscripts/config-ui/tests/e2e/fleet.e2e.ts::fleet opens\t^scripts/config-ui/\n' > "$fx/registry" || fail "cannot write the registry"
-printf 'browser\n' > "$fx/active" || fail "cannot write the activation file"
-printf 'Evidence: none (class: browser-tui; paths: scripts/config-ui/) - the journeys are the proof\n' > "$fx/proof" || fail "cannot write the proof"
-printf 'scripts/config-ui/public/app.js\n' > "$fx/changed" || fail "cannot write the change list"
+H=0123456789012345678901234567890123456789
+att="$(GITHUB_WORKSPACE=/repo node scripts/evidence/e2e-attest.mjs scripts/evidence/fixtures/e2e-attest/report.json "$H" 42 1 2>/dev/null)" || fail "no per-test attestation"
+jq -r '.tests[] | "\(.title): expected \(.expected_status), got \(.statuses|join(","))"' <<<"$att" || fail "unreadable attestation"
+grep -qF '"statuses":["failed","passed"]' <<<"$att" || fail "a retried test lost its first failure"
 
-out="$(bash scripts/evidence/required.sh e2e --proof "$fx/proof" --changed "$fx/changed" --title 'fix(config-ui): a change' \
-    --main-registry "$fx/registry" --head-registry "$fx/registry" --active "$fx/active" 2>&1)"
-rc=$?
-case "$out" in "required.sh: usage:"*) echo "(no e2e verb)" ;; *) echo "$out" ;; esac
-[ "$rc" -eq 1 ] || fail "a change no E2E: line covers was not refused (exit $rc)"
-case "$out" in
-    *"e2e: FAIL required journey fleet-open not named"*) ;;
-    *) fail "exit 1 without naming the missing journey" ;;
-esac
+mkdir -p "$fx/.config/himmel" || fail "cannot make the key dir"
+printf '%064d\n' 7 >"$fx/.config/himmel/go-hmac.key" || fail "cannot write the test key"
+export HOME="$fx"
+. scripts/verify/t2.sh
+declare -F t2_receipt_body >/dev/null || fail "no receipt writer"
+row="$(printf 'vm-a\tvm\t{"harness":"scripts/vm/h.sh","argv":["scripts/vm/h.sh"],"asserts":["boots"]}\t^scripts/vm/')"
+printf 'PASS boots\nRESULT: 0 failure(s)\n' >"$fx/out" || fail "cannot write the harness output"
+t2_receipt_body "$H" "$H" TEST-1 vm-a "$row" "$H" 0 "$fx/out" >"$fx/good" || fail "no receipt"
+t2_receipt_verify "$fx/good" "$H" "$H" TEST-1 vm-a "$row" "$H" "$H" || fail "the receipt's own ticket was refused"
+echo "the receipt passes for its own ticket"
+wrong="$(jq -cS '.key="TEST-2" | del(.mac)' "$fx/good")" || fail "cannot edit the receipt"
+jq -c --arg m "$(t2_receipt_mac "$wrong")" '. + {mac:$m}' <<<"$wrong" >"$fx/wrong" || fail "cannot re-sign"
+out="$(t2_receipt_verify "$fx/wrong" "$H" "$H" TEST-1 vm-a "$row" "$H" "$H")" && fail "a receipt re-signed for another ticket passed"
+echo "$out"
+[ "$out" = "receipt: FAIL key" ] || fail "refused for another reason: $out"
 echo "EVIDENCE-CLAIM holds"
