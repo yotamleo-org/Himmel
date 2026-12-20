@@ -270,6 +270,16 @@ budgeted runs: repeat the Step 2 command, each run one foreground Bash call with
 the tool timeout at 600000, until it prints no `remaining` and no `not started`
 line.
 
+An fxtwitter probe runs no browser and waits `X_MEDIA_REPROBE_DELAY_S`
+(default 1 s) first; a page fetch keeps its 10 s wait.
+
+`--backfill-articles --apply` counts the link recovery and the re-probe against
+the same budget. The re-probe stops when it is spent and prints
+`x-media-fetch: N not re-probed (budget ...)`; the next run probes those, so
+repeat until that line is gone too. After a re-probe, the first clip also needs
+room for one bounded fetch. The link recovery subprocess is not cut off
+mid-run, and a standalone `--reprobe-no-video` has no budget.
+
 ### Long videos
 
 A streamed (HLS) video longer than 10 minutes takes the long-video path, so it
