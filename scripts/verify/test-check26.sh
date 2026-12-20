@@ -446,6 +446,12 @@ run
 has "26p: a UI path is unread in this slice, never a silent pass" "$OUT" "unread ui-not-judged"
 
 reset_sides
+pr_begin; put scripts/config-ui/tool-inventory.ts "export const a = 1"; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end
+fix_sides
+run
+lacks "26p2: a backend module under config-ui with a driver is judged, not ui-not-judged" "$OUT" "ui-not-judged"
+
+reset_sides
 pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 macos-only; pr_end
 run
 has "26w: a waiver class is unread in this slice, never a pass" "$OUT" "unread waiver-not-judged macos-only"
