@@ -27,7 +27,7 @@
 # Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3 - the running server's CLI; the one on
 # ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
 # T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
-# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (seconds, default 120).
+# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (`thread send` cap, whole seconds, default 20; 0 or junk = 20).
 # Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
@@ -53,7 +53,8 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/himmel"
 LEDGER="${T3_SEND_LEDGER:-$STATE/t3-send-ledger.jsonl}"
 LOCKDIR="${T3_SEND_LOCKDIR:-$STATE/t3-send-locks}"
 DB="${T3_SEND_DB:-${T3CODE_HOME:-$HOME/.t3}/userdata/statev2.sqlite}"
-SEND_TIMEOUT="${T3_SEND_TIMEOUT:-120}"
+SEND_TIMEOUT="${T3_SEND_TIMEOUT:-20}"
+case "$SEND_TIMEOUT" in ''|0*|*[!0-9]*) SEND_TIMEOUT=20 ;; esac
 WINDOW=600
 die() { echo "t3-send: $2" >&2; exit "$1"; }
 
@@ -201,6 +202,27 @@ write_state() {
     return 1
 }
 
+bounded_send() {
+    local pid ticks=0
+    if [ -n "$_TIMEOUT_BIN" ]; then
+        "$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT" "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
+        return
+    fi
+    "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$ticks" -ge $((SEND_TIMEOUT * 5)) ]; then
+            kill "$pid" 2>/dev/null
+            ticks=0
+            while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 25 ]; do sleep 0.2; ticks=$((ticks + 1)); done
+            kill -9 "$pid" 2>/dev/null
+            break
+        fi
+        sleep 0.2; ticks=$((ticks + 1))
+    done
+    wait "$pid"
+}
+
 locked_send() {
     local rc
     read_run || die 1 "thread list failed"
@@ -217,7 +239,7 @@ locked_send() {
         return 0
     fi
     warn_if_retired
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT"} "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
+    bounded_send
     rc=$?
     if [ "$rc" -eq 0 ]; then
         ledger_add

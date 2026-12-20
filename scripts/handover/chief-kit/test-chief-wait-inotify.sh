@@ -225,8 +225,15 @@ printf '{"v":1,"open":{"acme/app":{"7":{"head":"%s","routed":"n1","routed_epoch"
 rm -f "$STUB/gh.calls"
 fleet_watch restdef; register_active "$I"
 start "$I" "$WORK/restdef.out" --doc "$FD" --workers-from "$FM"
+sleep 3
+check "(rest) by default an uncovered row on an active poller makes no gh call" "0" "$([ -f "$STUB/gh.calls" ] && wc -l < "$STUB/gh.calls" | tr -d '[:space:]' || echo 0)"
+stop_waiter "$WPID"
+
+rm -f "$STUB/gh.calls"
+fleet_watch reston; register_active "$I"
+CHIEF_WAIT_PR_WATCH_REST=1 start "$I" "$WORK/reston.out" --doc "$FD" --workers-from "$FM"
 wait_exit "$WPID" 60
-check "(rest) by default an uncovered row is still polled" "WAKE pr-watch 7 repo=acme/other head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/restdef.out" | head -n 1)"
+check "(rest) CHIEF_WAIT_PR_WATCH_REST=1 still polls an uncovered row" "WAKE pr-watch 7 repo=acme/other head aaaaaaa→bbbbbbb" "$(grep '^WAKE pr-watch' "$WORK/reston.out" | head -n 1)"
 stop_waiter "$WPID"
 
 rm -f "$STUB/gh.calls"

@@ -159,6 +159,31 @@ else
     ok "D10 skipped: no GNU timeout on this host"
     sqlite3 "$T/msgs.sqlite" "INSERT INTO orchestration_v2_projection_messages VALUES ('m2','id-a','run-2',NULL,'user',0,'2999-01-01T00:00:00.000Z','2999-01-01T00:00:00.000Z','{\"text\":\"wake\"}',NULL);" || exit 1
 fi
+echo "-- per-send cap (12949)"
+mkdir -p "$T/capbin" "$T/nobin"
+# shellcheck disable=SC2016 # the shim body expands when the shim runs
+printf '#!/bin/sh\n[ "$1" = --version ] || echo "$*" >> "%s/timeout.log"\nexec "%s" "$@"\n' "$T" "$_TIMEOUT_BIN" > "$T/capbin/timeout"
+printf '#!/bin/sh\nexit 1\n' > "$T/nobin/timeout"; cp "$T/nobin/timeout" "$T/nobin/gtimeout"
+chmod +x "$T/capbin/timeout" "$T/nobin/timeout" "$T/nobin/gtimeout"
+cap_of() { sed -n 's/^-k 5 \([0-9]*\) .* thread send .*/\1/p' "$T/timeout.log"; }
+if [ -n "$_TIMEOUT_BIN" ]; then
+    for v in unset:20 7:7 0:20 junk:20; do
+        rm -f "$T/ledger.jsonl" "$T/timeout.log"
+        if [ "${v%:*}" = unset ]; then env PATH="$T/capbin:$PATH" bash "$SEND" id-a "$T/msg" >/dev/null 2>&1
+        else env PATH="$T/capbin:$PATH" T3_SEND_TIMEOUT="${v%:*}" bash "$SEND" id-a "$T/msg" >/dev/null 2>&1; fi
+        expect_eq "C1 T3_SEND_TIMEOUT=${v%:*} caps the send at ${v#*:}s" "$(cap_of)" "${v#*:}"
+    done
+else
+    ok "C1 skipped: no GNU timeout on this host"
+fi
+rm -f "$T/ledger.jsonl"; start_s=$SECONDS
+expect_rc "C2 with no GNU timeout a stuck send is still capped, exit 1" 1 env PATH="$T/nobin:$PATH" STUB_SEND_SLEEP=8 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
+if [ $((SECONDS - start_s)) -lt 7 ]; then ok "C2 it returned before the stuck send did"; else bad "C2 waited $((SECONDS - start_s))s"; fi
+rm -f "$T/ledger.jsonl"; : > "$T/log"
+expect_rc "C3 with no GNU timeout a normal send succeeds" 0 env PATH="$T/nobin:$PATH" bash "$SEND" id-a "$T/wake"
+expect_eq "C3 the message went in on stdin" "$(cat "$T/stdin")" "wake"
+rm -f "$T/ledger.jsonl"
+expect_rc "C4 with no GNU timeout a failing send keeps its exit 1" 1 env PATH="$T/nobin:$PATH" STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
 rm -f "$T/ledger.jsonl"
 expect_rc "D11 an unreadable DB is WRITE_STATE unknown, exit 1" 1 env T3_SEND_DB="$T/missing.sqlite" STUB_SEND_RC=7 bash "$SEND" id-a "$T/wake"
 expect_in "D11 stderr says WRITE_STATE: unknown" "^WRITE_STATE: unknown" "$T/err"

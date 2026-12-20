@@ -331,7 +331,7 @@
 #                               (fleet-manifest.sh watch: a PR number and repo plus the head sha, comment
 #                               count, review count and state last seen; a worker waiting on an outside
 #                               event closes and the chief watches the PR instead). Every
-#                               CHIEF_WAIT_PR_WATCH_SEC (default 120) the waiter reads each row over
+#                               CHIEF_WAIT_PR_WATCH_SEC (default 120) the waiter checks each row (with an active poller: covered rows by head, others only on CHIEF_WAIT_PR_WATCH_REST=1) over
 #                               REST only (`gh api` on the pull request and its reviews: no GraphQL,
 #                               no `gh pr view`, no model turn) and wakes ONCE when the head, the
 #                               comment count (issue + review comments), the review count or the state
@@ -628,7 +628,7 @@
 # instead of the poll after that many passes in a row that offered nothing, attempted nothing and ran no tick,
 # and the first pass with an event or work puts the poll back; CHIEF_WAIT_TICK_TIMEOUT
 # seconds a tick may run before it counts as failed (default 120), so a hung
-# tick cannot freeze the Telegram path (CHIEF_WAIT_SAMPLE_WATCH=0: no inbox/cp wake check during that tick; CHIEF_WAIT_PR_WATCH_REST=0: no pr-watch gh reads while the inbox poller is active); CHIEF_WAIT_FAIL_WAKE consecutive
+# tick cannot freeze the Telegram path (CHIEF_WAIT_SAMPLE_WATCH=0: no inbox/cp wake check during that tick; CHIEF_WAIT_PR_WATCH_REST=1: pr-watch gh reads for uncovered rows even while the inbox poller is active; default none); CHIEF_WAIT_FAIL_WAKE consecutive
 # failed samples before a tick-fail wake (default 3); CHIEF_WAIT_TICK / CHIEF_WAIT_USAGE
 # replace tick.sh / the bank verdict command (tests); CHIEF_WAIT_PAGE_CMD
 # replaces the Telegram sender (called as `$CMD <text>`, tests) and
@@ -3777,7 +3777,7 @@ pr_watch_wake() {
             printf 'WAKE pr-watch %s%s head %s→%s\n' "$pr" "$repo_tag" "${head:0:7}" "${cp_cov_head:0:7}"
             return 0
         fi
-        [ "${CHIEF_WAIT_PR_WATCH_REST:-1}" != 0 ] || ! cp_inbox_active || continue
+        [ "${CHIEF_WAIT_PR_WATCH_REST:-0}" != 0 ] || ! cp_inbox_active || continue
         pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
         rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"  # swallow-ok: an unparsed reply fails the checks below
