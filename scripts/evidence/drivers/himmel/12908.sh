@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a PR whose file another worker holds is warned with the file name instead of refused, while a write to that held file in the same tree is still refused.
+# evidence: a PR whose file another worker holds is warned with the file name instead of refused and can be written from a separate worktree, while a write to it in the same tree is still refused.
 # verify: fix
-# mutate: scripts/handover/chief-kit/holds.py:2110
+# mutate: scripts/handover/chief-kit/holds.py:2157
 set -u
 # not-shown: no real pull request or worker register; the commit and push hooks (https://git-scm.com/docs/githooks) are not driven.
 
@@ -50,5 +50,14 @@ printf '{"tool_input":{"file_path":"%s"},"cwd":"%s"}' "$T/repo/scripts/a.sh" "$T
         bash "$src/scripts/hooks/check-write-hold.sh" >/dev/null 2> "$T/werr" || rc=$?
 [ "$rc" -eq 2 ] || fail "the write was not refused (exit $rc)"
 echo "write refused: yes ."
+
+echo "3. the same held file, written from a separate worktree ."
+g worktree add -b other-tree "$T/wt" || fail "no worktree"
+rc=0
+printf '{"tool_input":{"file_path":"%s"},"cwd":"%s"}' "$T/wt/scripts/a.sh" "$T/wt" \
+    | HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_DOC="$T/docs/mine.md" HIMMEL_HOLD_KEY="$k" \
+        bash "$src/scripts/hooks/check-write-hold.sh" >/dev/null 2> "$T/werr" || rc=$?
+[ "$rc" -eq 0 ] || fail "a separate worktree was refused (exit $rc)"
+echo "write allowed: yes ."
 
 echo "EVIDENCE-CLAIM holds"

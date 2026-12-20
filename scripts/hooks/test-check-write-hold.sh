@@ -401,7 +401,8 @@ contains "free trust path: the chief's asks list it as a chief ask" "$(hp asks -
 : > "$(rowf scripts/ci/run-shell-tests.sh).grant.$KT"
 as_worker "$KT"
 same "free trust path, granted: exit 0" "$RC" 0
-same "free trust path, granted: the write publishes the worker's row" "$(row_field scripts/ci/run-shell-tests.sh 1)" "$KT"
+wt_row="$(rowf scripts/ci/run-shell-tests.sh)%T$(printf '%s' "$WT" | git -C / hash-object --stdin)"
+same "free trust path, granted: the write publishes the worker's row in the worktree's tree" "$(cut -f1 "$wt_row" 2>/dev/null)" "$KT"
 w "$KT" "$R/.github/workflows/x11544.yml"
 same "an unheld CI workflow outside Writes: exit 2" "$RC" 2
 same "free CI workflow: the deny text is exact" "$ERR" "$(free_operator_text .github/workflows/x11544.yml)"
@@ -490,13 +491,16 @@ printf '> **Writes:** scripts/d01.sh\n' > "$HANDOVER_DIR/u/r/$K4-seed.md"
 hp seed --key "$K4" --label seeded --doc "$HANDOVER_DIR/u/r/$K4-seed.md" --repo "$R" > /dev/null 2>&1
 hasrow "the seed published its row" scripts/d01.sh
 w "$KB" "$WT/scripts/d01.sh" "$WT"
-same "seeded from the launcher's context, written from a linked worktree: exit 2" "$RC" 2
+same "tree key: a file seeded in the primary is writable from a linked worktree" "$RC" 0
+w "$KA" "$WT/scripts/d01.sh" "$WT"
+same "tree key: a second key in that worktree is refused" "$RC" 2
 w "$KA" "$WT/d02.txt" "$WT"
 same "a free write from a linked worktree: exit 0" "$RC" 0
-hasrow "a row from a linked worktree lands in the primary's register" d02.txt
+if [ -e "$(rowf d02.txt)%T$(printf '%s' "$WT" | git -C / hash-object --stdin)" ]; then pass "a row from a linked worktree lands in the primary's register under the tree's name"; else fail "no tree-named row for d02.txt"; fi
 
 w "$KA" "$R/d10.txt"
 touch "$WT/.single-writer"
+w "$KA" "$WT/d10.txt" "$WT"
 w "$KB" "$WT/d10.txt" "$WT"
 same "I8 marker only in the worktree: the barrier still applies" "$RC" 2
 rm -f "$WT/.single-writer"

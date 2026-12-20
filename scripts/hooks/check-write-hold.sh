@@ -180,9 +180,14 @@ slug=${slug//\//%2F}
 name=${rel//\%/%25}
 name=${name//\//%2F}
 dir="$ROOT/$slug"
-row="$dir/$name"
+base="$dir/$name"
+tag=""
+if [ "$top" != "$primary" ]; then
+    tree=$(printf '%s' "$top" | git -C / hash-object --stdin) && tag="%T$tree"
+fi
+row="$base$tag"
 
-if [ "${#name}" -gt 255 ]; then
+if [ "$((${#name} + ${#tag}))" -gt 255 ]; then
     event fault "$rel" 'path name over 255 bytes'
     exit 0
 fi
@@ -207,8 +212,11 @@ free_deny() {
     esac
 }
 
+seeded=""
+[ "$row" = "$base" ] || IFS= read -r seeded < "$base" || seeded=""
+
 if [ ! -e "$row" ]; then
-    if [ ! -e "$row.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
+    if [ ! -e "$base.grant.$KEY" ] && [[ "$seeded" != "$KEY"$'\t'* ]] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
         route=any
         if bounded 2 "$scratch" /dev/null python3 -I "$HOLDS" grant-route --repo "$primary" -- "$rel"; then
             IFS= read -r route < "$scratch" || route=any
@@ -240,13 +248,13 @@ held=""
 if IFS= read -r held < "$row"; then
     case "$held" in "$KEY"$'\t'*) exit 0 ;; esac
 fi
-[ ! -e "$row.grant.$KEY" ] || exit 0
+[ ! -e "$base.grant.$KEY" ] || exit 0
 
 if [ -z "$scratch" ] && ! scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
     event fault "$rel" 'mktemp failed'
     exit 0
 fi
-bounded 10 /dev/null "$scratch" python3 -I "$HOLDS" claim --key "$KEY" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$DOC" --repo "$primary" --source claim ${free_route:+"$free_route"} -- "$rel"
+bounded 10 /dev/null "$scratch" python3 -I "$HOLDS" claim --key "$KEY" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$DOC" --repo "$primary" --tree "$top" --source claim ${free_route:+"$free_route"} -- "$rel"
 rc=$?
 if [ "$rc" -eq 124 ]; then
     event fault "$rel" 'holds.py over the bound'
