@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an X Article whose media sits under tweet.article is probed as photo, not no-video, and its list-form inline link and embedded chart reach the rendered markdown
-# not-shown: the article recovery and --backfill-articles switches, covered by test-fxtwitter-enrich.sh and test-x-media-enrich.sh
-# not-shown: the live fxtwitter answer and the Scrapling page read, since the payload here is synthetic
+# mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py:935
+# not-shown: the recovery and --backfill-articles switches (covered by the test suites) and the live fxtwitter and Scrapling reads (payload is synthetic)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
