@@ -84,6 +84,8 @@ published review metrics were measured on those pins.
 - Gone everywhere: delete the `supported-models.json` row and its `lanes.json` rows, after
   `family_defaults`, `alias`, launchers and `critics.json` no longer name it. A line left
   with no model goes too.
+- A station's `~/.himmel/state/lane-policy.json` that names a removed model makes every
+  route on that station fail. Only the operator edits that file: ask first.
 - Keep its `model-prices.tsv` row: old transcripts are still priced by it. Note the
   retirement date and what the vendor routes it to in the header.
 - A new `current` id makes the older one stale in docs: `test-docs-dropped-terms.sh`
