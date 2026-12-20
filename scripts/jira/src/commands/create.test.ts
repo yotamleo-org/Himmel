@@ -2342,6 +2342,7 @@ describe('create — core label from the Agent detail', () => {
   it('--size XS..S and no --size change nothing', async () => {
     await file('Edits docs/a.md.', '--size', 'XS..S');
     expect(labels()).not.toContain('spec-required');
+    mockRequest.mockClear();
     await file('Edits docs/a.md.');
     expect(labels()).not.toContain('spec-required');
     expect(out.some((l) => l.includes('MINERVA-SUGGEST') || l.startsWith('spec-required'))).toBe(false);
@@ -2351,7 +2352,9 @@ describe('create — core label from the Agent detail', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
     for (const bad of ['L..M', 'XXL']) {
       mockRequest.mockClear();
+      out.length = 0;
       await expect(file('Edits docs/a.md.', '--size', bad)).rejects.toThrow();
+      expect(out.some((l) => l.includes('nothing was filed: --size is XS, S, M, L or XL'))).toBe(true);
       expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue')).toBe(false);
     }
     exit.mockRestore();
