@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/vm/microvm/poc.sh:152
 set -u
-# not-shown: no real GCP call and no VM; gcloud, the VMM and the image tools are fakes, so the live first-up, the guest boot over hybrid vsock (https://github.com/cloud-hypervisor/cloud-hypervisor/blob/v55.0/docs/vsock.md) and the POC phases are unproven here.
+# not-shown: no real GCP call and no VM; gcloud, the VMM and the image tools are fakes, so the live first-up, the guest boot over hybrid vsock (https://man7.org/linux/man-pages/man7/vsock.7.html) and the POC phases are unproven here.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
