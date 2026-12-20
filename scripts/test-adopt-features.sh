@@ -321,7 +321,7 @@ rr_run() {
   rr_out=$( unset QMD_RERANK QMD_RERANK_MODEL XDG_CACHE_HOME XDG_CONFIG_HOME QMD_CONFIG_DIR; export RR_STUB_MODEL="$stub_model"
     [ -z "$rerank_val" ] || export QMD_RERANK="$rerank_val"
     PATH="$rrbin:$work/bin:$native_free_path" HOME="$h" bash "$adopt" \
-    --profile core --scope project --target "$t" 2>&1 ); rr_rc=$?
+    --profile core --scope project --target "$t" --with-qmd 2>&1 ); rr_rc=$?
   set -e
 }
 rr_run nomodel 0
@@ -346,10 +346,40 @@ echo "ok: QMD_RERANK=off in the adopter's environment WARNs"
 rr_dry_t="$work/rr9265-dry"; mkdir -p "$rr_dry_t"; HOME="$work/rr9265-home-dry" git -C "$rr_dry_t" init -q 2>/dev/null || git -C "$rr_dry_t" init -q
 set +e
 rr_out=$(PATH="$rrbin:$work/bin:$native_free_path" HOME="$work/rr9265-home-dry" bash "$adopt" \
-  --profile core --scope project --target "$rr_dry_t" --dry-run 2>&1); rr_rc=$?
+  --profile core --scope project --target "$rr_dry_t" --with-qmd --dry-run 2>&1); rr_rc=$?
 set -e
 [ "$rr_rc" -eq 0 ] || fail "dry-run: adopt exited $rr_rc: $rr_out"
 grepq "$rr_out" -F 'DRY: verify the qmd reranker' || fail "dry-run: missing the reranker DRY line: $rr_out"
 echo "ok: dry-run names the reranker check"
+
+ojbin="$work/optin-bin"; mkdir -p "$ojbin"
+cp "$rrbin/bun" "$rrbin/qmd" "$rrbin/git" "$ojbin/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$ojbin/npm"; chmod +x "$ojbin/npm"
+oj_run() {
+  local tag="$1"; shift
+  local h="$work/optin-home-$tag" t="$work/optin-target-$tag"
+  mkdir -p "$h" "$t"
+  HOME="$h" git -C "$t" init -q
+  set +e
+  oj_out=$( RR_STUB_MODEL=1 PATH="$ojbin:$work/bin:$native_free_path" HOME="$h" bash "$adopt" \
+    --profile core --scope project --target "$t" "$@" 2>&1 ); oj_rc=$?
+  set -e
+  oj_home="$h"
+}
+oj_run default
+[ "$oj_rc" -eq 0 ] || fail "core opt-in default: adopt exited $oj_rc: $oj_out"
+grepq "$oj_out" -E 'Wiring qmd search|Skipping qmd wiring' \
+  && fail "core opt-in default: core called wire_qmd_core without --with-qmd: $oj_out"
+grepq "$oj_out" -E 'Building jira CLI|jira CLI dist already built|jira CLI: skipping build' \
+  && fail "core opt-in default: core called build_jira_cli without --with-jira: $oj_out"
+grepq "$oj_out" -F '.cache/qmd' \
+  && fail "core opt-in default: the machine footprint still lists the qmd cache: $oj_out"
+[ ! -e "$oj_home/.cache/qmd" ] || fail "core opt-in default: $oj_home/.cache/qmd was created"
+echo "ok: core does not call build_jira_cli or wire_qmd_core"
+oj_run with --with-qmd --with-jira
+[ "$oj_rc" -eq 0 ] || fail "core opt-in with flags: adopt exited $oj_rc: $oj_out"
+grepq "$oj_out" -F 'Wiring qmd search' || fail "core opt-in: --with-qmd did not wire qmd: $oj_out"
+grepq "$oj_out" -F 'Building jira CLI' || fail "core opt-in: --with-jira did not build the jira CLI: $oj_out"
+echo "ok: --with-qmd and --with-jira run the qmd and jira steps"
 
 echo "PASS"

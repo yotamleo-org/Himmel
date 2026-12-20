@@ -115,6 +115,21 @@ assert "extension-bearing media URLs normalised, an unknown extension dropped" \
   "https://pbs.twimg.com/media/ExtId_1?format=jpg&name=large https://pbs.twimg.com/media/ExtId_2?format=jpg&name=large" \
   "$(jq_py "$tmp/ext.json" '" ".join(i["url"] for i in d.get("items", []))')"
 
+echo "Test 4c: X Article DOM with embedded images, a video and a GIF"
+cat >"$tmp/art.html" <<'EOF'
+<article><a href="/u/status/43">t</a><div data-testid="twitterArticleReadView">
+<img src="https://pbs.twimg.com/media/ArtCover?format=jpg&amp;name=small">
+<h2>Heading</h2><img src="https://pbs.twimg.com/media/ArtChart?format=png&amp;name=medium">
+<video poster="https://pbs.twimg.com/amplify_video_thumb/102/img/p.jpg" src="blob:https://x.com/abc"></video>
+<video poster="https://pbs.twimg.com/tweet_video_thumb/G103.jpg" src="https://video.twimg.com/tweet_video/G103.mp4"></video>
+</div></article>
+EOF
+echo "https://video.twimg.com/amplify_video/102/pl/Master1.m3u8" >"$tmp/art.netlog"
+python3 "$HELPER" --from-html "$tmp/art.html" --net-log "$tmp/art.netlog" --status-id 43 >"$tmp/art.json"
+assert "article images, streamed video and GIF extracted in order" \
+  "image:False image:False video:True video:False" \
+  "$(jq_py "$tmp/art.json" '" ".join(i["kind"]+":"+str(i["hls"]) for i in d.get("items", []))')"
+
 mkdir -p "$tmp/bin"
 cat > "$tmp/scrapling-python" <<'STUB'
 #!/usr/bin/env bash

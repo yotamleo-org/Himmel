@@ -11,6 +11,8 @@ function resolveSecrets(root, names) {
 const lunaConfig = require('./luna-config.js');
 const { resolveBash: resolveHookBash } = require('../../hooks/run-hook-with-bash.js');
 
+const { optInFlags } = require('./helpers.js');
+
 const RUNNABLE_INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'observability', 'cadence'];
 
 const INSTALL_TARGETS = {
@@ -216,8 +218,10 @@ function planInstall(items, ctx) {
     const install = representative.install;
     const built = buildEntry(representative, ctx, diagnosticState);
     const depIds = (groupDeps.get(groupId) || []).map((g) => groupRepresentativeId.get(g)).filter(Boolean);
-    if (install.type === 'adopt' && built.args && groupItems.every((it) => ADOPT_ONLY_HOOKS_ITEMS.has(it.id))) {
-      built.args = [...built.args, '--only-hooks'];
+    if (install.type === 'adopt' && built.args) {
+      built.args = groupItems.every((it) => ADOPT_ONLY_HOOKS_ITEMS.has(it.id))
+        ? [...built.args, '--only-hooks']
+        : [...built.args, ...optInFlags(ctx.answers, { repoRoot: ctx.repoRoot, env: ctx.env, scope: ctx.scope })];
     }
     const entry = { id: representative.id, type: install.type, deps: depIds, ...built };
     if (COALESCE_TYPES.has(install.type)) entry.coalesceKey = install.type;

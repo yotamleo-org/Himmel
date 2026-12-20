@@ -14,7 +14,7 @@ C26_ANCHOR="$tmp/c26-anchor"
 cp -R "$TP_ANCHOR" "$C26_ANCHOR"
 mkdir -p "$C26_ANCHOR/scripts/evidence" "$C26_ANCHOR/scripts/verify"
 cp "$HERE/../../evidence/required.sh" "$C26_ANCHOR/scripts/evidence/required.sh"
-cp "$HERE/../../evidence/record.sh" "$C26_ANCHOR/scripts/evidence/record.sh"
+cp "$HERE/../../evidence/record.sh" "$HERE/../../evidence/verify.py" "$C26_ANCHOR/scripts/evidence/"
 cp "$HERE/../../verify/check26.sh" "$HERE/../../verify/paths.tsv" "$C26_ANCHOR/scripts/verify/"
 C26_LEDGER="$REPO/.git/verify/check26.jsonl"
 
