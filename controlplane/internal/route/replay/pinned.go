@@ -144,9 +144,10 @@ func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 		status += "echo 'claudex " + s.Claudex + " 5h used=10% weekly used=10%'\n"
 	}
 	files["status.sh"] = []byte(status)
+	files["ps.sh"] = []byte("#!/bin/sh\nexit 0\n")
 	for n, b := range files {
 		mode := os.FileMode(0o600)
-		if n == "status.sh" {
+		if n == "status.sh" || n == "ps.sh" {
 			mode = 0o755
 		}
 		if err := os.WriteFile(filepath.Join(dir, n), b, mode); err != nil {
@@ -172,6 +173,7 @@ func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 		"CLAUDE_ACCOUNT_CONFIG=" + filepath.Join(dir, "claude.json"),
 		"USAGE_LIFT_FILE=" + filepath.Join(dir, "lift.json"),
 		"CADENCE_USAGE_LANE=" + s.Lane, "CADENCE_USAGE_WORKER=replay",
+		"HIMMEL_FLEET_SLOTS=" + filepath.Join(dir, "slots"), "FLEET_PS_CMD=" + filepath.Join(dir, "ps.sh"), "FLEET_PROC=" + dir,
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
