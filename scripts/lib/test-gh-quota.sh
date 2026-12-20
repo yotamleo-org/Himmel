@@ -43,6 +43,7 @@ rem=4000; reset=$((now + 1800)); extra=""
 case "$mode" in
     hung) exec sleep 30 ;;
     unreadable) echo "gh: HTTP 502: Bad Gateway" >&2; exit 1 ;;
+    at) rem="$STUB_REM" ;;
     low) rem=100 ;;
     out) rem=0 ;;
     out-soon) rem=0; reset=$((now + 5)) ;;
@@ -227,18 +228,18 @@ gate() {
 check "G1 healthy: proceed, no line" "0|" "$(gate ok)"
 g=$(gate low)
 check "G2 under the floor: rc 75" "75" "${g%%|*}"
-has "G2b the line names the bucket, token, remaining, floor and caller" "QUOTA-PAUSE github graphql token=main remaining=100 floor=500 reset=" "$g"
+has "G2b the line names the bucket, token, remaining, floor and caller" "QUOTA-PAUSE github graphql token=main remaining=100 floor=200 reset=" "$g"
 has "G2c and says nothing was judged" "caller=next-dispatchable nothing-was-judged" "$g"
 has "G2d a future reset is named with its distance" "Z (in " "$g"
 for m in reset-past reset-absent reset-absurd; do
     g=$(gate "$m")
-    has "G3 $m: paused with reset=unknown" "75|QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown" "$g"
+    has "G3 $m: paused with reset=unknown" "75|QUOTA-PAUSE github graphql token=main remaining=0 floor=200 reset=unknown" "$g"
 done
 g=$(gate secondary)
 has "G4 Retry-After wins over the reset: about 60 s away" "75|" "$g"
 check "G4b the Retry-After distance" "yes" "$(grep -qE '\(in (5[5-9]|60)s\)' <<< "$g" && echo yes || echo "no: $g")"
 g=$(gate secondary-high)
-has "G4c a refused probe pauses even with points left above the floor" "75|QUOTA-PAUSE github graphql token=main remaining=4000 floor=500" "$g"
+has "G4c a refused probe pauses even with points left above the floor" "75|QUOTA-PAUSE github graphql token=main remaining=4000 floor=200" "$g"
 g=$(gate hung)
 check "G5 a timed-out probe pauses with the stall line" "75|GH-STALL github read timed out after 2s token=main caller=next-dispatchable nothing-was-judged" "$g"
 check "G6 a fast unreadable probe proceeds" "0|" "$(gate unreadable)"
@@ -259,6 +260,39 @@ done
 check "I9 no mode ever calls gh api rate_limit" "no" "$(asks_rate_limit "$W/all.log" && echo yes || echo no)"
 printf 'main api rate_limit --jq .resources\n' > "$W/bad.log"
 check "I9b control: a caller that asks rate_limit is caught" "yes" "$(asks_rate_limit "$W/bad.log" && echo yes || echo no)"
+
+graphql_both() {
+    local s w
+    export STUB_MAIN=at STUB_REM="$1" SLEEP_LOG="$W/agree.sleeps"
+    fresh agree
+    ghq_scan_gate main graphql x >/dev/null; s=$?
+    ghb_wait_for_budget 0 "$W/nosleep" >/dev/null 2>&1; w=$GHB_WAITED
+    unset STUB_MAIN STUB_REM
+    printf '%s %s' "$s" "$w"
+}
+core_all() {
+    local s w l
+    export GH_READ_ENV_ROOT="$W/emptyroot" STUB_MAIN=at STUB_REM="$1" SLEEP_LOG="$W/agree.sleeps"
+    fresh agree-core
+    ghq_scan_gate main core x >/dev/null; s=$?
+    ghq_core_low; l=$?
+    ghq_wait_core 0 "$W/nosleep" main >/dev/null 2>&1; w=$GHQ_CORE_WAITED
+    export GH_READ_ENV_ROOT="$W/root"
+    unset STUB_MAIN STUB_REM
+    printf '%s %s %s' "$s" "$l" "$w"
+}
+check "A1 graphql 199: scan pauses and the budget waits" "75 1" "$(graphql_both 199)"
+check "A2 graphql 200: both proceed" "0 0" "$(graphql_both 200)"
+check "A3 graphql 201: both proceed" "0 0" "$(graphql_both 201)"
+check "A4 GH_BUDGET_FLOOR moves both, just under" "75 1" "$(GH_BUDGET_FLOOR=400 graphql_both 399)"
+check "A5 GH_BUDGET_FLOOR moves both, at" "0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 400)"
+check "A6 GH_BUDGET_FLOOR moves both, just over" "0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 401)"
+check "A7 GHQ_SCAN_FLOOR moves both, just under" "75 1" "$(GHQ_SCAN_FLOOR=50 graphql_both 49)"
+check "A8 GHQ_SCAN_FLOOR moves both, at" "0 0" "$(GHQ_SCAN_FLOOR=50 graphql_both 50)"
+check "A9 core 499: the gate pauses, core is low, the wait sleeps" "75 0 1" "$(core_all 499)"
+check "A10 core 500: all proceed" "0 1 0" "$(core_all 500)"
+check "A11 core 501: all proceed" "0 1 0" "$(core_all 501)"
+check "A12 GH_BUDGET_FLOOR is the GraphQL floor only" "75 0 1" "$(GH_BUDGET_FLOOR=100 core_all 499)"
 
 fresh line
 STUB_MAIN=out ghq_refresh

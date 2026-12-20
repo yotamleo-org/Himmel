@@ -40,20 +40,19 @@
 #   ghq_wait_core <max_wait_s> [sleep] [main]
 #                                       probe the core bucket of read, read2 and main (only
 #                                       main when named), write their rows, and sleep to the
-#                                       earliest reset when all are under GHQ_SCAN_FLOOR
-#   ghq_core_low                        rc 0 when every live core row is under GHQ_SCAN_FLOOR
+#                                       earliest reset when all are under the core floor
+#   ghq_core_low                        rc 0 when every live core row is under the core floor
 #
 # Tokens in quota.tsv: main, read (himmel_github_token_vm2), read2 (himmel_github_token_vm).
 #
-# Numbers, one job each:
-#   GH_BUDGET_FLOOR      200   a gate's GraphQL wait (gh-graphql-budget.sh), and quota return
-#   CHECK_CI_API_FLOOR   300   check-ci's rotation between the APIs
-#   GHQ_SCAN_FLOOR       500   scans pause under it (10 % of a bucket); gh-read.sh parks a token
-#                              under it and ghq_wait_core waits under it: one floor for both
-#   1500                       the measure's refusal (gh-graphql-callers.sh run)
+# Floors (ghq_floor): a scan pauses and a gate waits under the same number for a bucket.
+#   graphql  200
+#   core     500   gh-read.sh parks a token under it and ghq_wait_core waits under it
+# Not floors of this gate: CHECK_CI_API_FLOOR (300, check-ci's rotation between the APIs,
+# gh-ci-cache.sh) and the measure's refusal at 1500 (gh-graphql-callers.sh run).
 #
-# Env: HIMMEL_QUOTA_DIR (default ~/.himmel/state/quota), GHQ_SCAN_FLOOR (500),
-# GHQ_PROBE_TIMEOUT (10), GHQ_GH_CMD (gh), GHQ_REPO (owner/name for a marker;
+# Env: HIMMEL_QUOTA_DIR (default ~/.himmel/state/quota), GH_BUDGET_FLOOR and
+# GHQ_SCAN_FLOOR (see ghq_floor), GHQ_PROBE_TIMEOUT (10), GHQ_GH_CMD (gh), GHQ_REPO (owner/name for a marker;
 # default from the origin remote).
 #
 # quota.tsv rows, tab-separated: token bucket remaining limit reset observed state
@@ -64,17 +63,121 @@
 #
 
 _GHQ_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if ! declare -F ghb_read >/dev/null 2>&1; then
-    # shellcheck source=scripts/lib/gh-graphql-budget.sh
-    . "$_GHQ_HERE/gh-graphql-budget.sh"
-fi
+# shellcheck source=scripts/lib/timeout-bin.sh
+. "$_GHQ_HERE/timeout-bin.sh" 2>/dev/null
 # shellcheck source=scripts/lib/prim.sh
 declare -F atomic_write >/dev/null 2>&1 || . "$_GHQ_HERE/prim.sh"
 
 # shellcheck disable=SC2034  # GHQ_* are the caller-facing results of ghq_read
 GHQ_REMAINING=""; GHQ_LIMIT=""; GHQ_RESET=""; GHQ_OBSERVED=""; GHQ_STATE=""
+# shellcheck disable=SC2034  # GHB_* are the caller-facing results of the probe and the wait
+GHB_REMAINING=""; GHB_RESET=""; GHB_LIMIT=""; GHB_STATE=""; GHB_WAITED=0
 
 _ghq_dir() { printf '%s' "${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}"; }
+
+ghq_floor() {
+    local v def
+    case "${1:-}" in
+        graphql) def=200; v="${GH_BUDGET_FLOOR:-${GHQ_SCAN_FLOOR:-200}}" ;;
+        *) def=500; v="${GHQ_SCAN_FLOOR:-500}" ;;
+    esac
+    case "$v" in ''|*[!0-9]*) v=$def ;; esac
+    printf '%s' "$v"
+}
+
+_ghb_bounded() {
+    local t="$1" tok="$2"
+    export -n tok
+    shift 2
+    if [ -n "$tok" ]; then
+        GH_TOKEN="$tok" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"} "${GHQ_GH_CMD:-gh}" "$@"
+    else
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"} "${GHQ_GH_CMD:-gh}" "$@"
+    fi
+}
+
+_ghb_read_token() {
+    if declare -F _ghr_load >/dev/null 2>&1; then
+        _ghr_load
+        printf '%s' "$_GHR_TOK"
+        return 0
+    fi
+    (
+        # shellcheck source=scripts/lib/gh-read.sh
+        . "$_GHQ_HERE/gh-read.sh" 2>/dev/null || exit 0
+        _ghr_load
+        printf '%s' "$_GHR_TOK"
+    )
+}
+
+_ghb_read_token2() {
+    if declare -F _ghr_load >/dev/null 2>&1; then
+        _ghr_load
+        # shellcheck disable=SC2031  # read here in the caller's shell, set by _ghr_load there
+        printf '%s' "$_GHR_TOK2"
+        return 0
+    fi
+    (
+        # shellcheck source=scripts/lib/gh-read.sh
+        . "$_GHQ_HERE/gh-read.sh" 2>/dev/null || exit 0
+        _ghr_load
+        printf '%s' "$_GHR_TOK2"
+    )
+}
+
+_ghb_probe() {
+    local who="$1" out rc t tok="" now ra
+    shift
+    GHB_REMAINING=""; GHB_RESET=""; GHB_LIMIT=""; GHB_STATE=unreadable
+    t="${GHQ_PROBE_TIMEOUT:-10}"
+    case "$t" in ''|*[!0-9]*) t=10 ;; esac
+    case "$who" in
+        read|read2)
+            if [ "$who" = read2 ]; then tok=$(_ghb_read_token2); else tok=$(_ghb_read_token); fi
+            export -n tok
+            if [ -z "$tok" ]; then GHB_STATE=none; return 1; fi
+            out=$(_ghb_bounded "$t" "$tok" "$@" 2>&1); rc=$? ;;
+        main)
+            out=$(_ghb_bounded "$t" "" "$@" 2>&1); rc=$? ;;
+        *)
+            if declare -F gh_read >/dev/null 2>&1; then
+                out=$(GH_READ_QUIET=1 GH_READ_TIMEOUT="$t" bash "$_GHQ_HERE/gh-read.sh" "$@" 2>&1); rc=$?
+            else
+                out=$(_ghb_bounded "$t" "" "$@" 2>&1); rc=$?
+            fi ;;
+    esac
+    out=$(printf '%s\n' "$out" | tr -d '\r')
+    GHB_REMAINING=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="x-ratelimit-remaining" {print $2; exit}')
+    GHB_RESET=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="x-ratelimit-reset" {print $2; exit}')
+    GHB_LIMIT=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="x-ratelimit-limit" {print $2; exit}')
+    ra=$(printf '%s\n' "$out" | awk -F': *' 'tolower($1)=="retry-after" {print $2; exit}')
+    case "$GHB_LIMIT" in *[!0-9]*) GHB_LIMIT="" ;; esac
+    case "$GHB_REMAINING" in
+        ''|*[!0-9]*)
+            GHB_REMAINING=""; GHB_RESET=""; GHB_LIMIT=""
+            case "$rc" in 124|137) GHB_STATE=timed-out ;; esac
+            return 1 ;;
+    esac
+    case "$GHB_RESET" in *[!0-9]*) GHB_RESET="" ;; esac
+    case "$ra" in
+        ''|*[!0-9]*) ;;
+        *) now=$(date +%s); GHB_RESET=$((now + ra)) ;;
+    esac
+    GHB_STATE=ok
+    if [ "$GHB_REMAINING" -eq 0 ] || { [ "$rc" -ne 0 ] && [ -n "$ra" ]; }; then GHB_STATE=refused; fi
+    return 0
+}
+
+ghq_probe_graphql() {
+    _ghb_probe "${1:-}" api -i graphql -f query='{rateLimit{remaining}}'
+}
+
+ghq_reset_sane() {
+    local now
+    case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+    now=$(date +%s)
+    [ $(($1 - now)) -le 3700 ]
+}
 
 ghq_is_rate_limited() {
     printf '%s' "${1:-}" | grep -i -E 'rate limit|rate_limit|abuse detection|secondary rate' >/dev/null 2>&1
@@ -158,7 +261,7 @@ ghq_refresh() {
             if [ "$stop" -eq 1 ] || [ "$left" -le 0 ]; then
                 GHB_REMAINING=""; GHB_LIMIT=""; GHB_RESET=""; GHB_STATE=timed-out
             elif [ "$bucket" = graphql ]; then
-                GHQ_PROBE_TIMEOUT="$left" ghb_read "$tok"
+                GHQ_PROBE_TIMEOUT="$left" ghq_probe_graphql "$tok"
             else
                 GHQ_PROBE_TIMEOUT="$left" _ghb_probe "$tok" api -i user
             fi
@@ -191,7 +294,7 @@ EOF
 _ghq_reset_words() {
     local r="${1:-}" now when
     now=$(date +%s)
-    if [ -z "$r" ] || ! ghb_reset_sane "$r" || [ "$r" -le "$now" ]; then
+    if [ -z "$r" ] || ! ghq_reset_sane "$r" || [ "$r" -le "$now" ]; then
         printf 'unknown'
         return 0
     fi
@@ -217,8 +320,8 @@ ghq_line() {
 }
 
 ghq_scan_gate() {
-    local tok="${1:-}" bucket="${2:-}" caller="${3:-}" floor="${GHQ_SCAN_FLOOR:-500}"
-    case "$floor" in ''|*[!0-9]*) floor=500 ;; esac
+    local tok="${1:-}" bucket="${2:-}" caller="${3:-}" floor
+    floor=$(ghq_floor "$bucket")
     caller="${caller##*/}"
     ghq_refresh
     ghq_read "$tok" "$bucket" || return 0
@@ -253,17 +356,58 @@ _ghq_put_row() {
     return 0
 }
 
+ghq_wait_graphql() {
+    local max_wait="${1:-0}" sleep_cmd="${2:-sleep}"
+    local floor jmax="${GH_BUDGET_JITTER_MAX:-15}"
+    local now wait_s jitter human
+    GHB_WAITED=0
+    [ "${GH_BUDGET_PREFLIGHT:-1}" = 0 ] && return 0
+    case "$max_wait" in ''|*[!0-9]*) max_wait=0 ;; esac
+    floor=$(ghq_floor graphql)
+    case "$jmax" in ''|*[!0-9]*) jmax=15 ;; esac
+
+    ghq_probe_graphql || return 0
+    [ "$GHB_REMAINING" -ge "$floor" ] && return 0
+
+    now=$(date +%s)
+    if [ -n "$GHB_RESET" ] && ghq_reset_sane "$GHB_RESET"; then
+        wait_s=$((GHB_RESET - now + 2))
+    else
+        GHB_RESET=""
+        wait_s=60
+    fi
+    [ "$wait_s" -lt 2 ] && wait_s=2
+
+    human=$(date -d "@${GHB_RESET:-$((now + wait_s))}" +%H:%M:%S 2>/dev/null || date -r "${GHB_RESET:-$((now + wait_s))}" +%H:%M:%S 2>/dev/null || echo "epoch ${GHB_RESET:-?}")
+    if [ "$max_wait" -gt 0 ] && [ "$wait_s" -gt "$max_wait" ]; then
+        echo "gh-budget: GitHub GraphQL budget exhausted (remaining=$GHB_REMAINING, floor=$floor), resets at $human (in ${wait_s}s) — longer than the ${max_wait}s bound; not waiting" >&2
+        return 1
+    fi
+
+    jitter=0
+    [ "$jmax" -gt 0 ] && jitter=$((RANDOM % (jmax + 1)))
+    if [ "$max_wait" -gt 0 ] && [ $((wait_s + jitter)) -gt "$max_wait" ]; then
+        jitter=$((max_wait - wait_s))
+    fi
+
+    echo "gh-budget: GitHub GraphQL budget exhausted (remaining=$GHB_REMAINING, floor=$floor); sleeping ${wait_s}s + ${jitter}s jitter until the reset at $human" >&2
+    "$sleep_cmd" "$wait_s"
+    [ "$jitter" -gt 0 ] && "$sleep_cmd" "$jitter"
+    GHB_WAITED=1
+    return 0
+}
+
 # shellcheck disable=SC2034  # GHQ_CORE_* are the caller-facing results of ghq_wait_core
 GHQ_CORE_WAITED=0
 GHQ_CORE_EXHAUSTED=0
 # shellcheck disable=SC2034  # as above
 ghq_wait_core() {
-    local max_wait="${1:-0}" sleep_cmd="${2:-sleep}" only="${3:-}" floor="${GHQ_SCAN_FLOOR:-500}" jmax="${GH_BUDGET_JITTER_MAX:-15}"
+    local max_wait="${1:-0}" sleep_cmd="${2:-sleep}" only="${3:-}" floor jmax="${GH_BUDGET_JITTER_MAX:-15}"
     local who tok answered=0 unknown=0 best="" now wait_s jitter human
     GHQ_CORE_WAITED=0; GHQ_CORE_EXHAUSTED=0
     [ "${GH_BUDGET_PREFLIGHT:-1}" != 0 ] || return 0
     case "$max_wait" in ''|*[!0-9]*) max_wait=0 ;; esac
-    case "$floor" in ''|*[!0-9]*) floor=500 ;; esac
+    floor=$(ghq_floor core)
     case "$jmax" in ''|*[!0-9]*) jmax=15 ;; esac
     for who in read read2 main; do
         [ -z "$only" ] || [ "$who" = "$only" ] || continue
@@ -277,7 +421,7 @@ ghq_wait_core() {
         _ghq_put_row "$who" core
         [ "$GHB_REMAINING" -lt "$floor" ] || return 0
         answered=1
-        if [ -n "$GHB_RESET" ] && ghb_reset_sane "$GHB_RESET" && { [ -z "$best" ] || [ "$GHB_RESET" -lt "$best" ]; }; then best="$GHB_RESET"; fi
+        if [ -n "$GHB_RESET" ] && ghq_reset_sane "$GHB_RESET" && { [ -z "$best" ] || [ "$GHB_RESET" -lt "$best" ]; }; then best="$GHB_RESET"; fi
     done
     [ "$answered" -eq 1 ] && [ "$unknown" -eq 0 ] || return 0
     now=$(date +%s)
@@ -300,8 +444,8 @@ ghq_wait_core() {
 }
 
 ghq_core_low() {
-    local floor="${GHQ_SCAN_FLOOR:-500}" now t seen=0
-    case "$floor" in ''|*[!0-9]*) floor=500 ;; esac
+    local floor now t seen=0
+    floor=$(ghq_floor core)
     now=$(date +%s)
     for t in main read read2; do
         ghq_read "$t" core || continue
@@ -354,3 +498,6 @@ ghq_mark_blocked() {
     ) >/dev/null 2>&1
     return 0
 }
+
+# shellcheck source=scripts/lib/gh-graphql-budget.sh
+declare -F ghb_read >/dev/null 2>&1 || . "$_GHQ_HERE/gh-graphql-budget.sh"
