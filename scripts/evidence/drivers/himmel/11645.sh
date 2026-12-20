@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: worktree.sh prune removes a merged T3 thread worktree and a stale-locked worktree whose merged PR head is its exact tip, and keeps a stale-locked worktree whose PR head differs.
-# mutate: scripts/worktree.sh:1980
+# mutate: scripts/worktree.sh:1987
 set -u
 # not-shown: the live GitHub PR list and the real ~/.t3/worktrees, replaced by a scratch repo and a stub gh (https://cli.github.com/manual/gh_api)
 

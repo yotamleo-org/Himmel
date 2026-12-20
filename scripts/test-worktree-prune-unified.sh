@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic test for the unified `worktree.sh prune --plan|--apply`.
 # Scratch repo and a stub gh only; it never touches the live checkout or ~/.t3.
-# Promise: a merged T3 or locked tree stays unpruned, --plan writes, or a kept tree loses work.
+# Promise: fails if a merged T3 or provably stale-locked tree stays unpruned, --plan writes, or a kept tree loses work.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -132,7 +132,7 @@ feat/lock-m merged stale
 feat/lock-o open
 EOF
 
-snapshot() { { git -C "$REPO" worktree list --porcelain; git -C "$REPO" for-each-ref; } | sha256sum; }
+snapshot() { { git -C "$REPO" worktree list --porcelain; git -C "$REPO" for-each-ref; } | cksum; }
 
 echo "CASE 1: --plan changes nothing"
 before=$(snapshot)

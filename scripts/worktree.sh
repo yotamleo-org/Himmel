@@ -70,10 +70,12 @@ Flags:
   --report              (prune) Also print the full accounting dump of remote
                         orphan branches; off by default so the nightly prune
                         stays fast.
-  --include-landed      (prune) Tier B: also remove a clean tree whose PR is not
-                        open and >=95% of whose added lines are already on
-                        origin/main, after writing refs/himmel-prune-backup/
-                        <timestamp>/<branch>.
+  --include-landed      (prune) Tier B (GitHub only): also remove a clean tree,
+                        T3 trees included, whose PR is not open and >=95% of
+                        whose added lines are already on origin/main (a branch
+                        adding no lines counts only when its tip is on main),
+                        after writing refs/himmel-prune-backup/<timestamp>/
+                        <branch>.
   --max <n>             (prune) Remove at most <n> worktrees this run; the rest
                         wait for the next run (removed trees leave the list).
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
@@ -99,7 +101,7 @@ first, and act only on trees under <primary>/.claude/worktrees/. A T3 thread
 worktree (/.t3/worktrees/ in its path, or under $T3CODE_HOME/worktrees/) is
 removed only on the same proof as any other tree (merged PR at the exact head,
 clean tracked files, no live process, no FRESH lock) and is never reclaimed
-without it. A locked tree is unlocked and removed only on that same proof;
+without it; only --include-landed also takes a landed T3 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
 every other lock is kept. Each kept tree prints class=<c>, and a "classes" line follows the
 KEEP rows with the count the ceiling sees.
 
@@ -625,7 +627,11 @@ landed_enough() {
             | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+/ { next } /^\+/ { t++; if (substr($0, 2) in m) h++ } END { print t + 0, h + 0 }') || return 1
         total=$((total + ${out% *})); hit=$((hit + ${out#* }))
     done < <(git -C "$PRIMARY_WORKTREE" diff --name-only -z "$base" "$tip" 2>/dev/null)
-    [ "$total" -eq 0 ] && return 0
+    if [ "$total" -eq 0 ]; then
+        git -C "$PRIMARY_WORKTREE" merge-base --is-ancestor "$tip" "$MAIN_REF" 2>/dev/null \
+            || git -C "$PRIMARY_WORKTREE" diff --quiet "$MAIN_REF" "$tip" 2>/dev/null
+        return
+    fi
     added=$((hit * 100 / total))
     [ "$added" -ge 95 ]
 }
@@ -1798,6 +1804,10 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
             break
         fi
+        if [ -n "$MAX_REMOVALS" ] && [ "$PRUNED" -ge "$MAX_REMOVALS" ]; then
+            echo "clean-garden: --max $MAX_REMOVALS removals reached — the rest wait for the next run"
+            break
+        fi
         [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
 
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
@@ -1818,10 +1828,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             echo "KEEP clean-garden: ${br:-detached} ($wt): T3 thread worktree without a merged-PR proof is never reclaimed"
             SKIPPED=$((SKIPPED+1))
             continue
-        fi
-        if [ -n "$MAX_REMOVALS" ] && [ "$PRUNED" -ge "$MAX_REMOVALS" ]; then
-            echo "clean-garden: --max $MAX_REMOVALS removals reached — the rest wait for the next run"
-            break
         fi
         if [ -z "$br" ]; then
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
@@ -1849,6 +1855,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         tier_b=0
         if ! is_branch_mergeable_for_prune "$br"; then
             if [ "$INCLUDE_LANDED" -eq 1 ] && [ "$locked" -eq 0 ] && [ -n "$br_tip" ] \
+                && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] \
                 && case "$PR_STATE" in none|closed|merged) true ;; *) false ;; esac \
                 && landed_enough "$br_tip"; then
                 tier_b=1
