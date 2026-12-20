@@ -1869,6 +1869,12 @@ export function lintTable(table, { registry, agents, paragraphs }) {
   for (const key of Object.keys(rules ?? {})) {
     if (!['min_reason_chars', 'placeholder_reasons'].includes(key)) gaps.push(`unexpected reason_rules key ${key}`);
   }
+  for (const [kind, ids] of Object.entries(table.claude_instances ?? {})) {
+    if (!kinds.has(kind)) gaps.push(`claude_instances names kind ${kind}, which has no row`);
+    if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string' && /^claudeAgent_[a-z0-9-]+$/.test(id))) {
+      gaps.push(`claude_instances.${kind} must list claudeAgent_<profile> ids, never the bare claudeAgent`);
+    }
+  }
   return gaps;
 }
 

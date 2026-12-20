@@ -225,6 +225,15 @@ want="--scope project --target $work/a1
 [ "$(cat "$HOME/adopt.args")" = "$want" ] || fail "m: adopt ran with: $(cat "$HOME/adopt.args")"
 ok "m: --adopt runs the adopt path for each confirmed project"
 
+mkdir -p "$HOME/.claude/himmel"
+printf '%s\n' '{"schemaVersion":2,"profile":"operator","devOverlay":true,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}' > "$HOME/.claude/himmel/install-profile.json"
+rm -f "$HOME/adopt.args"
+run_ctl migrate-scopes --adopt "$work/a1"
+[ "$rc" -eq 0 ] || fail "m2: --adopt failed: $out"
+[ "$(cat "$HOME/adopt.args")" = "--scope project --target $work/a1 --with-qmd --with-jira" ] || fail "m2: adopt ran with: $(cat "$HOME/adopt.args")"
+rm -f "$HOME/.claude/himmel/install-profile.json"
+ok "m2: --adopt keeps an operator install's qmd and jira opt-ins"
+
 fresh
 git init -q "$work/n1" || fail "n: init failed"
 git -C "$work/n1" symbolic-ref HEAD refs/heads/-main || fail "n: cannot name the branch"

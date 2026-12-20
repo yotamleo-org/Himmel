@@ -113,6 +113,19 @@ for c in 'kill $PID' 'kill $(pgrep konsole)' 'kill `cat p`' 'kill -- -7000' 'kil
 done
 allow 'K3 kill $CLAUDE_PID $CLAUDE_PID (the name rule passes)' 'kill $CLAUDE_PID $CLAUDE_PID'
 
+for c in 'a=CLAUDE_; b=PID; printf -v "$a$b" 7001; kill $CLAUDE_PID' \
+         'n=CLAUDE_PI; read -r "${n}D" <<<7001; kill $CLAUDE_PID' \
+         'v=CLAUDE_PI; v+=D=7001; (( v )); kill $CLAUDE_PID' \
+         'v=CLAUDE_PI; v+=D=7001; declare -i w=v; kill $CLAUDE_PID' \
+         'declare CLAUDE_{PID,X}=7001; kill $CLAUDE_PID' \
+         "eval 'printf -v CLAUDE_P\"\"ID 7001'; kill \$CLAUDE_PID" \
+         '. ./pid.sh; kill $CLAUDE_PID' \
+         'sleep 1; kill $CLAUDE_PID'; do
+    deny "K3c computed name: $c" "$c" 'nothing but kill commands'
+done
+deny 'K3c computed name: an assignment-only arithmetic sink' 'v=CLAUDE_PI; v+=D=7001; x=$((v)); kill $CLAUDE_PID' ''
+allow 'K3c counter-row: two plain self-kills' 'kill -TERM $CLAUDE_PID; kill $CLAUDE_PID'
+
 for c in 'pkill konsole' 'killall claude' 'snice +19 claude' 'fuser -k /dev/pts/3' \
          'loginctl kill-session 3' 'loginctl terminate-session 3' 'tmux kill-server' \
          'echo 7100 | xargs kill' 'pgrep x | xargs kill' 'find /proc -name x -exec kill {} +' \

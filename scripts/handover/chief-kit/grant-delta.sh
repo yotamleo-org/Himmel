@@ -4,6 +4,15 @@
 # Usage: grant-delta.sh <pr> <from-head> <to-head> --reason <text> [--repo <owner/repo>]
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
+case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
+_csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
+# shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
+    echo "grant-delta: cannot load $_csg_lib - refusing" >&2
+    exit 96
+fi
+chokepoint_seam_guard scripts/handover/chief-kit/grant-delta.sh || exit 96
 
 usage() {
     echo "usage: grant-delta.sh <pr> <from-head> <to-head> --reason <text> [--repo <owner/repo>]" >&2

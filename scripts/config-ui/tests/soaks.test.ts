@@ -159,10 +159,11 @@ test("the page shows summary badges and one row per soak with its target, elapse
   expect(hostile).not.toContain("<b>go");
 });
 
-test("the Status Page rail lists Soaks & Rollouts on both documents", () => {
-  expect(PAGES.map((p: { id: string }) => p.id)).toContain("soaks");
+test("Soaks & Rollouts is off the rail on both documents (spec 5.10 W4); its page still answers until A10 deletes it", () => {
+  expect(PAGES.map((p: { id: string }) => p.id)).not.toContain("soaks");
+  const all = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
   for (const here of ["console", "agui"] as const)
-    expect(navLinks({ here, token: TOKEN, current: "soaks" }).filter((l: { current: boolean }) => l.current).map((l: { label: string }) => l.label)).toEqual(["Soaks & Rollouts"]);
+    expect(navLinks({ here, token: TOKEN, current: "soaks", layers: all }).map((l: { label: string }) => l.label)).not.toContain("Soaks & Rollouts");
   expect(readFileSync(join(import.meta.dir, "../public/app.js"), "utf8")).toContain('id: "soaks"');
 });
 

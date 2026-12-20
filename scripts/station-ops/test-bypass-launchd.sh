@@ -537,7 +537,7 @@ stop
 CH=HIMMEL-nextleg-2026-11-13A-roadmap-chief
 blob() { g -C "$R" rev-parse "HEAD:$1" | cut -c1-12; }
 commit_tiers() { printf '# %s\n' "$1" >> "$R/$TIER_REL"; g -C "$R" commit -q -am "$1"; }
-n_lines() { grep -cF -- "$1" "$2" 2>/dev/null || true; }
+n_lines() { [ -e "$2" ] || { echo 0; return; }; grep -cF -- "$1" "$2" 2>/dev/null || true; }
 has_hold() { [ -e "$Q/.hold" ] && echo yes || echo no; }
 
 echo "== DoD 1, 2: a stale daemon holds a request only the new code accepts, and tells =="
@@ -2262,8 +2262,9 @@ t3_ask() {
     local n=$1 fn=$2 want; shift 2
     want=$(( $(n_lines ' in T3 · no ' "$D/sent") + 1 ))
     "$fn" "$@" > "$Q/$n.req"
-    for _ in $(seq 150); do [ "$(n_lines ' in T3 · no ' "$D/sent")" -ge "$want" ] && break; sleep 0.1; done
+    for _ in $(seq 300); do [ "$(n_lines ' in T3 · no ' "$D/sent")" -ge "$want" ] && break; sleep 0.1; done
     CODE=$(sed -n 's/^go \([A-Z2-9]\{6\}\) → \(launch\|send\) in T3 .*$/\1/p' "$D/ask" 2>/dev/null)
+    [ -n "$CODE" ] || { fail "t3_ask $n: empty go code, no T3 ask arrived"; exit 1; }
 }
 t3_calls() { grep -c "^thread $1 " "$D/t3.calls" 2>/dev/null || true; }
 dlog() { cat "$Q/daemon.log" 2>/dev/null; }

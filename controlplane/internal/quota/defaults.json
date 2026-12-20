@@ -1,0 +1,7 @@
+{
+  "claude": {"ceiling":99, "age":600, "use":true},
+  "codex": {"ceiling":90, "age":21600, "use":true},
+  "antigravity-gemini": {"ceiling":98, "age":60},
+  "antigravity-third-party": {"ceiling":98, "age":60},
+  "openrouter": {"age":60}
+}
