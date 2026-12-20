@@ -19,7 +19,7 @@ if base=$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null) \
   git -C "$ROOT" show "$base:scripts/release/deletion-schedule.json" > "$BASE" || exit 1
 fi
 
-CHECKS=$(cat <<'EOF'
+IFS= read -r -d '' CHECKS <<'EOF'
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 const [root, file, baseFile] = process.argv.slice(1);
@@ -61,7 +61,6 @@ if (baseFile) {
 }
 console.log(out.join('\n'));
 EOF
-)
 checks() { node --input-type=module -e "$CHECKS" "$ROOT" "$1" "${2:-}" 2>&1; }
 
 out=$(checks "$SCHEDULE" "$BASE")

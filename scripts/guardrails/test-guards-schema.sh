@@ -11,7 +11,7 @@ TMP=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fails=0
 
-CHECKS=$(cat <<'EOF'
+IFS= read -r -d '' CHECKS <<'EOF'
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 const [root, file] = process.argv.slice(1);
@@ -69,7 +69,6 @@ check('the four git gates sit in their module at enforce with only their git eve
 check('only the four git gates carry a git event', reg.guards.filter((g) => g.events.some((e) => e.startsWith('git:')) && !(g.id in GIT)).map((g) => g.id));
 console.log(out.join('\n'));
 EOF
-)
 
 run_checks() { node --input-type=module -e "$CHECKS" "$ROOT" "$1" 2>&1; }
 
