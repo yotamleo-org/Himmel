@@ -77,12 +77,14 @@ common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || c
 [ -n "$common" ] || { echo "dependabot-go: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 
 sweep_one() {
-    local pr="$1" sha="$2" qid q jout state buckets now row gate grc=0 judged="$common/dependabot-judged"
+    local pr="$1" sha="$2" qid q jout state base="" buckets now row gate grc=0 judged="$common/dependabot-judged"
     skip() { echo "dependabot-go sweep: #$pr skipped - $*"; }
     case "$pr" in ''|0*|*[!0123456789]*) skip "not a PR number"; return 1 ;; esac
     [ "$3" = false ] || { skip "auto-merge is already on"; return 1; }
     bash "$0" "$pr" "$sha" --check || { skip "not a dependency-only Dependabot PR at $sha"; return 1; }
-    state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
+    state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid,baseRefName 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid) \(.baseRefName // "")"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
+    base="${state#* * }"; [ "$base" != "$state" ] || base=""
+    state="${state%" $base"}"
     [ "$state" = "CLEAN $sha" ] || { skip "GitHub reports '${state:-unreadable}', not CLEAN at $sha"; return 1; }
     buckets=$("$GH" pr checks "$pr" --required --json bucket --jq '.[].bucket' 2>/dev/null) || { skip "a required check is not pass"; return 1; }  # swallow-ok: a failed read refuses here, never a value
     if [ -z "$buckets" ] || grep -qvx pass <<<"$buckets"; then
@@ -119,8 +121,42 @@ sweep_one() {
     [ -n "$row" ] || { skip "the dependabot-go row is not in the ledger"; return 1; }
     gate=$(cr_merge_gate "$pr") || grc=$?
     [ "$grc" -eq 0 ] || { skip "the CR merge gate did not allow the merge (rc=$grc): ${gate%%$'\n'*}"; return 1; }
-    "$GH" pr merge "$pr" --squash --match-head-commit "$sha" >/dev/null 2>&1 || { skip "GitHub refused the merge"; return 1; }
+    local run="" ic_rc=0 ic_reason="" t0=0 mrc=0 mout="" verdict=""
+    if [ "$IC_STATE" = unavailable ]; then
+        if ! sweep_other_repo; then skip "interaction gate unavailable"; return 1; fi
+    elif [ "$IC_STATE" = on ]; then
+        run="$(date +%s).$$.$pr"
+        interaction_call sweep "$run" call "$SWEEP_NWO" "$pr" "$sha" "$base" 120 || ic_rc=$?
+        case "$IC_RESULT" in would-refuse|refuse) [ -z "$IC_AUDIT" ] || echo "$IC_AUDIT" ;; esac
+        if [ "$ic_rc" -ne 0 ]; then
+            ic_reason=${IC_REASON:-refused}
+            interaction_receipt sweep "$run" "$pr" "$sha" - not-merged interaction-refused || true
+            skip "interaction gate: $ic_reason"; return 1
+        fi
+    fi
+    t0=$(date +%s)
+    mout=$("$GH" pr merge "$pr" --squash --match-head-commit "$sha" 2>&1) || mrc=$?
+    if [ "$IC_STATE" = on ] && [ "$IC_RESULT" != skip ]; then
+        verdict=$(interaction_cmd_verdict "$mrc" "$mout")
+        interaction_confirm "$SWEEP_NWO" "$pr" "$sha" "$base" "$verdict@$t0" || true
+    fi
+    [ "$mrc" -eq 0 ] || { skip "GitHub refused the merge"; return 1; }
     echo "dependabot-go sweep: #$pr merged at $sha (judge:$qid)"
+}
+
+sweep_other_repo() {
+    local url onwo
+    [ -e "$ANCHOR/scripts/handover/chief-kit/go.sh" ] || return 0
+    url=$(git -C "$ANCHOR" config --local --get remote.origin.url 2>/dev/null) || url=""  # swallow-ok: an unreadable origin means not positively another repo
+    url=${url%/}; url=${url%.git}
+    case "$url" in
+        https://github.com/*) onwo=${url#https://github.com/} ;;
+        ssh://git@github.com/*) onwo=${url#ssh://git@github.com/} ;;
+        git@github.com:*) onwo=${url#git@github.com:} ;;
+        *) return 1 ;;
+    esac
+    [ -n "$SWEEP_NWO" ] || return 1
+    [ "$(printf '%s' "$onwo" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$SWEEP_NWO" | tr '[:upper:]' '[:lower:]')" ]
 }
 
 if [ "$MODE" = sweep ]; then
@@ -129,6 +165,17 @@ if [ "$MODE" = sweep ]; then
     if ! . "$ANCHOR/scripts/lib/review-merge-gate.sh" 2>/dev/null || ! declare -F cr_merge_gate >/dev/null 2>&1; then
         echo "dependabot-go sweep: cannot load scripts/lib/review-merge-gate.sh" >&2
         exit 2
+    fi
+    IC_STATE=off SWEEP_NWO=""
+    # shellcheck source=scripts/lib/interaction-call.sh
+    # shellcheck disable=SC1091
+    if [ -r "$ANCHOR/scripts/lib/interaction-call.sh" ] && . "$ANCHOR/scripts/lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
+        IC_STATE=on
+    elif [ -e "$ANCHOR/scripts/handover/chief-kit/go.sh" ]; then
+        IC_STATE=unavailable
+    fi
+    if [ "$IC_STATE" != off ]; then
+        SWEEP_NWO=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || SWEEP_NWO=""  # swallow-ok: an empty nwo reads as unknown and refuses on a harness anchor
     fi
     list=$("$GH" pr list --author app/dependabot --state open --limit 100 --json number,headRefOid,autoMergeRequest \
         --jq '.[] | "\(.number) \(.headRefOid) \(.autoMergeRequest != null)"' 2>/dev/null) || { echo "dependabot-go sweep: cannot list the open Dependabot PRs" >&2; exit 2; }

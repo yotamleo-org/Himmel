@@ -290,10 +290,90 @@ _pm_jira_close() {
     return 0
 }
 
+PM_IC=off PM_NWO="" PM_BASE="" PM_A1="" PM_TIP="" PM_VERDICTS="" PM_CMD_T=0
+PM_RUN="$(date +%s).$$"
+_pm_url_nwo() {
+    local u="${1%/}"
+    u=${u%.git}
+    case "$u" in
+        https://github.com/*) u=${u#https://github.com/} ;;
+        ssh://git@github.com/*) u=${u#ssh://git@github.com/} ;;
+        git@github.com:*) u=${u#git@github.com:} ;;
+        *) return 1 ;;
+    esac
+    printf '%s' "$u"
+}
+if [ "$forge" = "github" ]; then
+    _pm_anchor=$(cd "$SCRIPT_DIR/../.." && pwd -P)
+    _pm_url=$(git remote get-url origin 2>/dev/null) || _pm_url=""  # swallow-ok: an unreadable origin leaves the nwo empty and refuses on a harness anchor
+    PM_NWO=$(_pm_url_nwo "$_pm_url") || PM_NWO=""
+    # shellcheck source=../lib/interaction-call.sh
+    # shellcheck disable=SC1091
+    if [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
+        PM_IC=on
+    elif [ -e "$_pm_anchor/scripts/handover/chief-kit/go.sh" ]; then
+        _pm_aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || _pm_aurl=""  # swallow-ok: an unreadable origin means not positively another repo
+        _pm_anwo=$(_pm_url_nwo "$_pm_aurl") || _pm_anwo=""
+        if [ -z "$_pm_anwo" ] || [ -z "$PM_NWO" ] || [ "$(printf '%s' "$_pm_anwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$PM_NWO" | tr '[:upper:]' '[:lower:]')" ]; then
+            echo "ERR pr-merge: the interaction gate library cannot load from $_pm_anchor — refusing to merge without the interaction check." >&2
+            exit 10
+        fi
+    fi
+fi
+# shellcheck disable=SC2329
+forge_pre_merge_attempt() {
+    local num="$1" head="$2" att="$3" rc=0 what=""
+    [ "$PM_IC" = on ] || return 0
+    if [ "$att" = 1 ]; then
+        what=call
+        PM_BASE=$("${GH_CMD:-$GH_READ_BIN}" pr view "$num" --json baseRefName --jq .baseRefName 2>/dev/null) || PM_BASE=""  # swallow-ok: an empty base reads as unknown in the gate
+        PM_BASE=${PM_BASE%% *}
+        interaction_call pr-merge "$PM_RUN" call "$PM_NWO" "$num" "$head" "$PM_BASE" 300 || rc=$?
+        PM_A1=$IC_RESULT PM_TIP=$IC_LIVE
+    else
+        [ "$PM_A1" != skip ] || return 0
+        what=retry-late
+        if [ "$PM_A1" = pass ]; then
+            what=retry-late-tip
+            interaction_tip_check pr-merge "$PM_RUN" retry-late-tip "$num" "$head" "$PM_TIP" 10 || rc=$?
+            if [ "$rc" -eq 1 ]; then rc=0; what=retry-late; fi
+        fi
+        if [ "$what" = retry-late ]; then
+            interaction_call pr-merge "$PM_RUN" retry-late "$PM_NWO" "$num" "$head" "$PM_BASE" 300 || rc=$?
+        fi
+    fi
+    case "$IC_RESULT" in would-refuse|refuse) [ -z "$IC_AUDIT" ] || echo "$IC_AUDIT" >&2 ;; esac
+    if [ "$rc" -ne 0 ]; then
+        echo "pr-merge: the interaction gate refused PR #$num at $what (${IC_REASON:-refused}) — not merging." >&2
+        return 1
+    fi
+    PM_CMD_T=$(date +%s)
+    return 0
+}
+# shellcheck disable=SC2329
+forge_post_merge_attempt() {
+    local v
+    [ "$PM_IC" = on ] || return 0
+    v=$(interaction_cmd_verdict "$4" "$5")
+    PM_VERDICTS="${PM_VERDICTS:+$PM_VERDICTS,}$v@$PM_CMD_T"
+}
+
 merge_rc=0
 merge_err=$(mktemp "${TMPDIR:-/tmp}/pr-merge-err.XXXXXX") || exit 1
 forge_pr_merge "$pr_num" "$vetted_head" 2>"$merge_err" || merge_rc=$?
 cat "$merge_err" >&2
+if [ "$PM_IC" = on ] && [ -n "$PM_A1" ] && [ "$PM_A1" != skip ]; then
+    if [ -n "$PM_VERDICTS" ]; then
+        interaction_confirm "$PM_NWO" "$pr_num" "$vetted_head" "$PM_BASE" "$PM_VERDICTS" || true
+    else
+        interaction_receipt pr-merge "$PM_RUN" "$pr_num" "$vetted_head" - not-merged interaction-refused || true
+    fi
+fi
+if [ "$merge_rc" -eq 10 ] && [ "$PM_IC" = on ]; then
+    rm -f "$merge_err"
+    echo "pr-merge: the interaction gate refused the merge. Run scripts/handover/merge-on-green.sh, or prove the interaction first (see the INTERACTION line above)." >&2
+    exit 10
+fi
 if [ "$merge_rc" -eq 0 ]; then
     rm -f "$merge_err"
     jira_auto_transition_on_merge "$pr_num"

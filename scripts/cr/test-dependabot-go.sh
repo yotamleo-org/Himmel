@@ -26,20 +26,26 @@ printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${STUB_GHLOG:-}" ] || printf '%s\n' "$*" >> "$STUB_GHLOG"
 case "$*" in
+    "pr view"*"--repo"*"state,headRefOid,baseRefName"*)
+        [ -z "${STUB_RS_FAIL:-}" ] || exit 1
+        n=$(cat "$STUB_RS_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_RS_COUNT"
+        l=$(sed -n "${n}p" "$STUB_RS_FILE" 2>/dev/null); [ -n "$l" ] || l=$(tail -n 1 "$STUB_RS_FILE" 2>/dev/null)
+        printf '%s\n' "$l" ;;
     "pr view"*)
         [ -z "${STUB_PR_FAIL:-}" ] || exit 1
         n=$(cat "$STUB_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB_COUNT"
         # STUB_PR_JSON_LATER is what every read after the first sees (a head that moved)
         if [ -n "${STUB_DIFF_MOVES:-}" ] && [ -e "$STUB_DIFF_MOVES" ]; then printf '%s\n' "$STUB_PR_JSON_LATER"
         elif [ -z "${STUB_DIFF_MOVES:-}" ] && [ "$n" -ge 1 ] && [ -n "${STUB_PR_JSON_LATER:-}" ]; then printf '%s\n' "$STUB_PR_JSON_LATER"; else printf '%s\n' "$STUB_PR_JSON"; fi ;;
-    "repo view"*) printf 'o/r\n' ;;
+    "repo view"*) printf '%s\n' "${STUB_NWO:-o/r}" ;;
     "api --paginate"*"/files"*previous_filename*) printf '%s\n' "${STUB_PREV:-}" ;;
     "api --paginate"*"/files"*) printf '%s\n' "$STUB_FILES" ;;
     "pr list"*) printf '%s\n' "${STUB_LIST:-}" ;;
     "pr checks"*) printf '%s\n' "${STUB_CHECKS:-}"; exit "${STUB_CHECKS_RC:-0}" ;;
     "pr diff"*) [ -z "${STUB_DIFF_MOVES:-}" ] || : > "$STUB_DIFF_MOVES"; printf '%s\n' "${STUB_DIFF:-+numpy==2.5.4}" ;;
-    "pr merge"*) printf '%s\n' "$*" >> "$STUB_MERGED" ;;
+    "pr merge"*) printf '%s\n' "$*" >> "$STUB_MERGED"; [ -z "${STUB_MERGE_OUT:-}" ] || printf '%s\n' "$STUB_MERGE_OUT"; exit "${STUB_MERGE_RC:-0}" ;;
     *) exit 91 ;;
 esac
 STUB
@@ -75,7 +81,7 @@ OTHER=1111111111111111111111111111111111111111
 BRANCH=dependabot/pip/marketplace/plugins/obsidian-triage/tools/numpy-2.5.4
 FILE=marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt
 pr_json() {
-    printf '{"author":{"is_bot":true,"login":"%s"},"changedFiles":%s,"headRefName":"%s","headRefOid":"%s","mergeStateStatus":"%s","state":"%s"}' "$1" "$4" "$BRANCH" "$3" "${5:-CLEAN}" "$2"
+    printf '{"author":{"is_bot":true,"login":"%s"},"baseRefName":"%s","changedFiles":%s,"headRefName":"%s","headRefOid":"%s","mergeStateStatus":"%s","state":"%s"}' "$1" "${STUB_BASE-main}" "$4" "$BRANCH" "$3" "${5:-CLEAN}" "$2"
 }
 reset() {
     export STUB_PR_JSON; STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"
@@ -361,6 +367,166 @@ sreset; STUB_LIST=""
 sweep
 check    "5: no open Dependabot PR -> exit 0" "$rc" "0"
 contains "5: no open Dependabot PR summary" "$out" "merged=0 skipped=0"
+
+echo "== DG: interaction gate before the sweep's merge =="
+IG_LIVE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; export IG_LIVE
+DGDIR="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")")"
+DGROOT="$tmp/dgfx"; DGA="$DGROOT/$DGDIR"; DGW="$DGA/scripts/cr/dependabot-go.sh"
+GL="$HDIR/.locks/interaction/gate.log"
+export STUB_GHLOG="$tmp/ghlog" STUB_RS_FILE="$tmp/rs" STUB_RS_COUNT="$tmp/rs-count"
+dg_gate_stub() {
+    cat > "$1/scripts/lib/interaction-gate.sh" <<'GATE'
+INTERACTION_GATE=enforce
+INTERACTION_AUDIT="" INTERACTION_REASON="" INTERACTION_NEXT=""
+interaction_gate() {
+    [ "${IG_SLEEP:-0}" = 0 ] || sleep "$IG_SLEEP"
+    case "${IG_MODE:-pass}" in
+        pass) INTERACTION_AUDIT="INTERACTION ok class=DISJOINT live=$IG_LIVE proof=-"; return 0 ;;
+        garbage) echo junk; return 0 ;;
+        *) INTERACTION_REASON=$IG_MODE
+           if [ "$INTERACTION_GATE" = enforce ]; then INTERACTION_AUDIT="INTERACTION refused reason=$IG_MODE"; return 30; fi
+           INTERACTION_AUDIT="INTERACTION shadow reason=$IG_MODE"; return 0 ;;
+    esac
+}
+GATE
+}
+dg_build() {
+    rm -rf "$DGROOT"; mkdir -p "$DGA/scripts/handover/chief-kit"
+    cp -R "$HERE/../lib" "$DGA/scripts/lib"; cp -R "$HERE" "$DGA/scripts/cr"
+    : > "$DGA/scripts/handover/chief-kit/go.sh"
+    dg_gate_stub "$DGA"
+    git init -q "$DGA"; git -C "$DGA" remote add origin https://github.com/o/r.git
+    git -C "$DGA" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+dg_phase() { sed -i.bak "s/^INTERACTION_GATE=.*/INTERACTION_GATE=$1/" "$DGA/scripts/lib/interaction-gate.sh"; rm -f "$DGA/scripts/lib/interaction-gate.sh.bak"; }
+dgreset() {
+    sreset; rm -rf "$HDIR/.locks"; : > "$STUB_GHLOG"; rm -f "$STUB_RS_COUNT"
+    printf 'MERGED %s main\n' "$SHA" > "$STUB_RS_FILE"
+    unset STUB_MERGE_RC STUB_MERGE_OUT STUB_BASE IG_MODE IG_SLEEP INTERACTION_CALL_TIMEOUT STUB_NWO
+}
+dgsweep() { rc=0; out="$(PATH="$tmp/bin:$PATH" HIMMEL_TEST=1 INTERACTION_TEST_CONFIRM_GAP=0.1 bash "${DGSCRIPT:-$DGW}" --sweep 2>&1)" || rc=$?; }
+glf() { awk -F'\t' -v c="$1" -v f="$2" '$5 == c { v = $f } END { print v }' "$GL" 2>/dev/null; }
+glchecks() { if [ -f "$GL" ]; then cut -f5 "$GL" | tr '\n' ' ' | sed 's/ $//'; fi; }
+pvbase() { grep '^pr view' "$STUB_GHLOG" | grep -vc -- '--repo'; }
+pvrecv() { grep '^pr view' "$STUB_GHLOG" | grep -c -- '--repo'; }
+dg_build
+
+dg_phase enforce; dgreset
+dgsweep
+check    "DG1 control: a pass merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+check    "DG1 control: checks in order" "$(glchecks)" "call outcome"
+DG_PV_BASE=$(pvbase)
+dgreset; IG_MODE=fail; export IG_MODE; dgsweep; unset IG_MODE
+check    "DG1 enforce refusal merges nothing" "$(merged)" ""
+contains "DG1 enforce refusal is a skip naming the reason" "$out" "skipped - interaction gate: fail"
+check    "DG1 one outcome line" "$(glchecks)" "call outcome"
+check    "DG1 outcome result" "$(glf outcome 10)/$(glf outcome 11)/$(glf outcome 18)" "not-merged/interaction-refused/-"
+check    "DG1 no pr view follows the refusal beyond the base run's" "$(pvbase)" "$DG_PV_BASE"
+check    "DG1 no confirmation read" "$(pvrecv)" "0"
+
+dg_phase shadow; dgreset; IG_MODE=fail; export IG_MODE; dgsweep; unset IG_MODE
+check    "DG2 shadow merges as today" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+contains "DG2 shadow prints the audit" "$out" "INTERACTION shadow reason=fail"
+check    "DG2 gate log call then outcome" "$(glchecks)" "call outcome"
+check    "DG2 outcome merged" "$(glf outcome 10)" "merged"
+check    "DG2 one run id" "$(cut -f3 "$GL" | sort -u | wc -l | tr -d ' ')" "1"
+
+dg_phase enforce; dgreset
+mv "$DGA/scripts/lib/interaction-call.sh" "$DGA/scripts/lib/interaction-call.sh.off"
+dgsweep
+check    "DG3 library unloadable on a harness anchor merges nothing" "$(merged)" ""
+contains "DG3 skip says the gate is unavailable" "$out" "interaction gate unavailable"
+check    "DG3 no gate log" "$(glchecks)" ""
+mv "$DGA/scripts/handover/chief-kit/go.sh" "$DGA/scripts/handover/chief-kit/go.sh.off"
+dgreset; dgsweep
+check    "DG3 library unloadable on a non-harness anchor is handled as on base" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+check    "DG3 no receipt" "$(pvrecv)" "0"
+mv "$DGA/scripts/handover/chief-kit/go.sh.off" "$DGA/scripts/handover/chief-kit/go.sh"
+mv "$DGA/scripts/lib/interaction-call.sh.off" "$DGA/scripts/lib/interaction-call.sh"
+
+dg_phase enforce; dgreset; export INTERACTION_CALL_TIMEOUT=2 IG_SLEEP=10; dgsweep; unset INTERACTION_CALL_TIMEOUT IG_SLEEP
+check    "DG5 enforce slow helper merges nothing" "$(merged)" ""
+contains "DG5 enforce skip names the timeout" "$out" "interaction gate: blocked-retry:gate-timeout"
+dg_phase shadow; dgreset; export INTERACTION_CALL_TIMEOUT=2 IG_SLEEP=10; dgsweep; unset INTERACTION_CALL_TIMEOUT IG_SLEEP
+check    "DG5 shadow slow helper merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+contains "DG5 shadow prints the audit" "$out" "INTERACTION shadow reason=blocked-retry:gate-timeout"
+
+dg_phase enforce; dgreset; export IG_MODE=garbage; dgsweep; unset IG_MODE
+check    "DG6 abnormal helper output merges nothing" "$(merged)" ""
+contains "DG6 abnormal helper output is named" "$out" "interaction gate: blocked-retry:gate-abnormal"
+git -C "$DGA" remote remove origin
+dgreset; dgsweep
+check    "DG6 unreadable anchor origin merges nothing" "$(merged)" ""
+contains "DG6 unreadable origin is target-unknown" "$out" "interaction gate: blocked-retry:target-unknown"
+git -C "$DGA" remote add origin https://github.com/o/r.git
+
+dg_phase enforce
+dgreset; STUB_MERGE_RC=0; printf 'OPEN %s main\n' "$SHA" > "$STUB_RS_FILE"; export STUB_MERGE_RC; dgsweep
+contains "DG8 rc 0 still OPEN: the sweep still says merged" "$out" "#$PR merged at $SHA"
+check    "DG8 rc 0 still OPEN: unconfirmed open" "$(glf outcome 10)/$(glf outcome 11)" "unconfirmed/open"
+dgreset; STUB_MERGE_RC=1; export STUB_MERGE_RC; dgsweep
+contains "DG8 rc 1 and MERGED: the sweep skips as on base" "$out" "GitHub refused the merge"
+check    "DG8 rc 1 and MERGED: outcome merged" "$(glf outcome 10)" "merged"
+dgreset; STUB_MERGE_RC=1 STUB_MERGE_OUT="HTTP 502"; printf 'OPEN %s main\n' "$SHA" > "$STUB_RS_FILE"; export STUB_MERGE_RC STUB_MERGE_OUT; dgsweep
+check    "DG8 rc 1 HTTP 502 and OPEN: unconfirmed open" "$(glf outcome 10)/$(glf outcome 11)" "unconfirmed/open"
+dgreset; STUB_MERGE_RC=1 STUB_MERGE_OUT="Required status check"; printf 'OPEN %s main\n' "$SHA" > "$STUB_RS_FILE"; export STUB_MERGE_RC STUB_MERGE_OUT; dgsweep
+check    "DG8 rc 1 required check and OPEN: not-merged refused" "$(glf outcome 10)/$(glf outcome 11)" "not-merged/refused"
+check    "DG8 rejected verdict" "$(glf outcome 18 | cut -d@ -f1)" "rejected"
+dgreset; STUB_MERGE_RC=1 STUB_MERGE_OUT="HTTP 502"; printf 'OPEN %s main\nMERGED %s main\n' "$SHA" "$SHA" > "$STUB_RS_FILE"; export STUB_MERGE_RC STUB_MERGE_OUT; dgsweep
+contains "DG8 HTTP 502 then MERGED: the sweep skips as on base" "$out" "GitHub refused the merge"
+check    "DG8 HTTP 502 then MERGED: outcome merged" "$(glf outcome 10)" "merged"
+case "$(glf outcome 18)" in uncertain@[0-9]*) ok=1 ;; *) ok=0 ;; esac
+check    "DG8 verdict field is uncertain at an epoch" "$ok" "1"
+dgreset; STUB_BASE=release; export STUB_BASE; STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep
+check    "DG8 non-default base still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+check    "DG8 non-default base: only the skip line" "$(glchecks)/$(glf call 10)" "call/skip"
+check    "DG8 non-default base: no receipt read" "$(pvrecv)" "0"
+unset STUB_MERGE_RC STUB_MERGE_OUT STUB_BASE
+
+echo "== DG7 real helper =="
+DG7="$tmp/dg7"; DG7_SEED="$DG7/seed"; DG7_ORIGIN="$DG7/origin.git"; DG7_A="$DG7/$DGDIR"
+rg7() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -C "$DG7_SEED" "$@"; }
+dg7_build() {
+    local f
+    rm -rf "$DG7"; mkdir -p "$DG7_SEED/scripts/ci" "$DG7_SEED/scripts/hooks" "$DG7_SEED/scripts/handover/chief-kit" "$DG7_SEED/scripts/lint"
+    cp -R "$HERE/../lib" "$DG7_SEED/scripts/lib"; cp -R "$HERE" "$DG7_SEED/scripts/cr"
+    for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
+        mkdir -p "$DG7_SEED/scripts/$(dirname "$f")"; cp "$HERE/../$f" "$DG7_SEED/scripts/$f"
+    done
+    : > "$DG7_SEED/scripts/handover/chief-kit/go.sh"
+    printf 'scripts/lint/test-scan.sh\t^scripts/cfg/.*\\.json$\n' > "$DG7_SEED/scripts/ci/tree-invariant-suites.txt"
+    printf '# suite\treason\n' > "$DG7_SEED/scripts/ci/interaction-x3-exclusions.txt"
+    printf '# suite\tseconds\n' > "$DG7_SEED/scripts/ci/suite-durations.tsv"
+    printf '# suite\ttier\treason\n' > "$DG7_SEED/scripts/ci/suite-tiers.tsv"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\nMAX=3\nROW a1\nROW a2\nn=$(grep -c "^ROW " "$0")\n[ "$n" -le "$MAX" ]\n' > "$DG7_SEED/scripts/hooks/test-inv.sh"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$DG7_SEED/scripts/lint/test-scan.sh"
+    sed -i.bak 's/^INTERACTION_GATE=.*/INTERACTION_GATE=enforce/' "$DG7_SEED/scripts/lib/interaction-gate.sh"; rm -f "$DG7_SEED/scripts/lib/interaction-gate.sh.bak"
+    git init -q -b main "$DG7_SEED"; rg7 add -A; rg7 commit -q -m base
+    git init -q --bare -b main "$DG7_ORIGIN"; rg7 remote add origin "$DG7_ORIGIN"; rg7 push -q origin main
+    git clone -q "$DG7_ORIGIN" "$DG7_A"
+    git -C "$DG7_A" remote set-url origin https://github.com/acme/repo.git
+    git config --global "url.$DG7_ORIGIN.insteadOf" https://github.com/acme/repo.git
+    rg7 checkout -q -B pr1
+    printf 'ROW h\n' >> "$DG7_SEED/scripts/hooks/test-inv.sh"; rg7 add -A; rg7 commit -q -m "pr 1"
+    DG7_H=$(rg7 rev-parse HEAD); rg7 push -q -f origin HEAD:refs/pull/1/head
+    rg7 checkout -q main
+    printf 'ROW b\n' >> "$DG7_SEED/scripts/hooks/test-inv.sh"; rg7 add -A; rg7 commit -q -m "main moves"; rg7 push -q origin HEAD:main
+    git -C "$DG7_A" fetch -q origin; git -C "$DG7_A" merge -q --ff-only origin/main 2>/dev/null
+}
+dg7_build
+dgreset; STUB_NWO=acme/repo; export STUB_NWO
+STUB_LIST="1 $DG7_H false"; STUB_PR_JSON="$(pr_json app/dependabot OPEN "$DG7_H" 1)"; export STUB_LIST STUB_PR_JSON
+printf 'MERGED %s main\n' "$DG7_H" > "$STUB_RS_FILE"
+DG7_SNAP="$(git -C "$DG7_A" for-each-ref | cksum)$(git -C "$DG7_A" count-objects -v | cksum)"
+DGSCRIPT="$DG7_A/scripts/cr/dependabot-go.sh" dgsweep
+check    "DG7 real helper: enforce skip is the gate's refusal" "$(merged)" ""
+contains "DG7 real helper: skip names an interaction reason" "$out" "interaction gate: conflict"
+DG7_SID="$(glf call 18 | cut -d/ -f1)"
+SL="$HDIR/.locks/interaction/status.log"
+check    "DG7 status log has a via=sweep line for this sid" "$(awk -F'\t' -v s="$DG7_SID" '$16 == "sweep" && $18 == s' "$SL" 2>/dev/null | grep -c .)" "1"
+check    "DG7 anchor refs and objects unchanged" "$(git -C "$DG7_A" for-each-ref | cksum)$(git -C "$DG7_A" count-objects -v | cksum)" "$DG7_SNAP"
+unset STUB_NWO STUB_LIST STUB_PR_JSON
 
 TICK="$HERE/../handover/chief-kit/tick.sh"
 # shellcheck disable=SC2016  # the literal tick.sh text, not an expansion

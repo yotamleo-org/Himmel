@@ -78,7 +78,7 @@ case "$1 $2" in
       fail) exit 1 ;;
       hang) sleep 30; exit 1 ;;
     esac
-    echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
+    echo '{"number":42,"headRefOid":"abc123","baseRefName":"'"${GH_STUB_BASE-main}"'","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
     case "$GH_STUB_MODE" in
       cr-ci-api-error) exit 1 ;;
@@ -1323,6 +1323,82 @@ fi
 [ -z "$r8_hd_set" ] || export HANDOVER_DIR="$r8_hd"
 rm -f "$ROOT_B/.locks/go/42.abc123"
 HOOK="$MAIN_HOOK"
+
+HK="$TMP/hk-anchor"
+HKPIN="gh pr merge 42 --squash --match-head-commit abc123"
+HKLOG="$TMP/hk-helper.log"
+: > "$HKLOG"
+mkdir -p "$HK/scripts/handover/chief-kit"
+cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
+cp_crgate_deps "$HK/scripts/lib"
+: > "$HK/scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\necho called >> "%s"\n' "$HKLOG" > "$HK/scripts/handover/chief-kit/current-base-interaction.sh"
+git -C "$HK" init -q
+git -C "$HK" remote add origin https://github.com/o/r.git
+git -C "$HK" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base
+git -C "$HK" update-ref refs/remotes/origin/main HEAD
+git -C "$HK" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+hk_phase() { sed -i.bak "s/^INTERACTION_GATE=.*/INTERACTION_GATE=$1/" "$HK/scripts/lib/interaction-gate.sh"; rm -f "$HK/scripts/lib/interaction-gate.sh.bak"; }
+hk_err_has() {
+    if grep -q -- "$2" "$TMP/err-$1"; then pass=$((pass+1)); echo "ok   $1-names-$2"; else fail=$((fail+1)); echo "FAIL $1: stderr lacks '$2': $(cat "$TMP/err-$1")"; fi
+}
+hk_err_lacks() {
+    if grep -q -- "$2" "$TMP/err-$1"; then fail=$((fail+1)); echo "FAIL $1: stderr has '$2': $(cat "$TMP/err-$1")"; else pass=$((pass+1)); echo "ok   $1-omits-$2"; fi
+}
+
+hk_phase enforce
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK1-enforce-denies-raw-himmel-main-merge 2 Bash "$HKPIN"
+hk_err_has HK1-enforce-denies-raw-himmel-main-merge "scripts/handover/merge-on-green.sh"
+hk_err_has HK1-enforce-denies-raw-himmel-main-merge "current-base interaction gate"
+hk_phase shadow
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK2-shadow-allows-with-a-note 0 Bash "$HKPIN"
+hk_err_has HK2-shadow-allows-with-a-note "shadow"
+hk_err_has HK2-shadow-allows-with-a-note "merge-on-green.sh"
+
+hk_phase enforce
+HIMMEL_REPO="$HK" GH_STUB_BASE=release GH_STUB_MODE=clean t HK3-enforce-non-default-base-allows 0 Bash "$HKPIN"
+hk_err_lacks HK3-enforce-non-default-base-allows "current-base interaction gate"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK3-enforce-other-repo-bound-by-existing-gate 2 Bash "gh pr merge 42 --squash -R x/y --match-head-commit abc123"
+hk_err_has HK3-enforce-other-repo-bound-by-existing-gate "project repo"
+
+mv "$HK/scripts/lib/interaction-call.sh" "$HK/scripts/lib/interaction-call.sh.off"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-denies-on-a-harness-anchor 2 Bash "$HKPIN"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "merge-on-green.sh"
+git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
+git -C "$HK" remote set-url origin https://github.com/o/r.git
+mv "$HK/scripts/handover/chief-kit/go.sh" "$HK/scripts/handover/chief-kit/go.sh.off"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-harness-anchor 0 Bash "$HKPIN"
+mv "$HK/scripts/handover/chief-kit/go.sh.off" "$HK/scripts/handover/chief-kit/go.sh"
+mv "$HK/scripts/lib/interaction-call.sh.off" "$HK/scripts/lib/interaction-call.sh"
+
+HK_AD="$TMP/hk-adopted"
+mkdir -p "$HK_AD/scripts/hooks" "$HK_AD/scripts/cr"
+cp -R "$SCRIPT_DIR/lib" "$HK_AD/scripts/hooks/lib"
+cp "$SCRIPT_DIR/block-unresolved-cr-merge.sh" "$HK_AD/scripts/hooks/"
+cp -R "$SCRIPT_DIR/../lib" "$HK_AD/scripts/lib"
+cp_crgate_deps "$HK_AD/scripts/lib"
+rm -f "$HK_AD/scripts/lib/interaction-call.sh"
+git -C "$HK_AD" init -q
+git -C "$HK_AD" remote add origin https://github.com/o/r.git
+HOOK="$HK_AD/scripts/hooks/block-unresolved-cr-merge.sh" GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
+HOOK="$MAIN_HOOK"
+
+hk_phase enforce
+HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-enforce-unreadable-base-denies 2 Bash "$HKPIN"
+hk_err_has HK5-enforce-unreadable-base-denies "merge-on-green.sh"
+hk_phase shadow
+HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-shadow-unreadable-base-notes-and-allows 0 Bash "$HKPIN"
+hk_err_has HK5-shadow-unreadable-base-notes-and-allows "shadow"
+
+hk_phase bogus
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-a-yes-target-denies 2 Bash "$HKPIN"
+hk_err_has HK7-malformed-phase-with-a-yes-target-denies "merge-on-green.sh"
+git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-another-repo-allows 0 Bash "$HKPIN"
+git -C "$HK" remote set-url origin https://github.com/o/r.git
+hk_phase enforce
+if [ ! -s "$HKLOG" ]; then pass=$((pass+1)); echo "ok   HK6-the-helper-is-never-run"; else fail=$((fail+1)); echo "FAIL HK6-the-helper-was-run: $(cat "$HKLOG")"; fi
 
 for pt in non-merge-passthrough string-literal-passthrough quoted-merge-text-passthrough; do
     [ -s "$TMP/calls-$pt.log" ] && { echo "FAIL $pt called gh"; fail=$((fail+1)); }
