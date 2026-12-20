@@ -903,7 +903,7 @@ evidence-claims)
     echo "EVIDENCE-SETUP ok"
     run_setup
     first() { grep -v '^scan-stream' "$1" | head -n 1 | cut -c1-120; }
-    echo '$ GH_TOKEN=<set> boat-run.sh preflight'
+    echo '$ boat-run.sh preflight (with a forbidden GitHub variable set)'
     env GH_TOKEN=x bash "$RUN_SH" preflight >"$CASE/out" 2>"$CASE/err"; rc=$?
     echo "exit $rc: $(first "$CASE/err")"
     ok "claim-1: a forbidden variable is refused before any call" test "$rc:$(requests)" = 2:
