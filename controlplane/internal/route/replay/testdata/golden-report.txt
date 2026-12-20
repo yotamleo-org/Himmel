@@ -1,0 +1,44 @@
+route-replay: parity=19 goonly=27
+  proceed-basic: token=PROCEED lane=native delta=- ok
+  skipped-five-hour-over: token=SKIPPED-BANK lane=native delta=- ok
+  skipped-seven-day-over: token=SKIPPED-BANK lane=native delta=- ok
+  stale-age: token=BANK-STALE lane=native delta=token_map ok
+  unknown-no-primary: token=BANK-UNKNOWN lane=native delta=token_map ok
+  unknown-account-mismatch: token=BANK-UNKNOWN lane=native delta=token_map ok
+  lift-on-burst: token=PROCEED lane=native delta=- ok
+  lift-off-burst: token=SKIPPED-BANK lane=native delta=- ok
+  burst-ignored-with-five-hour: token=PROCEED lane=native delta=- ok
+  weekly-only: token=PROCEED lane=native delta=- ok
+  weekly-only-burst: token=SKIPPED-BANK lane=native delta=- ok
+  weekly-only-burst-lift: token=PROCEED lane=native delta=- ok
+  openrouter-unknown-empty: token=BANK-UNKNOWN lane=openrouter delta=token_map ok
+  openrouter-funded: token=PROCEED lane=openrouter delta=- ok
+  openrouter-below-floor: token=SKIPPED-BANK lane=openrouter delta=- ok
+  claudex-funded: token=PROCEED lane=claudex delta=- ok
+  claudex-spent: token=SKIPPED-BANK lane=claudex delta=- ok
+  claudex-unmeasurable: token=PROCEED lane=claudex delta=- ok
+  darwin-platform: token=PROCEED lane=native delta=- ok
+cadence: rows=16 incomplete=5 status=pass
+  incomplete.fields_disagree=1
+  incomplete.malformed_reading=1
+  incomplete.no_account=1
+  incomplete.no_reading=1
+  incomplete.verdict_not_replayed=1
+  class PROCEED: eligible=5 matched=5 explained=0 unmatched=0 status=replayed
+  class SKIPPED-BANK: eligible=4 matched=2 explained=2 unmatched=0 status=replayed
+  class BANK-STALE: eligible=2 matched=2 explained=0 unmatched=0 status=replayed
+  class BANK-UNKNOWN: eligible=0 matched=0 explained=0 unmatched=0 status=missing_corpus
+  unmatched.reason.burst_history_absent=1
+  unmatched.reason.env_unrecorded=1
+  admission.delta.estimate=1
+  admission.delta.token_map=2
+route: rows=9 ask=8 eligible=4 incomplete=3 ambiguous_table=1 unmatched=0 status=pass
+  incomplete.live_lane_rule=1
+  incomplete.missing_field=1
+  incomplete.no_candidate_table=1
+  eligible.version.2026-11-28.1=3
+  eligible.version.2026-12-01.1=1
+  eligible.rule.F-J1=2
+  eligible.rule.H1=1
+  eligible.rule.X1=1
+route-replay: GREEN

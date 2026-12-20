@@ -1,0 +1,300 @@
+package replay
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// ParityRequired and GoOnlyRequired are the classes each frozen set must
+// carry. The committed required.txt of each set must equal these lists, so a
+// shortened manifest cannot hide a lost class.
+var ParityRequired = []string{
+	"proceed-basic", "skipped-five-hour-over", "skipped-seven-day-over", "stale-age",
+	"unknown-no-primary", "unknown-account-mismatch", "lift-on-burst", "lift-off-burst",
+	"burst-ignored-with-five-hour", "weekly-only", "weekly-only-burst", "weekly-only-burst-lift",
+	"openrouter-unknown-empty", "openrouter-funded", "openrouter-below-floor",
+	"claudex-funded", "claudex-spent", "claudex-unmeasurable", "darwin-platform",
+}
+
+// GoOnlyRequired lists the outcomes with no legacy input (E.1, Go-only set).
+var GoOnlyRequired = []string{
+	"CONFLICT-REUSE", "LOCKED", "BUSY", "UNPROVISIONED", "DELEGATE", "ALREADY-CLAIMED",
+	"DELEGATION-EXPIRED", "provider_refused", "target_unresolved", "delegation_open",
+	"request_incomplete", "role_unresolved", "target_not_in_policy", "target_ambiguous",
+	"account_refusal_ambiguous", "CLAUDE-FLOOR", "ASK", "NOT-OWNER", "ALREADY-HANDED-OFF",
+	"binding_unavailable", "binding_mismatch", "policy_changed", "receipt_mismatch",
+	"identity_mismatch", "zero_hold_admission", "missing_window_order", "sum_80_01_plus_4_99_vs_85",
+}
+
+// Snapshot is one parity input and its expected legacy outcome.
+type Snapshot struct {
+	Class       string `json:"class"`
+	Lane        string `json:"lane"`
+	FiveHour    string `json:"five_hour"`
+	SevenDay    string `json:"seven_day"`
+	Age         int64  `json:"age"`
+	Lift        bool   `json:"lift"`
+	BurstBase   string `json:"burst_base"`
+	AccountBad  bool   `json:"account_bad"`
+	Claudex     string `json:"claudex"`
+	OrCost      string `json:"or_cost"`
+	Platform    string `json:"platform"`
+	ExpectToken string `json:"expect_token"`
+	ExpectLane  string `json:"expect_lane"`
+}
+
+func (s Snapshot) input() Input {
+	rd := func(v string) Reading {
+		if v == "" {
+			return Reading{}
+		}
+		return parseReading(v)
+	}
+	return Input{Lane: s.Lane, FiveHour: rd(s.FiveHour), SevenDay: rd(s.SevenDay), Age: s.Age, Lift: s.Lift,
+		BurstBase: rd(s.BurstBase), OrBalance: rd(s.OrCost), Claudex: s.Claudex, AccountBad: s.AccountBad}
+}
+
+// GoCase is one Go-only fixture with an explicit expected result.
+type GoCase struct {
+	Class  string          `json:"class"`
+	Input  json.RawMessage `json:"input"`
+	Expect string          `json:"expect"`
+}
+
+// Dispositions are the reviewed explanations the S5 PR states.
+type Dispositions struct {
+	CadenceMissing  map[string][]string `json:"cadence_missing_corpus"`
+	EnvStations     []string            `json:"env_stations"`
+	RouteMissing    map[string][]string `json:"route_missing_corpus"`
+	RouteNoEligible bool                `json:"route_no_eligible_history"`
+}
+
+// Fixtures is the loaded, frozen input of a replay.
+type Fixtures struct {
+	Dir    string
+	Parity []Snapshot
+	GoOnly []GoCase
+	Deltas map[string]bool
+	Disp   Dispositions
+	Pins   map[string]string
+	Route  *RouteFixtures
+}
+
+// ErrSymlink rejects a symlinked input.
+var ErrSymlink = errors.New("replay: symlinked input refused")
+
+// checkTree rejects any symlink under dir and any non-regular file.
+func checkTree(dir string) error {
+	li, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if li.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s", ErrSymlink, dir)
+	}
+	if !li.IsDir() {
+		return fmt.Errorf("replay: %s is not a directory", dir)
+	}
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrSymlink, p)
+		}
+		return nil
+	})
+}
+
+// treeDigest hashes every path and content under dir, for the unchanged check.
+func treeDigest(dir string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		fmt.Fprintf(h, "%s\x00", rel)
+		if d.Type().IsRegular() {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(h, "%d\x00", len(b))
+			h.Write(b)
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil)), err
+}
+
+func readIn(dir, rel string) ([]byte, error) {
+	p := filepath.Join(dir, rel)
+	li, err := os.Lstat(p)
+	if err != nil {
+		return nil, err
+	}
+	if li.Mode()&fs.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%w: %s", ErrSymlink, p)
+	}
+	return os.ReadFile(p)
+}
+
+func readJSON(dir, rel string, v any) error {
+	b, err := readIn(dir, rel)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", rel, err)
+	}
+	return nil
+}
+
+func jsonl[T any](dir, rel string) ([]T, error) {
+	b, err := readIn(dir, rel)
+	if err != nil {
+		return nil, err
+	}
+	var out []T
+	for i, ln := range bytes.Split(b, []byte("\n")) {
+		if len(bytes.TrimSpace(ln)) == 0 {
+			continue
+		}
+		var v T
+		dec := json.NewDecoder(bytes.NewReader(ln))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&v); err != nil {
+			return nil, fmt.Errorf("%s line %d: %w", rel, i+1, err)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func lines(dir, rel string) ([]string, error) {
+	b, err := readIn(dir, rel)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+func sameList(a, b []string) bool {
+	x, y := append([]string(nil), a...), append([]string(nil), b...)
+	sort.Strings(x)
+	sort.Strings(y)
+	return strings.Join(x, "\n") == strings.Join(y, "\n")
+}
+
+// LoadFixtures reads the frozen sets and their manifests and checks that each
+// required class is present.
+func LoadFixtures(dir string) (*Fixtures, error) {
+	fx := &Fixtures{Dir: dir}
+	var err error
+	if fx.Parity, err = jsonl[Snapshot](dir, "parity/snapshots.jsonl"); err != nil {
+		return nil, err
+	}
+	if fx.GoOnly, err = jsonl[GoCase](dir, "goonly/cases.jsonl"); err != nil {
+		return nil, err
+	}
+	var approved struct {
+		Approved []string `json:"approved"`
+	}
+	if err = readJSON(dir, "deltas.json", &approved); err != nil {
+		return nil, err
+	}
+	fx.Deltas = map[string]bool{}
+	for _, a := range approved.Approved {
+		fx.Deltas[a] = true
+	}
+	if err = readJSON(dir, "dispositions.json", &fx.Disp); err != nil {
+		return nil, err
+	}
+	if err = readJSON(dir, "pins.json", &fx.Pins); err != nil {
+		return nil, err
+	}
+	if fx.Route, err = loadRoute(dir); err != nil {
+		return nil, err
+	}
+	for _, set := range []struct {
+		name string
+		file string
+		want []string
+	}{{"parity", "parity/required.txt", ParityRequired}, {"goonly", "goonly/required.txt", GoOnlyRequired}} {
+		got, err := lines(dir, set.file)
+		if err != nil {
+			return nil, err
+		}
+		if !sameList(got, set.want) {
+			return nil, fmt.Errorf("replay: %s manifest %s differs from the required classes", set.name, set.file)
+		}
+	}
+	return fx, nil
+}
+
+// MissingClasses lists required classes no fixture carries.
+func (fx *Fixtures) MissingClasses() []string {
+	have := map[string]bool{}
+	for _, s := range fx.Parity {
+		have["parity:"+s.Class] = true
+	}
+	for _, c := range fx.GoOnly {
+		have["goonly:"+c.Class] = true
+	}
+	var miss []string
+	for _, c := range ParityRequired {
+		if !have["parity:"+c] {
+			miss = append(miss, "parity:"+c)
+		}
+	}
+	for _, c := range GoOnlyRequired {
+		if !have["goonly:"+c] {
+			miss = append(miss, "goonly:"+c)
+		}
+	}
+	return miss
+}
+
+func (fx *Fixtures) parityCovers(names []string) bool {
+	have := map[string]bool{}
+	for _, s := range fx.Parity {
+		have[s.Class] = true
+	}
+	for _, n := range names {
+		if !have[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// explain names the closed-list reason a legacy mismatch is allowed to carry.
+func (fx *Fixtures) explain(r cadenceRow, got string) string {
+	for _, a := range fx.Disp.EnvStations {
+		if a == r.account {
+			return "env_unrecorded"
+		}
+	}
+	if got == Proceed && r.recorded == SkippedBnk && !r.in.FiveHour.IsNum() && r.in.SevenDay.IsNum() && r.burstGap {
+		return "burst_history_absent"
+	}
+	return ""
+}
