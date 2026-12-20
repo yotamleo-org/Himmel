@@ -281,6 +281,7 @@ QGIT=(-c protocol.allow=never -c protocol.file.allow=always -c transfer.fsckObje
 host_exec_path() {
     local path=$1 prefix
     [ "${path#\"}" = "$path" ] || return 0
+    case "${path##*/}" in .gitattributes|.gitmodules) return 0 ;; esac
     while IFS= read -r prefix; do
         case "$prefix" in
             */) [ "${path#"$prefix"}" = "$path" ] || return 0 ;;

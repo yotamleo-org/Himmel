@@ -436,6 +436,12 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
 (
     # shellcheck source=poc.sh
     . "$real"
+    host_exec_path docs/.gitattributes && host_exec_path sub/.gitmodules && ! host_exec_path docs/readme.md
+) && ok "the import refuses a nested attributes or submodule file" || bad "nested host-executed path"
+
+(
+    # shellcheck source=poc.sh
+    . "$real"
     SCRATCH="$T/gen"
     mkdir -p "$SCRATCH/g"
     echo k > "$SCRATCH/g/vmlinuz"
