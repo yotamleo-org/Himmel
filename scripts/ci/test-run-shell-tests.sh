@@ -2582,6 +2582,8 @@ else
     hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
     hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
     printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
+    # shellcheck disable=SC2034  # read through the indirect names below
+    hl_dir_normal=phase/scan-root hl_dir_alone=locks/scripts
     hl_d1=hl_dir_$hl_first hl_d2=hl_dir_$hl_second
     hl_run "${!hl_d1}" "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
     hl_wait "hl_saw $hl_first start"
@@ -2601,7 +2603,7 @@ else
     cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sbX/copy/scripts/"
     cp -R "$sbX/copy" "$sbX/copy2"
     # shellcheck disable=SC2016
-    hl_sub='s|command -p getent passwd "\${UID:-\$(command -p id -u)}"|cat "$RST_PWDB"|'
+    hl_sub='s|command -p getent passwd "\${UID:-\$(command -p id -u)}"|cat "$RST_PWDB"|'  # read-sink-ok: the test's own synthetic account database
     sed -i.bak "$hl_sub" "$sbX/copy/scripts/lib/himmel-tmp.sh" "$sbX/copy2/scripts/lib/himmel-tmp.sh"
     printf 'u:x:1:1::%s/home:/bin/sh\n' "$sbX" > "$sbX/pwdb"
     hl_path="$sbX/home/himmel_tmp/locks/himmel-shell-suite-host"
@@ -2625,6 +2627,8 @@ else
       hl_second=normal
       [ "$hl_first" = alone ] || hl_second=alone
       : > "$ev"
+      # shellcheck disable=SC2034  # read through the indirect names below
+      hl_dir_normal=phase/scan-root hl_dir_alone=a/scan
       hl_d1=hl_dir_$hl_first hl_d2=hl_dir_$hl_second
       hl_real copy "${!hl_d1}" "$sbX/$hl_first" "$sbX/pwdb" & pid_a=$!
       hl_wait "hl_saw $hl_first start"
