@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/holds.py:2110
 set -u
+# not-shown: no real pull request or worker register; the commit and push hooks (https://git-scm.com/docs/githooks) are not driven.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
