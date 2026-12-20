@@ -1047,8 +1047,8 @@ no_locks() {
 }
 no_key_copy() {
     local rc=0
-    grep -q . "$KEYFILE" || return 1
-    grep . "$KEYFILE" | sudo grep -rqF -f - "$SCRATCH" "$HOME" /etc /var/log /tmp 2> /dev/null || rc=$?
+    sudo grep -q . "$KEYFILE" || return 1
+    sudo grep . "$KEYFILE" | sudo grep -rqF -f - "$SCRATCH" "$HOME" /etc /var/log /tmp 2> /dev/null || rc=$?
     [ "$rc" = 1 ]
 }
 
@@ -1119,6 +1119,7 @@ station_run() {
     mkdir -p "$SCRATCH" || die "cannot create $SCRATCH"
     SCRATCH="$(CDPATH='' cd "$SCRATCH" && pwd)" || die "cannot enter the scratch dir"
     LOG="$SCRATCH/station.log"
+    : > "$LOG" || die "cannot truncate the station log"
     RUN="himmel-mvm-$(date -u +%Y%m%d)-$(random_hex 2)"
     TOKEN="$(random_hex 16)"
     [ "${#RUN}" -eq 24 ] && [ "${#TOKEN}" -eq 32 ] || die "cannot read /dev/urandom"

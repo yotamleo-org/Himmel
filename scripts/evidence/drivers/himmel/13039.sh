@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: claude-openrouter --print-env prints the launch settings with no key and no claude, and the proof verifiers accept only a complete host log paired with a clean teardown.
+# evidence: claude-openrouter --print-env prints the launch settings with no key, and the proof verifiers accept only a complete host log paired with a clean teardown.
 # verify: feature
 # mutate: scripts/vm/microvm/poc.sh:219
 set -u

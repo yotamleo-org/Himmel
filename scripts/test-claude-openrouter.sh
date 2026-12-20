@@ -497,6 +497,9 @@ check "print-env prints only KEY=value lines" test -z "$(grep -vE '^[A-Z_]+=' "$
 check "OPENROUTER_NO_SEED writes no config dir" test ! -e "$FAKEHOME/.claude-openrouter"
 pe "print-env with claude on PATH" 0 OPENROUTER_NO_SEED=1
 check "print-env does not exec claude" test ! -e "$WORK/child-env.txt"
+pe_extra() { ( cd "$WORK" && env HOME="$FAKEHOME" PATH="$BIN:$PATH" OPENROUTER_API_KEY="$KEY" bash "$LAUNCHER" --print-env extra >"$WORK/stdout.txt" 2>/dev/null ); [ $? -eq 2 ]; }
+check "print-env refuses a trailing argument" pe_extra
+check "a refused print-env does not exec claude" test ! -e "$WORK/child-env.txt"
 rm -rf "$NOCLAUDE"
 
 setup; KEY=""

@@ -47,6 +47,9 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+if [ "$PRINT_ENV" -eq 1 ] && [ $# -gt 0 ]; then
+  echo "claude-openrouter: --print-env takes no other arguments." >&2; exit 2
+fi
 
 # shellcheck source=lib/load-dotenv.sh
 if [ "$PRINT_ENV" -eq 0 ] && [ -z "${OPENROUTER_API_KEY-}" ] && [ -f "$HERE/lib/load-dotenv.sh" ]; then
