@@ -108,6 +108,7 @@ steps = [
     (r"askGraphChoices", "graph"),
     (r"askVm", "vm"),
     (r"askCommitRules", "commit"),
+    (r"himmel-guard", "guard"),
 ]
 ids = []
 for line in body.split("\n"):

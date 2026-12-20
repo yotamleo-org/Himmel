@@ -1,0 +1,8 @@
+# End-to-end journey registry. Read by `required.sh e2e`; main's rows bind every PR.
+# One row per journey, tab-separated: id<TAB>kind<TAB>target<TAB>covers
+#   id      ^[a-z0-9][a-z0-9-]{0,47}$
+#   kind    browser | vm
+#   target  browser: scripts/config-ui/tests/e2e/<file>.e2e.ts::<describe > test title>
+#           vm: compact JSON {"harness":<path>,"argv":[<harness>,...],"asserts":[...]}
+#   covers  ERE over changed paths; a browser row's begins ^scripts/config-ui/
+# A PR may add browser rows; its edits to rows already on main are ignored.

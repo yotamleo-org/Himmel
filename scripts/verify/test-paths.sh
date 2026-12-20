@@ -22,7 +22,7 @@ while IFS="$TAB" read -r class ere extra; do
   if [ -z "$class" ] || [ -z "$ere" ] || [ -n "$extra" ]; then bad="$bad [$class: not two columns]"; continue; fi
   case "$class" in
     ui-deps) continue ;;
-    ui | t2 | t3 | vm-only | darwin) ;;
+    ui | t2 | t3 | vm-only | darwin | browser) ;;
     *) bad="$bad [unknown class $class]"; continue ;;
   esac
   printf '' | grep -E -- "$ere" >/dev/null 2>&1
@@ -41,15 +41,16 @@ is() {
   got=$(classes "$1")
   if [ "$got" = "$2" ]; then pass "$1 is $2"; else fail "$1: want '$2', got '$got'"; fi
 }
-is scripts/config-ui/public/x.js ui
+is scripts/config-ui/public/x.js "browser ui"
 is scripts/machine-setup/x.sh "t2 t3"
 is scripts/vm/x.sh "t3 vm-only"
-is scripts/config-ui/x.json ui
+is scripts/config-ui/x.json "browser ui"
 is site/src/x.json ui
 is launchd/x.plist darwin
 is launchd/x.sh darwin
 is x/y.plist darwin
 is scripts/setup.sh t2
+is scripts/machine-setup/macos.sh "darwin t2 t3"
 
 vm=$(grep "^vm-only$TAB" "$TSV")
 if [ "$vm" = "vm-only$TAB^scripts/vm/" ]; then pass "vm-only holds only scripts/vm/"
