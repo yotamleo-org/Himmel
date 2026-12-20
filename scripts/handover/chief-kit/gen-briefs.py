@@ -361,8 +361,7 @@ def search_fields(worker):
     return q, (s or None)
 
 
-ALONE = ('Send each search as its own tool call, with no other call in the same response: '
-         'a call sent beside one that a hook rewrites is refused unrun. '
+SEARCHING = ('Batch independent searches and reads into one response. '
          'Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). ')
 
 
@@ -382,10 +381,10 @@ def search_directive(worker, ctx):
         why = 'an adopter repo has no himmel graph' if ctx['adapter'] else 'it names no code path to look up'
         return ('Before you design, run %s, and cite what each returned, or write none found with the query you ran. %s'
                 'This leg has no graph lookup (%s). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
-                % (notes, ALONE, why))
+                % (notes, SEARCHING, why))
     return ('Before you design, run %s, and `bash scripts/graphify/worker-graph.sh explain "%s"`, and cite what each returned, or write none found with the query you ran. %s'
             'Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, '
-            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, s, ALONE))
+            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, s, SEARCHING))
 
 
 TRUST_LINE = "If your diff touches a pattern in `scripts/ci/ci-trust-paths.txt`, say so in READY (trust-reviewed GO)."
