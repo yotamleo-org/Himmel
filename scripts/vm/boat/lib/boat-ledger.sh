@@ -165,6 +165,7 @@ boat_admission() {
         def cap: if $plan == "trial" then 2 else 6 end;
         def epoch: sub("\\.[0-9]+"; "") | fromdate;
         def open: [$e[] | select(.state | IN("settled", "void", "written-off") | not)];
+        def unbooked: [open[] | select(.written_off != true)];
         def num: type == "number";
         def reasons:
             (if $at > $now or $now - $at > 30 then "stale-limits" else empty end),
@@ -192,8 +193,8 @@ boat_admission() {
                     (if ([open[].reservation.hours] | add // 0) + $r.hours <= $l.planIncluded.vmHoursRemaining then empty else "included-hours" end)
                  else "missing-counter" end)
              end),
-            (([open[].reservation.usd] | add // 0) as $held
-                | ([$e[] | select(.state == "settled" or .state == "written-off") | .booking.usd // 0] | add // 0) as $spent
+            (([unbooked[].reservation.usd] | add // 0) as $held
+                | ([$e[] | select(.state == "settled" or .state == "written-off" or .written_off == true) | .booking.usd // 0] | add // 0) as $spent
                 | (if $held + $spent + $r.usd <= ($b.month // 20) then empty else "month-budget" end),
                   (([$e[] | select(.run_id == $b.run_id) | (.booking.usd // .reservation.usd)] | add // 0) as $run
                     | if $run + $r.usd <= ($b.run // 1) then empty else "run-budget" end)),

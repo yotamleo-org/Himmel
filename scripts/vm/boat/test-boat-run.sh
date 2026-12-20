@@ -96,11 +96,19 @@ echo "== driver cases =="
 names="$(sed -n 's/^\([a-z][a-z0-9-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh")"
 check "driver cases: the list is not empty" test -n "$names"
 for name in ${BOAT_CASES:-$names}; do
-    dir="$WORK/c-$name"
-    timeout 90 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/out" 2>"$WORK/err"; rc=$?
-    grep -v '^ok ' "$WORK/out"
-    [ "$rc" -eq 0 ] || tail -n 5 "$WORK/err"
-    passed="$(grep -c '^ok ' "$WORK/out")"
+    while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+    (
+        dir="$WORK/c-$name"
+        timeout 90 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"
+        echo "$?" >"$WORK/$name.rc"
+    ) &
+done
+wait
+for name in ${BOAT_CASES:-$names}; do
+    rc="$(cat "$WORK/$name.rc" 2>/dev/null || echo 99)"
+    grep -v '^ok ' "$WORK/$name.out"
+    [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
+    passed="$(grep -c '^ok ' "$WORK/$name.out")"
     check "$name: exit 0 ($passed assertions)" test "$rc" -eq 0 -a "$passed" -gt 0
 done
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boat-run.sh — the station's only entry point for boat.dev sandboxes.
 # standalone-cli: operator — T0 live runs and diagnosis
-# Usage: boat-run.sh preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|restore|gate-check --run <id> --action model [--hold]
+# Usage: boat-run.sh preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -265,8 +265,50 @@ set_entry() {
 }
 hold_entry() { set_entry "$1" "$(jq -cn --arg c "$2" '{state: "held", cause: $c}')"; log "held: $2"; }
 
+usage_of() {
+    jq -ce 'select((.dollars | type) == "number" and (.seconds | type) == "number" and (.billingMultiplier | type) == "number" and .billingMultiplier > 0)
+        | {usd: .dollars, billableSeconds: .seconds, seconds: (.seconds / .billingMultiplier)}' <<<"$1" 2>/dev/null
+}
+
+book_entry() {
+    local i="$1" usage="$2" extra="$3" e booking row vm
+    e="$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")"
+    [ -n "$usage" ] || usage="$(jq -c '{usd: .reservation.usd, billableSeconds: .reservation.weighted, seconds: .reservation.wall, worst: true}' <<<"$e")"
+    vm="$(jq -r '.id // ("unlinked-" + .idempotency_key)' <<<"$e")"
+    booking="$(jq -cn --argjson u "$usage" '{usd: $u.usd, billableSeconds: $u.billableSeconds, seconds: $u.seconds, source: (if $u.worst then "boat-worst-case" else "boat-usage" end)}')"
+    row="$(jq -cn --arg vm "$vm" --arg a "$BOAT_ACCOUNT" --arg run "$(jq -r .run_id <<<"$RUN")" --arg t "$(cfg .ticket)" --argjson b "$booking" --argjson ts "$BOAT_NOW" \
+        '{ticket: $t, vm: $vm, account: $a, seconds: $b.seconds, usd: $b.usd, usd_source: $b.source, billable_seconds: $b.billableSeconds, run_id: $run, ts: ($ts | todate)}')"
+    set_entry "$i" "$(jq -cn --argjson b "$booking" --arg r "$row" --argjson x "$extra" '{state: "settling", booking: $b, row: $r} + $x')"
+}
+
+finish_deleted() {
+    if [ "$(jq -r --argjson i "$1" '.entries[$i].written_off // false' <<<"$RUN")" = true ]; then
+        set_entry "$1" '{"state":"written-off","obligation":false}'
+    else
+        book_entry "$1" "$2" '{}'
+    fi
+}
+
+obligations() { jq -e 'any(.entries[]; .obligation == true)' <<<"$RUN" >/dev/null; }
+
+record_sightings() {
+    local f known keep="${RUN:-}" new
+    known="$(cat "$BOAT_STATE"/runs/*.json 2>/dev/null | jq -cs '[.[] | (.entries[].id // empty), (.sightings // [])[].id]')" || return 0
+    for f in "$BOAT_STATE"/runs/*.json; do
+        [ -f "$f" ] || continue
+        RUN="$(cat "$f")"
+        new="$(jq -c --argjson r "$RUN" --argjson k "$known" --argjson t "$BOAT_NOW" \
+            '[.[] | select(.labels["himmel-run"] == $r.run_id and (.id | IN($k[]) | not)) | {id, labels, seen_at: $t, state: "held"}]' <<<"$LIST")"
+        [ "$new" != "[]" ] || continue
+        RUN="$(jq -c --argjson n "$new" '.sightings = ((.sightings // []) + $n)' <<<"$RUN")"
+        save_run
+        log "held: unrecorded labelled sandbox"
+    done
+    RUN="$keep"
+}
+
 clean_entry() {
-    local i="$1" e id state op rc usage booking row path inode count
+    local i="$1" e id state op rc usage row path inode count
     e="$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")"
     state="$(jq -r .state <<<"$e")"
     id="$(jq -r '.id // empty' <<<"$e")"
@@ -307,19 +349,17 @@ clean_entry() {
                 esac
             done ;;
         deleted)
+            if [ "$(jq -r '.written_off // false' <<<"$e")" = true ]; then finish_deleted "$i" ""; return; fi
             api GET "/sandboxes/$id/usage" || return
-            usage="$(jq -ce 'select((.dollars | type) == "number" and (.seconds | type) == "number" and (.billingMultiplier | type) == "number" and .billingMultiplier > 0)
-                | {usd: .dollars, billableSeconds: .seconds, seconds: (.seconds / .billingMultiplier)}' <<<"$API_BODY" 2>/dev/null)"
-            [ "$API_STATUS" = 200 ] && [ -n "$usage" ] || usage="$(jq -c '{usd: .reservation.usd, billableSeconds: .reservation.weighted, seconds: .reservation.wall, worst: true}' <<<"$e")"
-            booking="$(jq -cn --argjson u "$usage" '{usd: $u.usd, billableSeconds: $u.billableSeconds, seconds: $u.seconds, source: (if $u.worst then "boat-worst-case" else "boat-usage" end)}')"
-            row="$(jq -cn --arg vm "$id" --arg a "$BOAT_ACCOUNT" --arg run "$(jq -r .run_id <<<"$RUN")" --arg t "$(cfg .ticket)" --argjson b "$booking" --argjson ts "$BOAT_NOW" \
-                '{ticket: $t, vm: $vm, account: $a, seconds: $b.seconds, usd: $b.usd, usd_source: $b.source, billable_seconds: $b.billableSeconds, run_id: $run, ts: ($ts | todate)}')"
-            set_entry "$i" "$(jq -cn --argjson b "$booking" --arg r "$row" '{state: "settling", booking: $b, row: $r}')"
+            usage="$(usage_of "$API_BODY")"
+            [ "$API_STATUS" = 200 ] || usage=""
+            finish_deleted "$i" "$usage"
             clean_entry "$i" ;;
         settling)
             path="$(jq -r .ledger.path "$(boat_account_record)")"
             inode="$(jq -r .ledger.inode "$(boat_account_record)")"
             row="$(jq -r .row <<<"$e")"
+            id="$(jq -r .vm <<<"$row")"
             boat_ledger_ok "$path" "$inode" || { hold_entry "$i" ledger-drift; return; }
             count="$(jq -c --arg id "$id" 'select(.vm == $id)' "$path" | grep -c .)"
             case "$count" in
@@ -327,7 +367,7 @@ clean_entry() {
                 1) [ "$(jq -c --arg id "$id" 'select(.vm == $id)' "$path")" = "$row" ] || { hold_entry "$i" ledger-conflict; return; } ;;
                 *) hold_entry "$i" ledger-conflict; return ;;
             esac
-            set_entry "$i" '{"state":"settled"}' ;;
+            set_entry "$i" "$(jq -c '{state: (.intended // "settled")}' <<<"$e")" ;;
     esac
 }
 
@@ -335,8 +375,12 @@ open_entries() { jq -r '.entries | to_entries[] | select(.value.state | IN("sett
 
 final_inventory() {
     list_all "createdByApiKeyId=$(jq -r .key_id <<<"$RUN")" || { log "the sandbox list is unreadable"; return 6; }
+    record_sightings
+    RUN="$(cat "$BOAT_STATE/runs/$(jq -r .run_id <<<"$RUN").json")"
+    ! obligations || { log "a cleanup obligation is unresolved"; return 6; }
     jq -e --argjson r "$RUN" '[$r.entries[].id // empty] as $ids
-        | any(.[]; (.id | IN($ids[])) or .labels["himmel-run"] == $r.run_id) | not' <<<"$LIST" >/dev/null 2>&1 || { log "sandboxes of the run are still listed"; return 6; }
+        | [($r.sightings // [])[] | select(.state == "not-ours") | .id] as $other
+        | any(.[]; (.id | IN($ids[])) or (.labels["himmel-run"] == $r.run_id and (.id | IN($other[]) | not))) | not' <<<"$LIST" >/dev/null 2>&1 || { log "sandboxes of the run are still listed"; return 6; }
     RUN="$(jq -c '.inventory = "clear"' <<<"$RUN")"
     save_run
 }
@@ -353,7 +397,7 @@ cmd_cleanup() {
         [ -z "$target" ] || [ "$id" = "$target" ] || continue
         RUN="$run"
         open="$(open_entries)"
-        [ -n "$open" ] || [ "$(jq -r '.inventory // empty' <<<"$run")" != clear ] || continue
+        [ -n "$open" ] || [ "$(jq -r '.inventory // empty' <<<"$run")" != clear ] || obligations || continue
         remain=1
         exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$id.lock" || die 2 "run lock"
         flock -n "$fd" || continue # prim-ok: a held lock means a live owner, which with_lock cannot report
@@ -400,6 +444,141 @@ cmd_cleanup() {
     echo "clean"
 }
 
+load_run() {
+    RUN="$(cat "$BOAT_STATE/runs/$1.json" 2>/dev/null)" || die 2 "no such run"
+    local fd
+    exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$1.lock" || die 2 "run lock"
+    flock -n "$fd" || die 2 "the run lock is held by a live owner" # prim-ok: the lock spans the command
+}
+
+cmd_release() {
+    local file="${1:-}" rec latest run entry sighting cause outcome e id actual src proof_id idem due
+    [ -f "$file" ] || die 2 "usage: release --record <file>"
+    load_config
+    boat_lock || die 2 "account lock"
+    boat_check_state || die 2 "state does not match the journal; run restore"
+    rec="$(jq -ce 'select(type == "object" and .gate == "release")' "$file" 2>/dev/null)" || die 2 "not a release record"
+    run="$(jq -r '.run_id // ""' <<<"$rec")"
+    [[ "$run" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "the record names no run"
+    entry="$(jq -r '.entry // ""' <<<"$rec")"
+    sighting="$(jq -r '.sighting // ""' <<<"$rec")"
+    if [ -n "$sighting" ]; then latest="$(boat_gate_latest release ".run_id == \"$run\" and .sighting == $(jq -c .sighting <<<"$rec")")"
+    else
+        [[ "$entry" =~ ^[0-9]+$ ]] || die 2 "the record names no entry"
+        latest="$(boat_gate_latest release ".run_id == \"$run\" and .entry == $entry")"
+    fi
+    [ -n "$latest" ] && [ "$(jq -cS 'del(.epoch)' <<<"$latest")" = "$(jq -cS . <<<"$rec")" ] || die 2 "not the latest valid record for this entry"
+    [ "$(jq -r .decision <<<"$rec")" = yes ] || die 2 "the record is not yes"
+    load_run "$run"
+    cause="$(jq -r '.cause // ""' <<<"$rec")"
+    outcome="$(jq -r '.outcome // ""' <<<"$rec")"
+    src="$(jq -r 'if (.proof.ref // "") == "" then "" else (.proof.source // "") end' <<<"$rec")"
+    proof_id="$(jq -r '.proof.id // ""' <<<"$rec")"
+    if [ -n "$sighting" ]; then
+        [ "$cause:$outcome" = unrecorded:not-ours ] || die 2 "that outcome does not fit the cause"
+        jq -e --arg s "$sighting" 'any((.sightings // [])[]; .id == $s and .state == "held")' <<<"$RUN" >/dev/null || die 2 "no such held sighting"
+        RUN="$(jq -c --arg s "$sighting" '.sightings |= map(if .id == $s then .state = "not-ours" else . end)' <<<"$RUN")"
+        save_run
+        echo released
+        return
+    fi
+    e="$(jq -ce --argjson i "$entry" '.entries[$i] // empty' <<<"$RUN")" || die 2 "no such entry"
+    id="$(jq -r '.id // ""' <<<"$e")"
+    idem="$(jq -r '.idempotency_key // ""' <<<"$e")"
+    actual="$(jq -r 'if .obligation == true and .state == "written-off" then "obligation"
+        elif .state == "held" then .cause
+        elif (.state == "live" or .state == "archived") and .delete_intent != true then "no-authority"
+        else "" end' <<<"$e")"
+    [ -n "$actual" ] && [ "$cause" = "$actual" ] || die 2 "the entry is not held for that cause"
+    need() { [ "$src" = "$1" ] && [ -n "$2" ] && [ "$3" = "$2" ] || die 2 "missing or wrong proof"; }
+    unlinked_id() {
+        [[ "$proof_id" =~ ^[A-Za-z0-9_-]+$ ]] || die 2 "missing or wrong proof"
+        ! cat "$BOAT_STATE"/runs/*.json | jq -es --arg x "$proof_id" 'any(.[].entries[]; .id == $x)' >/dev/null || die 2 "another record holds that id"
+    }
+    case "$cause:$outcome" in
+        no-authority:deleted|identity-conflict:deleted|unreadable-sandbox:deleted)
+            need dashboard "$id" "$proof_id"; finish_deleted "$entry" "" ;;
+        identity-conflict:delete-recorded|unreadable-sandbox:delete-recorded)
+            set_entry "$entry" "$(jq -c '{state: (if .written_off then "live-after-write-off" else "live" end)}' <<<"$e")" ;;
+        operation-unproven:deleted|lost-operation:deleted)
+            need support "$id" "$proof_id"; finish_deleted "$entry" "" ;;
+        lost-operation:delete-recorded)
+            need support "$id" "$proof_id"
+            set_entry "$entry" "$(jq -c '{state: (if .written_off then "live-after-write-off" else "live" end), delete_intent: false}' <<<"$e")" ;;
+        unresolved-intent:linked|fork-source-gone:linked)
+            need support "$idem" "$(jq -r '.proof.idempotency_key // ""' <<<"$rec")"; unlinked_id
+            set_entry "$entry" "$(jq -cn --arg x "$proof_id" '{state: "live", id: $x}')" ;;
+        unresolved-intent:void|fork-source-gone:void)
+            need support "$idem" "$(jq -r '.proof.idempotency_key // ""' <<<"$rec")"
+            set_entry "$entry" '{"state":"void"}' ;;
+        unresolved-intent:written-off|fork-source-gone:written-off|lost-operation:written-off)
+            due="$(jq -r '([.attempts[].send_at] | max) + 86400 + .ttl' <<<"$e" 2>/dev/null)"
+            [[ "$due" =~ ^[0-9]+$ ]] && [ "$BOAT_NOW" -ge "$due" ] || die 2 "too early to write off"
+            book_entry "$entry" "" '{"intended":"written-off","written_off":true,"obligation":true}' ;;
+        ledger-drift:ledger-fixed|ledger-conflict:ledger-fixed)
+            jq -e '.row' <<<"$e" >/dev/null || die 2 "the entry holds no booking"
+            set_entry "$entry" '{"state":"settling"}' ;;
+        obligation:obligation-deleted|obligation:obligation-noncreated)
+            if [ "$outcome" = obligation-deleted ] && [ -n "$id" ]; then need support "$id" "$proof_id"
+            else need support "$idem" "$(jq -r '.proof.idempotency_key // ""' <<<"$rec")"; fi
+            set_entry "$entry" '{"obligation":false}' ;;
+        obligation:obligation-linked)
+            [ -z "$id" ] || die 2 "the entry already has an id"
+            need support "$idem" "$(jq -r '.proof.idempotency_key // ""' <<<"$rec")"; unlinked_id
+            set_entry "$entry" "$(jq -cn --arg x "$proof_id" '{state: "live-after-write-off", id: $x}')" ;;
+        obligation:obligation-not-accepted)
+            need support "$id" "$proof_id"
+            set_entry "$entry" '{"state":"live-after-write-off","delete_intent":false}' ;;
+        *) die 2 "that outcome does not fit the cause" ;;
+    esac
+    [ "$(jq -r --argjson i "$entry" '.entries[$i].state' <<<"$RUN")" != settling ] || clean_entry "$entry"
+    case "$(jq -r --argjson i "$entry" '.entries[$i].state' <<<"$RUN")" in
+        held) die 6 "the entry is still held" ;;
+        *) echo released ;;
+    esac
+}
+
+cmd_reconcile() {
+    local id="$1" rec ids x usage failed=0 rc
+    load_config
+    boat_lock || die 2 "account lock"
+    boat_check_state || die 2 "state does not match the journal; run restore"
+    load_run "$id"
+    [ -z "$(open_entries)" ] || die 2 "the run has entries that are not terminal"
+    PLAN="$(jq -r .plan <<<"$RUN")"
+    rec="$(boat_gate_latest reconcile ".scope.run == \"$id\"")"
+    if [ -n "$rec" ] && [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ]; then
+        RUN="$(jq -c '.terminal_read = "operator"' <<<"$RUN")"
+        save_run
+        echo reconciled
+        return
+    fi
+    witness || die 3 "scan witness failed"
+    bind_oc1 || die 2 "oc1 names no key digest and id"
+    boat_cleanup_authority "$PLAN" "$(jq -c .grant <<<"$RUN")" || die 2 "no terminal-read authority"
+    identity
+    rc=$?
+    [ "$rc" = 0 ] || die "$rc" "account identity check failed"
+    AUTH_PLAN="$PLAN"
+    [ "$(jq -r '.inventory // empty' <<<"$RUN")" = clear ] || final_inventory || failed=1
+    ids="$(jq -r '.entries[].id // empty' <<<"$RUN")"
+    for x in $ids; do
+        [[ "$x" =~ ^[A-Za-z0-9_-]+$ ]] || { failed=1; continue; }
+        api GET "/sandboxes/$x/usage" || { failed=1; continue; }
+        usage="$(usage_of "$API_BODY")"
+        if [ "$API_STATUS" != 200 ] || [ -z "$usage" ]; then failed=1; continue; fi
+        mkdir -p "$EVIDENCE/reconcile" || die 5 "no evidence directory"
+        jq -c --arg id "$x" --argjson u "$usage" --argjson ts "$BOAT_NOW" \
+            '([.entries[] | select(.id == $id) | .booking.usd // 0] | add) as $b | {vm: $id, booked_usd: $b, usage_usd: $u.usd, variance_usd: ($u.usd - $b), ts: ($ts | todate)}' \
+            <<<"$RUN" >>"$EVIDENCE/reconcile/$id.jsonl" || die 5 "the variance record failed"
+    done
+    AUTH_PLAN=""
+    [ "$failed" = 0 ] || die 6 "the terminal read is incomplete"
+    RUN="$(jq -c '.terminal_read = "api"' <<<"$RUN")"
+    save_run
+    echo reconciled
+}
+
 cd "$REPO_ROOT" || exit 2
 verb="${1:-}"
 [ "$#" -eq 0 ] || shift
@@ -410,8 +589,14 @@ case "$verb" in
     restore) cmd_restore ;;
     gate-check) cmd_gate_check "$@" ;;
     recover) cmd_cleanup "" ;;
+    release)
+        [ "${1:-}" = --record ] || die 2 "usage: release --record <file>"
+        cmd_release "${2:-}" ;;
+    reconcile)
+        [ "${1:-}" = --run ] && [[ "${2:-}" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "usage: reconcile --run <id>"
+        cmd_reconcile "$2" ;;
     teardown)
         [ "${1:-}" = --run ] && [[ "${2:-}" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "usage: teardown --run <id>"
         cmd_cleanup "$2" ;;
-    *) die 2 "usage: boat-run.sh preflight|enroll|enroll-key|recover|teardown|restore|gate-check" ;;
+    *) die 2 "usage: boat-run.sh preflight|enroll|enroll-key|recover|teardown|release|reconcile|restore|gate-check" ;;
 esac

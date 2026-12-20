@@ -108,6 +108,18 @@ seed_live() {
         | .usage = {sbx_000001: {dollars: 0.004, seconds: 400, billingMultiplier: 0.5}}'
     : >"$CASE/requests.jsonl"
 }
+release() {
+    local file="$1" i="$2" cause="$3" outcome="$4" proof="$5" date="${6:-2026-12-20T11:00:00Z}"
+    jq -cn --arg a "$ACCT" --argjson i "$i" --arg c "$cause" --arg o "$outcome" --arg d "$date" \
+        "{gate: \"release\", decision: \"yes\", account_id: \$a, date: \$d, recorded_by: \"operator\", run_id: \"run1\", entry: \$i, cause: \$c, outcome: \$o, proof: $proof}" >"$CASE/evidence/gates/release-$file.json"
+    boat release --record "$CASE/evidence/gates/release-$file.json"
+}
+seed_intent() {
+    lib
+    boat_append run "$(jq -c --argjson t "$T0" '.entries[0] = {op: "create", role: "golden", state: "held", cause: "unresolved-intent", idempotency_key: "idem-1", ttl: 3600,
+        attempts: [{send_at: $t}], reservation: .entries[0].reservation}' "$CASE/state/runs/run1.json")"
+    fake '.sandboxes = []'
+}
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
 ledger_rows() { grep -c . "$CASE/ledger/vm-cost.jsonl" 2>/dev/null || true; }
 
@@ -436,6 +448,94 @@ external-teardown-locked-run)
     boat teardown --run run1
     ok "exit 6" rc_is 6
     ok "zero calls" no_requests ;;
+release-deleted-dashboard)
+    seed_live false
+    release r 0 no-authority deleted '{source: "dashboard", ref: "shot#1", id: "sbx_000002"}'
+    ok "another id refused" rc_is 2
+    release r 0 no-authority deleted '{source: "dashboard", ref: "shot#1", id: "sbx_000001"}'
+    ok "exit 0" rc_is 0
+    ok "settled" test "$(entry state)" = settled
+    ok "worst case" jq -e '.usd == 0.018 and .usd_source == "boat-worst-case"' "$CASE/ledger/vm-cost.jsonl"
+    ok "no call" no_requests ;;
+release-wrong-cause-and-lock)
+    seed_live true
+    fake '.faults = [{method: "DELETE", path: "^/sandboxes/", status: 500, times: 1}]'
+    boat recover
+    ok "held" test "$(entry cause)" = lost-operation
+    release r 0 operation-unproven deleted '{source: "support", ref: "t1", id: "sbx_000001"}'
+    ok "wrong cause" rc_is 2
+    release r 0 lost-operation void '{source: "support", ref: "t1", id: "sbx_000001"}'
+    ok "outcome does not fit" rc_is 2
+    exec 8>"$CASE/boat-run-run1.lock"
+    flock 8
+    release r 0 lost-operation delete-recorded '{source: "support", ref: "t1", id: "sbx_000001"}'
+    ok "held run lock" rc_is 2
+    exec 8>&-
+    release r 0 lost-operation delete-recorded '{source: "support", ref: "t1", id: "sbx_000001"}'
+    ok "delete never accepted: live" test "$rc:$(entry state)" = 0:live
+    boat recover
+    ok "then cleaned" test "$rc:$(entry state)" = 0:settled ;;
+write-off-chain)
+    seed_live true
+    seed_intent
+    release r 0 unresolved-intent written-off '{}' 2026-12-20T12:00:00Z
+    ok "too early" rc_is 2
+    later=$((T0 + 86400 + 3600))
+    echo "$later" >"$CASE/clock"
+    release r 0 unresolved-intent written-off '{}' 2026-12-21T12:00:00Z
+    ok "exit 0" rc_is 0
+    ok "written off with obligation" test "$(entry state):$(entry obligation)" = written-off:true
+    ok "unlinked row" jq -es 'length == 1 and .[0].vm == "unlinked-idem-1" and .[0].usd == 0.018' "$CASE/ledger/vm-cost.jsonl"
+    boat recover
+    ok "obligation keeps the run uncleared" rc_is 6
+    release s 0 obligation obligation-linked '{source: "support", ref: "t2", idempotency_key: "idem-1", id: "sbx_000001"}' 2026-12-21T12:30:00Z
+    ok "linked" test "$rc:$(entry state)" = 0:live-after-write-off
+    fake '.sandboxes = [{id: "sbx_000001", labels: {"himmel-run": "run1", "himmel-role": "golden"}, createdByApiKey: {id: "key_1"}}]'
+    boat recover
+    ok "cleaned" test "$rc:$(entry state):$(entry obligation)" = 0:written-off:false
+    ok "never a second row" test "$(ledger_rows)" = 1 ;;
+unresolved-intent-linked-and-void)
+    seed_live true
+    seed_intent
+    release r 0 unresolved-intent linked '{source: "dashboard", ref: "shot", idempotency_key: "idem-1", id: "sbx_000001"}'
+    ok "labels are never proof" rc_is 2
+    release r 0 unresolved-intent void '{source: "support", ref: "t", idempotency_key: "idem-2"}'
+    ok "wrong key" rc_is 2
+    release r 0 unresolved-intent void '{source: "support", ref: "t", idempotency_key: "idem-1"}'
+    ok "void" test "$rc:$(entry state)" = 0:void
+    ok "no row" test "$(ledger_rows)" = 0 ;;
+sighting-held-then-not-ours)
+    seed_live true
+    fake '.sandboxes += [{id: "sbx_000077", labels: {"himmel-run": "run1"}}]'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "sighting recorded" jq -e '.sightings | length == 1 and .[0].id == "sbx_000077" and .[0].state == "held"' "$CASE/state/runs/run1.json"
+    jq -cn --arg a "$ACCT" '{gate: "release", decision: "yes", account_id: $a, date: "2026-12-20T11:00:00Z", recorded_by: "operator", run_id: "run1", sighting: "sbx_000077", cause: "unrecorded", outcome: "not-ours", proof: {source: "dashboard", ref: "x"}}' >"$CASE/evidence/gates/sight.json"
+    boat release --record "$CASE/evidence/gates/sight.json"
+    ok "closed" rc_is 0
+    boat recover
+    ok "run clear" test "$rc:$(jq -r .inventory "$CASE/state/runs/run1.json")" = 0:clear
+    ok "the stray was never deleted" test "$(count_req "DELETE /sandboxes/sbx_000077")" = 0 ;;
+reconcile-terminal-read)
+    seed_live true
+    boat reconcile --run run1
+    ok "open entry refused" rc_is 2
+    boat recover
+    : >"$CASE/requests.jsonl"
+    fake '.usage.sbx_000001.dollars = 0.006'
+    boat reconcile --run run1
+    ok "exit 0" rc_is 0
+    ok "variance recorded" jq -e '.booked_usd == 0.004 and .usage_usd == 0.006' "$CASE/evidence/reconcile/run1.jsonl"
+    ok "no second row" test "$(ledger_rows)" = 1
+    ok "reads only" test "$(requests | grep -vc '^GET ')" = 0 ;;
+reconcile-operator-record)
+    seed_live true
+    boat recover
+    : >"$CASE/requests.jsonl"
+    gate rec reconcile trial yes 2026-12-20T11:00:00Z '{"scope": {"run": "run1"}}'
+    boat reconcile --run run1
+    ok "closed locally" test "$rc:$(jq -r .terminal_read "$CASE/state/runs/run1.json")" = 0:operator
+    ok "no call" no_requests ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"
