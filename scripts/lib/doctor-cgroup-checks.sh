@@ -57,7 +57,8 @@ cgroup_check_thrash_and_semaphore() {
     local sem="${HIMMEL_SUITE_SEMAPHORE_DIR:-}" now bad=0
     [ -n "$sem" ] || sem=$(. "$(dirname "${BASH_SOURCE[0]}")/suite-semaphore.sh" >/dev/null 2>&1 && suite_sem_dir) || sem=""
     local remedy="set SHELLCHECK_RANGE_JOBS=1 and run fewer concurrent prepublishes (or suites) at once; stop the stuck unit: systemctl --user stop <unit>"
-    now="${HIMMEL_DOCTOR_NOW:-$(date +%s)}"
+    now="${HIMMEL_DOCTOR_NOW:-}"
+    _cg_num "$now" >/dev/null || now="$(date +%s)"
     declare -F proc_tree_liveness_matches >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/proc-tree.sh" 2>/dev/null || :
 
     if [ -z "$fs" ] && [ "$(uname -s)" = Linux ]; then fs=/sys/fs/cgroup; fi
@@ -83,7 +84,7 @@ cgroup_check_thrash_and_semaphore() {
     if [ -d "$sem" ]; then
         local stale_sec="${HIMMEL_SEMAPHORE_STALE_TICKET_SEC:-300}" cap="${HIMMEL_SUITE_SLOT_CAP:-1200}" t line tpid tid mt dead=0 live=0 held=0 s st rc
         _cg_num "$stale_sec" >/dev/null || stale_sec=300
-        _cg_num "$cap" >/dev/null || cap=1200
+        case "$cap" in ''|*[!0-9]*|0) cap=1200 ;; esac
         for t in "$sem"/queue/t.*; do
             [ -f "$t" ] || continue
             tpid=""; tid=""
