@@ -47,7 +47,7 @@ refused "an unknown chief key is refused" '.chief.goKeyFile = "x"'
 refused "an unknown key named like an object built-in is refused" '.constructor = "x"'
 refused "a record without lowerings is refused" 'del(.lowerings)'
 
-if node --input-type=module -e 'const { validate } = await import(process.argv[1]); process.exit(validate({ required: ["constructor"] }, {}).length === 1 ? 0 : 1)' "$HERE/schema-lite.mjs"; then
+if node --input-type=module -e 'const { validate } = await import(process.argv[2]); process.exit(validate({ required: ["constructor"] }, {}).length === 1 ? 0 : 1)' _ "$HERE/schema-lite.mjs"; then
   echo "ok   a required key named like an object built-in is not satisfied by inheritance"
 else
   echo "FAIL an inherited member satisfied a required key"; fails=$((fails + 1))
