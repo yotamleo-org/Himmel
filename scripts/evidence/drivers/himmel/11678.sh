@@ -3,7 +3,7 @@
 # evidence: fleet_runtime.py key-held exits 0 and names the holder when a worker doc of the key has a live owner record, and exits 1 once that owner is dead or when no worker doc holds the key.
 # mutate: scripts/lib/fleet_runtime.py:1093
 set -u
-# not-shown: the real chief fleet sidecar and the real worker spawn, replaced by a fixture sidecar and a sleeping child process read through procfs (https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html).
+# not-shown: the real chief fleet sidecar and the real worker spawn, replaced by a fixture sidecar and a sleeping child process read through procfs (https://en.wikipedia.org/wiki/Procfs).
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
