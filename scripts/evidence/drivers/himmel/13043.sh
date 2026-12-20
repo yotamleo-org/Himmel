@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a ready check refuses a config UI change whose required browser journey nobody named, even under an evidence opt-out
 # verify: feature
-# mutate: scripts/handover/chief-kit/ready-check.sh:2212
+# mutate: scripts/handover/chief-kit/ready-check.sh:2211
 set -u
 # not-shown: the real Actions API (https://docs.github.com/en/rest/actions/workflow-runs), a real browser run and the VM receipts; a stub gh and fixture repositories stand in
 
