@@ -57,6 +57,7 @@ const LISTED = [
   ['gemini-4-carbon', 4, 20, 0.20, 4, 4],
   ['gemini-4-argon', 4, 20, 0.20, 4, 4],
   ['gemini-4-hydrogen', 1.50, 7.50, 0.075, 1.50, 1.50],
+  ['gemini-helium', 1.50, 7.50, 0.075, 1.50, 1.50],
   ['gemini-3.8-flash', 0.75, 3.75, 0.075, 0.75, 0.75],
 ];
 
@@ -1077,6 +1078,8 @@ test('xAI and Gemini 3.1 Pro tiers switch at 200,000 prompt tokens', () => {
   assert.deepEqual(rateOf('gemini-3.1-pro', 200_001), [4, 18, 0.40]);
 });
 
+const LATER_AS_OF = { 'gemini-helium': '2026-12-20' };
+
 const JSON_ERA_API_LANE_PRICES = {
   openai: { as_of: '2026-12-11', models: {
     'gpt-daybreak-blue-latest': [4, 0.40, 20], 'gpt-6.3-astra': [8, 0.40, 40], 'gpt-6.2-astra': [8, 0.40, 40],
@@ -1086,7 +1089,8 @@ const JSON_ERA_API_LANE_PRICES = {
     'gpt-5-mini': [0.25, 0.025, 2], 'gpt-5-nano': [0.05, 0.005, 0.40] } },
   gemini: { as_of: '2026-12-03', models: {
     'gemini-4-carbon': [4, 0.20, 20, 2, 10], 'gemini-4-neon': [3, 0.15, 15, 1.5, 7.5],
-    'gemini-4-hydrogen': [1.5, 0.075, 7.5, 0.75, 3.75], 'gemini-3.5-flash-lite': [0.30, 0.03, 2.5, 0.15, 1.25],
+    'gemini-4-hydrogen': [1.5, 0.075, 7.5, 0.75, 3.75], 'gemini-helium': [1.5, 0.075, 7.5, 0.75, 3.75],
+    'gemini-3.5-flash-lite': [0.30, 0.03, 2.5, 0.15, 1.25],
     'gemini-3.1-flash-lite': [0.25, 0.025, 1.5, 0.125, 0.75], 'gemini-3-flash-preview': [0.50, 0.05, 3, 0.25, 1.5],
     'gemini-2.5-flash-lite': [0.10, 0.01, 0.40, 0.05, 0.20, false] } },
 };
@@ -1102,8 +1106,8 @@ test('model-prices.tsv prices every API lane model at its old rate and date, and
       if (!row) { mismatches.push(`${lane}: ${id} has no row`); continue; }
       const rate = [row.input, row.cacheRead, row.output, ...(lane === 'gemini' ? [row.api.batchInput, row.api.batchOutput] : [])];
       if (!row.api.effort) rate.push(false);
-      if (JSON.stringify(rate) !== JSON.stringify(old) || row.api.asOf !== want.as_of) {
-        mismatches.push(`${lane}: ${id} ${JSON.stringify(rate)} ${row.api.asOf} != ${JSON.stringify(old)} ${want.as_of}`);
+      if (JSON.stringify(rate) !== JSON.stringify(old) || row.api.asOf !== (LATER_AS_OF[id] ?? want.as_of)) {
+        mismatches.push(`${lane}: ${id} ${JSON.stringify(rate)} ${row.api.asOf} != ${JSON.stringify(old)} ${LATER_AS_OF[id] ?? want.as_of}`);
       }
       if (priceFor(id, rows) !== row) mismatches.push(`${lane}: ${id} prefix-matches another row first`);
     }
