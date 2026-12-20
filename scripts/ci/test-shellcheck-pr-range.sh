@@ -15,6 +15,7 @@
 # SC2015: `|| bad` only reports; a failed commit still reaches the verdict check.
 # shellcheck disable=SC2016,SC2015
 set -uo pipefail
+export SHELLCHECK_RANGE_JOBS=2
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SPR="${1:-${SPR:-$ROOT/scripts/ci/shellcheck-pr-range.sh}}"
@@ -1095,6 +1096,7 @@ awk 'NR == 1 { exit ($0 != "shellcheck-result-cache v1") } length($0) != 64 || $
 nbins() { local P="$T/plan.jobs"; rm -rf "$P"; SHELLCHECK_RANGE_KEEP_PLAN="$P" "$@" > /dev/null 2>&1 || :; local n=0 b; for b in "$P"/bin.[0-9]*; do case "$b" in *.out | *.rc) ;; *) [ -f "$b" ] && n=$((n + 1)) ;; esac; done; echo "$n"; }
 cache_fixture; git ls-files '*.sh' > "$T/clist"
 rm -rf "$CACHE"
+unset SHELLCHECK_RANGE_JOBS
 c_default=$(STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
 c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
 c_junk=$(SHELLCHECK_RANGE_JOBS=bogus STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")

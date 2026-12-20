@@ -215,22 +215,22 @@ for h in $DEF_HOLDERS; do wait "$h" 2>/dev/null || true; done
 
 new_sem
 OLD_HOLDERS=''; OLD_SLEEPERS=''
-for t in a b c; do
-    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=3
+for t in a b; do
+    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=2
     OLD_HOLDERS="$OLD_HOLDERS $HOLDER"; OLD_SLEEPERS="$OLD_SLEEPERS $SLEEPER_FILE"
     [ -n "${OLD1_HOLDER:-}" ] || { OLD1_HOLDER=$HOLDER; OLD1_SLEEPER=$SLEEPER_FILE; }
 done
 start_holder "$SEM" new-a
 NEW_HOLDER=$HOLDER; NEW_SLEEPER=$SLEEPER_FILE
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
-if [ -e "$SEM/slot-4" ] && [ "$RC_OLD" = "75" ]; then
-    pass "mixed fleet: new process takes slot-4, an old 3-slot process is refused (rc 75, no hang)"
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
+if [ -e "$SEM/slot-3" ] && [ "$RC_OLD" = "75" ]; then
+    pass "mixed fleet: new process takes slot-3, an old 2-slot process is refused (rc 75, no hang)"
 else
-    fail "mixed fleet -- expected slot-4 held and old rc 75, got slot-4=$([ -e "$SEM/slot-4" ] && echo present || echo absent) rc=$RC_OLD"
+    fail "mixed fleet -- expected slot-3 held and old rc 75, got slot-3=$([ -e "$SEM/slot-3" ] && echo present || echo absent) rc=$RC_OLD"
 fi
 kill -TERM "$(cat "$OLD1_SLEEPER")" 2>/dev/null
 wait "$OLD1_HOLDER" 2>/dev/null || true
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
 if [ "$RC_OLD" = "0" ]; then
     pass "mixed fleet: an old process proceeds once an old holder releases (no deadlock)"
 else
