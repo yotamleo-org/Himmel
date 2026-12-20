@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A dependency-free JSON Schema (2020-12) subset validator for the committed himmel schemas; an unsupported keyword is an error.
 // Keywords: $ref (#/$defs/...), type, enum, const, pattern, minimum, minLength, items, minItems, uniqueItems, required, properties, additionalProperties, propertyNames.
-// CLI: schema-lite.mjs <schema.json> <doc.json>... prints one line per error and exits 1 on any.
+// CLI: testlib-schema-lite.mjs <schema.json> <doc.json>... prints one line per error and exits 1 on any.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -18,10 +18,10 @@ function typeOf(v) {
 export function validate(schema, doc) {
   const errors = [];
   const walk = (s, v, at) => {
-    for (const k of Object.keys(s)) if (!KNOWN.has(k)) throw new Error(`schema-lite: unsupported keyword ${k} at ${at}`);
+    for (const k of Object.keys(s)) if (!KNOWN.has(k)) throw new Error(`testlib-schema-lite: unsupported keyword ${k} at ${at}`);
     if (s.$ref) {
       const name = s.$ref.replace(/^#\/\$defs\//, '');
-      if (!Object.hasOwn(schema.$defs ?? {}, name)) throw new Error(`schema-lite: unresolved ${s.$ref}`);
+      if (!Object.hasOwn(schema.$defs ?? {}, name)) throw new Error(`testlib-schema-lite: unresolved ${s.$ref}`);
       walk(schema.$defs[name], v, at);
     }
     const t = typeOf(v);
@@ -58,7 +58,7 @@ export function validate(schema, doc) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [schemaPath, ...docs] = process.argv.slice(2);
   if (!schemaPath || docs.length === 0) {
-    process.stderr.write('usage: schema-lite.mjs <schema.json> <doc.json>...\n');
+    process.stderr.write('usage: testlib-schema-lite.mjs <schema.json> <doc.json>...\n');
     process.exit(64);
   }
   const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));

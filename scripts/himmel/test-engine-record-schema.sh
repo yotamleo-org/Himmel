@@ -17,7 +17,7 @@ tally() { printf '%s\n' "$1"; fails=$((fails + $(printf '%s\n' "$1" | grep -c '^
 count=0
 for f in "$HERE"/fixtures/engine-record/*.json; do
   count=$((count + 1))
-  if errs=$(node "$HERE/schema-lite.mjs" "$SCHEMA" "$f" 2>&1); then
+  if errs=$(node "$HERE/testlib-schema-lite.mjs" "$SCHEMA" "$f" 2>&1); then
     echo "ok   fixture $(basename "$f") validates"
   else
     echo "FAIL fixture $(basename "$f"): $errs"; fails=$((fails + 1))
@@ -28,7 +28,7 @@ if [ "$count" -ge 3 ]; then echo "ok   at least three engine record fixtures ($c
 refused() {
   local name=$1 filter=$2
   jq "$filter" "$HERE/fixtures/engine-record/project-shared-lowered.json" > "$TMP/rec.json" || { echo "FAIL $name: jq"; fails=$((fails + 1)); return; }
-  if node "$HERE/schema-lite.mjs" "$SCHEMA" "$TMP/rec.json" >/dev/null 2>&1; then
+  if node "$HERE/testlib-schema-lite.mjs" "$SCHEMA" "$TMP/rec.json" >/dev/null 2>&1; then
     echo "FAIL $name: the schema accepted it"; fails=$((fails + 1))
   else
     echo "ok   $name"
@@ -47,7 +47,7 @@ refused "an unknown chief key is refused" '.chief.goKeyFile = "x"'
 refused "an unknown key named like an object built-in is refused" '.constructor = "x"'
 refused "a record without lowerings is refused" 'del(.lowerings)'
 
-if node --input-type=module -e 'const { validate } = await import(process.argv[2]); process.exit(validate({ required: ["constructor"] }, {}).length === 1 ? 0 : 1)' _ "$HERE/schema-lite.mjs"; then
+if node --input-type=module -e 'const { validate } = await import(process.argv[2]); process.exit(validate({ required: ["constructor"] }, {}).length === 1 ? 0 : 1)' _ "$HERE/testlib-schema-lite.mjs"; then
   echo "ok   a required key named like an object built-in is not satisfied by inheritance"
 else
   echo "FAIL an inherited member satisfied a required key"; fails=$((fails + 1))

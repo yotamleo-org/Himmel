@@ -15,7 +15,7 @@ CHECKS=$(cat <<'EOF'
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 const [root, file] = process.argv.slice(1);
-const { validate } = await import(join(root, 'scripts/himmel/schema-lite.mjs'));
+const { validate } = await import(join(root, 'scripts/himmel/testlib-schema-lite.mjs'));
 const reg = JSON.parse(readFileSync(file, 'utf8'));
 const schema = JSON.parse(readFileSync(join(root, 'scripts/guardrails/guards.schema.json'), 'utf8'));
 const out = [];
