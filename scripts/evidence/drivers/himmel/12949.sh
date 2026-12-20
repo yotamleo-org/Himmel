@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: The chief waiter blocks on inotifywait when it exists, wakes on an inbox line within 5 s while a 30 s sample is in flight, skips the REST pr-watch poll of an uncovered row by default while the station poller is active (CHIEF_WAIT_PR_WATCH_REST=1 restores it), t3-send.sh caps one thread send at 20 s by default with or without GNU timeout, and thread-list.sh reads worktree paths in one database query instead of a serial thread show per thread.
+# evidence: The chief waiter blocks on inotifywait when it exists, wakes on an inbox line within 5 s while a 30 s sample is in flight, skips the REST pr-watch poll of an uncovered row by default while the station poller is live and active (CHIEF_WAIT_PR_WATCH_REST=1 restores it), t3-send.sh caps one thread send at 20 s by default with or without GNU timeout, and thread-list.sh reads worktree paths in one database query instead of a serial thread show per thread.
 # not-shown: a live inotifywait on the station (the suite stands one in); a live T3 server for thread-list.sh (https://man7.org/linux/man-pages/man1/inotifywait.1.html)
 # verify: fix
-# mutate:scripts/handover/chief-kit/chief-wait.sh:3780
+# mutate:scripts/handover/chief-kit/chief-wait.sh:3784
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
