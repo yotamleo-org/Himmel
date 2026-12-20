@@ -42,7 +42,7 @@ options = "".join(re.findall(r'"([^"]*)"', literal))
 schema = Path("../scripts/telemetry/schema/002-v2-jsonl.sql").read_text()
 
 with tempfile.TemporaryDirectory() as root:
-    path = Path(root) / "himmel-telemetry.db"
+    path = Path(root) / "fixture.db"
     db = sqlite3.connect(path)
     db.executescript(schema)
     db.executescript("""
