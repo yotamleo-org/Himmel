@@ -79,7 +79,8 @@ bash "$HERE/brief-lint.sh" "$DOC" 2>"$WORK/lint.err"; rc=$?
 
 has "the question is carried verbatim" "$b" "Does PR 2599 parse the SUCCESSION bullet strictly enough that an ambiguous line reads missing?"
 has "the nonce is in the chief letter's shape" "$b" "Z-j2599a-"
-has "the brief teaches each search alone in its response" "$b" "Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun."
+has "the brief teaches batching searches and reads" "$b" "Batch independent searches and reads into one response."
+lacks "the brief no longer teaches each search alone" "$b" 'Send each search as its own tool call'
 has "the chief is named" "$b" "$CHIEF"
 has "the handover root is named" "$b" "$WORK/handovers"
 has "the Tier line is exact" "$b" "> **Tier:** opus — unverified-finding: a finding the chief could not verify at Sonnet"
@@ -298,7 +299,7 @@ has "dispatch: the prompt carries the head" "$p" "git diff origin/main...$HEAD40
 has "dispatch: the prompt carries a RETASK nonce in the chief letter's shape" "$p" "RETASK: your nonce is \`Z-j2599a-"
 has "dispatch: the prompt names the direct parent as the only authority" "$p" "direct parent"
 has "dispatch: the prompt is read-only" "$p" "read-only"
-has "dispatch: the prompt teaches each search alone in its response" "$p" "Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun."
+has "dispatch: the prompt teaches batching searches and reads" "$p" "Batch independent searches and reads into one response."
 has "dispatch: the prompt tells the judge to describe a credential shape in words, never paste one into a query" "$p" "Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused."
 has "dispatch: the prompt carries the result contract" "$p" "**GO**"
 jbl="$(printf '%s\n' "$p" | grep -E '^JUDGE-BRIEF: [0-9a-f]{16}$')"
@@ -431,7 +432,7 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 
 **Prior art:** ACME-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.
 
-**Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused.
+**Searching:** Batch independent searches and reads into one response. Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused.
 
 **Evidence:**
 1. PR 2599 at head `@HEAD@`: the change under review. Read the diff at that head, not main (check `gh pr view 2599 --json headRefOid` equals the head and `git cat-file -t @HEAD@` prints `commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...@HEAD@`, `git show @HEAD@:<path>` or `git archive @HEAD@` for a tree; never FETCH_HEAD, which a parallel judge's fetch overwrites).
