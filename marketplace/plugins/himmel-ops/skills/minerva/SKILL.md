@@ -64,8 +64,7 @@ met, go on to 1b; never end at a shared understanding.
 (specs, audits and decisions) and
 `bash <primary checkout>/scripts/graphify/worker-graph.sh explain "<symbol>"`,
 and cite what each returned in the spec, or write none found with the query
-you ran. Send each search as its own tool call, with no other call in the same
-response: a call sent beside one that a hook rewrites is refused unrun. Run the
+you ran. Batch independent searches and reads into one response. Run the
 wrapper as the whole command: no `cd`, pipe, redirect or chained command.
 
 **Round 1 asks why.** When the request does not state the goal
