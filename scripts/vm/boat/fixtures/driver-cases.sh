@@ -130,6 +130,23 @@ successor() {
     printf %s "$SKEY" >"$CASE/keyring/user.BOAT_API_KEY_SUCCESSOR"
     fake ".key_sha256 = \"$sha\" | .key_id = \"key_2\""
 }
+starts() { grep -c . "$CASE/state/starts.jsonl"; }
+run_setup() {
+    local plan="${1:-trial}" s
+    for s in a b c d e f; do printf 'scripts/%s/test-%s.sh\n' "$s" "$s"; done >"$CASE/inputs/poc-suites.txt"
+    jq -c --arg p "$(sha256sum "$CASE/inputs/poc-suites.txt" | cut -d' ' -f1)" '.poc_suites_sha256 = $p' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+    boat enroll
+    [ "$rc" = 0 ] || { echo "bad $NAME: enroll rc=$rc $(cat "$CASE/err")"; exit 1; }
+    if [ "$plan" = paid20 ]; then
+        jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+        gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+        gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
+        fake '.limits |= (.sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+            | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
+            | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
+    fi
+    : >"$CASE/requests.jsonl"
+}
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
 ledger_rows() { grep -c . "$CASE/ledger/vm-cost.jsonl" 2>/dev/null || true; }
 
@@ -636,6 +653,116 @@ restore-interrupted-publication)
     ok "restored" rc_is 0
     ok "own unfinished staging discarded" test ! -e "$CASE/state.staging-x1" -a ! -e "$CASE/state.kept-x1"
     ok "a swapped-out copy is kept" test -d "$CASE/state.kept-x2" ;;
+run-trial)
+    run_setup
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "three starts" test "$(starts)" = 3
+    ok "create-request-exact" jq -es '[.[] | select(.method == "POST" and .path == "/sandboxes")] | length == 1
+        and .[0].body.noEnv == true and .[0].body.environment == "himmel-poc" and .[0].body.keys == ["environment","labels","noEnv","ttlSeconds","type"]' "$CASE/requests.jsonl"
+    ok "fork-request-exact" jq -es '[.[] | select(.path | endswith("/fork"))] | length == 2
+        and all(.[]; .body.noEnv == true and .body.keys == ["labels","noEnv","ttlSeconds","type"])' "$CASE/requests.jsonl"
+    ok "fork-source-is-golden" test "$(requests | grep -c 'sbx_000001/fork')" = 2
+    ok "golden-archived-before-forks" test "$(requests | grep -n 'stops/' | head -1 | cut -d: -f1)" -lt "$(requests | grep -n '/fork' | head -1 | cut -d: -f1)"
+    ok "all deleted" jq -e '[.sandboxes[].deleted] == [true, true, true]' "$CASE/fake.json"
+    ok "all settled and clear" jq -e 'all(.entries[]; .state == "settled") and .inventory == "clear"' "$CASE"/state/runs/*.json
+    ok "three ledger rows" test "$(ledger_rows)" = 3
+    ok "wave accepted" grep -q '"result":"accepted"' "$CASE/run.log" ;;
+run-no-env-mutant-shape)
+    run_setup
+    fake '.create_overrides = {holdsCreatorLogins: true}'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "creator-logins-true-fails" rc_is 5
+    ok "one start" test "$(starts)" = 1
+    ok "deleted by id" test "$(requests | grep -c '^DELETE /sandboxes/sbx_000001$')" = 1
+    ok "no command ran" test "$(count_req 'POST /sandboxes/sbx_000001/commands')" = 0
+    ok "settled" test "$(jq -r '.entries[0].state' "$CASE"/state/runs/*.json)" = settled ;;
+run-sandbox-checks-fail)
+    for over in '{environmentVersion: 2}' '{ttlSeconds: null}' '{labels: {}}' '{type: "large"}' '{createdByApiKey: {id: "key_9"}}'; do
+        rm -rf "$CASE/state/runs"/* "$CASE/evidence/accounts" "$CASE/state/meta.json" "$CASE/state/starts.jsonl" "$CASE/ledger" "$CASE/run.log"
+        fake ".sandboxes = [] | .idempotency = {} | .create_overrides = $over"
+        run_setup
+        boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+        ok "$over: exit 5" rc_is 5
+        ok "$over: deleted" jq -e '.sandboxes[-1].deleted == true' "$CASE/fake.json"
+    done ;;
+run-golden-preflight-fails)
+    run_setup
+    fake '.guest = {preflight: {stdout: "head 0000000000000000000000000000000000000009\n"}}'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "golden-head-mismatch: exit 5" rc_is 5
+    ok "named" said golden-head-mismatch
+    ok "no fork" test "$(requests | grep -c '/fork')" = 0
+    ok "golden deleted" jq -e '.sandboxes[0].deleted == true' "$CASE/fake.json" ;;
+run-inventory-unsafe)
+    run_setup
+    fake '.guest = {inventory: {stdout: "env PATH\nenv HOME\nenv BOAT_ID\nenv GH_TOKEN\nclaude-dir present\n"}}'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "inventory-refuses-unsafe" rc_is 5
+    ok "deleted" jq -e '.sandboxes[0].deleted == true' "$CASE/fake.json" ;;
+run-scan-withheld)
+    run_setup
+    fake ".guest = {recipe: {stdout: \"$KEY\"}}"
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 3" rc_is 3
+    ok "never written" test -z "$(grep -rlF "$KEY" "$CASE/run.log" "$CASE/err" "$CASE/out" "$CASE/state" 2>/dev/null)"
+    ok "torn down" jq -e '.sandboxes[0].deleted == true' "$CASE/fake.json" ;;
+scan-witness-required)
+    run_setup
+    printf 'process.exit(2);\n' >"$CASE/broken.mjs"
+    HIMMEL_BOAT_SCAN_SCANNER="$CASE/broken.mjs" boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 3" rc_is 3
+    ok "zero remote calls" no_requests ;;
+scan-witness-apart-from-run-hits)
+    run_setup
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "no witness value in the run log" test "$(grep -cE 'canary-|witness' "$CASE/run.log")" = 0 ;;
+run-lost-create-reply)
+    run_setup
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 1}]'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "owner-retry-lost-reply: exit 0" rc_is 0
+    ok "one more history row" test "$(starts)" = 4
+    ok "same key" test "$(jq -r 'select(.method == "POST" and .path == "/sandboxes") | .idempotency_key' "$CASE/requests.jsonl" | sort -u | wc -l)" = 1 ;;
+run-intent-resolved-by-replay)
+    run_setup
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 3}]'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "lost three times: exit 6" rc_is 6
+    ok "awaiting" test "$(jq -r '.entries[0].state' "$CASE"/state/runs/*.json)" = awaiting
+    first="$(ls "$CASE"/state/runs/*.json)"
+    echo $((T0 + 1200)) >"$CASE/clock"
+    boat run --plan trial --waves 2 --billed --log "$CASE/run2.log"
+    ok "the replayed id is deleted, never used" jq -e '.entries[0] | .state == "settled" and .resolved_by_replay == true' "$first" ;;
+run-admission-refused-mid-wave)
+    run_setup
+    fake '.limits.maxActiveSandboxes = 2 | .limits.starts.minute = {limit: 3, used: 0}'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 4" rc_is 4
+    ok "one fork only" test "$(requests | grep -c '/fork')" = 1
+    ok "cleanup succeeds" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+run-withdrawal-mid-wave)
+    run_setup
+    jq -cn --arg a "$ACCT" '{gate: "go-live", decision: "no", account_id: $a, plan: "trial", date: "2026-12-20T09:00:00Z", recorded_by: "operator"}' >"$CASE/no.json"
+    fake ".on_request = {method: \"POST\", path: \"/fork\$\", file: \"$CASE/evidence/gates/later.json\", content: $(jq -Rs . "$CASE/no.json")}"
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 2" rc_is 2
+    ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
+    ok "with survival the owner cleans up" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+run-shard-failure)
+    run_setup
+    fake '.guest = {shard: {stdout: "[FAIL] scripts/a/test-a.sh\n FAIL: 1\n", exitCode: 1}}'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 5" rc_is 5
+    ok "all deleted" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
+run-paid-waves-and-guard)
+    run_setup paid20
+    boat run --plan paid20 --waves 3,6 --billed --guard-proof --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "twelve starts" test "$(starts)" = 12
+    ok "guard refused the third" grep -q guard-refused-as-expected "$CASE/run.log"
+    ok "every id deleted" jq -e 'all(.sandboxes[]; .deleted == true)' "$CASE/fake.json" ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"

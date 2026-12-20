@@ -23,6 +23,26 @@ const readBody = async (req) => {
   return Buffer.concat(chunks).toString("utf8");
 };
 
+function guest(s, name, args) {
+  const config = () => JSON.parse(fs.readFileSync(file("state/config.json"), "utf8"));
+  const list = () => fs.readFileSync(file("inputs/poc-suites.txt"), "utf8").split("\n").filter(Boolean);
+  if (name === "inventory") return { stdout: "env PATH\nenv HOME\nenv BOAT_ID\nenv ASCII_TOKEN\nclaude-dir present\n" };
+  if (name === "preflight") {
+    const c = config();
+    const run = list().map((x) => "[RUN ] " + x).join("\n");
+    return { stdout: `head ${c.run_commit}\nsha scripts/vm/boat/poc-suites.txt ${c.poc_suites_sha256}\nsha scripts/vm/boat/model-case.jsonl ${c.model_case_sha256}\n${run}\n` };
+  }
+  if (name === "shard") {
+    const [i, n] = args[0].split("/").map(Number);
+    const mine = list().filter((_, k) => k % n === i - 1);
+    const passes = mine.map((x) => `[PASS] ${x} (1s)`).join("\n");
+    return { stdout: `${passes}\n FAIL: 0\nOK: all ${mine.length} run suites passed (0 skipped) skipped=0\n` };
+  }
+  if (name === "mark-read") return { stdout: "own-present\npeer-absent\n" };
+  if (name === "e1-fetch") return { stdout: "self-ok\nblocked\n" };
+  return { stdout: name + " ok\n" };
+}
+
 function route(s, method, url, headers, body) {
   const p = url.pathname.replace(/^\/api\/v1/, "");
   const reply = (status, obj, extra) => ({ status, obj, extra });
@@ -90,6 +110,14 @@ function route(s, method, url, headers, body) {
     const u = (s.usage || {})[m[1]];
     return u ? reply(200, { ok: true, type: "sandbox.usage", sandboxId: m[1], ...u }) : reply(404, { error: { code: "not_found" } });
   }
+  if (method === "POST" && (m = /^\/sandboxes\/([^/]+)\/commands$/.exec(p))) {
+    const box = sandbox(m[1]);
+    if (!box) return reply(404, { error: { code: "not_found" } });
+    const [name, ...args] = JSON.parse(body).command.split("\n")[0].replace("# himmel:", "").split(" ");
+    const out = { stdout: "", stderr: "", exitCode: 0, ...guest(s, name, args), ...((s.guest || {})[name] || {}) };
+    return reply(200, { ok: true, type: "command.result", ...out });
+  }
+  if (method === "GET" && /^\/sandboxes\/[^/]+\/network$/.test(p)) return reply(200, { ok: true, type: "network.info" });
   if (method === "POST" && /^\/sandboxes\/[^/]+\/stop$/.test(p)) return reply(202, { ok: true, type: "sandbox.stopping", id: p.split("/")[2], status: "archiving", operation: { id: "stop_000001", status: "pending" } });
   if (method === "GET" && (m = /^\/sandboxes\/([^/]+)\/stops\/[^/]+$/.exec(p))) {
     const box = sandbox(m[1]);
@@ -117,7 +145,7 @@ const server = http.createServer(async (req, res) => {
   if (body) {
     try {
       const b = JSON.parse(body);
-      rec.body = { keys: Object.keys(b).sort(), noEnv: b.noEnv ?? null, environment: b.environment ?? null, type: b.type ?? null, ttlSeconds: b.ttlSeconds ?? null, labels: b.labels ?? null };
+      rec.body = { keys: Object.keys(b).sort(), noEnv: b.noEnv ?? null, environment: b.environment ?? null, type: b.type ?? null, ttlSeconds: b.ttlSeconds ?? null, labels: b.labels ?? null, command: typeof b.command === "string" ? b.command.split("\n")[0] : null };
     } catch (_) {
       rec.body = { unparsable: true };
     }

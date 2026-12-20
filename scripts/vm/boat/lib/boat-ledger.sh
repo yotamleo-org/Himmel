@@ -155,16 +155,16 @@ boat_reservation() {
 }
 
 boat_admission() {
-    local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" starts entries reason
+    local plan="$1" limits="$2" read_at="$3" reservation="$4" override="$5" budgets="$6" skip="${7:-}" starts entries reason
     starts="$(jq -cs . "$BOAT_STATE/starts.jsonl")" || return 2
     entries="$(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -cs '[.[] | .run_id as $r | (.entries // [])[] | . + {run_id: $r}]')" || return 2
     reason="$(jq -rn --arg plan "$plan" --argjson l "$limits" --argjson at "$read_at" --argjson r "$reservation" \
-        --argjson o "$override" --argjson b "$budgets" --argjson s "$starts" --argjson e "$entries" --argjson now "$BOAT_NOW" '
+        --argjson o "$override" --argjson b "$budgets" --argjson s "$starts" --argjson e "$entries" --argjson now "$BOAT_NOW" --arg skip "$skip" '
         def windows: {minute: 60, hour: 3600, day: 86400};
         def allow: if $plan == "trial" then {minute: 4, hour: 20, day: 60} else {minute: 9, hour: 48, day: 160} end;
         def cap: if $plan == "trial" then 2 else 6 end;
         def epoch: sub("\\.[0-9]+"; "") | fromdate;
-        def open: [$e[] | select(.state | IN("settled", "void", "written-off") | not)];
+        def open: [$e[] | select($skip == "" or .idempotency_key != $skip) | select(.state | IN("settled", "void", "written-off") | not)];
         def unbooked: [open[] | select(.written_off != true)];
         def num: type == "number";
         def reasons:
@@ -194,9 +194,9 @@ boat_admission() {
                  else "missing-counter" end)
              end),
             (([unbooked[].reservation.usd] | add // 0) as $held
-                | ([$e[] | select(.state == "settled" or .state == "written-off" or .written_off == true) | .booking.usd // 0] | add // 0) as $spent
+                | ([$e[] | select($skip == "" or .idempotency_key != $skip) | select(.state == "settled" or .state == "written-off" or .written_off == true) | .booking.usd // 0] | add // 0) as $spent
                 | (if $held + $spent + $r.usd <= ($b.month // 20) then empty else "month-budget" end),
-                  (([$e[] | select(.run_id == $b.run_id) | (.booking.usd // .reservation.usd)] | add // 0) as $run
+                  (([$e[] | select($skip == "" or .idempotency_key != $skip) | select(.run_id == $b.run_id) | (.booking.usd // .reservation.usd)] | add // 0) as $run
                     | if $run + $r.usd <= ($b.run // 1) then empty else "run-budget" end)),
             ((if $plan == "trial" then $l.subscriptionTrialEndsAt else $l.planIncluded.periodEnd end) as $end
                 | if ($end | type) != "string" then "missing-counter"
