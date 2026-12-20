@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# boat-gates.sh — gate records, authority and input refusals for boat-run.sh (sourced).
+# Callers set BOAT_GATES_DIR, BOAT_ACCOUNT and BOAT_NOW (epoch seconds).
+# Return codes: 0 yes, 1 no or no record, 2 refused (equal dates, malformed input).
+
+BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY OPENROUTER_TEST_API_KEY BOAT_API_KEY"
+BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY|(boat|box)_[A-Za-z0-9_-]{16,}'
+
+boat_epoch() {
+    [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
+    date -d "$1" +%s 2>/dev/null # gnu-ok: the boat driver runs on the Linux station only
+}
+
+boat_env_refusal() {
+    local name
+    for name in $BOAT_FORBIDDEN_ENV; do
+        [ -z "${!name+x}" ] || { printf '%s' "$name"; return 0; }
+    done
+    if [ "${HIMMEL_BOAT_TEST:-}" != 1 ]; then
+        for name in $(compgen -e); do
+            case "$name" in
+                HIMMEL_SLIM_*|HIMMEL_VERIFY_DIR|MAX_DAILY_USD|LAUNCH_GUEST_COST_LEDGER|HIMMEL_BOAT_*)
+                    printf '%s' "$name"; return 0 ;;
+            esac
+        done
+    fi
+    return 1
+}
+
+boat_key_shaped() { local a; for a in "$@"; do [[ "$a" =~ $BOAT_KEY_SHAPE_RE ]] && return 0; done; return 1; }
+
+boat_gate_records() {
+    local f raw date epoch
+    for f in "$BOAT_GATES_DIR"/*.json; do
+        [ -f "$f" ] || continue
+        raw="$(jq -c --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '
+            select(type == "object" and .gate == $gate and .account_id == $acct
+                and (.decision == "yes" or .decision == "no") and (.date | type) == "string"
+                and (.recorded_by == "operator" or (.recorded_by == "chief" and ((.quote_ref // "") | tostring) != "")))
+        ' "$f" 2>/dev/null)" || continue
+        [ -n "$raw" ] || continue
+        date="$(jq -r .date <<<"$raw")"
+        epoch="$(boat_epoch "$date")" || continue
+        [ "$epoch" -le "$BOAT_NOW" ] || continue
+        jq -c --argjson e "$epoch" '. + {epoch: $e}' <<<"$raw"
+    done
+}
+
+boat_gate_latest() {
+    local gate="$1" filter="$2" rows
+    rows="$(boat_gate_records "$gate" | jq -cs "map(select($filter))")" || return 2
+    jq -ce 'if length == 0 then empty else (max_by(.epoch).epoch) as $m
+        | map(select(.epoch == $m)) | if length > 1 then {refused: "equal-dates"} else .[0] end end' <<<"$rows" || return 1
+}
+
+boat_gate_yes() {
+    local rec
+    rec="$(boat_gate_latest "$1" "$2")" || return 1
+    case "$(jq -r '.refused // .decision' <<<"$rec")" in
+        yes) return 0 ;;
+        no) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+boat_plan_filter() { printf '.plan == "%s" or .plan == "both"' "$1"; }
+
+boat_oc1() {
+    local rec
+    rec="$(boat_gate_latest oc1 ".plan == \"$1\" and .purpose != \"inventory\"")" || return 1
+    [ "$(jq -r '.refused // .decision' <<<"$rec")" = yes ] || return 1
+    printf '%s\n' "$rec"
+}
+
+boat_oc3_timely() {
+    local trial end cutoff rows
+    trial="$(boat_oc1 trial)" || return 1
+    end="$(boat_epoch "$(jq -r .trial_end <<<"$trial")")" || return 2
+    cutoff=$((end - 172800))
+    rows="$(boat_gate_records oc3 | jq -cs "map(select($(boat_plan_filter paid20)))")" || return 2
+    jq -e --argjson cut "$cutoff" '
+        ([.[] | select(.decision == "yes" and .epoch < $cut) | .epoch] | max) as $yes
+        | $yes != null and ([.[] | select(.decision == "no" and .epoch >= $yes)] | length) == 0' <<<"$rows" >/dev/null
+}
+
+boat_start_gates_missing() {
+    local plan="$1" gate
+    for gate in go-live oc4 oc5; do
+        boat_gate_yes "$gate" "$(boat_plan_filter "$plan")" || { printf '%s' "$gate"; return 0; }
+    done
+    boat_oc1 "$plan" >/dev/null || { printf 'oc1'; return 0; }
+    if [ "$plan" = paid20 ]; then boat_oc3_timely || { printf 'oc3'; return 0; }; fi
+    return 1
+}
+
+boat_cleanup_authority() {
+    local plan="$1" grant="$2"
+    boat_oc1 "$plan" >/dev/null || return 1
+    boat_start_gates_missing "$plan" >/dev/null || return 0
+    [ "$(jq -r '.cleanup_survives_withdrawal == true' <<<"$grant" 2>/dev/null)" = true ]
+}
+
+boat_start_predicates() {
+    local plan="$1" limits="$2" oc1="$3" cap="$4" trial_end period key_exp
+    key_exp="$(boat_epoch "$(jq -r '.expires_at // ""' <<<"$oc1")")" || { echo key-expiry-unreadable >&2; return 2; }
+    [ "$key_exp" -gt $((BOAT_NOW + cap + 86400)) ] || { echo short-lived-key >&2; return 2; }
+    case "$plan" in
+        trial)
+            [ "$(jq -r .sandboxPlanKey <<<"$limits")" = trial ] || { echo plan-mismatch >&2; return 5; }
+            trial_end="$(jq -r '.subscriptionTrialEndsAt // ""' <<<"$limits")"
+            [ "$trial_end" = "$(jq -r '.trial_end // ""' <<<"$oc1")" ] || { echo trial-end-differs >&2; return 5; }
+            trial_end="$(boat_epoch "$trial_end")" || { echo trial-end-unresolved >&2; return 5; }
+            [ "$trial_end" -gt $((BOAT_NOW + cap + 172800)) ] || { echo trial-ends-too-soon >&2; return 5; } ;;
+        paid20)
+            jq -e '.sandboxPlanKey == "box_20" and .sandboxPlanDollars == 20' <<<"$limits" >/dev/null || { echo plan-mismatch >&2; return 5; }
+            period="$(boat_epoch "$(jq -r '.subscriptionCurrentPeriodEnd // ""' <<<"$limits")")" || { echo period-unresolved >&2; return 5; }
+            [ "$period" -gt $((BOAT_NOW + cap)) ] || { echo period-ends-too-soon >&2; return 5; } ;;
+        *) echo plan-unknown >&2; return 2 ;;
+    esac
+}
