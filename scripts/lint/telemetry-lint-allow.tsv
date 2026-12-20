@@ -465,3 +465,29 @@ gate-edge	scripts/lib/cgroup-run.sh	"$CR_META_SC"	-	variable or substitution in 
 gate-edge	scripts/lib/suite-semaphore.sh	"$tmo"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-semaphore.sh	bash "$reaper"	scripts/station-ops/reap-orphan-scopes.sh	unresolved word
 gate-edge	scripts/station-ops/reap-orphan-scopes.sh	"$sc"	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/ready-check.sh	import(pathToFileURL(process.env.C25E_MJS).href).then((m) => {	scripts/evidence/e2e-attest.mjs	non-literal import()
+gate-edge	scripts/verify/t2.sh	. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/t3-lifecycle-vm.sh"	scripts/verify/t3-lifecycle-vm.sh	unresolved word
+gate-edge	scripts/verify/t2.sh	"$@"	scripts/vm/vm-lease.sh	variable or substitution in command position
+gate-edge	scripts/verify/t2.sh	. "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh"	scripts/lib/vm-guest-excludes.sh	unresolved word
+gate-edge	scripts/verify/t2.sh	bash "${HIMMEL_T2_GUEST_EXEC:-$VM_DIR/guest-exec.sh}"	scripts/vm/guest-exec.sh	unresolved word
+gate-edge	scripts/verify/t2.sh	. "$REPO_ROOT/scripts/lib/go-gate.sh"	scripts/lib/go-gate.sh	unresolved word
+gate-edge	scripts/check-ci.sh	. "$(cd "$(dirname "$0")" && pwd)/lib/maintainer-except-contexts.sh"	scripts/lib/maintainer-except-contexts.sh	unresolved word
+gate-edge	scripts/ci/run-shell-tests.sh	"$_flock_bin"	-	variable or substitution in command position
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	. "$REPO_ROOT/scripts/lib/prim.sh"	scripts/lib/prim.sh	unresolved word
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	"$@"	-	variable or substitution in command position
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	bash "${HIMMEL_VERIFY_LEASE:-$VM_DIR/vm-lease.sh}"	scripts/vm/vm-lease.sh	unresolved word
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	. "$VM_DIR/lib/vm-clone.sh"	scripts/vm/lib/vm-clone.sh	unresolved word
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	bash "$VM_DIR/guest-exec.sh"	scripts/vm/guest-exec.sh	unresolved word
+gate-edge	scripts/verify/t3-lifecycle-vm.sh	python3 -I "$VM_DIR/lib/invdiff.py"	scripts/vm/lib/invdiff.py	unresolved word
+gate-edge	scripts/vm/vm-lease.sh	"$VBOX"	-	variable or substitution in command position
+gate-edge	scripts/lib/vm-guest-excludes.sh	sh -c "$cmd"	-	non-literal inline code
+gate-edge	scripts/lib/vm-guest-excludes.sh	"$runner"	-	variable or substitution in command position
+gate-edge	scripts/vm/guest-exec.sh	python3 "$sdk"	scripts/lib/vmsdk.py	unresolved word
+gate-edge	scripts/vm/lib/vm-clone.sh	"$HIMMEL_VM_PYTHON"	scripts/lib/vbox.py	variable or substitution in command position
+gate-edge	scripts/vm/lib/vm-clone.sh	eval "exec $fd>$(printf '%q' "$lockfile")"	-	eval
+gate-edge	scripts/vm/lib/vm-clone.sh	eval "exec $fd>&-"	-	eval
+gate-edge	scripts/vm/lib/vm-clone.sh	eval "exec $CLONE_FD>&-"	-	eval
+gate-edge	scripts/vm/lib/vm-clone.sh	"$VBOXMANAGE"	-	variable or substitution in command position
+gate-edge	scripts/vm/lib/vm-clone.sh	. "$repo/scripts/lib/vm-guest-excludes.sh"	scripts/lib/vm-guest-excludes.sh	unresolved word
+gate-edge	scripts/vm/lib/vm-clone.sh	"$runner"	-	variable or substitution in command position
