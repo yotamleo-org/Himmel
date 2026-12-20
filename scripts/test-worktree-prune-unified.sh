@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic test for the unified `worktree.sh prune --plan|--apply`.
 # Scratch repo and a stub gh only; it never touches the live checkout or ~/.t3.
+# Promise: a merged T3 or locked tree stays unpruned, --plan writes, or a kept tree loses work.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,7 +20,7 @@ has() { grep -qF -- "$2" <<<"$1"; }
 hasnt() { ! grep -qF -- "$2" <<<"$1"; }
 locked_in_list() { git -C "$REPO" worktree list --porcelain | grep -A5 -F "$1" | grep -q '^locked'; }
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-unified.XXXXXX") || { echo "setup: mktemp failed" >&2; exit 1; }
+TMP_ROOT=$(mktemp -d "${TMPDIR:?}/himmel-wt-unified.XXXXXX") || { echo "setup: mktemp failed" >&2; exit 1; }
 SLEEPERS=()
 # shellcheck disable=SC2317,SC2329  # invoked via trap
 cleanup() {
