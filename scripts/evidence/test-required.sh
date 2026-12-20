@@ -433,6 +433,12 @@ want_last 0 "$OK" "e2e-openrouter: the verb runs in the tripwire tree"
 EVREQ=""
 [ ! -s "$FX7/log" ] && pass "e2e-openrouter: e2e calls neither the runner nor the key lookup" || bad "e2e-openrouter: $(cat "$FX7/log")"
 
+if [ "$(uname -s)" = Linux ]; then
+    OUT=$(CASES=e2e-openrouter bash "$ROOT/scripts/handover/chief-kit/test-ready-check-25e.sh" 2>&1) && pass "e2e-openrouter: a 25e fixture run leaves the tripwires quiet" || bad "e2e-openrouter: 25e fixture run ($OUT)"
+fi
+
+[ "$(cat "$ROOT/scripts/verify/e2e-active" 2>/dev/null)" = browser ] && pass "e2e-active: the committed file activates browser and nothing else" || bad "e2e-active: the committed file is not exactly browser"
+
 if [ "$(node "$ROOT/scripts/evidence/secret-scan.mjs" --driver "$ROOT/$PILOT" 2>&1; echo "rc=$?")" = "rc=0" ]; then
     pass "(r1) the pilot driver passes the production static check with no output"
 else
