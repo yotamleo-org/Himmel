@@ -288,7 +288,7 @@ case "$HANDOVER_DIR" in "$WORK"/*) pass "sandbox: the handover root the generato
 dj spec
 [ "$dj_rc" = 0 ] && pass "dispatch: a first judge spec emits (rc 0)" || fail "dispatch rc=$dj_rc: $(cat "$WORK/dj.err")"
 keys="$(printf '%s' "$dj_out" | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin))))' 2>/dev/null)"
-[ "$keys" = "description,model,prompt,run_in_background,subagent_type" ] && pass "dispatch: stdout is exactly one Agent input object" || fail "dispatch keys: '$keys' out: $dj_out"
+[ "$keys" = "description,effort,model,prompt,run_in_background,subagent_type" ] && pass "dispatch: stdout is exactly one Agent input object" || fail "dispatch keys: '$keys' out: $dj_out"
 [ "$(jf subagent_type)" = "judge-ro" ] && pass "dispatch: subagent_type is judge-ro" || fail "dispatch subagent_type: $(jf subagent_type)"
 [ "$(jf model)" = "opus" ] && pass "dispatch: a first judge maps claude-opus-5-5 to the alias opus" || fail "dispatch model: $(jf model)"
 [ "$(jf run_in_background)" = "false" ] && pass "dispatch: run_in_background is false" || fail "dispatch bg: $(jf run_in_background)"
@@ -418,7 +418,8 @@ masked() {
             -e 's/Z-j2599a-[0-9a-f]\{8\}/Z-j2599a-@MASKED@/g' -e 's/^CEILINGS: .*/CEILINGS: @MASKED@/' -e "s/$HEAD40/@HEAD@/g"
 }
 cat > "$WORK/golden.txt" <<'GOLDEN'
-{"description": "Judge j2599a on ACME-3746", "model": "opus", "run_in_background": false, "subagent_type": "judge-ro"}
+{"description": "Judge j2599a on ACME-3746", "effort": "high", "model": "opus", "run_in_background": false, "subagent_type": "judge-ro"}
+ROUTE: judge first trust @HEAD@
 You are a judge call (judge-ro) for `j2599a`: rule on ONE question, read-only. Your reply follows the contract in your agent definition.
 
 JUDGE-BRIEF: @MASKED@
@@ -515,7 +516,7 @@ dspec r2 102 "$NSRC" - 0;      drun r2
 has "delta: a finding delta carries its DELTA-JUDGE line" "$(jf prompt)" "
 DELTA-JUDGE: $NSRC
 "
-[ "$(jf effort)" = "null" ] && has "effort: a finding delta keeps no effort key and --effort high" "$(jf prompt)" "--effort high" || fail "effort finding delta: $(jf effort)"
+[ "$(jf effort)" = "high" ] && has "effort: a finding delta carries effort high and --effort high" "$(jf prompt)" "--effort high" || fail "effort finding delta: $(jf effort)"
 dspec r3 103 "$NCI" - 1;       drun r3
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a trust delta after a GO runs on opus" || fail "delta trust rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a trust delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
@@ -540,14 +541,14 @@ g="$(guards "$(as_call "$dj_out")")"
 routed="$(cd "$HERE/../../.." && node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class non-trust --no-lanes | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["effort"])')"
 [ "$routed" = "$(jf effort)" ] && pass "route: the effort the generator sets for J3 equals the router's answer ($routed)" || fail "route: generator effort $(jf effort) vs router $routed"
 dspec e2 202 "$NCI" - 1;       drun e2
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a trust-path PR keeps no effort key and --effort high" "$(jf prompt)" "--effort high" || fail "effort trust path rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
-lacks "route: a trust-path first judge carries no ROUTE line" "$(jf prompt)" "ROUTE:"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a first judge of a trust-path PR carries effort high and --effort high" "$(jf prompt)" "--effort high" || fail "effort trust path rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+has "route: a trust-path first judge carries the ROUTE: judge first trust line" "$(jf prompt)" "ROUTE: judge first trust"
 g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "route: a trust-path first judge passes both hooks at high" || fail "route: trust-path first judge guards: $g"
 dspec e3 203 "$NHOOK" - 1;     drun e3
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
 dspec e5 205 "$HEAD40" - 1;    drun e5
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a head that is not a commit fails closed to high" "$(jf prompt)" "--effort high" || fail "effort unreadable head rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a head that is not a commit fails closed to high" "$(jf prompt)" "--effort high" || fail "effort unreadable head rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
 EFFLINE='> **Effort exception:** high — '
 hrun() {
     hb_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --bucket "$WORK/hb-$1" --date 2026-10-13 \
@@ -561,6 +562,52 @@ hrun e2
 hrun e5
 [ "$hb_rc" = 0 ] && has "effort: a headed brief whose head is not a commit carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed unreadable head rc=$hb_rc: $hb_out"
 has "effort: the first brief, whose PR head is not a commit, carries the Effort exception line" "$b" "$EFFLINE"
+RROOT="$(cd "$HERE/../../.." && pwd)"
+first_line() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"].split("\n")[0])'; }
+routed() { node "$RROOT/scripts/lanes/route.mjs" ask --no-lanes "$@" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["rule"], d["effort"])'; }
+mutate r2n 'del d["pr"]; del d["head"]; d["completion"]="Rule GO or NO-GO."'
+dj r2n
+r2_out="$dj_out"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "medium" ] && pass "R2: a no-PR judge dispatch carries effort medium" || fail "R2: no-PR effort=$(jf effort) rc=$dj_rc: $(cat "$WORK/dj.err")"
+lacks "R2: a no-PR judge dispatch carries no ROUTE line" "$(jf prompt)" "ROUTE:"
+mutate r2b 'del d["pr"]; del d["head"]; d["completion"]="Rule GO or NO-GO."'
+hrun r2b
+[ "$hb_rc" = 0 ] && [ -n "$hb_doc" ] && lacks "R2b: a headed brief with no PR carries no Effort exception line" "$hb_doc" "$EFFLINE" || fail "R2b: headed no-PR rc=$hb_rc: $hb_out"
+dspec e2 202 "$NCI" - 1; drun e2
+r2c_out="$dj_out"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && [ "$(first_line "$dj_out")" = "ROUTE: judge first trust $NCI" ] && pass "R2c: a trust-path PR dispatch carries effort high and the first line ROUTE: judge first trust <head>" || fail "R2c: first line: $(first_line "$dj_out")"
+dj fok
+[ "$(jf effort)" = "high" ] && pass "R2d: a Fable judge carries effort high" || fail "R2d: Fable effort=$(jf effort)"
+lacks "R2d: a Fable judge carries no ROUTE line" "$(jf prompt)" "ROUTE:"
+mutate r2e 'del d["pr"]; del d["head"]; d["completion"]="Rule GO or NO-GO."; d["trust"]=True'
+dj r2e
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && [ "$(first_line "$dj_out")" = "ROUTE: judge first trust" ] && pass "R2e: a no-PR spec marked trust is high with the first line ROUTE: judge first trust" || fail "R2e: effort=$(jf effort) first=$(first_line "$dj_out") rc=$dj_rc: $(cat "$WORK/dj.err")"
+mutate r2es 'del d["pr"]; del d["head"]; d["completion"]="Rule GO or NO-GO."; d["trust"]="yes"'
+djrefuse "R2e: a non-boolean trust value is refused" r2es "trust"
+drun r3
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && [ "$(first_line "$dj_out")" = "ROUTE: judge re-judge trust $NCI" ] && pass "R2g: a trust delta is high with the first line ROUTE: judge re-judge trust <head>" || fail "R2g: effort=$(jf effort) first=$(first_line "$dj_out") rc=$dj_rc: $(cat "$WORK/dj.err")"
+hrun r2e
+[ "$hb_rc" = 0 ] && has "R2h: a headed brief for a no-PR spec marked trust carries the Effort exception line with its reason" "$hb_doc" "${EFFLINE}spec marked trust" || fail "R2h: rc=$hb_rc: $hb_out"
+python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["model"]="claude-fable-5-1"; json.dump(d,open(sys.argv[2],"w"))' "$WORK/e1.json" "$WORK/r2i.json"
+hrun r2i
+[ "$hb_rc" = 0 ] && has "R2i: a headed Fable judge carries the Effort exception line with its reason" "$hb_doc" "${EFFLINE}Fable judge, the hard call" || fail "R2i: rc=$hb_rc: $hb_out"
+drun r2
+r2f_find="$dj_out"
+g="$(guards "$(as_call "$r2c_out")")"
+[ "$g" = "0 0 0" ] && pass "R2f: the trust-path PR Agent object passes both hooks" || fail "R2f: trust object guards: $g"
+g="$(guards "$(as_call "$r2_out")")"
+[ "$g" = "0 0 0" ] && pass "R2f: the no-PR Agent object passes both hooks" || fail "R2f: no-PR object guards: $g"
+g="$(guards "$(as_call "$r2f_find")")"
+[ "$g" = "0 0 0" ] && pass "R2f: the finding-delta Agent object passes both hooks" || fail "R2f: finding object guards: $g"
+unrouted="$(printf '%s' "$r2c_out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); d["prompt"]="\n".join(l for l in d["prompt"].split("\n") if not l.startswith("ROUTE:")); print(json.dumps(d))')"
+g="$(guards "$(as_call "$unrouted")")"
+case "$g" in "0 "[!0]*" "*) pass "R2f control: the trust object with its ROUTE line removed is denied off-route by guard-subagent-model.sh" ;; *) fail "R2f control: unrouted trust object guards: $g" ;; esac
+dj r2n
+[ "$(jf effort):$(routed --kind judge --phase first | tr -d '\n')" = "medium:J1 medium" ] && pass "R3c: the no-PR effort the generator writes equals the router's J1 answer" || fail "R3c: no-PR generator $(jf effort) vs router $(routed --kind judge --phase first)"
+drun r3
+[ "$(jf effort):$(routed --kind judge --phase re-judge --delta-class trust)" = "high:J0 high" ] && pass "R3c: the trust-delta effort the generator writes equals the router's J0 answer" || fail "R3c: trust delta generator $(jf effort) vs router $(routed --kind judge --phase re-judge --delta-class trust)"
+drun r2
+[ "$(jf effort):$(routed --kind judge --phase re-judge --delta-class finding)" = "high:J2 high" ] && pass "R3c: the finding-delta effort the generator writes equals the router's J2 answer" || fail "R3c: finding generator $(jf effort) vs router $(routed --kind judge --phase re-judge --delta-class finding)"
 NB="$(printf 'b\n' | dcommit docs/c.md)"
 NC="$(printf 'b\nc\n' > "$DREPO/docs/c.md" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm c && git -C "$DREPO" rev-parse HEAD)"
 denv bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
@@ -793,7 +840,7 @@ has "branch: the evidence item names the branch at its head" "$bp" "Branch \`brx
 [ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (auto-go gates PR heads only)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
 [ "$(jf effort)" = "medium" ] && has "branch: a docs-only branch runs at medium and the line names it" "$bp" "--effort medium" || fail "branch effort docs: $(jf effort)"
 bspec b2 brt "$NCI" jb2;  brun b2
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "branch: a trust-path branch keeps high" "$(jf prompt)" "--effort high" || fail "branch effort trust rc=$dj_rc: $(jf effort) $(cat "$WORK/dj.err")"
+[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "branch: a trust-path branch keeps high" "$(jf prompt)" "--effort high" || fail "branch effort trust rc=$dj_rc: $(jf effort) $(cat "$WORK/dj.err")"
 bspec b3 brx "$NCI" jb3;  brun b3
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'is not the live tip of branch brx' "$WORK/dj.err"; then pass "branch: a head that is not the branch's live tip is refused"
 else fail "branch stale rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
