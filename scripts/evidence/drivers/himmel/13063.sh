@@ -3,6 +3,7 @@
 # verify: feature
 # mutate: scripts/one-shot/no-himmel-check-names.sh:42
 set -u
+# not-shown: the names GitHub reports as check runs on a real PR (https://docs.github.com/rest/checks), and the note wording and suite assertions the affected shell suites cover
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
