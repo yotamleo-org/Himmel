@@ -153,6 +153,7 @@ gate-edge	scripts/handover/chief-kit/write-verdict.sh	"$@"	-	variable or substit
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	$wv_jira	scripts/jira/src/index.ts	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$(dirname "$0")/residual-lines.sh"	scripts/handover/chief-kit/residual-lines.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_ah_d/../../cr/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_wv_lib"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	. "$_wv_t3dir/../../lib/t3-thread-id.sh"	scripts/lib/t3-thread-id.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/write-verdict.sh	bash "$ANCHOR/scripts/cr/review-round.sh"	scripts/cr/review-round.sh	unresolved word
