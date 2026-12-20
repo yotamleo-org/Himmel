@@ -140,5 +140,12 @@ check 'T13: the tick that waited reads the capped snapshot as unavailable timeou
 check 'T13: the timeout row counts nothing' 1 "$(tick_q | grep -c -E '^TICK .* pool=\? ')"
 rm -f "$base".*
 
+NEXT_DISPATCH_DEADLINE=40 TQ_MIN=600 tick_q > /dev/null; settle
+check 'T14 RED: a smaller caller deadline reaches the snapshot read unchanged' 40 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
+rm -f "$base".*
+NEXT_DISPATCH_DEADLINE=400 TQ_MIN=600 tick_q > /dev/null; settle
+check 'T14: a caller deadline over the cap is cut to 270' 270 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
+rm -f "$base".*
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
