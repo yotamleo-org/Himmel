@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ready-check fails closed on a branch with no producer lineage (no launch record, no signed lineage row), and still passes a branch a native launch record stamps.
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh:4482
+# mutate: scripts/handover/chief-kit/ready-check.sh::has no producer lineage
 # not-shown: the full ready-check on a real pull request and the Codex lane-verdict path, which need nested bubblewrap (https://github.com/containers/bubblewrap) and are proven by test-ready-check-b.sh
 set -u
 
