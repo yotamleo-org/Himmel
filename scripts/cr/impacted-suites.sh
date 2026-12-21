@@ -1733,7 +1733,8 @@ while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
     fi
 done < "$work/tree-invariants"
 
-mt_suite=scripts/evidence/test-mutate-targets.sh
+mt_suite=scripts/evidence/test-mutate-targets
+mt_suite="${mt_suite}.sh"
 case "$suites_set" in
     *$'\n'"$mt_suite"$'\n'*)
         mt_rc=0
