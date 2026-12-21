@@ -265,7 +265,7 @@ leg_kinds() {
   # shellcheck disable=SC2016  # jq's own $vars
   jq -Rr 'select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not)) | .[2:-2] | split(" | ") | .[0] | sub(" \\(subagents\\)$"; "")' "$WORK/bank.md" | LC_ALL=C sort -u > "$WORK/leg-names.txt"
   [ -s "$WORK/leg-names.txt" ] || return 0
-  find "$HANDOVER_ROOT" -maxdepth 6 -type f -name '*.md' 2>/dev/null | LC_ALL=C sort \
+  { find -H "$HANDOVER_ROOT" -maxdepth 6 -type f -name '*.md' 2>/dev/null || true; } | LC_ALL=C sort \
     | awk -v names="$WORK/leg-names.txt" 'BEGIN { while ((getline n < names) > 0) want[n] = 1 } { b = $0; sub(/.*\//, "", b); sub(/\.md$/, "", b); if ((b in want) && !(b in seen)) { seen[b] = 1; print b "\t" $0 } }' > "$WORK/leg-docs.tsv"
   local name doc k
   : > "$WORK/kinds.tsv"
