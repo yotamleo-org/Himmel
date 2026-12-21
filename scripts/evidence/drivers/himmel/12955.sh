@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The OpenRouter read fence refuses a Read of a .salus marked workspace file, of a private Luna vault Personal note and of that note through a symlink, while it still allows a Read of the vault handovers and of a code repo file, and it refuses a payload that is not valid JSON.
-# verify: guard
+# verify: feature
 # mutate: scripts/guardrails/openrouter-read-fence.sh:102
 # not-shown: a live OpenRouter session that loads the fence from its seeded config dir (https://github.com/yotamleo-org/Himmel)
 set -u
