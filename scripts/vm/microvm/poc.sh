@@ -707,7 +707,7 @@ SCRIPT
         && g_push "$job" "$dir/inline.json" .himmel-run/inline.json && g_push "$job" "$dir/hooks.lock" .himmel-run/hooks.lock; } \
         || fail "guest $job: push failed"
     [ ! -e "$dir/in.bundle" ] || g_push "$job" "$dir/in.bundle" .himmel-run/in.bundle || fail "guest $job: bundle push failed"
-    g_run "$job" <<SCRIPT || fail "guest $job: clone failed"
+    g_run "$job" <<SCRIPT || { tail -n 40 "$dir/serial.log" "$dir/vmm.log"; fail "guest $job: clone failed"; }
 set -ex
 git config --global user.name poc && git config --global user.email poc@example.invalid
 git config --global --add safe.directory '*'
