@@ -464,14 +464,24 @@ fix_sides
 run
 has "26p3: a config-ui module not on the backend allowlist is still unread even with a driver" "$OUT" "unread ui-not-judged"
 
+EVSCR="/tmp/claude-$(id -u)"
+[ -d "$EVSCR" ] || mkdir -m 700 "$EVSCR" || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }
+EVD="$(mktemp -d "$EVSCR/test-check26.XXXXXX")" || { echo "FAIL - no evidence scratch" >&2; exit 1; }
+trap 'chmod -R u+rwX "$SUITE" 2>/dev/null; rm -rf "$SUITE" "$EVD"' EXIT
+KIT="$SUITE/k/repo"
+mkdir -p "$KIT/scripts/handover/chief-kit" "$KIT/scripts/cr"
+cp -R "$ROOT/scripts/lib/." "$KIT/scripts/lib/"
+cp "$ROOT/scripts/chokepoints.json" "$KIT/scripts/chokepoints.json"
+cp "$ROOT/scripts/cr/anchor-handoff.sh" "$KIT/scripts/cr/"
+cp "$ROOT/scripts/handover/chief-kit/write-verdict.sh" "$ROOT/scripts/handover/chief-kit/residual-lines.sh" "$KIT/scripts/handover/chief-kit/"
+git init -q "$KIT"
 ui_verdict() {
-    local head="$1" name="$2" fields="$3" scope body
-    scope=$(. "$A/scripts/lib/go-gate.sh"; go_verdict_scope "$REPO" "") || return 1
-    mkdir -p "$HANDOVER_DIR/$scope/verdicts/ui1"
-    body=$(printf '# Verdict\n\n## Verdict\n\n**GO** for head `%s`\n\npr: 7\n%s\n\nevidence: screenshots read\n' "$head" "$fields")
-    ( . "$A/scripts/lib/go-gate.sh"
-      mac=$(printf '%s\n' "$body" | go_verdict_mac "$scope" ui1 "$name") || exit 1
-      printf '%s\nmac: %s\n' "$body" "$mac" > "$HANDOVER_DIR/$scope/verdicts/ui1/$name.md" )
+    local head="$1" qid="$2" answer="$3" fields="$4"
+    printf '%s\n\nevidence: screenshots read\n' "$fields" > "$EVD/ui-evidence.md"
+    ( cd "$REPO" && env -u HIMMEL_CONSOLE_LEG HIMMEL_REPO="$REPO" HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=low \
+        CLAUDE_CODE_SESSION_ID=sess-ui bash "$KIT/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$answer" "$head" \
+        --branch feat/ui --base main --evidence-file "$EVD/ui-evidence.md" ) > "$SUITE/ui-verdict.out" 2>&1 \
+        || { bad "ui_verdict: the real write-verdict.sh refused ($(cat "$SUITE/ui-verdict.out"))"; return 1; }
 }
 UI_OK=$'playwright-e2e: pass\nui-visual-verified: yes'
 
@@ -489,13 +499,13 @@ rm -rf "${HANDOVER_DIR:?}"/*
 reset_sides
 pr_begin; put scripts/config-ui/public/app.js "ui"; drv 9001 fix; pr_end
 fix_sides
-ui_verdict "$HEAD" judge "playwright-e2e: pass"
+ui_verdict "$HEAD" ui1 GO "playwright-e2e: pass"
 run
 has "26p5: a signed GO without ui-visual-verified stays ui-not-judged" "$OUT" "unread ui-not-judged"
-ui_verdict "$HEAD" judge "ui-visual-verified: yes"
+ui_verdict "$HEAD" ui1 GO "ui-visual-verified: yes"
 run
 has "26p5: a signed GO without playwright-e2e stays ui-not-judged" "$OUT" "unread ui-not-judged"
-ui_verdict "$HEAD" judge "$UI_OK"
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
 for vf in "$HANDOVER_DIR"/*/*/verdicts/ui1/judge.md; do sed 's/screenshots read/forged/' "$vf" > "$vf.new" && mv "$vf.new" "$vf"; done
 run
 has "26p5: a tampered signed verdict stays ui-not-judged" "$OUT" "unread ui-not-judged"
@@ -507,14 +517,26 @@ run
 has "26p5: an unsigned verdict stays ui-not-judged" "$OUT" "unread ui-not-judged"
 
 rm -rf "${HANDOVER_DIR:?}"/*
-ui_verdict "$HEAD" judge "$UI_OK"
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
 for sd in before after1 after2; do side $sd "opened='scripts/config-ui/public/app.js'"; done
 run
 lacks "26p6: a signed GO for this head with both attestations clears ui-not-judged" "$OUT" "ui-not-judged"
 has "26p6: and the driver verdict is a pass" "$OUT" "[PASS] 26. verified: fix TEST-9001"
 
+ui_verdict "$HEAD" ui2 NO-GO $'class: other\nclass-reason: fixture\nplaywright-e2e: fail'
+run
+has "26p8: a signed same-head NO-GO in another qid vetoes the signed GO" "$OUT" "unread ui-not-judged"
+
 rm -rf "${HANDOVER_DIR:?}"/*
-ui_verdict "$C0" judge "$UI_OK"
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
+mkdir -p scripts/lib
+printf 'touch "%s/planted-ran"\n' "$SUITE" > scripts/lib/load-dotenv.sh
+OUT="$( unset HANDOVER_DIR; bash "$CHECK" --pr 7 --head "$HEAD" --base "$PRB" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --proof-dir "$MIRROR" 2>&1 )"
+rm -f scripts/lib/load-dotenv.sh
+check "26p9: a load-dotenv.sh planted in the reviewed checkout never runs" "$(ls "$SUITE/planted-ran" 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+rm -rf "${HANDOVER_DIR:?}"/*
+ui_verdict "$C0" ui1 GO "$UI_OK"
 run
 has "26p7: a signed GO for another head does not clear ui-not-judged" "$OUT" "unread ui-not-judged"
 rm -rf "${HANDOVER_DIR:?}"/*

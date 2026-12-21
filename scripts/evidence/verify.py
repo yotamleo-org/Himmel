@@ -393,7 +393,7 @@ class Verifier(object):
         if not top or not os.path.isfile(gate) or not re.fullmatch(r'[0-9a-f]{40}', self.a.head or ''):
             return False
         try:
-            r = run(['bash', '-c', UI_JUDGE_SH, 'bash', gate, top, self.a.head], timeout=60)
+            r = run(['bash', '-c', UI_JUDGE_SH, 'bash', gate, top, self.a.head, self.anchor], timeout=60)
         except (OSError, subprocess.SubprocessError):
             return False
         return r.returncode == 0 and r.stdout.decode('utf-8', 'replace').strip().splitlines()[-1:] == ['ui-judged']
@@ -1076,22 +1076,30 @@ def finish(args, results):
 
 UI_JUDGE_SH = r'''
 . "$1" && . "${1%/*}/handover-path.sh" || exit 2
-root=$(go_resolve_root "$2") || exit 2
+root=$(go_resolve_root "$4") || exit 2
 scope=$(go_verdict_scope "$2" "") || exit 2
-for f in "$root/$scope"/verdicts/*/*.md; do
-    [ -f "$f" ] || continue
+cands=$(grep -rFl --include='*.md' -- "$3" "$root/$scope/verdicts" 2>/dev/null)
+cleared=0
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
     q=${f%/*}; q=${q##*/}; n=${f##*/}; n=${n%.md}
     case "$q" in dsk[0-9]*|go-pr-*) continue ;; esac
-    go_verdict_snapshot "$f" || continue
+    go_verdict_snapshot "$f" || exit 1
     snap=$GO_VERDICT_SNAP
+    case "$(printf '%s\n' "$snap" | go_verdict_line /dev/stdin)" in
+        '**NO-GO** for head `'"$3"'`'|'**NO-GO** for head `'"$3"'`.') exit 1 ;;
+        '**GO** for head `'"$3"'`'|'**GO** for head `'"$3"'`.') ;;
+        *) continue ;;
+    esac
     go_verdict_mac_ok_text "$snap" "$scope" "$q" "$n" || continue
-    [ "$(printf '%s\n' "$snap" | go_verdict_line /dev/stdin)" = "**GO** for head \`$3\`" ] || continue
-    hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || continue
-    printf '%s\n' "$hdr" | grep -qx 'playwright-e2e: pass' || continue
-    printf '%s\n' "$hdr" | grep -qx 'ui-visual-verified: yes' || continue
-    echo ui-judged; exit 0
-done
-exit 1
+    printf '%s\n' "$snap" | grep -qE '^delta-(scope|from): ' && continue
+    body=$(printf '%s\n' "$snap" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p')
+    printf '%s\n' "$body" | grep -qx 'playwright-e2e: pass' || continue
+    printf '%s\n' "$body" | grep -qx 'ui-visual-verified: yes' || continue
+    cleared=1
+done <<< "$cands"
+[ "$cleared" = 1 ] || exit 1
+echo ui-judged
 '''
 
 BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(tool-inventory|layers)\.ts$')
