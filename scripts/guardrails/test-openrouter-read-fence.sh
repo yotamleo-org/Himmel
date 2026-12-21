@@ -136,6 +136,18 @@ printf '%s' "$(call Read "{\"file_path\":\"$R/src/a.txt\"}")" | ( cd "$R" && HOM
 rc=$?
 if [ "$rc" -eq 2 ]; then PASSES=$((PASSES + 1)); echo "ok: missing node fails closed"; else FAILS=$((FAILS + 1)); echo "FAIL: missing node allowed (exit $rc)"; fi
 
+mkdir -p "$R/pt [2025]/x" "$R/[a]" "$R/[b]"
+: > "$R/pt [2025]/.salus"
+printf 'x\n' > "$R/pt [2025]/x/p"
+printf 'x\n' > "$R/[b]/ok.txt"
+ln -s "$V/Personal" "$R/[a]/lnk"
+for tool in Read Edit; do
+  expect "$tool denies a file in a bracketed .salus workspace dir" 2 "$(call "$tool" "{\"file_path\":\"$R/pt [2025]/x/p\"}")"
+  expect "$tool denies the .salus marker in a bracketed dir" 2 "$(call "$tool" "{\"file_path\":\"$R/pt [2025]/.salus\"}")"
+  expect "$tool denies a symlink to Personal behind a bracketed dir" 2 "$(call "$tool" "{\"file_path\":\"$R/[a]/lnk/diary/e.md\"}")"
+  expect "$tool allows a bracketed dir with no protected content" 0 "$(call "$tool" "{\"file_path\":\"$R/[b]/ok.txt\"}")"
+done
+
 H2="$W/home-root"
 mkdir -p "$H2/.config/claude-glm"
 printf '/\n' > "$H2/.config/claude-glm/phi-roots"

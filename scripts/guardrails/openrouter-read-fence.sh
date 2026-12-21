@@ -108,10 +108,10 @@ function main() {
     for (const r of vaults.concat(phi, denyList)) if (strictlyUnder(r, c)) return true;
     return false;
   }
-  function check(rawPath, base, what, listing) {
+  function check(rawPath, base, what, listing, globbing) {
     let p = expand(rawPath);
     if (/[$`]/.test(p)) deny(what + ": path " + JSON.stringify(rawPath) + " uses a shell expansion the fence cannot resolve");
-    const meta = /[*?[{]/.exec(p);
+    const meta = globbing ? /[*?[{]/.exec(p) : null;
     let dirTarget = listing;
     if (meta) {
       if (/(^|\/)\.\.(\/|$)/.test(p.slice(meta.index))) deny(what + ": traversal after a wildcard in " + JSON.stringify(rawPath));
@@ -140,20 +140,20 @@ function main() {
   for (const k of ["file_path", "notebook_path", "path"]) {
     if (input[k] === undefined) continue;
     if (typeof input[k] !== "string") deny("malformed tool_input." + k);
-    check(input[k], cwd, tool, listing);
+    check(input[k], cwd, tool, listing, false);
   }
   if ((tool === "Grep" || tool === "Glob") && typeof input.path !== "string" && containsDenied(cwd)) {
     deny(tool + ": a search from the cwd would reach a PHI, private-vault or denylisted root");
   }
   if (tool === "Glob" && typeof input.pattern === "string") {
     const base = typeof input.path === "string" ? abs(expand(input.path), cwd) : cwd;
-    check(input.pattern, base, tool, true);
+    check(input.pattern, base, tool, true, true);
   }
   if (tool === "Grep" && typeof input.glob === "string" && /(^|\/)\.\.(\/|$)/.test(input.glob)) deny("Grep: traversal in the glob filter");
   if (tool === "Bash" && input.command !== undefined) {
     if (typeof input.command !== "string") deny("malformed tool_input.command");
     const toks = input.command.replace(/["']/g, "").split(/[\s;|&<>()`=:]+/).filter(Boolean);
-    for (const t of toks) check(t, cwd, "Bash", true);
+    for (const t of toks) check(t, cwd, "Bash", true, true);
   }
   process.exit(0);
 }
