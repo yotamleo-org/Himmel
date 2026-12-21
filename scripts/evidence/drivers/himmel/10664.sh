@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/vm/test-adopt-plugins-e2e-floor.sh ] || fail "no floor suite at this ref"
 
-echo "1. bash scripts/vm/test-adopt-plugins-e2e-floor.sh"
+echo "1. run the adopt e2e floor suite"
 out="$(bash scripts/vm/test-adopt-plugins-e2e-floor.sh 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^(PASS|FAIL|adopt-plugins-e2e floor:)'
