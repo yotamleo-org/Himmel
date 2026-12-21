@@ -4,7 +4,7 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
-import { sliceIdOf } from './slice.js';
+import { childSubtasks, sliceIdOf } from './slice.js';
 import { fetchAllComments, formatComments, selectComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
 
@@ -90,6 +90,9 @@ async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {
       `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority,subtasks${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
     );
     if (mode.comments) await completeComments(issue, key, mode);
+    if ((issue.fields.subtasks?.length ?? 0) > 0) {
+      issue.fields.subtasks = await childSubtasks(key, request).catch(() => issue.fields.subtasks);
+    }
     return { issue };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };

@@ -64,7 +64,7 @@ describe('listSlices', () => {
       { key: 'H-2', slice: 'S1', status: 'Done', summary: 'one' },
       { key: 'H-3', slice: null, status: 'To Do', summary: 'two' },
     ]);
-    expect(decodeURIComponent(calls[0].path)).toContain('parent = H-1');
+    expect(decodeURIComponent(calls[0].path)).toContain('parent = H-1 AND issuetype in subTaskIssueTypes()');
   });
   it('is empty for a ticket with no Sub-tasks', async () => {
     const { req } = mockJira([['GET', '/search/jql', { issues: [] }]]);

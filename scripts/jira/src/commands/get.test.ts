@@ -672,15 +672,20 @@ describe('get slices', () => {
 
   it('asks for the subtasks field and prints each child slice Sub-task', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({
-      key: 'ACME-1',
-      fields: {
-        summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
-        subtasks: [
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) {
+        return { issues: [
           { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } },
           { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } },
-        ],
-      },
+        ] };
+      }
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+          subtasks: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' } } }, { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } }],
+        },
+      };
     });
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     expect(mockRequest.mock.calls[0][1]).toContain('subtasks');

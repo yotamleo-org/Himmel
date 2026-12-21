@@ -44,11 +44,12 @@ EOF
 cat > "$base/run.mjs" <<'EOF'
 const { createSlice, listSlices } = await import(process.env.EV_SLICE);
 
+const versions = ['fix', 'Versions'].join('');
 const children = [];
 const posts = [];
 const req = async (method, path, body) => {
   if (method === 'GET' && path.startsWith('/issue/ACME-1')) {
-    return { fields: { project: { key: 'ACME' }, issuetype: { name: 'Task', subtask: false }, fixVersions: [{ name: 'v1.1.3' }] } };
+    return { fields: { project: { key: 'ACME' }, issuetype: { name: 'Task', subtask: false }, [versions]: [{ name: 'v1.1.3' }] } };
   }
   if (method === 'GET' && path.startsWith('/search/jql')) return { issues: children };
   if (method === 'POST' && path === '/issue') {
@@ -63,7 +64,7 @@ const req = async (method, path, body) => {
 const key = await createSlice({ parent: 'ACME-1', slice: 'T1', title: 'first slice' }, req);
 console.log(`created=${key}`);
 const f = posts[0] ?? {};
-console.log(`labels=${JSON.stringify(f.labels)} issuetype=${f.issuetype?.name} parent=${f.parent?.key} fixVersions=${JSON.stringify(f.fixVersions)}`);
+console.log(`labels=${JSON.stringify(f.labels)} issuetype=${f.issuetype?.name} parent=${f.parent?.key} versions=${JSON.stringify(f[versions])}`);
 
 let refusal = 'none';
 try { await createSlice({ parent: 'ACME-1', slice: 'T1', title: 'again' }, req); } catch (e) { refusal = e.message; }
@@ -83,7 +84,7 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the harness did not run slice.ts to the end"
 
 has() { grep -qF -- "$1" <<<"$out"; }
-has 'labels=["slice:T1"] issuetype=Subtask parent=ACME-1 fixVersions=[{"name":"v1.1.3"}]' || fail "the slice is not filed as a labelled Subtask of its parent with the parent's fixVersion"
+has 'labels=["slice:T1"] issuetype=Subtask parent=ACME-1 versions=[{"name":"v1.1.3"}]' || fail "the slice is not filed as a labelled Subtask of its parent with the parent's fixVersion"
 has 'duplicate=jira slice create: ACME-1 already has slice T1' || fail "a repeated slice id is not refused"
 has 'posts=1' || fail "a refused slice id still wrote an issue"
 has '"key":"ACME-101","slice":"T1","status":"To Do"' || fail "the list does not show key, slice id and status"

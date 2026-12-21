@@ -43,7 +43,7 @@ interface Child {
 
 /** Every Sub-task under a parent, with its labels. */
 export async function childSubtasks(parent: string, req: Req = request): Promise<Child[]> {
-  const jql = `parent = ${parent} ORDER BY key ASC`;
+  const jql = `parent = ${parent} AND issuetype in subTaskIssueTypes() ORDER BY key ASC`;
   const out: Child[] = [];
   let token: string | undefined;
   const seen = new Set<string>();
