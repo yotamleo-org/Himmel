@@ -2215,7 +2215,7 @@ class IdlePoll(StreamFixture):
         at = float((self.root / 'events').read_text().split()[0])
         self.until(lambda: self.sleeps(at).count('0.5') >= 1)
         self.post_ready(2)
-        posted = time.time()
+        posted = self.doc1.stat().st_mtime
         self.until(lambda: len((self.root / 'events').read_text().splitlines()) >= 2)
         self.stop(p)
         served = float((self.root / 'events').read_text().splitlines()[1].split()[0])
