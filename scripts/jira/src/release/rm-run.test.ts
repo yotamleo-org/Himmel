@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, claim, declare, freeze, leaseAcquire, operatorDecision, request, rule, state,
+  apply, claim, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, request, rule, state,
   JudgeReplyError, LIVE_LOOKUP_MS, readMirror, readMirrorFilesUnverified, rmRun, rmRunSummary, standing,
   type Ctx, type Decision, type DoorJiraPort, type JiraPort, type Judge, type JudgeInput, type RuledDecision,
 } from './engine.js';
@@ -1057,6 +1057,37 @@ describe('rmRun with the door', () => {
     expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^RULING .* INTAKE K-2 remove v1→backlog BACKLOG /));
     expect(jira.fv.get('K-2')).toEqual([]);
     expect(added).toEqual(['K-2']);
+  });
+
+  it('rm-run hands the judge no required parent for a child a later applied operator removal took out (13082)', async () => {
+    declared2();
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+    const evidence = { follow_up_of: 'P-1', parent_status: 'In Progress', parent_version: 'v1', remainder: true };
+    const seenParents: Array<Record<string, string>> = [];
+    const spy: Judge = async (input) => {
+      seenParents.push(input.required_parent);
+      return input.requests.map((q) => ({ req: q.req, outcome: 'HOLD' as const, reason: 'wait' }));
+    };
+    ask('C-1', { evidence });
+    await rmRun(ctx(), spy);
+    expect(seenParents.at(-1)).toEqual({ 'C-1': 'P-1' });
+
+    const removal = ask('C-1', { verb: 'REVERSION', from_v: 'v1', to_v: null, why: 'operator removal' });
+    leaseAcquire(ctx(rmEnv), { expectEpoch: 1, doc: DOC, session: 'rm-1' });
+    claim(ctx(rmEnv));
+    const r = rule(ctx(rmEnv), {
+      req: removal.req, outcome: 'MOVE', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer',
+      reason: 'operator removed C-1', supersedes: [], authority: { kind: 'rm', ref: null },
+    });
+    jira.fv.set('C-1', ['v1']);
+    await apply(ctx(rmEnv), r.id);
+    leaseRelease(ctx(rmEnv));
+
+    seenParents.length = 0;
+    const before = seenParents.length;
+    await rmRun(ctx(), spy);
+    expect(seenParents.length).toBeGreaterThan(before);
+    expect(seenParents.at(-1)).toEqual({});
   });
 
   it('rule() writes the door\'s op, outcome, authority and supersedes, but for the named exception (I14)', async () => {
