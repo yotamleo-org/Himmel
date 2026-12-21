@@ -81,7 +81,7 @@ ps_args() {
     if [ -n "${AGYCLEAN_PS:-}" ]; then
         args="$("$AGYCLEAN_PS")" || return 1
     else
-        args="$(ps -axo args= 2>/dev/null)" || return 1
+        args="$(ps -axww -o args= 2>/dev/null)" || return 1
     fi
     [[ $args =~ [^[:space:]] ]] || return 1
     printf '%s\n' "$args"

@@ -221,6 +221,17 @@ age_touch 90 "$h/brain/old-a/"$'line\nprecious' "$h/brain/old-a"
 check "newline stays one operand" "$(yn "$WORK/precious")" yes
 check "newline entry removed" "$(yn "$h/brain/old-a/"$'line\nprecious')" no
 
+rm -rf "$HOMES"
+id="agy-long-$$"
+conv "$HOMES/h1" "$id" 90
+printf -v padding '%0120d' 0
+(exec -a "$padding-$id" sleep 120) &
+live_pid=$!
+AGYCLEAN_PS="" COLUMNS=80 apply_all || fail "real process scan at 80 columns"
+kill "$live_pid" || fail "long-argument process exited early"
+wait "$live_pid" 2>/dev/null || true
+check "live id beyond column 80 protects its database" "$(yn "$h/conversations/$id.db")" yes
+
 echo "6. an empty or missing provider folder is not an error"
 rm -rf "$HOMES"
 bash "$TOOL" run >/dev/null 2>&1; rc=$?
