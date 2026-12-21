@@ -753,7 +753,7 @@ while the anchor stays. A truncated or restored operator chain makes the next
 reserve refuse `chain shrank`. Either way the operator, from a terminal no
 Claude session started, runs
 
-```
+```text
 release operator allowance <release> --version <v> --anchor-only [--carry-usd <n>]
 ```
 
