@@ -13,7 +13,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 echo "1. run the adopt e2e floor suite"
 out="$(bash scripts/vm/test-adopt-plugins-e2e-floor.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(PASS|FAIL|adopt-plugins-e2e floor:)' | sed "s/: got .*//"
+printf '%s\n' "$out" | grep -E '^(PASS|FAIL|adopt-plugins-e2e floor:)' | sed -e "s/: got .*//" -e "s# in /.*##"
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the floor suite failed"
