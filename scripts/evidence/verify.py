@@ -387,6 +387,17 @@ class Verifier(object):
         last = out[-1].strip() if out else ''
         return last if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{64}', last) else None
 
+    def ui_judge_cleared(self):
+        gate = os.path.join(self.anchor, 'scripts', 'lib', 'go-gate.sh')
+        top = git('rev-parse', '--show-toplevel')
+        if not top or not os.path.isfile(gate) or not re.fullmatch(r'[0-9a-f]{40}', self.a.head or ''):
+            return False
+        try:
+            r = run(['bash', '-c', UI_JUDGE_SH, 'bash', gate, top, self.a.head], timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return r.returncode == 0 and r.stdout.decode('utf-8', 'replace').strip().splitlines()[-1:] == ['ui-judged']
+
     def store(self, name):
         if self.common is None:
             self.common = git('rev-parse', '--path-format=absolute', '--git-common-dir')
@@ -830,7 +841,7 @@ class Verifier(object):
             if not fits(cls, self.ttype):
                 res.update(verdict='fail', reasons=['class %s does not fit title type %s' % (cls, self.ttype)], category='claim')
                 return res
-            if ctx['ui_path']:
+            if ctx['ui_path'] and not self.ui_judge_cleared():
                 res.update(verdict='unread', reasons=['ui-not-judged'])
                 return res
             if cls == 'data' and not ctx['all_data']:
@@ -1063,6 +1074,26 @@ def finish(args, results):
     return 0
 
 
+UI_JUDGE_SH = r'''
+. "$1" && . "${1%/*}/handover-path.sh" || exit 2
+root=$(go_resolve_root "$2") || exit 2
+scope=$(go_verdict_scope "$2" "") || exit 2
+for f in "$root/$scope"/verdicts/*/*.md; do
+    [ -f "$f" ] || continue
+    q=${f%/*}; q=${q##*/}; n=${f##*/}; n=${n%.md}
+    case "$q" in dsk[0-9]*|go-pr-*) continue ;; esac
+    go_verdict_snapshot "$f" || continue
+    snap=$GO_VERDICT_SNAP
+    go_verdict_mac_ok_text "$snap" "$scope" "$q" "$n" || continue
+    [ "$(printf '%s\n' "$snap" | go_verdict_line /dev/stdin)" = "**GO** for head \`$3\`" ] || continue
+    hdr=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || continue
+    printf '%s\n' "$hdr" | grep -qx 'playwright-e2e: pass' || continue
+    printf '%s\n' "$hdr" | grep -qx 'ui-visual-verified: yes' || continue
+    echo ui-judged; exit 0
+done
+exit 1
+'''
+
 BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(tool-inventory|layers)\.ts$')
 
 
@@ -1085,9 +1116,10 @@ def run_cmd(args):
         mbtree = git('rev-parse', '--verify', '-q', args.base + '^{tree}')
         if not mbtree:
             return finish(args, [dict(key=k, verdict='unread', reasons=['merge-base'], receipt='-', category='tool', sides={}) for k in keys])
+        ui_path = any(v.class_match('ui', p) and not v.class_match('non-ui', p) and not BACKEND_UI_MODULE.search(p) for p in runtime_all)
         ctx = dict(changed=allp, mbtree=mbtree,
                    all_data=all(re.search(r'\.(json|tsv|csv|toml|yml|yaml|conf)$', p) for p in runtime_all),
-                   ui_path=any(v.class_match('ui', p) and not BACKEND_UI_MODULE.search(p) for p in runtime_all))
+                   ui_path=ui_path)
         results = [v.verify_key(k, ctx) for k in keys]
         judged = [r for r in results if r['verdict'] in ('pass', 'fail', 'unread') and r['reasons'] != ['missing-evidence']]
         if judged:
