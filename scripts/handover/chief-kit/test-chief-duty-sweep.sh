@@ -1209,6 +1209,7 @@ world; sc_chief "$(sh_ret a "/x;touch\$IFS/y")"; sweep
 hasnt "shard: a handoff path with shell syntax raises no row" "shard-succession-owed" "$OUT"
 world; sc_chief "$(sh_ret a "$SH_A")"; sweep
 has "shard: first stall says retry" ":: next: retry" "$OUT"
+has "shard: retry says how to record a failed launch as another attempt" "run instead: bash" "$OUT"
 world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
 has "shard: second stall says replace" ":: next: replace" "$OUT"
 world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep

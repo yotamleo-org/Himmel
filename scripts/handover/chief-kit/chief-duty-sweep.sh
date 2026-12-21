@@ -609,9 +609,9 @@ while IFS=$'\t' read -r sh_id sh_ret sh_att sh_hand sh_pend; do
             if [ ! -f "$sh_hand" ] || [ "$sh_att" -ge 3 ]; then
                 sh_next="escalate: the shard cannot continue on its own; bash $(q "$kit")/append-results.sh $(q "$doc") \"BLOCKED shard=$sh_id succession attempts=$sh_att handoff=$sh_hand\""
             elif [ "$sh_att" -eq 2 ]; then
-                sh_next="replace: launch a replacement sub-chief for the shard from handoff=$sh_hand, then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\""
+                sh_next="replace: launch a replacement sub-chief for the shard from handoff=$sh_hand, then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\"; if the launch fails, run instead: bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-RETIRING shard=$sh_id handoff=$sh_hand\""
             else
-                sh_next="retry: relaunch the shard's successor from handoff=$sh_hand (docs/handover/t3-lane-chief-brief-template.md), then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\""
+                sh_next="retry: relaunch the shard's successor from handoff=$sh_hand (docs/handover/t3-lane-chief-brief-template.md), then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\"; if the launch fails, run instead: bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-RETIRING shard=$sh_id handoff=$sh_hand\""
             fi
             add "$(printf 'DUTY shard-succession-owed %s :: shard %s retired (attempt %s, handoff=%s) and no running thread titled for it was created since :: next: %s' "$sh_id" "$sh_id" "$sh_att" "$sh_hand" "$sh_next")"
         fi
