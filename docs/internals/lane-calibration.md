@@ -679,19 +679,20 @@ either model here, so every tier below is `proposed` until one is.
 
 ### Grok Build on the T3 Cursor driver
 
-Grok Build (display name `Grok Build`, model id `grok-build`) is the same xAI
-family billed through Cursor. The technical T3 driver id is `cursor`, and it stays
+Grok Build (the display name of the `cursor` provider; its live model ids are
+`grok-4.7` and `grok-4.6`) is the same xAI family billed through Cursor. The technical T3 driver id is `cursor`, and it stays
 `cursor`; `cursor-t3` is its lane. It is not a fifth provider family. Its tier row
 is `proposed` until it has a recorded run.
 
 | Model | Router classes | Benchmark verdict | Effort option |
 |---|---|---|---|
-| `grok-build` | `leaf` (`low`, `medium`) as `grok-4.7-build-fast` — `proposed` | None recorded yet | `reasoning_effort` |
+| `grok-4.7` | `leaf` (`low`, `medium`) as `grok-4.7-build-fast` — `proposed` | None recorded yet | `reasoning_effort` |
+| `grok-4.6` | none — `proposed`, unranked | None recorded yet | `effort` |
 | `composer-2.5` | none — `proposed`, unranked | None recorded yet | `fastMode: false` |
 
 **Rules for every Grok Build brief:**
-- Pass `reasoning_effort` for `grok-build`. The effort option of other Cursor
-  models (Claude models offered by Cursor) is unverified in the repo.
+- Pass `reasoning_effort` for `grok-4.7` and `effort` for `grok-4.6`. Claude
+  models offered by Cursor also take `effort`.
   `composer-2.5` takes `fastMode: false`, set explicitly.
 - Refuse the `default` (Auto) model: it picks its own model and cannot be routed.
 - Prompt it as Grok: numbered imperatives and a citation re-check. The full

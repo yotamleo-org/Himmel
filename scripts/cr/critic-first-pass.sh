@@ -723,11 +723,20 @@ $structure
 </output_format>
 Report only defects you can anchor to a cited line; a review with zero findings is a correct and complete answer, so write (0 found) rather than padding it with style nits. If the evidence for a finding is missing, say so instead of guessing. Do not explain your reasoning. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences." ;;
     grok)
+        if [ "$artifact_mode" -eq 1 ]; then
+            grok_read="the content in $fence_open$fence_close"
+            grok_shows="the artifact shows"
+            grok_where="the artifact under that heading"
+        else
+            grok_read="the content in $fence_open$fence_close and any [context] block"
+            grok_shows="the diff shows"
+            grok_where="the diff or the supplied context"
+        fi
         role_prompt="$grok_intro
 Follow these numbered steps in order:
-1. Read only the content in $fence_open$fence_close and any [context] block.
-2. Report each defect the diff shows. If the evidence is weaker than proof, still report it and say the confidence is low.
-3. Cite each finding as $open_cite_hint and re-check that the line exists in the diff or the supplied context before you write it.
+1. Read only $grok_read.
+2. Report each defect $grok_shows. If the evidence is weaker than proof, still report it and say the confidence is low.
+3. Cite each finding as $open_cite_hint and re-check that it exists in $grok_where before you write it.
 4. Drop any finding whose citation you cannot confirm.
 5. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences.
 <output_format>

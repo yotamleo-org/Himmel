@@ -29,8 +29,9 @@ launch.
 
 | `providerInstanceId` / driver | `model.id` | Option | Notes |
 |---|---|---|---|
-| `cursor` (Grok Build, display name `Grok Build`, `grok-build`) | `grok-build` | `reasoning_effort` | The T3 driver id stays `cursor`. |
-| `cursor` | Claude models offered by Cursor | unverified | Not confirmed in the repo; read the model's options in T3 before a launch. |
+| `cursor` (display name `Grok Build`) | `grok-4.7` | `reasoning_effort` | The T3 driver id stays `cursor`. |
+| `cursor` | `grok-4.6` | `effort` | |
+| `cursor` | Claude models offered by Cursor | `effort` | Not `reasoning_effort`. |
 | `cursor` | `composer-2.5` | `fastMode: false` | Set it explicitly. |
 | `cursor` | `default` (Auto) | none | Refuse it: Auto picks its own model and cannot be routed. |
 | `grok` (native) | Grok models | `reasoningEffort` | |
