@@ -306,6 +306,14 @@ t3thread th-9001 running
 hold $K --reason r --owner op --thread th-90O1; rc=$?
 check "park 28: without --park-worker an absent --thread holds as before" "$rc" 0
 
+reset
+printf 'not json\n' > "$tmp/state/workers/$K.json"
+t3thread th-9001 running
+hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
+check "park 29: a running --thread with an unreadable worker record is exit 1" "$rc" 1
+check "park 29: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+check "park 29: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+
 if command -v flock >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
     REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
     held_worker LIVE live 11

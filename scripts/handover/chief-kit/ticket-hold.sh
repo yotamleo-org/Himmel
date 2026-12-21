@@ -146,14 +146,21 @@ t3_thread_state() {
 
 park_worker() {
     local rstate leg doc msg parkcmd census session thread tstate target sent running=0
-    local typo=0
-    [ "$PARK" -eq 1 ] && [ -n "$THREAD" ] && [ "$(t3_thread_state "$THREAD")" = absent ] && typo=1
-    if [ "$typo" -eq 1 ]; then
+    local given=""
+    [ "$PARK" -eq 1 ] && [ -n "$THREAD" ] && given=$(t3_thread_state "$THREAD")
+    if [ "$given" = absent ]; then
         row result=miss stage=thread
         echo "ticket-hold: $KEY: --thread $THREAD is not in the thread list (mistyped, or a thread that is gone); no hold was placed. Check the id with scripts/t3/thread-list.sh" >&2
         exit 1
     fi
-    ts_record_read "$KEY" || return 0
+    if ! ts_record_read "$KEY"; then
+        [ -z "$given" ] || [ "$given" = settled ] || {
+            row result=miss stage=record
+            echo "ticket-hold: $KEY: --thread $THREAD is running but the ticket has no worker record to park; no hold was placed" >&2
+            exit 1
+        }
+        return 0
+    fi
     rstate=$(jq -r '.state // ""' <<<"$TS_REC")
     leg=$(jq -r '.leg // ""' <<<"$TS_REC")
     doc=$(jq -r '.doc // ""' <<<"$TS_REC")
