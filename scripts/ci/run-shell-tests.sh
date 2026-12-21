@@ -2263,9 +2263,9 @@ ${_key#"$tier_repo_root"/}
   return 1
 }
 
+[ -r "$REPO_ROOT/scripts/lib/suite-bwrap.sh" ] || { echo "run-shell-tests.sh: cannot load scripts/lib/suite-bwrap.sh — refusing" >&2; exit 2; }
 # shellcheck source=../lib/suite-bwrap.sh
-# shellcheck disable=SC1091
-. "$REPO_ROOT/scripts/lib/suite-bwrap.sh" || { echo "run-shell-tests.sh: cannot load scripts/lib/suite-bwrap.sh — refusing" >&2; exit 2; }
+. "$REPO_ROOT/scripts/lib/suite-bwrap.sh"
 
 SUITE_SANDBOX="${SUITE_SANDBOX:-auto}"
 sandbox_active=0 sandbox_why=""

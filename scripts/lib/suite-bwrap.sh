@@ -180,7 +180,7 @@ for p in $left; do
 done >&9
 exit "$rc"'
 
-_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw="" _SB_EXTRA_BINDS=()
+_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_envu=() _sbx_pw="" _SB_EXTRA_BINDS=()
 _sbx_is_same_or_ancestor() {
   local cand="$1" a
   [ -n "$2" ] && [ -d "$2" ] || return 1
@@ -343,8 +343,9 @@ _sandbox_setup() {
   done <<< "$(_sb_node_modules "$_root")"
   _sbx_base+=(--ro-bind-try "$HOME/.bun/install/cache" "$HOME/.bun/install/cache")
   [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
+  _sbx_envu=()
   while IFS= read -r _nm; do
-    [ -z "$_nm" ] || _sbx_base+=(--unsetenv "$_nm")
+    [ -z "$_nm" ] || { _sbx_base+=(--unsetenv "$_nm"); _sbx_envu+=(-u "$_nm"); }
   done <<< "$(_sb_cred_unsetenv)"
   for _nm in TMPDIR TMP TEMP; do
     eval "_hv=\${$_nm-}"
@@ -354,7 +355,12 @@ _sandbox_setup() {
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
     --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
-  _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" "$(_sb_sysdir var/tmp)")
+  _sbx=()
+  if [ "${#_sbx_envu[@]}" -gt 0 ]; then
+    for _nm in /usr/bin/env /bin/env; do [ ! -x "$_nm" ] || { _sbx=("$_nm" "${_sbx_envu[@]}"); break; }; done
+    [ "${#_sbx[@]}" -gt 0 ] || { echo "suite-bwrap: no env in /usr/bin or /bin to clear the bwrap process environment" >&2; return 1; }
+  fi
+  _sbx+=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" "$(_sb_sysdir var/tmp)")
   [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
   if [ -n "$_home_rw" ]; then _sbx+=(--bind "$_home_rw" "$HOME"); else _sbx+=(--bind "$_tmp/.home" "$HOME"); fi
   _sbx+=("${_sbx_base[@]}" --bind "$_tmp" "$_tmp"

@@ -287,6 +287,8 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   eq "no-outside-network-lo-only" "$net" "3"
   cred=$(cd "$RR" && GH_TOKEN=leak ANTHROPIC_API_KEY=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'echo "gh=${GH_TOKEN-unset} an=${ANTHROPIC_API_KEY-unset}"' 2>/dev/null)
   eq "credentials-scrubbed-real" "$cred" "gh=unset an=unset"
+  pid1=$(cd "$RR" && GH_TOKEN=leak DOCKER_AUTH_CONFIG=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'tr "\0" "\n" < /proc/1/environ | grep -c -E "^(GH_TOKEN|DOCKER_AUTH_CONFIG)=" ; true' 2>/dev/null)
+  eq "credentials-absent-from-pid1-environ-real" "$pid1" "0"
   tmpd=$(cd "$RR" && TMPDIR=/host/only/tmp REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c '[ -d "$TMPDIR" ] && echo present || echo missing' 2>/dev/null)
   eq "tmpdir-exists-inside-real" "$tmpd" "present"
 else
