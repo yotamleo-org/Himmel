@@ -150,6 +150,38 @@ Unit tests or a test suite passing is not a class, so a line that offers only th
 
 `required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash. Evidence is required by default.
 
+## Re-verifying merged drivers
+
+`scripts/evidence/rerun-drivers.sh` re-runs merged drivers against the current HEAD, so a driver that rotted after its PR merged shows up.
+
+```bash
+bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]
+```
+
+It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, under `timeout` (default 120 s). The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
+
+| Class | Meaning |
+|---|---|
+| `holds` | exit 0 and an `EVIDENCE-CLAIM holds` line |
+| `broken` | any other exit, or no claim line |
+| `timeout` | exceeded `--timeout` |
+| `obsolete-target` | its `# mutate:` target no longer resolves to a code line at HEAD |
+| `skipped` | no `# evidence:` header |
+
+It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2. A committed driver runs from its copy in the HEAD clone; an uncommitted or untracked driver file runs in the live checkout.
+
+### The E2E-first driver bar
+
+A driver proves a claim by running the real thing end to end: the real script on a fixture, the real suite, the real CLI. A driver that stubs the unit under test and asserts on the stub proves nothing, because it holds whatever the code does. Stub only what the sandbox cannot reach (network, credentials, a live service) and name that in `# not-shown:`.
+
+### Obsolete drivers
+
+A `broken`, `timeout` or `obsolete-target` driver is triaged, not ignored:
+
+- The code changed on purpose and the claim is still true: fix the driver (and its `# mutate:` line) in a PR.
+- The claim no longer applies because the feature was removed or replaced: delete the driver in a PR that says why.
+- The driver fails because of the environment (a missing tool, a platform): record that in the sweep report and leave it.
+
 ## Not supported
 
 - Browser pages and full-screen TUIs.

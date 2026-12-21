@@ -1,0 +1,496 @@
+{
+  "ledgers": [
+    {
+      "id": "flow-runs",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/flow-runs.jsonl",
+      "override_env": "HIMMEL_FLOW_RUNS_LEDGER",
+      "writer": "scripts/telegram/flow-run-ledger.ts",
+      "readers": [
+        "scripts/observability/flow-exporter.ts",
+        "scripts/observability/ledger-prune.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none; unpaired start rows pruned on demand by ledger-prune.sh",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "host"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "quota-gauge",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/quota-gauge.jsonl",
+      "override_env": "HIMMEL_QUOTA_GAUGE_LEDGER",
+      "writer": "scripts/telegram/quota-gauge.ts",
+      "readers": [
+        "scripts/observability/flow-exporter.ts",
+        "scripts/lib/quota-gauge-ledger-path.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "source"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "session-runs",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/session-runs.jsonl",
+      "override_env": "HIMMEL_SESSION_RUNS_LEDGER",
+      "writer": "scripts/observability/session-run-ledger.ts",
+      "readers": [
+        "scripts/observability/flow-exporter.ts"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "host",
+        "kind"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "cadence-bank",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/cadence-ledger.jsonl",
+      "override_env": "CADENCE_USAGE_LEDGER",
+      "writer": "scripts/lib/usage-preflight.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "firecrawl-ledger",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/firecrawl-ledger.jsonl",
+      "override_env": "HIMMEL_FIRECRAWL_LEDGER",
+      "writer": "marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py",
+      "readers": [
+        "marketplace/plugins/obsidian-triage/tools/lib/follow-web.mjs",
+        "scripts/luna/fetch-health.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "x-media-probe",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/x-media-probe.jsonl",
+      "override_env": "HIMMEL_X_MEDIA_PROBE_LOG",
+      "writer": "marketplace/plugins/obsidian-triage/tools/x-media-fetch.py",
+      "readers": [
+        "marketplace/plugins/obsidian-triage/README.md"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "eval-runs",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/eval-runs.jsonl",
+      "override_env": "HIMMEL_EVAL_RUNS_LEDGER",
+      "writer": "scripts/eval/lib/eval_runs.py",
+      "readers": [
+        "scripts/eval/eval-compare",
+        "scripts/observability/flow-exporter.ts",
+        "scripts/eval/worker-digest/tool-health.mjs",
+        "scripts/config-ui/rag-eval.ts",
+        "scripts/handover/chief-kit/tick.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "baseline-preserving-zst",
+      "rotation_active": false,
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "suite-flake-ledger",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/suite-flake-ledger.jsonl",
+      "override_env": "SUITE_FLAKE_LEDGER",
+      "writer": "scripts/ci/run-shell-tests.sh",
+      "additional_writers": [
+        "scripts/ci/run-bun-tests.sh"
+      ],
+      "readers": [
+        "scripts/ci/run-shell-tests.sh",
+        "scripts/observability/suite-flake-summary.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind",
+        "repo"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "fast-local-gate",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/fast-local-gate.jsonl",
+      "override_env": "HIMMEL_FAST_LOCAL_TELEMETRY",
+      "writer": "scripts/cr/impacted-suites.sh",
+      "additional_writers": [
+        "scripts/hooks/check-cr-before-push.sh"
+      ],
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "Fast-local check and pre-push gate verdicts, including unknown-phase observations from the push hook. gate_source records anchor or archive provenance."
+    },
+    {
+      "id": "suite-runs",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/suite-runs.jsonl",
+      "override_env": "HIMMEL_SUITE_LEDGER",
+      "writer": "scripts/ci/suite-ledger.sh",
+      "readers": [
+        "scripts/ci/suite-runs-summary.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "ci-failures",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/suite-evidence/ci-failures.jsonl",
+      "override_env": "READY_CHECK_FAIL_LEDGER",
+      "writer": "scripts/cr/ci-fail-record.sh",
+      "readers": [
+        "scripts/cr/suite-fail-ledger.sh",
+        "scripts/handover/chief-kit/ready-check.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "qmd-embed-usage",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/qmd-embed-usage.jsonl",
+      "override_env": "HIMMEL_QMD_EMBED_USAGE",
+      "writer": "scripts/luna/qmd-reindex.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One row per remote-model qmd-reindex run: usage_before and usage_after (the provider key's cumulative usage, or the string unknown when the read failed), chunks embedded, bound 'upper, shared key' because other qmd processes share the key. No reader yet: it prices a post-merge embed and the saving from keeping qmd's query cache across an update."
+    },
+    {
+      "id": "route",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/usage/route-ledger.jsonl",
+      "override_env": "HIMMEL_ROUTE_LEDGER",
+      "writer": "scripts/lanes/route.mjs",
+      "readers": [
+        "scripts/lanes/route.mjs",
+        "scripts/hooks/guard-subagent-model.sh",
+        "scripts/config-ui/cost.ts",
+        "scripts/handover/chief-kit/tick.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 2,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "Router v2 records one ask, deviation or refusal per verification. kind is the task kind. A deviation includes given, recommended, reason, reason_source, direction, band_step, warnings and fractional cost_delta (null if unpriced). Historical step and mismatch rows, bypass and guard events remain readable. HIMMEL_USAGE_STORE moves the default folder."
+    },
+    {
+      "id": "cr-prefilter-shadow",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/cr-prefilter-shadow.jsonl",
+      "override_env": "HIMMEL_CR_PREFILTER_SHADOW_LOG",
+      "writer": "scripts/cr/prefilter-rerank.py",
+      "readers": [
+        "scripts/cr/prefilter-rerank.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "Opt-in (--shadow-log or the override env). One content-free row per finding: head, finding_id, model_sha256, threshold, raw_score, predicted_action, severity, calibration_status. --eval-shadow joins it to the author verdicts in the CR ledger."
+    },
+    {
+      "id": "usage-records",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/usage/records.jsonl",
+      "override_env": "HIMMEL_USAGE_STORE",
+      "writer": "scripts/usage/usage-compute.sh",
+      "readers": [
+        "scripts/usage/usage-read.sh",
+        "scripts/config-ui/cost.ts",
+        "scripts/eval/weekly-rollup.py"
+      ],
+      "format": "jsonl",
+      "rotation": "key-latest-plus-window-zst",
+      "rotation_active": false,
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [],
+      "grandfathered": false
+    },
+    {
+      "id": "hook-runs",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "<repo>/.claude/logs/hook-runs.jsonl",
+      "override_env": "RUN_HOOK_CHAIN_RUN_LOG",
+      "writer": "scripts/hooks/run-hook-with-bash.js",
+      "readers": [
+        "scripts/eval/worker-digest/chain-incidents.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "incident-window-zst",
+      "rotation_active": false,
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "origin",
+        "event",
+        "session",
+        "callId",
+        "tool",
+        "invocation",
+        "exit",
+        "elapsed",
+        "fast",
+        "members"
+      ],
+      "grandfathered": false,
+      "additional_writers": [
+        "marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"
+      ]
+    },
+    {
+      "id": "where-are-we",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "<repo>/.where-are-we/ledger.jsonl",
+      "override_env": "WHERE_ARE_WE_STATE_DIR",
+      "writer": "scripts/where-are-we/lib/ledger.mjs",
+      "readers": [
+        "scripts/where-are-we/lib/append.mjs",
+        "scripts/where-are-we/lib/slice-index.mjs",
+        "scripts/where-are-we/collect.mjs",
+        "scripts/where-are-we/dock.mjs",
+        "scripts/where-are-we/index.mjs",
+        "scripts/where-are-we/provision.mjs",
+        "scripts/where-are-we/statusline-segment.sh",
+        "scripts/hooks/inject-where-are-we.sh",
+        "scripts/hooks/refresh-where-are-we-on-end.sh",
+        "scripts/afk/build-plan.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts",
+        "source",
+        "key",
+        "kind"
+      ],
+      "grandfathered": false,
+      "additional_writers": [
+        "scripts/where-are-we/lib/append.mjs"
+      ]
+    },
+    {
+      "id": "openrouter-daily-spend",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/verify/openrouter-daily-spend.jsonl",
+      "override_env": "HIMMEL_VERIFY_DIR",
+      "writer": "scripts/verify/openrouter-host-proxy.mjs",
+      "readers": [
+        "scripts/verify/openrouter-host-proxy.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "cgroup-events",
+      "class": "telemetry",
+      "bound": "days:90",
+      "default_path": "~/.himmel/cgroup-events.jsonl",
+      "override_env": "HIMMEL_CGROUP_EVENTS_LEDGER",
+      "writer": "scripts/lib/cgroup-run.sh",
+      "readers": [
+        "scripts/himmelctl/lib/cgroup.js",
+        "scripts/station-ops/cgroup-sampler.ts",
+        "scripts/eval/worker-digest/worker_ledger.py",
+        "scripts/lib/doctor-cgroup-checks.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "keep 90 days (pruned by cgroup-sampler.ts)",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One row per suite run or cgroup event: cause scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash, late-classified, oom-evidence-unavailable or abort. cgroup-run.sh writes scoped, unscoped, batch-uncapped, cgroup-oom, cgroup-thrash (swap or reclaim stall over its threshold) and oom-evidence-unavailable; cgroup-sampler.ts writes abort; the warden adds the rest in a later slice. A cgroup-oom row a reviewer marks reviewed: runaway counts as reviewed for gate 1a-enforce."
+    },
+    {
+      "id": "cgroup-samples",
+      "class": "telemetry",
+      "bound": "days:14",
+      "default_path": "~/.himmel/cgroup-samples.jsonl",
+      "override_env": "HIMMEL_CGROUP_SAMPLES",
+      "writer": "scripts/station-ops/cgroup-sampler.ts",
+      "readers": [
+        "scripts/himmelctl/lib/cgroup.js"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "keep 14 days (pruned by cgroup-sampler.ts)",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One row a minute while the operator's sampler service runs: boot id, PSI, memory counters per cgroup with its inode, and T3 scope counts. A changed boot id or inode is missing data, never zero."
+    }
+  ]
+}

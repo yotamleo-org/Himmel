@@ -4823,6 +4823,34 @@ findings_check 0 "the twice-cut ledger reads"
 if strict_parse "$_real"; then pass; else fail "torn-import: full recovery must parse"; fi
 rm -rf "$tmp"
 
+pushback_row() { printf '{"kind":"finding","branch":"feat/x","head":"%s","model":"codex","finding_id":"codex-pb","severity":"%s","file":"a.sh","line":1,"verdict":"pushback","reason_code":"wrong","reason":"%s"}' "$1" "$2" "$3"; }
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" imp 'scripts/cr/x.sh:42 already guards it')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "evidence-backed pushback on an imp finding still refuses → exit 15"
+if grepq "$LAST_CLEAR_OUT" -F 'awaits a judge'; then pass; else fail "imp pushback: refusal must route to a judge: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'PUSHBACK without evidence'; then fail "imp pushback with evidence must not be called unsubstantiated: $LAST_CLEAR_OUT"; else pass; fi
+if marker_exists "$tmp"; then pass; else fail "imp pushback: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" crit 'this is just wrong')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "pushback with no counter-proof on a crit finding → exit 15"
+if grepq "$LAST_CLEAR_OUT" -F 'PUSHBACK without evidence'; then pass; else fail "unsubstantiated pushback: refusal must say so: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'awaits a judge'; then fail "unsubstantiated pushback must not route to a judge: $LAST_CLEAR_OUT"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" sug 'scripts/cr/x.sh:42 already guards it')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
+rm -rf "$tmp"
+
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

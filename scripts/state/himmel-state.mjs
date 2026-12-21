@@ -78,6 +78,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--json') flags.json = true;
     else if (a === '--since') flags.since = argv[++i];
+    else if (a === '--source-key') flags.sourceKey = argv[++i];
     else pos.push(a);
   }
   return { pos, flags };
@@ -178,6 +179,30 @@ function cmdProof([, op, ...args]) {
   });
   reconcileHint(R, db);
   out(JSON.stringify({ event_id: result.ids[0] }));
+  return 0;
+}
+
+const GO_USAGE = 'go-step list [ticket [pr]] | go-step get <ticket> <pr> | go-step set <ticket> <pr> <head_sha> <step> [note] [--source-key <key>]';
+function cmdGoStep([, op, ...args], flags) {
+  if (op === 'list' || op === 'get') {
+    const [ticket, pr, ...extra] = args;
+    if (extra.length || (op === 'get' && !(ticket && pr)) || (pr !== undefined && !/^[0-9]+$/.test(pr))) usage(GO_USAGE);
+    const { db } = openRead();
+    if (!db) return noDb();
+    const rows = D.goSteps(db, { ticket: ticket ?? null, number: pr === undefined ? null : Number(pr) });
+    out(JSON.stringify(op === 'get' ? (rows[0] ?? null) : rows));
+    return 0;
+  }
+  const [ticket, pr, head_sha, step, note, ...rest] = args;
+  if (op !== 'set' || !ticket || !/^[0-9]+$/.test(pr ?? '') || !head_sha || !step || rest.length) usage(GO_USAGE);
+  const { R, db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  const result = life(db, (tx) => {
+    if (txMeta(tx).enabled !== '1') throw new StateDbError('disabled', 'state is disabled');
+    return D.setGoStep(tx, { ticket, number: Number(pr), head_sha, step, note }, { ...OPR, source_key: flags.sourceKey });
+  });
+  reconcileHint(R, db);
+  out(JSON.stringify(result.ids[0] === undefined ? { duplicate: true } : { event_id: result.ids[0] }));
   return 0;
 }
 
@@ -342,6 +367,7 @@ export function main(argv) {
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
     case 'proof': return cmdProof(pos);
+    case 'go-step': return cmdGoStep(pos, flags);
     case 'verify': return cmdVerify(flags);
     case 'ingest': return cmdIngest(flags);
     case 'cache-reset': return cmdCacheReset();
@@ -355,7 +381,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
   }
 }
 

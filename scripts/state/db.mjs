@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, PROOF_TARGETS, sortKeys } from './reducers.mjs';
+import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
 export const SCHEMA_MAX = 1;
@@ -410,7 +410,7 @@ function makeTx(db, registry) {
       const reducer = registry[event.kind];
       if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
       for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
-      if (event.kind === 'ticket.proof_meta.set') checkProofTicket(event.subject, 'bad-body');
+      if (event.kind === 'ticket.proof_meta.set' || event.kind === 'pr.go_step') checkProofTicket(event.subject, 'bad-body');
       const body = validateBody(event.kind, event.body);
       const sourceKey = event.source_key ?? null;
       if (sourceKey !== null && typeof sourceKey !== 'string') throw new StateDbError('bad-body', 'event.source_key must be a string');
@@ -479,7 +479,10 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
     }
     db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
       ('ticket.proof_meta.set', 1, 'state', 'live model requirement and proof execution target')`);
+    db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
+      ('pr.go_step', 1, 'state', 'GO pipeline step reached by one PR head')`);
     if (!state.meta.proof_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('proof_kind_registered','1')");
+    if (!state.meta.go_step_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('go_step_kind_registered','1')");
     const { tx, ids, life } = makeTx(db, reducers);
     let out;
     try { out = build(tx); } finally { life.closed = true; }
@@ -528,6 +531,30 @@ export function ticketProofMeta(db, { ticket = null, needs_model_call, proof_tar
     FROM latest JOIN events ON id=event_id
     WHERE (? IS NULL OR needs_model_call=?) AND (? IS NULL OR proof_target=?)
     ORDER BY ticket`).all(...args, need, need, proof_target, proof_target);
+}
+
+export function setGoStep(dbOrTx, { ticket, number, head_sha, step, note }, { fence, actor, actor_role, trust, source, source_key }) {
+  const event = { kind: 'pr.go_step', subject: ticket, body: { number, head_sha, step, note }, actor, actor_role, trust, source, source_key };
+  if (typeof dbOrTx.append === 'function') return dbOrTx.append(event);
+  return write(dbOrTx, [event], { fence });
+}
+
+export function goSteps(db, { ticket = null, number = null } = {}) {
+  if (ticket !== null) checkProofTicket(ticket, 'bad-call');
+  if (number !== null && !(Number.isSafeInteger(number) && number > 0)) throw new StateDbError('bad-call', 'invalid pr number');
+  const latest = db.prepare(`SELECT max(id) AS id FROM events WHERE kind='pr.go_step' AND (? IS NULL OR subject=?)
+      AND (? IS NULL OR json_extract(body,'$.number')=?) GROUP BY subject, json_extract(body,'$.number')`)
+    .all(ticket, ticket, number, number);
+  const pick = db.prepare('SELECT id, subject, actor, ts, body FROM events WHERE id=?');
+  const seen = db.prepare(`SELECT json_extract(body,'$.step') AS step FROM events WHERE kind='pr.go_step' AND subject=?
+      AND json_extract(body,'$.number')=? AND json_extract(body,'$.head_sha')=? ORDER BY id`);
+  return latest.map(({ id }) => {
+    const e = pick.get(id);
+    const b = JSON.parse(e.body);
+    const done = new Set(seen.all(e.subject, b.number, b.head_sha).map(r => r.step));
+    return { ticket: e.subject, pr: b.number, head_sha: b.head_sha, step: b.step, actor: e.actor, note: b.note ?? null,
+      steps: GO_STEPS.filter(s => done.has(s)), updated_at: e.ts, event_id: e.id };
+  }).sort((a, b) => a.ticket < b.ticket ? -1 : a.ticket > b.ticket ? 1 : a.pr - b.pr);
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {

@@ -297,6 +297,7 @@
       "worker-bus",
       "worker-vm",
       "worker-e2e",
+      "worker-gcp",
       "console-judge",
       "lane-impl",
       "lane-review",
@@ -689,6 +690,25 @@
       "opusAutocompact": 400000,
       "opusContextGuard": "compact",
       "opusContextShare": 70
+    },
+    "worker-gcp": {
+      "purpose": "GCP live microVM & cloud-worker verification builds",
+      "gateAllow": true,
+      "nativeDrop": ["lean-skills@himmel"],
+      "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
+      "disableWorkflows": true,
+      "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. The operator sets GCLOUD and GCP_WORKER_PROJECT (non-bypass names) in the instance environment; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",
+      "enable": [],
+      "mcpServers": ["qmd", "himmel-bus"],
+      "contextBudget": 55000,
+      "contextMode": "standard",
+      "autocompact": 200000,
+      "opusAutocompact": 400000,
+      "opusContextGuard": "compact",
+      "opusContextShare": 70,
+      "sonnetAutocompact": 400000,
+      "sonnetContextGuard": "compact",
+      "sonnetContextShare": 70
     },
     "lane-review": {
       "purpose": "Code review & critic worker",

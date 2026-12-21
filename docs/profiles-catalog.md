@@ -52,6 +52,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | worker-docs | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-docs)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-docs --mcp-config)" --strict-mcp-config` |
 | worker-e2e | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, playwright, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-e2e)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-e2e --mcp-config)" --strict-mcp-config` |
 | worker-eval | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-eval)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-eval --mcp-config)" --strict-mcp-config` |
+| worker-gcp | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-gcp)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-gcp --mcp-config)" --strict-mcp-config` |
 | worker-impl | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-impl)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-impl --mcp-config)" --strict-mcp-config` |
 | worker-vm | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-vm)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-vm --mcp-config)" --strict-mcp-config` |
 | auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default | `claude --agent auditor` |
@@ -107,7 +108,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 
 Overlaps found in the sources above. Nothing is pruned or changed here; a later decision owns that.
 
-- `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
+- `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-gcp, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
 - `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds Write.
 - `design`, `creative`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
 - Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.
@@ -154,6 +155,7 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_worker-docs` | Claude | worker-docs | no | Minerva software specs, implementation plans & docs |
 | `claudeAgent_worker-e2e` | Claude | worker-e2e | no | Headless browser & E2E verification builds |
 | `claudeAgent_worker-eval` | Claude | worker-eval | no | Evaluation & benchmark runs |
+| `claudeAgent_worker-gcp` | Claude | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
 | `claudeAgent_worker-impl` | Claude | worker-impl | no | Code builds, bugfixes & test suites |
 | `claudeAgent_worker-vm` | Claude | worker-vm | no | Test-VM & infrastructure verification builds |
 | `antigravity_chief` | Antigravity | chief | no | Fleet workflow chief (operator-started only) |
