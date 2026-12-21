@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: the OpenRouter read fence stops denying .salus, phi-root, egress-denylist and private-vault reads, or stops failing closed on bad input.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FENCE="$HERE/openrouter-read-fence.sh"

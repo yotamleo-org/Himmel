@@ -614,12 +614,12 @@ t "first launch seeds the read fence" 0
 check "settings.json carries the fence command" grep -q "openrouter-read-fence.sh" "$SETTINGS"
 check "settings.json keeps the unrelated env key" grep -q "HIMMEL_INITIATIVE" "$SETTINGS"
 check "exactly one fence entry after the first launch" test "$(fence_entries)" = 1
-before="$(cksum < "$SETTINGS")"
+before="$(cksum < "$SETTINGS")" # read-sink-ok: test-owned scratch settings file
 t "second launch" 0
-check "a repeat launch leaves settings.json byte-identical" test "$before" = "$(cksum < "$SETTINGS")"
+check "a repeat launch leaves settings.json byte-identical" test "$before" = "$(cksum < "$SETTINGS")" # read-sink-ok: test-owned scratch settings file
 t "third launch with --reseed" 0 --reseed
 check "exactly one fence entry after reseeding" test "$(fence_entries)" = 1
-check "reseeding converges on the same settings.json" test "$before" = "$(cksum < "$SETTINGS")"
+check "reseeding converges on the same settings.json" test "$before" = "$(cksum < "$SETTINGS")" # read-sink-ok: test-owned scratch settings file
 
 printf '{"disableAllHooks":true,"env":{"KEEP_ME":"1"},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo user-hook"}]}],"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}' > "$SETTINGS"
 t "launch over a user settings.json" 0
