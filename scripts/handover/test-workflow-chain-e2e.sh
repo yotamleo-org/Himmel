@@ -11,7 +11,7 @@ CK="$HERE/chief-kit"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 if [ -z "${CHAIN_E2E_GITIFIED:-}" ] && ! [ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ]; then
-    GITIFIED=$(mktemp -d "${TMPDIR:-/tmp}/chain-e2e-repo.XXXXXX") || exit 1
+    GITIFIED=$(mktemp -d -t chain-e2e-repo.XXXXXX) || exit 1
     cp -a "$REPO_ROOT/." "$GITIFIED/" || exit 1
     git -C "$GITIFIED" init -q --initial-branch=main || exit 1
     git -C "$GITIFIED" add -A >/dev/null 2>&1 || exit 1
