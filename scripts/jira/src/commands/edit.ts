@@ -9,6 +9,8 @@ import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
 import { holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake } from './create.js';
+import { operatorDirectedRefusal } from '../release/filing-rules.js';
+import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
@@ -416,6 +418,9 @@ export function registerEdit(program: Command): void {
     )
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
     .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string }) => {
+      const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
+      const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit') ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit');
+      if (selfTag !== undefined) throw new Error(`jira edit: ${selfTag}`);
       const phaseRefusal = phaseUsage(options);
       if (phaseRefusal !== undefined) {
         console.error(phaseRefusal);

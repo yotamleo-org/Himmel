@@ -1,6 +1,6 @@
 import { isSerious } from './operator-work.js';
 
-export type Rule = 'Ch' | 'F' | 'A' | 'S' | 'W' | 'H' | 'L' | 'P' | 'M';
+export type Rule = 'Ch' | 'F' | 'A' | 'S' | 'W' | 'H' | 'L' | 'P' | 'V' | 'M';
 
 export interface TicketIn {
   priority: string;
@@ -15,6 +15,8 @@ export interface TicketIn {
   chief: { target: string | null; reason: string } | null;
   finished: { target: string | null; status: string } | null;
   gate: 'critical' | 'regression' | null;
+  /** The version a filer proposed with `--proposed-version` (never `backlog`); only create sets it. */
+  proposed?: string | null;
 }
 
 export interface ReleaseIn {
@@ -79,6 +81,12 @@ export function placeByRules(t: TicketIn, rel: ReleaseIn, only?: ReadonlySet<Rul
   if (try_('P') && t.parent && !t.parent.remainder && t.parent.versions.includes(C)) {
     return { rule: 'P', target: null, propose: C, arg: t.parent.key, reason: `a follow-up of ${t.parent.key}, which is in ${C}, proposes ${C}` };
   }
+  if (try_('V') && t.proposed === C && rel.frozen) {
+    return {
+      rule: 'V', target: null, propose: C, arg: C,
+      reason: `a proposal for ${C}, which is frozen, stays a proposal; only --chief-override or --gate must:<ref> places it`,
+    };
+  }
   if (try_('M')) return { rule: 'M', target: null, arg: t.priority || 'no', reason: `${t.priority || 'no'} priority goes to the backlog` };
   return null;
 }
@@ -103,8 +111,22 @@ export function ticketFromCreate(f: CreateFacts): TicketIn {
   const named = f.proposedVersion && f.proposedVersion !== 'backlog' ? f.proposedVersion : null;
   return {
     priority: f.priority, labels: f.labels, type: f.type, statusCategory: 'To Do',
-    ask: by ? { named, by } : null, parent: f.parent ?? null, chief: null, finished: null, gate: f.gate ?? null,
+    ask: by ? { named, by } : null, parent: f.parent ?? null, chief: null, finished: null, gate: f.gate ?? null, proposed: named,
   };
+}
+
+/**
+ * The refusal when an autonomous agent session (CLAUDECODE=1) names the operator-directed label with no verified
+ * operator path: `verified` is true for a --decision and --words pair or the bridge's --operator-update pointer
+ * (create), or a bridge session (edit). Undefined when the label is absent, the caller is no agent, or the path is verified.
+ */
+export function operatorDirectedRefusal(labels: string | undefined, verified: boolean, surface: 'create' | 'edit' = 'create', env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (labels === undefined || env['CLAUDECODE'] !== '1' || verified) return undefined;
+  if (!labels.split(',').some((l) => l.trim().toLowerCase() === 'operator-directed')) return undefined;
+  const how = surface === 'create'
+    ? 'pass --decision <n> --words "<the operator\'s words>", or file through the Telegram bridge (--operator-update)'
+    : 'only the operator, or a Telegram bridge session, adds it';
+  return `the operator-directed label is the operator's to give, and an agent session cannot self-tag it: ${how}; nothing was written`;
 }
 
 /** Whether the declaration's current version is frozen: a verified baseline holds it. The one freeze reader for create and the door. */

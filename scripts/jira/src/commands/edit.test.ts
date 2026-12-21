@@ -203,6 +203,24 @@ describe('edit --add-labels', () => {
     return p;
   }
 
+  it.each([['--add-labels', 'a,operator-directed'], ['--labels', 'operator-directed']])('12974: an agent session adding operator-directed with %s is refused and writes nothing', async (flag, value) => {
+    vi.stubEnv('CLAUDECODE', '1');
+    const { registerEdit } = await import('./edit.js');
+    const p = freshProgram(registerEdit);
+    await expect(p.parseAsync(['node', 'jira', 'edit', 'ACME-1', flag, value])).rejects.toThrow(/operator-directed/);
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
+    vi.unstubAllEnvs();
+  });
+
+  it('12974 control: a human shell may add operator-directed', async () => {
+    vi.stubEnv('CLAUDECODE', '');
+    mockImpl(async (method: string) => (method === 'GET' ? { fields: { labels: ['a', 'operator-directed'] } } : {}));
+    const { registerEdit } = await import('./edit.js');
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--add-labels', 'operator-directed']);
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
   it('sends update.labels add ops and NO fields.labels', async () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
