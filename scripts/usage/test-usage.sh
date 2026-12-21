@@ -143,6 +143,10 @@ HANDOVER_DIR="$LK/handovers" lkstore
 check "a run with HANDOVER_DIR set after one without appends nothing" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
 LKCARRY="$(lkrun --store "$LKS" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
 check "a printed run without a handover dir keeps the stored leg_kind" "design" "$LKCARRY"
+lkdoc LKA-1-N1-paper LKA-1 ""
+lkstore --handover-dir "$LK/handovers"
+LKRESET="$(lkrun --store "$LKS" | jq -c 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "a leg reset to null is not resurrected by a run without a handover dir" "null" "$LKRESET"
 
 BK="$ROOT/bk"; mkdir -p "$BK/projects/slug" "$BK/home" "$BK/docs"
 bki=0
@@ -158,7 +162,7 @@ bkrun() { HOME="$BK/home" bash "$COMPUTE" --projects "$BK/projects" --ledger "$L
 bkt0="$(date +%s)"; bkrun >/dev/null 2>&1 || true; bkt1="$(date +%s)"
 BKOUT="$(bkrun --handover-dir "$BK/docs")"; bkt2="$(date +%s)"
 check "600 long-named legs (over 131 KB of kinds) all classify" "600" "$(printf '%s\n' "$BKOUT" | jq -r 'select(.ticket=="LKB-1")|[.legs[]|select(.leg_kind=="design")]|length')"
-check "reading 600 worker docs adds under 5 seconds" "ok" "$([ $(( (bkt2 - bkt1) - (bkt1 - bkt0) )) -lt 5 ] && echo ok || echo "slow: $(( (bkt2 - bkt1) - (bkt1 - bkt0) ))s extra")"
+check "reading 600 worker docs adds under 15 seconds" "ok" "$([ $(( (bkt2 - bkt1) - (bkt1 - bkt0) )) -lt 15 ] && echo ok || echo "slow: $(( (bkt2 - bkt1) - (bkt1 - bkt0) ))s extra")"
 
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"

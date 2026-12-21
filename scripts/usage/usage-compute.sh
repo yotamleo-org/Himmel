@@ -291,16 +291,16 @@ leg_kinds() {
   echo '{}' > "$WORK/kinds.json"
   if [ -z "$HANDOVER_ROOT" ] || [ ! -d "$HANDOVER_ROOT" ]; then
     [ -f "$CF" ] || return 0
-    { LC_ALL=C grep -a '"leg_kind":"' "$CF" || [ $? -eq 1 ]; } \
-      | jq -c 'select(.legs != null) | .legs[] | select(.leg_kind != null) | {key: .name, value: .leg_kind}' 2>/dev/null \
-      | jq -sc 'from_entries' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+    { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
+      | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
+      | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
     return 0
   fi
   [ -f "$GEN_BRIEFS" ] && command -v python3 >/dev/null 2>&1 || return 0
   # shellcheck disable=SC2016  # jq's own $vars
   jq -Rr 'select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not)) | .[2:-2] | split(" | ") | .[0] | sub(" \\(subagents\\)$"; "")' "$WORK/bank.md" | LC_ALL=C sort -u > "$WORK/leg-names.txt"
   [ -s "$WORK/leg-names.txt" ] || return 0
-  PY_ARMOR_TIMEOUT=120 py_armor_capture -I -c "$LEG_KINDS_PY" "$HANDOVER_ROOT" "$WORK/leg-names.txt" "$GEN_BRIEFS" 2>/dev/null || return 0
+  PY_ARMOR_TIMEOUT=120 py_armor_capture -I -B -c "$LEG_KINDS_PY" "$HANDOVER_ROOT" "$WORK/leg-names.txt" "$GEN_BRIEFS" 2>/dev/null || return 0
   printf '%s\n' "$PY_ARMOR_OUT" | jq -c . > "$WORK/kinds.json" 2>/dev/null || echo '{}' > "$WORK/kinds.json"
 }
 
