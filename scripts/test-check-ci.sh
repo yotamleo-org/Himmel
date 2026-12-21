@@ -972,7 +972,7 @@ echo "$1" >> "$(dirname "$0")/sleepargs"
 EOF
 cat > "$STUBDIR/slow-sleep" <<'EOF'
 #!/usr/bin/env bash
-echo x >> "$(dirname "$0")/slowcount"; [ "$(wc -l < "$(dirname "$0")/slowcount")" -gt 1 ] && exec sleep 3; exit 0
+echo x >> "$(dirname "$0")/slowcount"; [ "$(wc -l < "$(dirname "$0")/slowcount")" -gt 1 ] && exec sleep 4; exit 0
 EOF
 chmod +x "$STUBDIR/slow-sleep" || { echo "FATAL: chmod on slow-sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/arg-sleep" || { echo "FATAL: chmod on arg-sleep stub failed"; exit 1; }
@@ -3465,9 +3465,10 @@ CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 8 --max-wait 2
 assert_rc 7 "GB-c --max-wait spent inside the merge-state --grace window is DEADLINE-PENDING (7), not 6"
 
 SLEEP_CMD_OVERRIDE="$STUBDIR/slow-sleep"; POLL_OVERRIDE=1; MERGE_STATE_OVERRIDE=BLOCKED
-CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 1 --max-wait 2
+CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 3 --max-wait 3
 assert_rc 7 "GB-d a poll that crosses both the --grace and --max-wait cutoffs is DEADLINE-PENDING (7), not 6"
 assert_err_has "merge state" "GB-d the deadline came from the merge-state window"
+check_eq "GB-d the merge-state poll reached the delayed sleeper" 1 "$([ "$(wc -l < "$STUBDIR/slowcount")" -ge 2 ] && echo 1 || echo 0)"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
