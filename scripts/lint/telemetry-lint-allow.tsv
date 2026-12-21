@@ -236,7 +236,7 @@ gate-edge	scripts/lib/critics-config.sh	"$node"	-	variable or substitution in co
 gate-edge	scripts/lib/forge-bitbucket.sh	$(_bb_cmd)	-	variable or substitution in command position
 gate-edge	scripts/lib/forge.sh	"$fn"	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-graphql-budget.sh	"$sleep_cmd"	-	variable or substitution in command position
-gate-edge	scripts/lib/gh-graphql-budget.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"}	-	variable or substitution in command position
+gate-edge	scripts/lib/gh-quota.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"}	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-quota.sh	"$sleep_cmd"	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-read.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
 gate-edge	scripts/lib/go-gate.sh	"$gh_bin"	-	variable or substitution in command position
