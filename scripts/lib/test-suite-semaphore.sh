@@ -1433,7 +1433,7 @@ sq9() {
 
 sq15() {
     rq_new SQ15; rq_mut ''
-    local dead dident live lident old='2 minutes ago'
+    local dead dident live lident old=202001010000
     mkdir -p "$QD"
     sleep 120 & dead=$!
     dident=$(rq_ident "$dead")
@@ -1445,13 +1445,14 @@ sq15() {
     printf 'garbage\n' >"$QD/t.0.0000000003.junkold-1-1"
     printf 'garbage\n' >"$QD/t.0.0000000004.junknew-1-1"
     printf 'pid=%s\nidentity=%s\n' "$live" "$lident" >"$QD/t.0.0000000005.liveold-1-1"
-    touch -d "$old" "$QD/t.0.0000000001.deadold-1-1" "$QD/t.0.0000000003.junkold-1-1" "$QD/t.0.0000000005.liveold-1-1"
+    touch -t "$old" "$QD/t.0.0000000001.deadold-1-1" "$QD/t.0.0000000003.junkold-1-1" "$QD/t.0.0000000005.liveold-1-1"
     rq_hold
     rq_start W 9
     rq_until rq_ticket_exists W
     rq_until test ! -e "$QD/t.0.0000000001.deadold-1-1" -a ! -e "$QD/t.0.0000000003.junkold-1-1"
     rq_check 'dead old ticket reaped' test ! -e "$QD/t.0.0000000001.deadold-1-1"
     rq_check 'ownerless old ticket reaped' test ! -e "$QD/t.0.0000000003.junkold-1-1"
+    rq_check 'dead fresh ticket kept' test -e "$QD/t.0.0000000002.deadnew-1-1"
     rq_check 'ownerless fresh ticket kept' test -e "$QD/t.0.0000000004.junknew-1-1"
     rq_check 'live old ticket kept' test -e "$QD/t.0.0000000005.liveold-1-1"
     rq_end

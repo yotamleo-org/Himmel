@@ -519,10 +519,8 @@ _suite_sem_enqueue() {
 }
 
 _suite_sem_sweep_dead() {
-    local out name lr
-    out=$(find "$_SQ_QUEUE" -maxdepth 1 -mindepth 1 -type f -name 't.*' -mmin +1 -print 2>/dev/null) || return 0  # gnu-ok: -maxdepth/-mindepth/-mmin are BSD find too
-    [ -n "$out" ] || return 0
-    while IFS= read -r name; do
+    local name lr
+    while IFS= read -r -d '' name; do
         name=${name##*/}
         [[ $name =~ ^t\.[0-9]\.[0-9]{10}\.[A-Za-z0-9_-]+$ ]] || continue
         [ "$name" != "$_SQ_NAME" ] || continue
@@ -534,7 +532,7 @@ _suite_sem_sweep_dead() {
         else
             [ -f "$_SQ_QUEUE/$name" ] && rm -f "$_SQ_QUEUE/$name" 2>/dev/null
         fi
-    done <<<"$out"
+    done < <(find "$_SQ_QUEUE" -maxdepth 1 -mindepth 1 -type f -name 't.*' -mmin +1 -print0 2>/dev/null)  # gnu-ok: -maxdepth/-mindepth/-mmin/-print0 are BSD find too
     return 0
 }
 
