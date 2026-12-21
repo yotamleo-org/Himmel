@@ -1079,6 +1079,7 @@ UI_JUDGE_SH = r'''
 root=$(go_resolve_root "$4") || exit 2
 scope=$(go_verdict_scope "$2" "") || exit 2
 cands=$(grep -rFl --include='*.md' -- "$3" "$root/$scope/verdicts" 2>/dev/null)
+[ "$?" -le 1 ] || exit 1
 cleared=0
 while IFS= read -r f; do
     [ -n "$f" ] || continue

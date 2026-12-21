@@ -534,6 +534,15 @@ printf 'touch "%s/planted-ran"\n' "$SUITE" > scripts/lib/load-dotenv.sh
 OUT="$( unset HANDOVER_DIR; bash "$CHECK" --pr 7 --head "$HEAD" --base "$PRB" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --proof-dir "$MIRROR" 2>&1 )"
 rm -f scripts/lib/load-dotenv.sh
 check "26p9: a load-dotenv.sh planted in the reviewed checkout never runs" "$(ls "$SUITE/planted-ran" 2>/dev/null | wc -l | tr -d ' ')" "0"
+has "26p9: and the run reached the UI check, not an early exit" "$OUT" "unread ui-not-judged"
+
+rm -rf "${HANDOVER_DIR:?}"/*
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
+ui_verdict "$HEAD" ui3 NO-GO $'class: other\nclass-reason: fixture\nplaywright-e2e: fail'
+chmod 000 "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md
+run
+chmod 600 "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md
+has "26p10: an unreadable verdict file makes the scan fail closed, never a partial clear" "$OUT" "unread ui-not-judged"
 
 rm -rf "${HANDOVER_DIR:?}"/*
 ui_verdict "$C0" ui1 GO "$UI_OK"
