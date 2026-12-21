@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with jq missing from PATH the merge guard refuses a gh pr merge instead of allowing it, and still lets a plain git command through
 # verify: guard
-# mutate: scripts/hooks/block-unresolved-cr-merge.sh:67
+# mutate: scripts/hooks/block-unresolved-cr-merge.sh:65
 set -u
 # not-shown: a failed gh API read for CI checks or review threads (covered by the hook suite with a stubbed gh), macOS and a real PR (https://cli.github.com/manual/gh_pr_merge)
 
@@ -31,11 +31,11 @@ run() {
 
 rc=0; run "gh pr merge 42 --squash" || rc=$?
 echo "gh pr merge without jq: exit $rc"
-sed -n '1p' "$w/err" | cut -c1-140
+cp "$w/err" "$w/err-merge"; sed -n "1p" "$w/err-merge" | cut -c1-140
 rc2=0; run "git status" || rc2=$?
 echo "git status without jq: exit $rc2"
 
 [ "$rc2" = 0 ] || fail "a plain git command was refused"
 [ "$rc" = 2 ] || fail "gh pr merge was allowed with jq missing (exit $rc)"
-grep -q "jq" "$w/err" || fail "the refusal does not name jq"
+grep -q "jq" "$w/err-merge" || fail "the refusal does not name jq"
 echo "EVIDENCE-CLAIM holds"
