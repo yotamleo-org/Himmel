@@ -55,7 +55,7 @@ _sb_bwrap_bin() {
 _sb_probe() {
   local _b
   _b=$(_sb_bwrap_bin) || return 1
-  "$_b" --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
+  "$_b" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
 }
 
 _sb_overlay_ok() {
