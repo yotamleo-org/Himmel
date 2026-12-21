@@ -2,7 +2,7 @@
 # Promise: one sourced file decides whether a local suite runs in bwrap or direct, and only its own readonly constants and a read-only marker file can make it direct.
 # Platform guard: bash 3.2 outside the Linux-only argv code; bwrap is resolved from /usr/bin or /bin, never from PATH.
 
-_SB_LIBDIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_SB_LIBDIR=$(CDPATH="" cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 _sb_is_readonly() {
   local _l
@@ -55,7 +55,7 @@ _sb_bwrap_bin() {
 _sb_probe() {
   local _b
   _b=$(_sb_bwrap_bin) || return 1
-  "$_b" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
+  "$_b" --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
 }
 
 _sb_overlay_ok() {
@@ -227,10 +227,9 @@ _sb_node_modules() {
 _sandbox_setup() {
   local _root="$1" _suite="$2" _tmp="$3" _home_rw="$4"
   local _d _r _common _primary _path _repo_env="" _prim_env="" _nm _sub _hit
-  if ! type himmel_tmp_home_root >/dev/null 2>&1 && [ -r "$_root/scripts/lib/himmel-tmp.sh" ]; then
+  if ! type himmel_tmp_home_root >/dev/null 2>&1 && [ -r "$_SB_LIBDIR/himmel-tmp.sh" ]; then
     # shellcheck source=himmel-tmp.sh
-    # shellcheck disable=SC1091
-    . "$_root/scripts/lib/himmel-tmp.sh"
+    . "$_SB_LIBDIR/himmel-tmp.sh"
   fi
   _sbx_pw=$(himmel_tmp_home_root 2>/dev/null) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
   _sbx_head=("$_sb_bin" --die-with-parent --unshare-pid)
