@@ -40,7 +40,7 @@ while [ $# -gt 1 ]; do
 done
 shift
 echo "ssh" >> "$BVL_LOG"
-if [ -n "${BVL_SSH_FAIL:-}" ]; then cat > /dev/null; exit 255; fi
+if [ -n "${BVL_SSH_FAIL:-}" ]; then [ -t 0 ] || cat > /dev/null; exit 255; fi
 HOME="$BVL_GUEST" bash -c "$1"
 STUB
 chmod +x "$WORK/bin/lease" "$WORK/bin/gexec" "$WORK/bin/ssh"
