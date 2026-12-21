@@ -52,8 +52,10 @@ errs=0
 while ! (umask 077; mkdir -- "$lock") 2>/dev/null; do
     if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -d "$lock" ]; }; then refuse "$lock"; fi
     if [ ! -e "$lock" ]; then
-        errs=$((errs + 1))
-        [ "$errs" -le 5 ] || { echo "log-append: cannot create lock $lock" >&2; exit 1; }
+        if [ ! -w "$dir" ]; then
+            errs=$((errs + 1))
+            [ "$errs" -le 5 ] || { echo "log-append: cannot create lock $lock" >&2; exit 1; }
+        fi
     else
         owner=''
         [ -r "$lock/pid" ] && owner=$(cat -- "$lock/pid" 2>/dev/null)
@@ -63,9 +65,12 @@ while ! (umask 077; mkdir -- "$lock") 2>/dev/null; do
             *) kill -0 "$owner" 2>/dev/null || stale=1 ;;
         esac
         if [ "$stale" -eq 1 ]; then
-            if mv -- "$lock" "$lock.dead.$$" 2>/dev/null; then rm -rf -- "$lock.dead.$$"; fi
+            if mv -- "$lock" "$lock.dead.$$" 2>/dev/null; then
+                rm -rf -- "$lock.dead.$$"
+                nopid=0
+                continue
+            fi
             nopid=0
-            continue
         fi
     fi
     [ "$SECONDS" -lt "$deadline" ] || { echo "log-append: timed out on lock $lock" >&2; exit 1; }
@@ -79,8 +84,9 @@ for p in "$file" "$rot"; do
 done
 
 size=0
-[ -f "$file" ] && size=$(wc -c < "$file")
-size=$((10#${size//[[:space:]]/}))
+[ "$max" -gt 0 ] && [ -f "$file" ] && size=$(wc -c < "$file" 2>/dev/null)
+size=${size//[[:space:]]/}
+size=$((10#${size:-0}))
 need=$(( ${#line} + 1 ))
 if [ "$max" -gt 0 ] && [ "$size" -gt 0 ] && [ $((size + need)) -gt "$max" ]; then
     mv -f -- "$file" "$rot" || exit 1

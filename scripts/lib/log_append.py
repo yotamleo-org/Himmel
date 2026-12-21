@@ -125,13 +125,16 @@ def acquire(lock):
                 stale = not alive(int(owner))
             if stale:
                 dead = "%s.dead.%d" % (lock, os.getpid())
+                broke = False
                 try:
                     os.rename(lock, dead)
+                    broke = True
                     shutil.rmtree(dead, ignore_errors=True)
                 except OSError:
                     pass
                 nopid = 0
-                continue
+                if broke:
+                    continue
         if time.monotonic() >= deadline:
             fail("timed out on lock %s" % lock)
         time.sleep(0.02)

@@ -60,9 +60,10 @@ for (;;) {
     else stale = !alive(Number(owner));
     if (stale) {
       const dead = `${lock}.dead.${process.pid}`;
-      try { fs.renameSync(lock, dead); fs.rmSync(dead, { recursive: true, force: true }); } catch { nopid = 0; }
+      let broke = false;
+      try { fs.renameSync(lock, dead); broke = true; fs.rmSync(dead, { recursive: true, force: true }); } catch { nopid = 0; }
       nopid = 0;
-      continue;
+      if (broke) continue;
     }
   }
   if (Date.now() >= deadline) fail(`timed out on lock ${lock}`);

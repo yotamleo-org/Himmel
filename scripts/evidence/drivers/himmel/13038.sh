@@ -52,9 +52,10 @@ node scripts/observability/render-ledgers.mjs --check || fail "ledgers.json drif
 cp -R scripts/observability/registry.d "$w/registry.d"
 cp scripts/observability/ledgers.json "$w/ledgers.json"
 sed 's/"unbounded"/"max_bytes:5"/' "$w/registry.d/20-audit.json" > "$w/edit" && mv "$w/edit" "$w/registry.d/20-audit.json"
-if node scripts/observability/render-ledgers.mjs --check --dir "$w/registry.d" --out "$w/ledgers.json" >/dev/null 2>&1; then
-    fail "a fragment edited without re-rendering passed --check"
-fi
+node scripts/observability/render-ledgers.mjs --check --dir "$w/registry.d" --out "$w/ledgers.json" > "$w/drift.out" 2>&1
+rc=$?
+[ "$rc" -ne 0 ] || fail "a fragment edited without re-rendering passed --check"
+grep -q 'has drifted' "$w/drift.out" || fail "--check failed for a reason other than drift: $(cat "$w/drift.out")"
 echo "   drift refused"
 
 echo "EVIDENCE-CLAIM holds"
