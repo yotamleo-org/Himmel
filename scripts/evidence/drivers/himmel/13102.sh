@@ -16,8 +16,8 @@ trap 'rm -rf -- "$work"' EXIT
 export HOME="$work/home" GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME/.config/himmel" || fail "cannot make the scratch home"
 openssl rand -hex 32 >"$HOME/.config/himmel/go-hmac.key" || fail "cannot make a scratch signing key"
-git config --file "$GIT_CONFIG_GLOBAL" user.name tester
-git config --file "$GIT_CONFIG_GLOBAL" user.email tester@example.invalid
+git config --file "$GIT_CONFIG_GLOBAL" user.name t
+git config --file "$GIT_CONFIG_GLOBAL" user.email t
 git config --file "$GIT_CONFIG_GLOBAL" commit.gpgsign false
 
 R="$work/repo"
