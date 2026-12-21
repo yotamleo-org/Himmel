@@ -518,6 +518,26 @@ _suite_sem_enqueue() {
     return 0
 }
 
+_suite_sem_sweep_dead() {
+    local out name lr
+    out=$(find "$_SQ_QUEUE" -maxdepth 1 -mindepth 1 -type f -name 't.*' -mmin +1 -print 2>/dev/null) || return 0  # gnu-ok: -maxdepth/-mindepth/-mmin are BSD find too
+    [ -n "$out" ] || return 0
+    while IFS= read -r name; do
+        name=${name##*/}
+        [[ $name =~ ^t\.[0-9]\.[0-9]{10}\.[A-Za-z0-9_-]+$ ]] || continue
+        [ "$name" != "$_SQ_NAME" ] || continue
+        if _suite_sem_read_ticket "$_SQ_QUEUE/$name"; then
+            lr=0
+            proc_tree_liveness_matches "$_SQ_TPID" "$_SQ_TID" || lr=$?
+            [ "$lr" -eq 1 ] || continue
+            _suite_sem_reap "$name" "$_SQ_TPID" "$_SQ_TID" || true
+        else
+            [ -f "$_SQ_QUEUE/$name" ] && rm -f "$_SQ_QUEUE/$name" 2>/dev/null
+        fi
+    done <<<"$out"
+    return 0
+}
+
 _suite_sem_queue_fallback() {
     local rc
     [ -z "$_SQ_OWN" ] || rm -f "$_SQ_OWN" 2>/dev/null
@@ -752,6 +772,7 @@ suite_sem_acquire_ranked() {
         _suite_sem_queue_fallback "$_SQ_WHY"
         return $?
     fi
+    _suite_sem_sweep_dead
     _suite_sem_barrier enqueued
     if [ "$_SQ_BARRIER_ACTIVE" -eq 1 ] && [ "$(date +%s)" -ge "$_SQ_DEADLINE" ]; then
         _suite_sem_expire
