@@ -8,9 +8,10 @@ set -uo pipefail
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-m=marketplace/plugins/himmel-ops/skills/minerva/SKILL.md
-v=marketplace/plugins/lean-skills/VENDORED.md
-t=marketplace/plugins/lean-skills/hooks/test-note-superpowers-prefix.sh
+mp=marketplace/plugins
+m=$mp/himmel-ops/skills/minerva/SKILL.md
+v=$mp/lean-skills/VENDORED.md
+t=$mp/lean-skills/hooks/test-note-superpowers-prefix.sh
 [ -f "$m" ] && [ -f "$v" ] && [ -f "$t" ] || { echo "setup: $m, $v or $t absent"; exit 2; }
 
 echo "1. the pinned release"
@@ -25,7 +26,7 @@ grep -q 'a change you showed' "$m" || fail "minerva does not name the shown-whol
 grep -q "wins over superpowers 7.1.0's \"state your reading of the why\"" "$m" || fail "minerva does not keep round 1 asks why"
 
 echo "3. the deviation checks and the new 7.1.0 file"
-[ -f marketplace/plugins/lean-skills/skills/subagent-driven-development/references/branch-guard.md ] || fail "branch-guard.md missing"
+[ -f "$mp/lean-skills/skills/subagent-driven-development/references/branch-guard.md" ] || fail "branch-guard.md missing"
 out="$(bash "$t" 2>&1)"; rc=$?
 printf '%s\n' "$out" | tail -3
 [ "$rc" -eq 0 ] || fail "the deviation suite exited $rc"
