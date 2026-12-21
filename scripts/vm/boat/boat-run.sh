@@ -187,6 +187,11 @@ bind_oc1() {
     [[ "$KEY_SHA" =~ ^[0-9a-f]{64}$ ]] && [[ "$KEY_ID" =~ ^[A-Za-z0-9._-]+$ ]]
 }
 
+need_attested_environment() {
+    boat_oc1 "$PLAN" | jq -e '(.environment_id | type) == "string" and .environment_id != "" and (.environment_version | type) == "number"' >/dev/null 2>&1 ||
+        die 2 "oc1 attests no environment id and version"
+}
+
 KEY_NAME=BOAT_API_KEY
 SUCC=""
 bind_key() {
@@ -235,6 +240,7 @@ cmd_preflight() {
     check_inputs
     local missing
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    need_attested_environment
     [ -x /usr/bin/curl ] || die 2 "no /usr/bin/curl"
     echo "preflight ok"
 }
@@ -268,6 +274,7 @@ cmd_enroll() {
     [ "$PLAN" = trial ] || die 2 "enrollment uses the trial gates"
     missing="$(boat_start_gates_missing trial)" && die 2 "gate $missing is not yes"
     bind_oc1 || die 2 "oc1 names no key digest and id"
+    need_attested_environment
     check_inputs
     boat_lock || die 2 "account lock"
     [ ! -e "$(boat_account_record)" ] || die 2 "the account is already enrolled"
@@ -619,7 +626,8 @@ dispatch() {
                 if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; return 5; fi
                 set_entry "$i" '{"state":"void"}'
                 boat_unlock
-                log "the start was refused: HTTP $API_STATUS"
+                [[ "$code" =~ ^[a-z][a-z0-9_]{0,63}$ ]] && ! boat_key_shaped "$code" || code="no readable code"
+                log "the start was refused: HTTP $API_STATUS ($code)"
                 case "$API_STATUS" in 402|429) return 4 ;; *) return 5 ;; esac ;;
         esac
         boat_unlock
@@ -658,7 +666,7 @@ drop_fresh() {
 }
 
 check_sandbox() {
-    local i="$1" id deadline state
+    local i="$1" id deadline state="" bad=""
     id="$(entry_id "$i")"
     now
     deadline=$((BOAT_NOW + 180))
@@ -668,20 +676,28 @@ check_sandbox() {
         state="$(jq -r '.sandbox.state // ""' <<<"$API_BODY" 2>/dev/null)"
         case "$state" in
             ready|idle)
-                jq -e --argjson e "$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")" --argjson o "$OC1" --arg k "$KEY_ID" '
-                    .sandbox | .id == $e.id and .holdsCreatorLogins == false and .environment == "himmel-poc"
-                    and .environmentId == $o.environment_id and .environmentVersion == $o.environment_version
-                    and .createdByApiKey.id == $k and .type == "small" and .labels == ($e.body | fromjson | .labels)
-                    and (.ttlSeconds | type) == "number" and .ttlSeconds > 0 and .ttlSeconds == (.ttlSeconds | floor) and .ttlSeconds <= $e.ttl' \
-                    <<<"$API_BODY" >/dev/null 2>&1 && return 0
+                bad="$(jq -r --argjson e "$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")" --argjson o "$OC1" --arg k "$KEY_ID" '
+                    .sandbox | [
+                        (select(.id != $e.id) | "id"),
+                        (select(.holdsCreatorLogins != false) | "holdsCreatorLogins"),
+                        (select(.environment != "himmel-poc") | "environment"),
+                        (select(.environmentId == null or .environmentId != $o.environment_id) | "environmentId"),
+                        (select(.environmentVersion == null or .environmentVersion != $o.environment_version) | "environmentVersion"),
+                        (select(.createdByApiKey.id != $k) | "createdByApiKey"),
+                        (select(.type != "small") | "type"),
+                        (select(.labels != ($e.body | fromjson | .labels)) | "labels"),
+                        (select(((.ttlSeconds | type) == "number" and .ttlSeconds > 0 and .ttlSeconds == (.ttlSeconds | floor) and .ttlSeconds <= $e.ttl) | not) | "ttlSeconds")
+                    ] | if length == 0 then "none" else join(",") end' <<<"$API_BODY" 2>/dev/null)" || bad=unreadable
+                [ "$bad" != none ] || return 0
                 break ;;
-            provisioning|provisioned|cloning|forking) ;;
+            init|provisioning|provisioned|cloning|forking) ;;
             *) break ;;
         esac
         [ "$BOAT_NOW" -lt "$deadline" ] || break
         wait_for 5
     done
-    log "a sandbox check failed"
+    [[ "$state" =~ ^[a-z_]+$ ]] || state=unreadable
+    log "a sandbox check failed: HTTP $API_STATUS, state $state, mismatched fields: ${bad:-not compared}"
     drop_fresh "$i"
     return 5
 }
@@ -935,6 +951,7 @@ cmd_run() {
         blocked_by_earlier_runs && die 6 "gate $missing is not yes; entries stay held"
         die 2 "gate $missing is not yes"
     fi
+    need_attested_environment
     (set -C; : >"$LOG_FILE") 2>/dev/null || die 2 "the run log must be a new file"
     scratch
     cmd_cleanup "" run

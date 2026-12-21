@@ -30,7 +30,7 @@ oc1_extra() {
     jq -cn --arg s "$KEY_SHA" '{key_sha256: $s, key_id: "key_1", expires_at: "2027-01-15T00:00:00Z", trial_end: "2026-12-27T00:00:00Z", environment_id: "env_1", environment_version: 1}'
 }
 limits() {
-    jq -cn '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
+    jq -cn '{canStart: true, billingStatus: "trialing", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
         sandboxPlanKey: "trial", subscriptionTrialEndsAt: "2026-12-27T00:00:00Z", trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
         starts: {unlimited: false, minute: {limit: 5, used: 0}, hour: {limit: 25, used: 0}, day: {limit: 75, used: 0}}}'
 }
@@ -141,7 +141,7 @@ run_setup() {
         jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
         gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
         gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
-        fake '.limits |= (.sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+        fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
             | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
             | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
     fi
@@ -276,6 +276,21 @@ visibility-private-or-unknown-refused)
         boat preflight
         ok "'$v' exit 2" rc_is 2
     done ;;
+oc1-environment-required)
+    for field in environment_id environment_version; do
+        gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c --arg f "$field" 'del(.[$f])')"
+        for verb in preflight enroll run; do
+            args=()
+            [ "$verb" != run ] || args=(--plan trial --waves 1 --billed --log "$CASE/run.log")
+            boat "$verb" "${args[@]}"
+            ok "no $field: $verb exit 2" rc_is 2
+            ok "no $field: $verb names it" said "oc1 attests no environment id and version"
+        done
+    done
+    ok "no request" no_requests
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+    boat preflight
+    ok "control" rc_is 0 ;;
 oc4-gate-required)
     mv "$CASE/evidence/gates/oc4.json" "$CASE/oc4.saved"
     boat preflight
@@ -450,6 +465,15 @@ admission)
     }
     adm; ok "control admits" rc_is 0
     refuses() { adm "$1" "${3:-$T0}" "${4:-{\}}"; ok "$2 refused" test "$rc:$(cat "$CASE/out")" = "4:$2"; }
+    adm '.billingStatus = "active"'; ok "an active trial account admits" rc_is 0
+    refuses '.billingStatus = "past_due"' account-cannot-start
+    refuses '.canStart = false' account-cannot-start
+    for row in active:0: trialing:4:account-cannot-start; do
+        IFS=: read -r status want reason <<<"$row"
+        boat_admission paid20 "$(limits | jq -c --arg s "$status" '.billingStatus = $s | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"}')" \
+            "$T0" "$r" '{}' '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"; rc=$?
+        ok "paid20 with billingStatus $status" test "$rc:$(cat "$CASE/out")" = "$want:$reason"
+    done
     refuses '.starts.minute = {limit: 12, used: 9}' remote-window-minute
     adm '.starts.minute = {limit: 12, used: 8}'; ok "admission-at-8-of-12" rc_is 0
     refuses '.activeSandboxes = 2' active-cap
@@ -846,7 +870,27 @@ run-sandbox-checks-fail)
         boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
         ok "$over: exit 5" rc_is 5
         ok "$over: deleted" jq -e '.sandboxes[-1].deleted == true' "$CASE/fake.json"
+        field="${over#?}"
+        ok "$over: field named" grep -qx "boat: a sandbox check failed: HTTP 200, state [a-z]*, mismatched fields: ${field%%:*}" "$CASE/err"
     done ;;
+run-start-refused-names-code)
+    run_setup
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 400, times: -1, body: {ok: false, error: {code: "unknown_environment"}}}]'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 5" rc_is 5
+    ok "code named" said "HTTP 400 (unknown_environment)"
+    ok "void and clear" jq -e '.entries[0].state == "void" and .inventory == "clear"' "$CASE"/state/runs/*.json
+    fake '.faults[0].body.error.code = "boat_" + "code_0123456789abcdef"'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
+    ok "a key-shaped code is not printed" said "HTTP 400 (no readable code)" ;;
+run-waits-through-init)
+    run_setup
+    fake '.create_overrides = {state: "init"}'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 5" rc_is 5
+    ok "init is polled until the deadline" test "$(count_req 'GET /sandboxes/sbx_000001?include')" -gt 10
+    ok "state named" said "state init, mismatched fields: not compared"
+    ok "deleted" all_deleted ;;
 run-golden-preflight-fails)
     run_setup
     fake '.guest = {preflight: {stdout: "head 0000000000000000000000000000000000000009\n"}}'
