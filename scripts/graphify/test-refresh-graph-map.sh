@@ -2291,6 +2291,13 @@ out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.m
   && pass "T41 a failing router refuses the semantic pass and dispatches nothing" \
   || fail "T41 failing router should refuse before any dispatch (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
 
+: > "$MODELLOG"
+out=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_CLAUDE_CLI_MODEL=operator-pin GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-pinned --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-pinned 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "operator-pin:high" ] \
+  && pass "T41 an operator-set model runs even when the router gives none" \
+  || fail "T41 operator model should not need the router (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
+
 BUDGETBIN="$WS/budgetbin"; mkdir -p "$BUDGETBIN"
 BUDGETLOG="$WS/budget-args.log"
 cat > "$BUDGETBIN/graphify" <<STUB
