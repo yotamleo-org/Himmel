@@ -20,7 +20,8 @@ mksite() {
     printf '{\n  "devDependencies": {\n    "pele": "%s"\n  }\n}\n' "$2" > "$1/package.json"
 }
 mkpele() {
-    mkdir -p "$1/node_modules/pele"
+    mkdir -p "$1/node_modules/pele/dist"
+    echo 'export function render() {}' > "$1/node_modules/pele/dist/pele.js"
     printf '{\n  "name": "pele",\n  "version": "%s"\n}\n' "$2" > "$1/node_modules/pele/package.json"
 }
 doctor() {

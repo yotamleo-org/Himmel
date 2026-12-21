@@ -110,7 +110,7 @@ check_all() {
     echo "pele: $PELE_INSTALLED in $SITE_DIR/node_modules (matches the pin in site/package.json)"
   else
     case "$PELE_STATE" in
-      missing) echo "pele: not installed (pinned $PELE_PINNED; no $SITE_DIR/node_modules/pele): statecharts cannot render (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
+      missing) echo "pele: not installed (pinned $PELE_PINNED; missing manifest or renderer in $SITE_DIR/node_modules/pele): statecharts cannot render (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
       mismatch) echo "pele: installed $PELE_INSTALLED but site/package.json pins $PELE_PINNED (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
       *) echo "pele: no pele pin in $SITE_DIR/package.json" ;;
     esac

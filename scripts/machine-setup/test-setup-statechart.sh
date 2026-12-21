@@ -108,7 +108,8 @@ while [ $# -gt 0 ]; do
   if [ "$1" = "--prefix" ]; then prefix="$2"; shift; fi
   shift
 done
-mkdir -p "$prefix/node_modules/pele"
+mkdir -p "$prefix/node_modules/pele/dist"
+echo 'export function render() {}' > "$prefix/node_modules/pele/dist/pele.js"
 printf '{\n  "name": "pele",\n  "version": "%s"\n}\n' "${NPM_PELE_VERSION:-1.13.0}" > "$prefix/node_modules/pele/package.json"
 EOF
   chmod +x "$1/curl" "$1/sha256sum" "$1/uname" "$1/npm"
@@ -301,6 +302,12 @@ assert_contains "--check names both versions" "installed 1.10.0 but site/package
 assert_not_contains "a mismatched Pele never reads ready" "statechart: ready" "$OUT"
 
 printf '{\n  "name": "pele",\n  "version": "1.13.0"\n}\n' > "$C_SITE/node_modules/pele/package.json"
+C_XDG_SET=yes invoke --check never
+assert_nonzero "--check rejects a matching manifest without the renderer" "$RC"
+C_XDG_SET=yes invoke --install never
+assert_rc "--install repairs an incomplete Pele install" 0 "$RC"
+if [ -s "$C_SITE/node_modules/pele/dist/pele.js" ]; then pass "npm restored the renderer"; else fail "npm restored the renderer"; fi
+rm -f "$C_LOG/npm-args"
 C_XDG_SET=yes invoke --check never
 assert_rc "--check passes with the pinned Pele installed" 0 "$RC"
 assert_contains "--check reports ready with the pinned Pele" "statechart: ready" "$OUT"

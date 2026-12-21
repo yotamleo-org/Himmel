@@ -568,7 +568,8 @@ if [ "${NODE_ENV:-}" = production ]; then
 fi
 prefix=""
 while [ $# -gt 0 ]; do [ "$1" = "--prefix" ] && prefix="$2"; shift; done
-mkdir -p "$prefix/node_modules/pele"
+mkdir -p "$prefix/node_modules/pele/dist"
+echo 'export function render() {}' > "$prefix/node_modules/pele/dist/pele.js"
 printf '{\n  "name": "pele",\n  "version": "1.13.0"\n}\n' > "$prefix/node_modules/pele/package.json"
 exit 0
 STUB

@@ -2,7 +2,7 @@
 # evidence: with Java, the pinned TLC jar and its env file all in place but no Pele under site/node_modules, setup-statechart.sh --check names the missing renderer and exits non-zero instead of printing "statechart: ready", and the same host reads ready once the pinned Pele is installed.
 # verify: fix
 # mutate: scripts/machine-setup/setup-statechart.sh:117
-# not-shown: a real npm ci of Pele 1.13.0 and a real tla2tools jar; java and the jar checksum are stubs and Pele is a fixture package.json (https://pele.run)
+# not-shown: a real npm ci of Pele 1.13.0 and a real tla2tools jar; java and the jar checksum are stubs and Pele uses a fixture manifest and stub entry point (https://pele.run)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -43,20 +43,27 @@ doc() { HOME="$w/home" HIMMEL_SITE_DIR="$site" bash scripts/himmel-doctor.sh --r
 echo "1. Java, the jar and the env are ready, but Pele is not installed in site/node_modules"
 check
 show
-doc
+missing_doc="$(doc)"
+echo "$missing_doc"
 echo "   exit code: $rc"
 case "$out" in *"statechart: ready"*) fail "--check printed 'statechart: ready' with no Pele installed" ;; esac
 [ "$rc" -ne 0 ] || fail "--check exited 0 with no Pele installed"
 case "$out" in *"pele: not installed"*) ;; *) fail "--check did not name the missing Pele" ;; esac
 
+case "$missing_doc" in *"WARN C147-statechart-renderer"*) ;; *) fail "C147 did not warn about missing Pele" ;; esac
+
 echo "2. the pinned Pele installed: the same host reads ready"
-mkdir -p "$site/node_modules/pele"
+mkdir -p "$site/node_modules/pele/dist"
+echo 'export function render() {}' > "$site/node_modules/pele/dist/pele.js"
 printf '{\n  "name": "pele",\n  "version": "1.13.0"\n}\n' > "$site/node_modules/pele/package.json"
 check
 show
-doc
+ready_doc="$(doc)"
+echo "$ready_doc"
 [ "$rc" -eq 0 ] || fail "--check exited $rc with the pinned Pele installed: $out"
 case "$out" in *"statechart: ready"*) ;; *) fail "--check did not report ready with the pinned Pele installed" ;; esac
+
+case "$ready_doc" in *"OK   C147-statechart-renderer"*) ;; *) fail "C147 did not confirm the pinned Pele" ;; esac
 
 echo "3. a Pele at another version than the pin is not ready"
 printf '{\n  "name": "pele",\n  "version": "1.10.0"\n}\n' > "$site/node_modules/pele/package.json"
