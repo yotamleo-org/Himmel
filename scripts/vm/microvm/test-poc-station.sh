@@ -495,6 +495,8 @@ grep -q 'bash "$script" < /dev/null 2>&1' "$ROOT/scripts/vm/microvm/image/guest-
 grep -q "worktree add -q -B \$branch '\$wt' \$base" "$ROOT/scripts/vm/microvm/poc.sh" \
     && grep -q 'rev-parse --git-path index' "$ROOT/scripts/vm/microvm/poc.sh" \
     && ok "the guest task dir is a linked worktree and collect reads its index through git-path" || bad "guest task dir must be a linked worktree"
+grep -q 'origin branch main HEAD' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && ok "the guest origin clone has a local main so the merged-branch hook can evaluate" || bad "guest clone needs a local main branch"
 grep -qx 'ln -snf /proc/self/fd /dev/fd' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
     && grep -qx 'ln -snf /proc/self/fd/0 /dev/stdin' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
     && ok "the guest agent creates /dev/fd and the std links (process substitution works)" || bad "guest-agent must create /dev/fd, /dev/stdin"
