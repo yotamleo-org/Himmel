@@ -31,7 +31,7 @@ out="$(run --max-bytes 4096 noisy -- bash "$work/noisy.sh")"
 rc=$?
 bytes="$(printf '%s' "$out" | wc -c | tr -d ' ')"
 echo "   exit $rc, $bytes bytes"
-printf '%s\n' "$out" | grep -E 'FAIL: widget|^ERR quiet-run' | cut -c1-100
+printf '%s\n' "$out" | grep -E 'FAIL: widget|^ERR quiet-run' | sed 's/log: .*/log: <path>)/'
 [ "$rc" -eq 7 ] || fail "the exit code was not preserved (got $rc)"
 [ "$bytes" -le 4096 ] || fail "the output was $bytes bytes, over the 4096 cap"
 case "$out" in *"FAIL: widget frobnicate broke at step 600"*) ;; *) fail "the failure line was lost" ;; esac
