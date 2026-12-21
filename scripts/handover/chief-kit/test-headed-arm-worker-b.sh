@@ -782,6 +782,17 @@ chmod 700 "$acks38"
 if [ "$(id -u)" = 0 ]; then echo "skip - 38l chmod 000 record dir (running as root)"; else
 check "38l an inaccessible record directory fails closed (rc 14)" "$rc38" "14"
 fi
+mkdir -p "$tmp/anc38/acks"
+printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 30))" > "$tmp/anc38/acks/feat+worker-38.page"
+chmod 000 "$tmp/anc38"
+HIMMEL_DENIAL_ACK_DIR="$tmp/anc38/acks" dry38
+chmod 700 "$tmp/anc38"
+if [ "$(id -u)" = 0 ]; then echo "skip - 38m chmod 000 ancestor (running as root)"; else
+check "38m an inaccessible ancestor of the record directory fails closed (rc 14)" "$rc38" "14"
+fi
+mkdir -p "$tmp/Permission denied.page/acks"
+HIMMEL_DENIAL_ACK_DIR="$tmp/Permission denied.page/acks" dry38
+check "38n a record path that spells the error text with no page record launches (rc 0)" "$rc38" "0"
 
 rm -rf "$acks38"
 page38 PROJ-38-real SHIP-STEP "$((now38 - 30))"
