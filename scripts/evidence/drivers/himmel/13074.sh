@@ -17,7 +17,7 @@ printf '%s\n' "$out" | grep -E '^(==.*13074|  FAIL|bypass-launchd:)'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the bypass-launchd suite failed"
-printf '%s\n' "$out" | grep -q ' passed, 0 failed$' || fail "the suite did not report a clean pass"
+grep -q ' passed, 0 failed$' <<< "$out" || fail "the suite did not report a clean pass"
 n=$(printf '%s\n' "$out" | grep -c '^  PASS  RED 13074')
 echo "2. 13074 scan assertions passed: $n"
 [ "$n" -ge 19 ] || fail "the suite has only $n of the 19 tier-scan assertions at this ref"
