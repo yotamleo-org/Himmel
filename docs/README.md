@@ -99,6 +99,7 @@ Map of the `docs/` tree. New here? Start at **[getting-started.md](getting-start
 - [security/npm-policy.md](security/npm-policy.md) · [security/python-policy.md](security/python-policy.md) — supply-chain hygiene policy.
 - [tool-adoption/rubric.md](tool-adoption/rubric.md) — the decision method every community-tool eval runs through.
 - [tool-adoption/lane-adoption-playbook.md](tool-adoption/lane-adoption-playbook.md) — how a model lane is adopted (the rubric's sibling for lanes).
+- [tool-adoption/package-onboarding-playbook.md](tool-adoption/package-onboarding-playbook.md) — the repo path an adopted skill, plugin or package takes (pin, profiles, catalogs, checks).
 - [tool-adoption/pstack-integration.md](tool-adoption/pstack-integration.md) · [tool-adoption/pstack-principles-digest.md](tool-adoption/pstack-principles-digest.md) — integration maps.
 - [release/versioning-scheme.md](release/versioning-scheme.md) · [release/changelog-shape.md](release/changelog-shape.md) · [release/follow-up-triage.md](release/follow-up-triage.md) · [release/version-review.md](release/version-review.md) — how versions are named, noted, triaged and reviewed; per-release notes are `release/v<X.Y.Z>-notes.md`.
 - [migration/renamed-identifiers.md](migration/renamed-identifiers.md) — old and new names from the identifier rename, while the old names remain in use.
