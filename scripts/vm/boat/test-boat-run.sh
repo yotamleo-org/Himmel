@@ -77,11 +77,15 @@ env HIMMEL_BOAT_SCAN_SCANNER="$WORK/broken.mjs" node "$SCAN" witness >"$WORK/out
 check "scan witness: a broken scanner fails it with exit 3" rc_is 3
 
 echo "== host key =="
-ssh-keygen -q -t ed25519 -N '' -C job@boat -f "$WORK/hk"
-want="$(ssh-keygen -lf "$WORK/hk.pub" | cut -d' ' -f2)"
-scan hostkey "$(cat "$WORK/hk.pub")"
-check "host-key-fingerprint-only: exit 0" rc_is 0
-check "host-key-fingerprint-only: only the fingerprint" test "$(cat "$WORK/out")" = "$want"
+if command -v ssh-keygen >/dev/null 2>&1; then
+    ssh-keygen -q -t ed25519 -N '' -C job@boat -f "$WORK/hk"
+    want="$(ssh-keygen -lf "$WORK/hk.pub" | cut -d' ' -f2)"
+    scan hostkey "$(cat "$WORK/hk.pub")"
+    check "host-key-fingerprint-only: exit 0" rc_is 0
+    check "host-key-fingerprint-only: only the fingerprint" test "$(cat "$WORK/out")" = "$want"
+else
+    echo "  [SKIP] host-key fingerprint: no ssh-keygen here"
+fi
 scan hostkey "ssh-rsa AAAAB3NzaC1yc2E"; withheld "a non-ed25519 host key is refused" "malformed-host-key"
 scan bogus x; check "an unknown mode is a usage error" rc_is 2
 

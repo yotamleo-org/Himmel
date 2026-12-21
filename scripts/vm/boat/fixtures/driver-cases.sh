@@ -453,6 +453,19 @@ admission)
     export BOAT_NOW=$T0
     boat_start_record a5 60
     refuses '.starts.minute.used = 3' remote-window-minute ;;
+admission-budgets)
+    boat enroll
+    lib
+    r="$(boat_reservation 3600 0.5)"
+    seed() { boat_append run "$(jq -cn --arg id "$2" --argjson e "$1" '{run_id: $id, plan: "trial", account_id: "acct_1", key_id: "key_1", entries: $e}')"; }
+    bud() { boat_admission trial "$(limits)" "$T0" "$r" '{}' '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"; rc=$?; }
+    seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":20},"row":"{\"ts\":\"2026-11-15T00:00:00Z\"}"}]' run0
+    bud; ok "last month's booking does not count" test "$rc:$(cat "$CASE/out")" = "0:"
+    seed '[{"op":"create","role":"golden","state":"settled","idempotency_key":"i1","booking":{"usd":20},"row":"{\"ts\":\"2026-12-02T00:00:00Z\"}"}]' run0
+    bud; ok "this month's booking counts" test "$rc:$(cat "$CASE/out")" = "4:month-budget"
+    seed '[]' run0
+    seed '[{"op":"create","role":"golden","state":"void","idempotency_key":"i1","reservation":{"usd":5}}]' run1
+    bud; ok "a void entry does not spend the run budget" test "$rc:$(cat "$CASE/out")" = "0:" ;;
 journal-crash-tail-applied)
     seed_live true
     lib

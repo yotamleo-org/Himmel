@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boat-run.sh — the station's only entry point for boat.dev sandboxes.
 # standalone-cli: operator — T0 live runs and diagnosis
-# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed --log <file>|preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
+# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -587,7 +587,7 @@ dispatch() {
         if [ "$rc" != 0 ]; then
             [ "$(jq -r '.attempts | length' <<<"$e")" != 0 ] || set_entry "$i" '{"state":"void"}'
             boat_unlock
-            log "admission refused: $reason"
+            REFUSAL="$reason"; log "admission refused: $reason"
             log_event refused "$(jq -cn --arg r "$reason" --arg role "$(jq -r .role <<<"$e")" '{reason: $r, role: $role}')"
             return 4
         fi
@@ -868,9 +868,10 @@ guard_proof() {
         jobs+=("$NEW")
     done
     new_entry fork job proof-3 1800 "$(entry_id "$G")"
+    REFUSAL=""
     dispatch "$NEW"
     rc=$?
-    [ "$rc" = 4 ] && [ "$(jq -r --argjson i "$NEW" '.entries[$i].attempts | length' <<<"$RUN")" = 0 ] ||
+    [ "$rc" = 4 ] && [ "$REFUSAL" = local-window-minute ] && [ "$(jq -r --argjson i "$NEW" '.entries[$i].attempts | length' <<<"$RUN")" = 0 ] ||
         { log "the local guard did not refuse the third start"; return 5; }
     log_event guard-proof '{"result": "guard-refused-as-expected"}'
     clean_jobs "${jobs[@]}"
@@ -920,7 +921,7 @@ cmd_run() {
             *) die 2 "unknown argument" ;;
         esac
     done
-    [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20 --waves n[,n] --billed --log <file>"
+    [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20 --waves n[,n] --billed [--model-check] [--guard-proof] --log <file>"
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
     [ -z "$(tr ',' '\n' <<<"$waves" | sort | uniq -d)" ] || die 2 "a wave width may appear once"
