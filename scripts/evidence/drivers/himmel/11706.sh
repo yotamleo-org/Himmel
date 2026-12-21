@@ -50,5 +50,6 @@ for bad in '"ultra"' '"high\nmax"'; do
   echo "   exit $rc"
   [ "$rc" = 3 ] || fail "an unusable effort did not refuse with exit 3"
   case "$out" in *"ROUTE:"*) fail "an unusable effort still printed a ROUTE line" ;; esac
+  case "$out" in *"answered a judge ask"*) ;; *) fail "the refusal did not come from the answer check" ;; esac
 done
 echo "EVIDENCE-CLAIM holds"

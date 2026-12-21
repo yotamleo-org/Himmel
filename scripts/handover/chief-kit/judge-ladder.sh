@@ -99,7 +99,7 @@ for k in ("rule", "alias", "effort"):
         sys.exit(1)
 if d["effort"] not in ("low", "medium", "high", "xhigh", "max"): sys.exit(1)
 print(d["rule"], d["alias"], d["effort"])' 2>/dev/null)" \
-      || { echo "judge-ladder: the router answered a judge ask ($2 $3) with no rule, alias and effort, or an unknown effort; refusing" >&2; exit 3; }
+      || { echo "judge-ladder: the router answered a judge ask ($2 $3) with no rule, alias and effort, a malformed one, or an unknown effort; refusing" >&2; exit 3; }
     printf 'ROUTE: judge %s %s%s\n%s\n' "$2" "$3" "${4:+ $4}" "$shape"
     ;;
   resolve)
