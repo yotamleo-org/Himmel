@@ -31,11 +31,11 @@ host_triple() {
     echo "$os-$arch"
 }
 json_object_complete() {
-    if command -v jq >/dev/null 2>&1; then jq -e 'type == "object"' < "$1" >/dev/null 2>&1
+    if command -v jq >/dev/null 2>&1; then jq -e 'type == "object"' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is the launcher's own scratch file, never operator input
     elif command -v node >/dev/null 2>&1; then node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(o && typeof o === "object" && !Array.isArray(o) ? 0 : 1)' "$1" >/dev/null 2>&1
     else
         local first last
-        first=$(head -c 1 "$1"); last=$(tail -c 2 "$1" | tr -d '\n')
+        first=$(head -c 1 "$1"); last=$(tail -c 2 "$1" | tr -d '\n') # read-sink-ok: $1 is the launcher's own scratch file, never operator input
         [ "$first" = "{" ] && [ "$last" = "}" ]
     fi
 }
