@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: builder-vm-loop.sh takes one lease, stages an unpushed worktree (edits and untracked files, never secrets) into a kept-alive guest, re-syncs only the delta, runs a failing then a passing command with the exact exit codes, and drops the lease on stop or a staging failure; it refuses the primary checkout and a worktree on main.
-# mutate: scripts/vm/builder-vm-loop.sh:131
-# not-shown: a real VirtualBox or Tart guest and the real vm-lease.sh, replaced by a fake lease, guest-exec and ssh that run the guest in a local folder (https://tart.run/).
+# evidence: The live-target router names full_vm for a scripts/vm/ path whose ticket is recorded as sandbox, so a record cannot lower a change to a machine, and names nothing for a docs-only change.
+# mutate: scripts/verify/live-target.mjs::for (const [name, paths] of found) add(name
+# not-shown: the recorded target read from a real state database, replaced here by --recorded, and the machine pick (https://nodejs.org/api/child_process.html).
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/vm/test-builder-vm-loop.sh ] || fail "no builder-vm-loop suite at this ref"
+[ -f scripts/verify/live-target.mjs ] || fail "no live-target router at this ref"
 
-echo "1. bash scripts/vm/test-builder-vm-loop.sh"
-out="$(bash scripts/vm/test-builder-vm-loop.sh 2>&1)"
-rc=$?
-printf '%s\n' "$out" | grep -E '^(FAIL|builder-vm-loop:)'
-echo "   exit $rc"
+echo "1. route a scripts/vm/ change on a ticket recorded as sandbox"
+vm="$(node scripts/verify/live-target.mjs route --key DEMO-1 --recorded sandbox --changed-file scripts/vm/launch-guest.sh --json)"
+echo "   exit $? $vm"
+[ "$(printf '%s' "$vm" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).required.map(r=>r.target).join(",")))')" = "full_vm" ] || fail "a scripts/vm/ path did not need full_vm"
 
-[ "$rc" -eq 0 ] || fail "the builder-vm-loop suite failed"
-printf '%s\n' "$out" | grep -q ' passed, 0 failed$' || fail "the suite did not report a clean pass"
+echo "2. route a docs-only change on a ticket recorded as full_vm"
+docs="$(node scripts/verify/live-target.mjs route --key DEMO-1 --recorded full_vm --changed-file docs/guide.md --json)"
+echo "   exit $? $docs"
+[ "$(printf '%s' "$docs" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).required.length))')" = "0" ] || fail "a docs-only change needed a machine"
+
 echo "EVIDENCE-CLAIM holds"
