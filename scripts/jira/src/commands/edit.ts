@@ -48,7 +48,7 @@ export function phaseUsage(o: EditOptions): string | undefined {
 
 export function buildEditFields(opts: EditOptions, sectors: readonly string[] = []): Record<string, unknown> {
   if ([opts.labels, opts.addLabels].some((arg) => arg !== undefined && parseLabels(arg).includes('backlog'))) {
-    throw new Error('Backlog is a status. Use jira transition <key> Backlog.');
+    throw new Error('Backlog is a status. Use jira transition <key> Backlog --destination.');
   }
   if (opts.labels !== undefined && opts.addLabels !== undefined) {
     throw new Error(

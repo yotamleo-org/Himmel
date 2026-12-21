@@ -388,7 +388,6 @@ type Applied = { phase: RulingRow['phase']; line: string; note?: string };
 type Settled = { verb: Verb; kind: Op['kind']; cls: PlacementClass; key: string; readback: string | undefined };
 
 export async function apply(ctx: Ctx, id: string): Promise<Applied> {
-  let note: string | undefined;
   const { settled, ...done } = await lockedAsync(ctx, async (l): Promise<Applied & { settled?: Settled }> => {
     const lease = rmFence(ctx, l);
     const rows = readChain<RulingRow>(f(ctx, 'rulings.jsonl'), l.k);
@@ -478,7 +477,10 @@ export async function apply(ctx: Ctx, id: string): Promise<Applied> {
         }
       }
       if (last.verb === 'INTAKE') await clearProposedLabels(ctx.jira, last.key);
-      if (!superseded) note = await placeWorkflow(ctx.jira, last);
+      if (!superseded) {
+        const note = await placeWorkflow(ctx.jira, last);
+        if (note) return { phase: last.phase, line: rulingLine(last), note };
+      }
       const marker = `[release-ruling ${id}]`;
       const authority = last.authority.kind === 'rm' ? 'rm' : `${last.authority.kind} ${last.authority.ref}`;
       const commentId = await ctx.jira.findComment(last.key, marker)
@@ -486,7 +488,7 @@ export async function apply(ctx: Ctx, id: string): Promise<Applied> {
       last = appendChain<RulingRow>(rulingsPath, l.k, phaseRow(ctx, last, 'receipted', { comment_id: commentId }));
     }
     return {
-      phase: last.phase, line: rulingLine(last), ...(note ? { note } : {}),
+      phase: last.phase, line: rulingLine(last),
       settled: { verb: last.verb, kind: last.op.kind, cls: classOf(l.decl, last.op), key: last.key, readback: last.readback },
     };
   });

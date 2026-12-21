@@ -25,7 +25,7 @@ const mockImpl = (f: Impl) =>
       ? { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } }
       : f(method, path, body));
 it.each([{ labels: 'backlog' }, { addLabels: 'other,backlog' }])('refuses to write legacy backlog labels with %o', (options) => {
-  expect(() => buildEditFields(options)).toThrow(/Backlog is a status/);
+  expect(() => buildEditFields(options)).toThrow(/Backlog is a status.*Backlog --destination/);
 });
 
 describe('edit', () => {

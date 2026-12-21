@@ -11,7 +11,7 @@ export async function stripBacklog(key: string, labels: string[], req = request)
 type Placement = 'filing' | 'Backlog' | 'To Do' | 'repair';
 
 export async function placeBacklog(key: string, placement: Placement, apply = true): Promise<string> {
-  const read = () => request<{ fields: { status: { name: string }; labels: string[]; fixVersions: unknown[] } }>(
+  const read = () => request<{ fields: { status: { name: string; statusCategory?: { key: string } }; labels: string[]; fixVersions: unknown[] } }>(
     'GET', `/issue/${key}?fields=status,labels,fixVersions`,
   );
   const { fields } = await read();
@@ -21,6 +21,8 @@ export async function placeBacklog(key: string, placement: Placement, apply = tr
   const waiting = isBacklog(status, fields.labels);
   const backlog = !fields.fixVersions.length && (placement === 'filing' || placement === 'Backlog' || (placement === 'repair' && waiting));
   if (placement === 'filing' && fields.fixVersions.length) throw new Error(`${key} already versioned`);
+  const category = fields.status.statusCategory?.key;
+  if (placement === 'filing' && category && category !== 'new') throw new Error(`${key} already started in ${status}`);
   const needsBacklog = placement === 'filing' ? status.toLowerCase() !== 'backlog' : status.toLowerCase() === 'to do';
   const target = backlog && needsBacklog ? 'Backlog'
     : !backlog && status.toLowerCase() === 'backlog' ? 'To Do' : undefined;
@@ -46,6 +48,12 @@ export async function placeBacklog(key: string, placement: Placement, apply = tr
           }
         },
       });
+      if (placement === 'repair' && target === 'Backlog') {
+        const current = (await read()).fields;
+        if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {
+          return placeBacklog(key, 'To Do');
+        }
+      }
     } else await stripBacklog(key, fields.labels);
   }
   return `${apply ? 'APPLIED' : 'DRY-RUN'} ${key} ${status}${target ? ' → ' + target : ''}${legacy ? ' remove label backlog' : ''}`;

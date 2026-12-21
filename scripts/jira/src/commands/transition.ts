@@ -27,7 +27,8 @@ export function findTransition(
   const target = name.toLowerCase();
   const action = transitions.find((t) => t.name.toLowerCase() === target);
   if (!destinationOnly && action) return action;
-  return transitions.find((t: TargetedTransition) => (t.to?.name ?? t.name).toLowerCase() === target);
+  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target)
+    ?? transitions.find((t: TargetedTransition) => !t.to?.name && t.name.toLowerCase() === target);
 }
 
 export class TransitionNotFound extends Error {
@@ -313,6 +314,7 @@ export function registerTransition(program: Command): void {
   program
     .command('transition <key> <status>')
     .description('Transition a Jira issue to a new status')
+    .option('--destination', 'Select by destination status instead of workflow action name')
     .option('--no-version', 'Do not stamp the current fixVersion on a versionless Done close')
     .option('--proof <id>', 'Bind a chief proof decision to an existing owed validation action')
     .option('--proof-bucket <path>', 'Existing owed bucket for --proof')
@@ -321,7 +323,7 @@ export function registerTransition(program: Command): void {
     .option('--rehome-to <key>', 'Ticket that takes over the deferrals and proofs pointing at an unfulfilled close')
     .option('--operator-waive <reason>', 'The operator-given reason to close an unfulfilled ticket that deferrals or proofs still point at')
     .option('--dry-run', 'Run the checks of a wont do, wont fix or Closed close and send nothing')
-    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean; rehomeTo?: string; operatorWaive?: string }) => {
+    .action(async (key: string, status: string, options: { version: boolean; destination?: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean; rehomeTo?: string; operatorWaive?: string }) => {
       const proofArgs = [options.proof, options.proofBucket, options.proofDecision];
       if (proofArgs.some(Boolean) && !proofArgs.every(Boolean)) throw new Error('--proof, --proof-bucket and --proof-decision are required together');
       const proof = async (mode: '--check' | '--settle', unstamped?: string, decisionHash?: string) => {
@@ -345,7 +347,7 @@ export function registerTransition(program: Command): void {
       }
       let result: TransitionResult;
       try {
-        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
+        result = await transitionIssue(key, status, { version: options.version, destinationOnly: options.destination, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
       } catch (e) {
         if (e instanceof OpenProofRefused) {
           console.error(e.message);

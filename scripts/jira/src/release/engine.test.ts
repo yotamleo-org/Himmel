@@ -962,7 +962,7 @@ describe('release engine', () => {
       await setup();
       jira.lbl.set('K-2', ['backlog', 'proposed-backlog']);
       const r = admit(intake().req, { outcome, op });
-      expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
+      expect((await apply(ctx(rmEnv), r.id)).phase).toBe(outcome === 'BACKLOG' ? 'applied' : 'receipted');
       expect(jira.lbl.get('K-2')).toEqual(['backlog']);
     });
 

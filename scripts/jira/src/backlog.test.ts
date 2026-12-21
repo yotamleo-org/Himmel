@@ -31,6 +31,18 @@ describe('workflow backlog', () => {
     expect(req.mock.calls.every(([method]) => method === 'GET')).toBe(true);
   });
 
+  it('restores To Do if admission finishes between the last check and POST', async () => {
+    const admitted = issue('Backlog', ['v1']);
+    req.mockResolvedValueOnce(issue('To Do')).mockResolvedValueOnce({ transitions: [{ name: 'Backlog', id: '7' }] })
+      .mockResolvedValueOnce(issue('To Do')).mockResolvedValueOnce({}).mockResolvedValueOnce(admitted)
+      .mockResolvedValueOnce({}).mockResolvedValueOnce(admitted).mockResolvedValueOnce(admitted)
+      .mockResolvedValueOnce({ transitions: [{ name: 'To Do', id: '8' }] }).mockResolvedValueOnce({}).mockResolvedValueOnce(issue('To Do', ['v1']));
+    await placeBacklog('K-1', 'repair');
+    expect(req.mock.calls.filter(([method]) => method === 'POST').map(c => c[2])).toEqual([
+      { transition: { id: '7' } }, { transition: { id: '8' } },
+    ]);
+  });
+
   it('leaves a new issue already in Backlog there', async () => {
     req.mockResolvedValue({ fields: { ...issue('Backlog').fields, labels: [] } });
     await placeBacklog('K-1', 'filing');
@@ -68,6 +80,7 @@ describe('workflow backlog', () => {
       req.mockResolvedValueOnce(issue(from)).mockResolvedValueOnce({ transitions: [{ id: '7', name: 'Move', to: { name: to } }] });
       if (placement === 'repair') req.mockResolvedValueOnce(issue(from));
       req.mockResolvedValueOnce({}).mockResolvedValueOnce(issue(to));
+      if (placement === 'repair') req.mockResolvedValueOnce({}).mockResolvedValueOnce(issue(to));
       await placeBacklog('K-1', placement);
       expect(req.mock.calls.filter(([method]) => method !== 'GET')).toEqual([
         ['POST', '/issue/K-1/transitions', { transition: { id: '7' } }],

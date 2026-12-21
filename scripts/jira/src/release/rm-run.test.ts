@@ -1033,6 +1033,12 @@ describe('rmRun with the door', () => {
     mirror([{ key: 'K-2', fixVersions: [] }]);
     ask('K-2');
     expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING .*Backlog placement on K-2/));
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ phase: 'applied' }]);
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
+    await rmRun(ctx(), door);
+    expect(place).toHaveBeenCalledWith('K-2', 'Backlog');
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
   });
 
   it('a door ruling that leaves no version places Backlog and an ADMIT advances to To Do (I6)', async () => {
