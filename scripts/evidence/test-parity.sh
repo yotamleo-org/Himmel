@@ -103,6 +103,9 @@ for side in before after mutant; do
 done
 if grep -q 'claim-mismatch' "$T/l2/negative/before-holds.txt" && grep -q 'mutate-invalid' "$T/l2/negative/mutate-blank.txt"; then ok "--run-local captured both negative controls (blank line found automatically)"; else bad "--run-local negative controls missing"; fi
 if grep -q 'target.sh:2' "$STUB_LOG"; then ok "the blank-line mutant targets the first blank line of the mutate path"; else bad "blank line not derived: $(cat "$STUB_LOG")"; fi
+: > "$STUB_LOG"; mkdir -p "$T/l3" "$T/r3"
+( cd "$R" && bash "$SUT" --run-local --ticket demo --base HEAD --head HEAD --mutate 'target.sh::line three' --local-dir "$T/l3" --remote-dir "$T/r3" > "$T/out3" 2>&1 )
+if [ -s "$T/l3/mutant/side.json" ] && grep -q 'record mutant fails target.sh::line three' "$STUB_LOG" && grep -q 'record mutant fails target.sh:2$' "$STUB_LOG"; then ok "text form path: the mutant gets the text value and the control gets path:blank"; else bad "text form path: $(cat "$STUB_LOG" "$T/out3")"; fi
 rc="$( cd "$R" && bash "$SUT" --run-local --ticket demo --local-dir "$T/l2" --remote-dir "$T/r2" > /dev/null 2>&1; echo $? )"
 if [ "$rc" -eq 2 ]; then ok "--run-local without --base/--head/--mutate is a usage error"; else bad "run-local usage: rc=$rc"; fi
 
