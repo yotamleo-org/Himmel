@@ -15,7 +15,7 @@ chmod +x "$w/send-ok" "$w/send-fail"
 run() {
     env -u T3_DELEGATED_CHILD -u T3_PARENT_THREAD_ID -u HIMMEL_CHIEF_THREAD_ID "$@" >"$w/out" 2>"$w/err"
     rc=$?
-    echo "rc=$rc $(cat "$w/out" "$w/err")"
+    echo "rc=$rc $(cat "$w/out" "$w/err" | tr '-' ' ')"
 }
 
 bad=""
