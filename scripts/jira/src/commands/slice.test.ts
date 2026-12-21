@@ -1,3 +1,4 @@
+// Promise: slice create files anything but a labelled Subtask under its parent with the parent's fix version, accepts a repeated slice id, or slice list stops reading the child Sub-tasks.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Command } from 'commander';
 import {
