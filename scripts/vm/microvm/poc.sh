@@ -330,7 +330,7 @@ import_result() {
     hgit -C "$q" bundle verify -q "$dir/snap.bundle" > /dev/null 2>&1 || { echo "REFUSED the snapshot bundle does not verify"; return 1; }
     hgit -C "$q" "${QGIT[@]}" fetch -q "$dir/snap.bundle" +refs/poc/snap:refs/out/snap || { echo "REFUSED the snapshot fetch failed"; return 1; }
     snap="$(hgit -C "$q" rev-parse refs/out/snap)" || return 1
-    hgit -C "$q" fsck --strict --no-dangling "$new" "$snap" > /dev/null 2>&1 || { echo "REFUSED fsck failed"; return 1; }
+    hgit -C "$q" fsck --strict --no-dangling "$new" "$snap" > "$q/fsck.out" 2>&1 || { echo "REFUSED fsck failed"; head -n 8 "$q/fsck.out"; return 1; }
     hgit -C "$q" merge-base --is-ancestor "$old" "$new" || { echo "REFUSED the new tip is not a fast-forward"; return 1; }
     [ "$(hgit -C "$q" rev-list --parents -n 1 "$snap")" = "$snap $new" ] || { echo "REFUSED the snapshot's parent is not the new tip"; return 1; }
     changed="$(hgit -C "$q" diff-tree -r --no-renames "$prev" "$snap^{tree}")" || return 1
@@ -975,10 +975,10 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
     (
         cd "$d/ordinary" || exit 1
         export PRE_COMMIT_HOME="$d/pre-commit"
-        git lfs install --local > /dev/null 2>&1 || exit 1
-        git checkout -q poc-mirror > /dev/null 2>&1
-        pre-commit install -t pre-push > /dev/null || exit 1
-        git push -q "$d/remote.git" poc-mirror > /dev/null 2>&1
+        git lfs install --local > "$d/ctl.err" 2>&1 || exit 1
+        git checkout -q poc-mirror >> "$d/ctl.err" 2>&1
+        pre-commit install -t pre-push >> "$d/ctl.err" 2>&1 || exit 1
+        git push -q "$d/remote.git" poc-mirror >> "$d/ctl.err" 2>&1
         true
     )
     before="$(wc -l < "$d/hits")"
@@ -992,6 +992,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
         [ "$rc" = 0 ] && [ ! -e "$marker" ] && [ "$after" = "$before" ] || rc=1
     else
         hlog "M4-MIRROR control failed listener=$before"
+        head -n 20 "$d/ctl.err"
     fi
     kill "$pid" 2> /dev/null
     return "$rc"
