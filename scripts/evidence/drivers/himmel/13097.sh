@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: When the usage probe reports no rate limits, the producer's WARN and its backoff marker name that reason, the previous cache stays byte-identical, and a high reading is not refreshed or lowered.
 # verify: fix
-# mutate: scripts/statusline/usage-cache-producer.sh:310
+# mutate: scripts/statusline/usage-cache-producer.sh:311
 # not-shown: a live T3 station running Claude Code 2.1.353 whose fresh probe process has made no API turn, which needs a signed-in station (https://github.com/yotamleo-org/Himmel)
 set -u
 
