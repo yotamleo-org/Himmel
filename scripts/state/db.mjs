@@ -479,6 +479,7 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
     }
     db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
       ('ticket.proof_meta.set', 1, 'state', 'live model requirement and proof execution target')`);
+    if (!state.meta.proof_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('proof_kind_registered','1')");
     const { tx, ids, life } = makeTx(db, reducers);
     let out;
     try { out = build(tx); } finally { life.closed = true; }
@@ -517,15 +518,16 @@ export function ticketProofMeta(db, { ticket = null, needs_model_call, proof_tar
   if (needs_model_call !== undefined && typeof needs_model_call !== 'boolean') throw new StateDbError('bad-call', 'needs_model_call must be boolean');
   if (proof_target !== null && !PROOF_TARGETS.includes(proof_target)) throw new StateDbError('bad-call', 'invalid proof_target');
   const need = needs_model_call === undefined ? null : Number(needs_model_call);
-  return db.prepare(`WITH latest AS (
-      SELECT max(id) AS event_id FROM events
-      WHERE kind='ticket.proof_meta.set' AND (? IS NULL OR subject=?) GROUP BY subject
-    )
+  const latest = ticket === null
+    ? "SELECT max(id) FROM events WHERE kind='ticket.proof_meta.set' GROUP BY subject"
+    : "SELECT id FROM events INDEXED BY events_subject WHERE subject=? AND kind='ticket.proof_meta.set' ORDER BY id DESC LIMIT 1";
+  const args = ticket === null ? [] : [ticket];
+  return db.prepare(`WITH latest(event_id) AS (${latest})
     SELECT subject AS ticket, json_extract(body, '$.needs_model_call') AS needs_model_call,
       json_extract(body, '$.proof_target') AS proof_target, ts AS updated_at, event_id
     FROM latest JOIN events ON id=event_id
     WHERE (? IS NULL OR needs_model_call=?) AND (? IS NULL OR proof_target=?)
-    ORDER BY ticket`).all(ticket, ticket, need, need, proof_target, proof_target);
+    ORDER BY ticket`).all(...args, need, need, proof_target, proof_target);
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {

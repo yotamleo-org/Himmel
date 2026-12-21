@@ -128,6 +128,7 @@ CREATE VIEW v_partial_merges AS SELECT ticket, repo, number, slice, remaining FR
 CREATE VIEW v_dispatch_blocked AS
   SELECT s.ticket, s.slice, 'slice merged in #' || s.pr AS why FROM slices s WHERE s.state = 'merged';
 
+INSERT INTO meta(key, value) VALUES ('proof_kind_registered', '1');
 INSERT INTO event_kinds(kind, since_schema, owner, doc) VALUES
   ('state.enable', 1, 'state', 'generation up, enabled, freshness caches emptied'),
   ('state.disable', 1, 'state', 'enabled off'),

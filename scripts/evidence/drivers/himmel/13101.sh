@@ -14,12 +14,14 @@ import os from 'node:os';
 import path from 'node:path';
 import * as D from './scripts/state/db.mjs';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-'));
-const env = { HOME: path.join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_STATE_DB_DIR: path.join(root, 'state') };
+const state = path.join(root, 'state');
+const env = { HOME: path.join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_STATE_DB_DIR: state };
 fs.mkdirSync(env.HOME, { mode: 0o700 });
 function cli(...args) {
   const r = spawnSync(process.execPath, ['scripts/state/himmel-state.mjs', ...args], { env, encoding: 'utf8' });
-  console.log(args.join(' '), r.stdout.trim());
+  if (r.error) throw r.error;
   assert.equal(r.status, 0, r.stderr);
+  console.log(args.join(' '), r.stdout.trim());
   return r.stdout;
 }
 try {
@@ -28,7 +30,7 @@ try {
   cli('proof', 'set', 'T-2', 'true', 'container');
   const rows = JSON.parse(cli('proof', 'list'));
   assert.deepEqual(rows.map(r => [r.ticket, r.needs_model_call, r.proof_target]), [['T-1', 0, 'sandbox'], ['T-2', 1, 'container']]);
-  const db = D.openReader(path.join(env.HIMMEL_STATE_DB_DIR, 'himmel-state.db'));
+  const db = D.openReader(path.join(state, 'himmel-state.db'));
   assert.equal(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '1');
   assert.deepEqual(D.ticketProofMeta(db, { needs_model_call: true, proof_target: 'container' }).map(r => r.ticket), ['T-2']);
   db.close();

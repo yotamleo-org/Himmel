@@ -86,10 +86,20 @@ test('LG1 a fixture database rebuilds from its export alone with zero difference
   assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('rebuild-')), [], 'the scratch rebuild is removed');
 });
 
+test('rebuild reports a missing registered proof kind even before the first proof event', () => {
+  const f = fixture();
+  f.db.exec("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'");
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const rb = f.cli(['rebuild', f.ledger]);
+  assert.equal(rb.status, 1, rb.stdout + rb.stderr);
+  assert.match(rb.stdout, /event_kinds only_rebuilt: .*ticket.proof_meta.set/);
+});
+
 for (const legacy of [false, true]) {
   test(`proof events verify and rebuild on ${legacy ? 'pre-existing' : 'fresh'} v1 without migration`, () => {
     const f = fixture();
     if (legacy) {
+      f.db.exec("DELETE FROM meta WHERE key='proof_kind_registered'");
       f.db.exec("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'");
       assert.equal(f.cli(['export', f.ledger]).status, 0);
       const old = f.cli(['rebuild', f.ledger]);

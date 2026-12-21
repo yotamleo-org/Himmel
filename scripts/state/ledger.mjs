@@ -200,6 +200,7 @@ export function rebuild(R, dir) {
         if (!owned.includes(t) || !liveOwned.includes(t)) { out.tables.push({ table: t, rows: 0, differences: 1, note: `table only in the ${owned.includes(t) ? 'rebuilt' : 'live'} database` }); out.differences++; continue; }
         const l = dumpTable(live, t), r = dumpTable(fresh, t);
         if (t === 'event_kinds' && version === 1 &&
+            !live.prepare("SELECT 1 FROM meta WHERE key='proof_kind_registered'").get() &&
             !live.prepare("SELECT 1 FROM event_kinds WHERE kind='ticket.proof_meta.set'").get() &&
             !live.prepare("SELECT 1 FROM events WHERE kind='ticket.proof_meta.set'").get()) {
           const i = r.findIndex(row => JSON.parse(row).kind === 'ticket.proof_meta.set');
