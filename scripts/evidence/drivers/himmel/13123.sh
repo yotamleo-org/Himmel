@@ -43,7 +43,7 @@ printf '#!/bin/sh\ncase "$*" in\n*default_branch*) [ -n "${GH_DEFAULT_OK:-}" ] &
 chmod +x "$w/bin/gh"
 
 review() {
-    (cd "$w/repo" && env PATH="$w/bin:$PATH" "$@" bash "$rr" start --branch feat --head "$base" --base-sha "$base") >"$w/out" 2>&1
+    (cd "$w/repo" && env -u GH_DEFAULT_OK -u GH_COMPARE_OUT PATH="$w/bin:$PATH" "$@" bash "$rr" start --branch feat --head "$base" --base-sha "$base") >"$w/out" 2>&1
     rc=$?
 }
 echo "== review round: GitHub unreachable at the default-branch read"

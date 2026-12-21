@@ -761,7 +761,7 @@ if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && [ "$verb" != repair-11815 ] && { [
 fi
 
 rr_offline_stop() {
-    echo "review-round: OFFLINE-STOP reason=github-unreachable step=$1 exit=8 recovery='restore the network or gh auth, then re-run the same start command'" >&2
+    echo "review-round: OFFLINE-STOP reason=github-unreachable step=$1 exit=8 recovery='restore the network or gh auth, or publish the base commit if it is not on GitHub yet, then re-run the same start command'" >&2
 }
 
 if [ -n "$base_sha" ]; then
