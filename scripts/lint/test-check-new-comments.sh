@@ -403,9 +403,9 @@ echo 'echo more' >> "$R/src/a.sh"
 rows src/a.sh 2 > "$R/$BL"
 stage; want "a base baseline row that is no count" 2
 raw_name="caf$(printf '\351').sh"
-mkdir -p "$T/namefs"
+mkdir -p "$T/namefs" || fail "could not create the probe directory for the non-UTF-8 file name row"
 : > "$T/namefs/$raw_name" 2>/dev/null
-if [ "$(LC_ALL=C ls -1 "$T/namefs" 2>/dev/null)" = "$raw_name" ]; then
+if [ "$(QUOTING_STYLE=literal LC_ALL=C ls -1 "$T/namefs" 2>/dev/null)" = "$raw_name" ]; then
     mkrepo
     base="$(git -C "$R" rev-parse HEAD)"
     printf 'echo n\n%s body note\necho m\n' "$HASH" > "$R/src/$raw_name"
