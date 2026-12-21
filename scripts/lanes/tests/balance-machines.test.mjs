@@ -66,6 +66,7 @@ test('CLI exit codes', () => {
   const occ = join(dir, 'o.json');
   writeFileSync(occ, JSON.stringify({ linux: { activeSlots: 3 } }));
   const p = run('pick', '--config', cfg, '--capability', 'node', '--occupancy-json', occ);
+  assert.equal(p.status, 0);
   assert.equal(p.stdout.trim(), 'mac');
   assert.equal(run('pick', '--config', cfg, '--audit-imbalance', '--occupancy-json', occ).status, 4);
   assert.equal(run('status', '--config', cfg, '--occupancy-json', occ).status, 0);
