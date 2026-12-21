@@ -56,7 +56,7 @@ err="$(
     CR_UNIT=one.scope; CR_BOUND=true
     cr_thrash $((7 * gib)) 536870912 45000000 $((6 * gib)) 2>&1
 )"
-echo "   stderr: $(printf '%s' "$err" | cut -c1-90)"
+echo "   stderr: $(printf '%s' "$err" | cut -c1-58)"
 rows="$(grep -c '"cause":"cgroup-thrash"' "$w/events.jsonl" 2>/dev/null)"
 echo "   cgroup-thrash rows: ${rows:-0}"
 case "$err" in *"cgroup thrash detected"*) ;; *) bad="$bad no-warning" ;; esac
