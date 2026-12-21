@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a backticked command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing
+# evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a cmd: command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing
 # verify: feature
 # mutate: scripts/cr/ledger-append.sh:489
 # not-shown: a live panel, a real pull request (https://docs.github.com/en/pull-requests) and the judge's ruling; the clear gate's judge routing is covered by test-clear-cr-marker.sh
@@ -28,7 +28,7 @@ bad=""
 
 echo "1. a pushback citing file:line, and one citing a command, are recorded"
 push pb-1 --reason "scripts/cr/x.sh:42 already guards the null case"; echo "   rc: $?"
-push pb-2 --reason "ran \`bash t.sh\` and it exits 0"; echo "   rc: $?"
+push pb-2 --reason "ran cmd: bash t.sh and it exits 0"; echo "   rc: $?"
 [ "$(rows)" = 2 ] || bad="$bad evidenced-pushback-not-recorded"
 
 echo "2. a hand-wavy pushback and one with no reason are refused and write nothing"

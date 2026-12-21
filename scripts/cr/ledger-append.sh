@@ -452,7 +452,7 @@ DISPROVAL_JS='
   const NAMES = ["busybox ash","busybox sh","git-bash","busybox","freebsd","openbsd","netbsd","macos","darwin","bsd","msys","mingw","wsl","alpine","zsh","ksh","mksh","yash","posh","dash","bash","ash"];
   const VER = "[^A-Za-z0-9]{0,3}(?:v|version )?([0-9]+)\\.([0-9]+)", PRE = "(?<![A-Za-z0-9_-])";
   const MAJOR = "(?:[ \\t]{1,2}(?:v|version )?([0-9]+)(?![0-9]|\\.[0-9]))?";
-  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9`])`(?:[^`\s]+\s[^`]+|\.?\/[^`\s]+)`/.test(String(t || ""));
+  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(t || ""));
   const measured = (t) => /measured|probed|reproduc|empiric|re-?verified|tested (on|under|against)|(on|under) (a )?real/i.test(t);
   const scan = (t) => {
     let rest = String(t || ""); const named = [], bare = [], versioned = [], vers = {};
@@ -488,7 +488,7 @@ pushback_bar_ok() {
     const { concrete } = new Function(process.env.DISPROVAL_JS + "; return { concrete };")();
     process.exit(concrete(process.env.EVIDENCE) ? 0 : 1);
   ' && return 0
-  echo "ledger-append.sh: a pushback verdict must carry concrete counter-evidence in the reason: a file:line citation (e.g. scripts/x.sh:42) or a backticked command that shows the finding is wrong - NOTHING was written" >&2
+  echo "ledger-append.sh: a pushback verdict must carry concrete counter-evidence in the reason: a file:line citation (e.g. scripts/x.sh:42) or 'cmd: <command>' that shows the finding is wrong - NOTHING was written" >&2
   return 1
 }
 if [ "$kind" = "finding" ] && [ "$verdict" = "disproved" ]; then
@@ -1180,7 +1180,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       // The same bar the single-row path applies in bash. A refused
       // row is skipped like any other refusal (exit 3, siblings still written).
       if(spec.verdict==="pushback"&&!concrete(spec.reason)){
-        process.stderr.write("ledger-append.sh: batch row "+sid+": a pushback verdict must carry concrete counter-evidence in the reason (a file:line citation or a backticked command) - refusing this row.\n");
+        process.stderr.write("ledger-append.sh: batch row "+sid+": a pushback verdict must carry concrete counter-evidence in the reason (a file:line citation or 'cmd: <command>') - refusing this row.\n");
         anyFail=true; continue;
       }
       if(spec.verdict==="disproved"&&measured(String(spec.reason||""))){

@@ -2211,8 +2211,8 @@ rowscheck "$H40" b >/dev/null; rm -f "$OS_"; rowscheck "$H40" b; check "C an unr
 PB="$tmp/pushback.jsonl"; : > "$PB"
 CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-1 --severity imp --file f --line 3 --verdict pushback --reason-code wrong --reason "scripts/cr/x.sh:42 already guards the null case" 2>/dev/null
 check "pushback with a file:line counter-proof is recorded" "$?:$(grep -c '"verdict":"pushback"' "$PB")" "0:1"
-CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-2 --severity crit --file f --line 4 --verdict pushback --reason-code wrong --reason 'ran `bash t.sh` and it exits 0' 2>/dev/null
-check "pushback with a backticked command is recorded" "$?:$(grep -c '"verdict":"pushback"' "$PB")" "0:2"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-2 --severity crit --file f --line 4 --verdict pushback --reason-code wrong --reason 'ran cmd: bash t.sh and it exits 0' 2>/dev/null
+check "pushback with a cmd: command is recorded" "$?:$(grep -c '"verdict":"pushback"' "$PB")" "0:2"
 CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-3 --severity imp --file f --line 5 --verdict pushback --reason-code wrong --reason "this is simply wrong" 2>"$tmp/pb3.err"
 check "hand-wavy pushback is refused and writes nothing" "$?:$(grep -c '"verdict":"pushback"' "$PB"):$(grep -c 'concrete counter-evidence' "$tmp/pb3.err")" "2:2:1"
 CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-4 --severity imp --file f --line 6 --verdict pushback --reason-code wrong 2>/dev/null
@@ -2224,16 +2224,16 @@ CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=p
 check "amend to pushback without evidence is refused" "$?" "2"
 CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="by inspection" --reason 'see scripts/cr/x.sh:42' 2>/dev/null
 check "amend: evidence only in the amend's own --reason, not the finding's reason, is refused" "$?" "2"
-CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="the value is \`null\`" --reason "x" 2>/dev/null
+CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="the value is null" --reason "x" 2>/dev/null
 check "amend: a lone inline identifier is not evidence" "$?" "2"
 CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="rg -n guard shows scripts/cr/x.sh:42" --reason "x" 2>/dev/null
 check "amend to pushback with evidence in the finding's reason is accepted" "$?" "0"
 check "the accepted amend persists the counter-evidence as the finding's reason" "$(grep -c 'rg -n guard shows scripts/cr/x.sh:42' "$PB")" "1"
-CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-9 --severity imp --file f --line 9 --verdict pushback --reason-code wrong --reason "the value is \`null\`, so \`undefined\` is expected" 2>/dev/null
-check "two identifier spans in prose are refused" "$?" "2"
-CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-10 --severity imp --file f --line 10 --verdict pushback --reason-code wrong --reason "ran \`./scripts/cr/test-x.sh\` and it passed" 2>/dev/null
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-9 --severity imp --file f --line 9 --verdict pushback --reason-code wrong --reason "cmd: null" 2>/dev/null
+check "cmd: with a lone word is refused" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-10 --severity imp --file f --line 10 --verdict pushback --reason-code wrong --reason "ran cmd: scripts/cr/test-x.sh and it passed" 2>/dev/null
 check "an argument-free executed script is accepted" "$?" "0"
-CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-11 --severity imp --file f --line 11 --verdict pushback --reason-code wrong --reason "ci/BuildDockerfile:42 says so" 2>/dev/null
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-11 --severity imp --file f --line 11 --verdict pushback --reason-code wrong --reason "ci/build-Dockerfile:42 says so" 2>/dev/null
 check "a Dockerfile suffix on another name is refused" "$?" "2"
 PBB="$tmp/pushback-batch-rows.jsonl"
 PBH=$(printf 'b%.0s' $(seq 1 40))

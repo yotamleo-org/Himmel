@@ -922,7 +922,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // must stay single so the shell never expands the JS.
           let vlabel = o.verdict || "no-verdict";
           if (o.verdict === "pushback") {
-              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9`])`(?:[^`\s]+\s[^`]+|\.?\/[^`\s]+)`/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
+              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
           }
           blocking.push((o.finding_id || "?") + "(" + o.severity + "," + vlabel + ")");
           blockingFiles.push({ id: o.finding_id || "?",
@@ -1533,7 +1533,7 @@ if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
     case "$blocking" in
         *,pushback-no-evidence\)*)
-            echo "  PUSHBACK without evidence: a pushback verdict needs concrete counter-proof in its reason (a file:line citation or a backticked command). Amend it with the evidence, or agree the finding and fix it." >&2
+            echo "  PUSHBACK without evidence: a pushback verdict needs concrete counter-proof in its reason (a file:line citation or cmd: followed by the command). Amend it with the evidence, or agree the finding and fix it." >&2
             audit "REFUSED reason=pushback-no-evidence branch=$branch sha=$tip findings=$blocking" ;;
     esac
     case "$blocking" in
