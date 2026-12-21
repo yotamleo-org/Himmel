@@ -47,7 +47,13 @@ boat_gate_records() {
 }
 
 boat_gate_latest() {
-    local gate="$1" filter="$2" rows
+    local gate="$1" filter="$2" rows f named=0
+    for f in "$BOAT_GATES_DIR"/*.json; do
+        [ -f "$f" ] || continue
+        jq -e 'type == "object"' "$f" >/dev/null 2>&1 || { echo '{"refused":"malformed"}'; return 0; }
+        [ "$(jq -r --arg acct "$BOAT_ACCOUNT" --arg gate "$gate" '.gate == $gate and .account_id == $acct' "$f")" != true ] || named=$((named + 1))
+    done
+    [ "$(boat_gate_records "$gate" | grep -c .)" = "$named" ] || { echo '{"refused":"malformed"}'; return 0; }
     rows="$(boat_gate_records "$gate" | jq -cs "map(select($filter))")" || return 2
     jq -ce 'if length == 0 then empty else (max_by(.epoch).epoch) as $m
         | map(select(.epoch == $m)) | if length > 1 then {refused: "equal-dates"} else .[0] end end' <<<"$rows" || return 1

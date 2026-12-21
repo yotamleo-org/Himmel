@@ -302,8 +302,8 @@ cmd_gate_check() {
     local run="" action="" hold=0 rec missing
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --run) run="${2:-}"; shift 2 ;;
-            --action) action="${2:-}"; shift 2 ;;
+            --run) run="${2:-}"; shift 2 || die 2 "missing option value" ;;
+            --action) action="${2:-}"; shift 2 || die 2 "missing option value" ;;
             --hold) hold=1; shift ;;
             *) die 2 "unknown argument" ;;
         esac
@@ -908,9 +908,9 @@ cmd_run() {
     local plan="" waves="" billed=0 guard=0 model=0 missing cap rc k n opt="" fd first=1 jobs
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --plan) plan="${2:-}"; shift 2 ;;
-            --waves) waves="${2:-}"; shift 2 ;;
-            --log) LOG_FILE="${2:-}"; shift 2 ;;
+            --plan) plan="${2:-}"; shift 2 || die 2 "missing option value" ;;
+            --waves) waves="${2:-}"; shift 2 || die 2 "missing option value" ;;
+            --log) LOG_FILE="${2:-}"; shift 2 || die 2 "missing option value" ;;
             --billed) billed=1; shift ;;
             --model-check) model=1; shift ;;
             --guard-proof) guard=1; shift ;;
@@ -921,7 +921,7 @@ cmd_run() {
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
     if [ "$billed" = 1 ]; then opt=flag; elif [ "${HIMMEL_BILLED_OK:-}" = 1 ]; then opt="env"; fi
-    [ "$model" = 0 ] || [ -n "$opt" ] || die 2 "the model check needs --billed or HIMMEL_BILLED_OK=1"
+    [ -n "$opt" ] || die 2 "a run needs --billed or HIMMEL_BILLED_OK=1"
     check_inputs
     if missing="$(boat_start_gates_missing "$PLAN")"; then
         boat_lock || die 2 "account lock"

@@ -238,6 +238,14 @@ slim-override-refused-live)
         ok "$v named" said "$v"
     done
     ok "no request" no_requests ;;
+run-option-value-and-optin-refused)
+    boat run --plan trial --waves 1 --log
+    ok "an option with no value: exit 2" rc_is 2
+    ok "value named" said "missing option value"
+    boat run --plan trial --waves 1 --log "$CASE/run.log"
+    ok "no billed opt-in: exit 2" rc_is 2
+    ok "opt-in named" said "--billed"
+    ok "no request" no_requests ;;
 key-shaped-arg-refused)
     boat teardown --run "sk-""or-v1-abc"
     ok "exit 2" rc_is 2
@@ -285,6 +293,13 @@ gate-malformed-refused)
     echo '{"gate":' >"$CASE/evidence/gates/golive.json"
     boat preflight
     ok "exit 2" rc_is 2 ;;
+gate-malformed-withdrawal-refused)
+    gate golive go-live both yes 2026-12-19T09:00:00Z
+    boat preflight
+    ok "control" rc_is 0
+    gate withdrawn go-live both no 2026-12-20
+    boat preflight
+    ok "a withdrawal with an unparsable date refuses" rc_is 2 ;;
 gate-recorder-refused)
     gate golive go-live both yes 2026-12-19T09:00:00Z '{"recorded_by": "chief"}'
     boat preflight
