@@ -1,6 +1,7 @@
 import { esc } from "./render.js";
 
 export const STATUS_VIEWS = [["breakdown", "Breakdown"], ["live", "Live"], ["waves", "Waves"], ["workflow", "Workflow"]];
+export const STATUS_REFRESH_MS = 10_000;
 export const WORKFLOW_MODES = [["chain", "Whole chain"], ["main", "Main line"], ["step", "By short step"]];
 
 const age = (ms) => {
@@ -62,7 +63,7 @@ function waves(m) {
   const cards = w.waves.map((x) =>
     `<section class="card st-wave" data-wave="${esc(x.doc)}"><h3>${esc(x.order)}. ${esc(x.doc)} ${x.blocked ? pill("fail", `blocked by ${x.held.length}`) : pill("ok", "clear")}</h3>` +
     `<p class="sub">${esc(x.repo)} · ${esc(x.total)} tickets · ${esc(x.inFlight)} in flight · ${esc(x.done)} done</p>` +
-    (x.tickets.length ? `<ul>${x.tickets.map((t) => `<li data-ticket="${esc(t.key)}"><span class="mono">${esc(t.key)}</span> ${esc(t.step)}</li>`).join("")}</ul>` : "")).join("");
+    (x.tickets.length ? `<ul>${x.tickets.map((t) => `<li data-ticket="${esc(t.key)}"><span class="mono">${esc(t.key)}</span> ${esc(t.step)}</li>`).join("")}</ul>` : "") + `</section>`).join("");
   const q = w.mergeQueue;
   const tracks = w.tracks.length
     ? table("Priority record", ["Track", "Priority", "Floor", "Merging"], w.tracks.map((t) =>

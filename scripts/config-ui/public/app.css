@@ -830,6 +830,12 @@ a.tl{color:var(--ink);font-family:var(--font-mono)}.dim{color:var(--dim)}
   .tbl.ph .mk.nocount{white-space:normal;border-radius:6px;line-height:1.15;text-align:center}
 }
 
+.st-page .tw{margin:var(--s1) 0}
+.st-page .tbl{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+.st-page .tbl th{text-align:left;font-weight:600;font-size:var(--fs-xs);color:var(--muted);border-bottom:1px solid var(--rule);padding:6px 12px 6px 8px;white-space:nowrap}
+.st-page .tbl td{border-bottom:1px solid var(--rule);padding:6px 12px 6px 8px;vertical-align:top}
+.st-page .tbl td.mono{white-space:nowrap}
+.st-page .tbl tbody tr:last-child td{border-bottom:0}
 .st-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 .st-seg{display:flex;flex-wrap:wrap;gap:6px}
 .st-btn,.st-bell{font:600 var(--fs-sm) var(--font-ui);padding:4px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer}

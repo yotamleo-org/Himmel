@@ -226,3 +226,13 @@ test("the browser test drives every view the page offers", () => {
   for (const [id] of STATUS_VIEWS) expect(e2e).toMatch(new RegExp(`view\\(page, ["']${id}["']\\)`));
   expect(e2e).not.toMatch(/\b(test|describe)\.(skip|fixme|only)\b/);
 });
+
+test("two active queue documents of one repo count each unowned pull request once and render sibling wave sections", () => {
+  const m = readStatus(Date.now(), seed({ multi: true }).dbPath);
+  expect(m.waves.waves.map((w) => w.doc)).toEqual(["wave-a.md", "wave-b.md"]);
+  expect(m.needs.items.filter((i) => i.kind === "unowned-pr").map((i) => i.ref)).toEqual(["o/n#14"]);
+  expect(m.needs.count).toBe(3);
+  const html = renderStatus(m, { view: "waves" });
+  expect((html.match(/<section/g) ?? []).length).toBe((html.match(/<\/section>/g) ?? []).length);
+  expect(html).not.toMatch(/data-wave="wave-a\.md"(?:(?!<\/section>).)*data-wave="wave-b\.md"/s);
+});

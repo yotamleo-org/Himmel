@@ -7,17 +7,19 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 const FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
-const seedStatusDb = (dir: string): { env: Record<string, string> } => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir], { encoding: "utf8" }));
 
 let h: Harness;
 let problems: string[] = [];
 test.afterEach(async () => { await h?.stop(); });
 
-async function open(page: Page, seeded: boolean) {
+let scratchDir = "";
+type Mode = "populated" | "absent" | "multi";
+async function open(page: Page, mode: Mode | boolean) {
   problems = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  h = await boot({}, seeded ? { seedState: (dir) => seedStatusDb(dir).env } : {});
+  const m: Mode = mode === true ? "populated" : mode === false ? "absent" : mode;
+  h = await boot({}, { seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, m], { encoding: "utf8" })).env; } });
   await page.goto(`${h.url}&page=status`);
   await page.locator('[data-view]').waitFor();
 }
@@ -90,10 +92,37 @@ test("the bell and the rail badge count the unowned pull request, the overdue ho
 
 test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
   await open(page, false);
-  await expect(page.locator("[data-source]")).not.toHaveAttribute("data-source", "ok");
+  await expect(page.locator("[data-source]")).toHaveAttribute("data-source", "absent");
+  await expect(page.locator("[data-source]")).toContainText("no state database exists on this machine yet");
   await expect(page.locator("tr[data-ticket]")).toHaveCount(0);
   await expect(page.locator("[data-bell-count]")).toHaveText("0");
   await view(page, "workflow");
   await expect(page.locator('ol.st-chain > li')).toHaveCount(6);
+  expect(problems).toEqual([]);
+});
+
+test("two active queue documents: sibling wave sections, one bell count per pull request, clean tables and live refresh", async ({ page }) => {
+  await open(page, "multi");
+  await expect(page.locator("[data-bell-count]")).toHaveText("3");
+  await page.locator("button[data-st-bell]").click();
+  await expect(page.locator('[data-need="unowned-pr"]')).toHaveCount(1);
+  await page.locator("button[data-st-bell]").click();
+  await view(page, "waves");
+  await expect(page.locator("[data-wave]")).toHaveCount(2);
+  await expect(page.locator("[data-wave] [data-wave]")).toHaveCount(0);
+  await expect(page.locator('[data-wave="wave-b.md"] li[data-ticket="PROJ-8"]')).toBeVisible();
+  await expect(page.locator('[data-panel="capacity"]').locator("xpath=ancestor::section[@data-wave]")).toHaveCount(0);
+  await view(page, "breakdown");
+  const th = page.locator('table[aria-label="Tickets"] th').first();
+  expect(await th.evaluate((e) => getComputedStyle(e).borderBottomWidth)).toBe("1px");
+  expect(await page.locator('tr[data-ticket="PROJ-8"] td.mono').evaluate((e) => getComputedStyle(e).whiteSpace)).toBe("nowrap");
+  await page.setViewportSize({ width: 390, height: 800 });
+  const key = page.locator('tr[data-ticket="PROJ-8"] td.mono');
+  expect(await key.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; })).toBe(1);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('tr[data-ticket="PROJ-9"]')).toHaveCount(0);
+  // @ts-ignore the fixture is plain ESM
+  (await import(FIXTURE)).addTicket(scratchDir, "PROJ-9");
+  await expect(page.locator('tr[data-ticket="PROJ-9"]')).toBeVisible({ timeout: 20_000 });
   expect(problems).toEqual([]);
 });

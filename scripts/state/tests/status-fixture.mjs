@@ -12,12 +12,13 @@ export function dirs(scratch) {
   return { home: path.join(scratch, 'home'), root: path.join(scratch, 'db'), dbPath: path.join(scratch, 'db', 'himmel-state.db') };
 }
 
-export function seedStatusDb(scratch, { populated = true, enabled = true, now = new Date() } = {}) {
+export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, now = new Date() } = {}) {
   const d = dirs(scratch);
   fs.chmodSync(scratch, 0o700);
   fs.mkdirSync(d.home, { recursive: true, mode: 0o700 });
   fs.mkdirSync(d.root, { recursive: true, mode: 0o700 });
   for (const sub of ['spool', 'snap']) fs.mkdirSync(path.join(d.root, sub), { mode: 0o700 });
+  if (absent) return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root } };
   const db = openWriter(d.dbPath, { create: true });
   migrate(db);
   const ts = now.toISOString();
@@ -45,13 +46,26 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, now = 
         ev('pr.seen', 'o/n#13', pr('o/n', 13, 'proj-3-draft', { is_draft: 1 }), ts),
         ev('pr.seen', 'o/n#14', pr('o/n', 14, 'stray-branch-no-ticket'), ts),
       ]) tx.append(e);
+      if (multi) {
+        for (const e of [
+          ev('ticket.record', 'PROJ-8', rec('PROJ-8', 'live', { doc: 'wave-b.md' }), ts),
+          ev('queue.doc', 'wave-b.md', { doc: 'wave-b.md', repo: 'o/n', state: 'active' }, ts),
+          ev('pr.seen', 'o/n#15', pr('o/n', 15, 'proj-8-work'), ts),
+        ]) tx.append(e);
+      }
     }, { fence: { generation: 1, run: 'seed-run' } });
   }
   db.close();
   return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root } };
 }
 
+export function addTicket(scratch, key, now = new Date()) {
+  const db = openWriter(dirs(scratch).dbPath);
+  transact(db, (tx) => tx.append(ev('ticket.record', key, rec(key, 'live'), now.toISOString())), { fence: { generation: 1, run: 'seed-run' } });
+  db.close();
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [scratch, mode] = process.argv.slice(2);
-  process.stdout.write(JSON.stringify(seedStatusDb(scratch, { populated: mode !== 'empty', enabled: mode !== 'disabled' })));
+  process.stdout.write(JSON.stringify(seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi' })));
 }

@@ -165,7 +165,7 @@ function buildIn(db: Db, now: number, must: (sql: string) => Row[], all: (sql: s
   });
 
   const items: Row[] = [
-    ...unowned.map((p) => ({ kind: "unowned-pr", label: `Pull request ${p.repo}#${p.number} has no ${m.words.agent}`, ref: `${p.repo}#${p.number}` })),
+    ...[...new Map(unowned.map((p) => [p.repo + "#" + p.number, p])).values()].map((p) => ({ kind: "unowned-pr", label: `Pull request ${p.repo}#${p.number} has no ${m.words.agent}`, ref: `${p.repo}#${p.number}` })),
     ...holdsOpen.filter(expired).map((h) => ({ kind: "expired-hold", label: `${h.ticket}: hold review was due ${h.review_by}`, ref: h.ticket })),
     ...m.tickets.filter((t) => t.stage !== "done" && t.holds.some((h: Row) => OPERATOR_HOLDS.has(h.kind))).map((t) => ({ kind: "chief-decision", label: `${t.key}: ${uiStep("With the chief")}`, ref: t.key })),
     ...partial.map((p) => ({ kind: "owed-proof", label: `${p.ticket}: merged in part, ${p.remaining ?? "proof owed"}`, ref: p.ticket })),
