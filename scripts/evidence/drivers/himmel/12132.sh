@@ -91,7 +91,7 @@ gate() {
     # shellcheck source=/dev/null
     out="$( (. scripts/lib/review-merge-gate.sh && cr_reviewer_gate 42 "$head" o/r) 2>"$w/gate.err")"
     rc=$?
-    printf '%s\n' "$out" | sed 's/^/   /'
+    printf '%s\n' "$out" | sed -E 's/[0-9a-f]{32,}/<sha>/g; s/^/   /'
     echo "   gate exit: $rc"
 }
 clear_marker() {
@@ -99,7 +99,7 @@ clear_marker() {
     printf '2026-01-01T00:00:00+00:00 | %s | full | origin | refs/heads/feat/x | .git/test-origin.git | %s\n' "$head" "$base" > .git/cr-pending/feat/x
     out="$(bash "$r/scripts/cr/clear-review-marker.sh" 2>&1)"
     rc=$?
-    printf '%s\n' "$out" | grep -E 'pair|CLEARED|marker cleared|refusing' | sed 's/^/   /'
+    printf '%s\n' "$out" | grep -E 'pair|CLEARED|marker cleared|refusing' | sed -E 's/[0-9a-f]{32,}/<sha>/g; s/\([0-9a-f]{8}\)/(<sha8>)/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z/<time>/g; s/^/   /'
     echo "   clear exit: $rc"
 }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
