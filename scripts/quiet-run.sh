@@ -324,7 +324,7 @@ if [ "$QR_UNCUT" -eq 1 ]; then
     echo "$QR_ERR_LINE" >&2
     exit "$RC"
 fi
-QR_BUDGET=$(( QR_MAX_BYTES - ${#QR_ERR_LINE} - 2 ))
+QR_BUDGET=$(( QR_MAX_BYTES - $(printf %s "$QR_ERR_LINE" | LC_ALL=C wc -c) - 2 ))
 if [ "$QR_BUDGET" -gt 0 ]; then
     QR_EXCERPT="$QR_RUN_TMP/excerpt"
     {

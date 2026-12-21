@@ -24,7 +24,7 @@ done
 exit 7
 NOISY
 
-run() { HIMMEL_TMP_ROOT="$work" TMPDIR="$work" bash scripts/quiet-run.sh "$@" 2>&1; }
+run() { env -u QUIET_RUN_UNCUT -u QUIET_RUN_MAX_BYTES HIMMEL_TMP_ROOT="$work" TMPDIR="$work" bash scripts/quiet-run.sh "$@" 2>&1; }
 
 echo "1. a 100 KB failing command, capped at 4096 bytes"
 out="$(run --max-bytes 4096 noisy -- bash "$work/noisy.sh")"

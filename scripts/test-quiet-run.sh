@@ -756,7 +756,7 @@ done
 echo "AssertionError: expected 1 got 2" >&2
 exit 7
 NOISY
-cap_run() { OUT=$(cd "$REPO_ROOT" && env HIMMEL_TMP_ROOT="$CAPDIR" TMPDIR="$CAPDIR" "$@" 2>&1); RC=$?; BYTES=$(printf '%s' "$OUT" | wc -c | tr -d ' '); }
+cap_run() { OUT=$(cd "$REPO_ROOT" && env -u QUIET_RUN_UNCUT -u QUIET_RUN_MAX_BYTES HIMMEL_TMP_ROOT="$CAPDIR" TMPDIR="$CAPDIR" "$@" 2>&1); RC=$?; BYTES=$(printf '%s' "$OUT" | wc -c | tr -d ' '); }
 assert_le() {
     local label="$1" max="$2" actual="$3"
     if [ "$actual" -le "$max" ]; then
