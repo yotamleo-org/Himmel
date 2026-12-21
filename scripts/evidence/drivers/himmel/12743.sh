@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# verify: feature
 # evidence: An agent session cannot relax a guard through himmelctl config while an unprotected setting still writes, and the lane resolver accepts overlays.lanes equal to lanes.local.json, refuses a differing lanes.local.json with rc 2, and himmelctl config migrate moves the legacy lanes file in only on --apply.
 # not-shown: The operator's own terminal, where the guard change is accepted; the config UI, the critics, transcriber and Firecrawl overlay readers, and a live harness dispatching the hook. Source: https://github.com/yotamleo-org/Himmel
 # mutate: scripts/lib/unified-overlay.cjs:54
