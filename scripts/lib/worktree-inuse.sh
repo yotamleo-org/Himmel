@@ -8,6 +8,77 @@
 WORKTREE_INUSE_RESULT=""
 WORKTREE_INUSE_DETAIL=""
 WORKTREE_INUSE_DARWIN_WARNED=""
+_WORKTREE_INUSE_PATH=""
+_WORKTREE_INUSE_PROBE=""
+_WORKTREE_INUSE_SAVED_TRAPS=""
+_WORKTREE_INUSE_LSOF_PIDS=""
+
+_worktree_inuse_restore_dir() {
+    if [ -n "$_WORKTREE_INUSE_PROBE" ] && [ -e "$_WORKTREE_INUSE_PROBE" ] && [ ! -e "$_WORKTREE_INUSE_PATH" ]; then
+        command mv "$_WORKTREE_INUSE_PROBE" "$_WORKTREE_INUSE_PATH" 2>/dev/null
+    fi
+}
+
+_worktree_inuse_arm_traps() {
+    _WORKTREE_INUSE_SAVED_TRAPS=$(trap -p INT TERM HUP)
+    trap '_worktree_inuse_on_signal 1' HUP
+    trap '_worktree_inuse_on_signal 2' INT
+    trap '_worktree_inuse_on_signal 15' TERM
+}
+
+_worktree_inuse_disarm_traps() {
+    trap - INT TERM HUP
+    if [ -n "$_WORKTREE_INUSE_SAVED_TRAPS" ]; then
+        eval "$_WORKTREE_INUSE_SAVED_TRAPS"
+    fi
+    _WORKTREE_INUSE_SAVED_TRAPS=""
+}
+
+_worktree_inuse_on_signal() {
+    _worktree_inuse_restore_dir
+    _worktree_inuse_disarm_traps
+    exit $((128 + $1))
+}
+
+_worktree_inuse_lsof_scan() {
+    local path="$1" lsof_bin="${WORKTREE_INUSE_LSOF:-lsof}" limit="${WORKTREE_INUSE_LSOF_TIMEOUT:-5}"
+    local out lsof_pid ticks=0 max_ticks
+    _WORKTREE_INUSE_LSOF_PIDS=""
+    case "$limit" in ''|*[!0-9]*) limit=5 ;; esac
+    max_ticks=$((limit * 10))
+    command -v "$lsof_bin" >/dev/null 2>&1 || return 1
+    out=$(mktemp "${TMPDIR:-/tmp}/worktree-inuse-lsof.XXXXXX") || return 1
+    "$lsof_bin" -w -Fp +D "$path" >"$out" 2>/dev/null &
+    lsof_pid=$!
+    while kill -0 "$lsof_pid" 2>/dev/null && [ "$ticks" -lt "$max_ticks" ]; do
+        sleep 0.1
+        ticks=$((ticks + 1))
+    done
+    if kill -0 "$lsof_pid" 2>/dev/null; then
+        kill "$lsof_pid" 2>/dev/null
+        wait "$lsof_pid" 2>/dev/null
+        rm -f "$out"
+        return 1
+    fi
+    wait "$lsof_pid" 2>/dev/null
+    _WORKTREE_INUSE_LSOF_PIDS=$(sed -n 's/^p\([0-9][0-9]*\)$/\1/p' "$out" | sort -u | tr '\n' ' ')
+    rm -f "$out"
+    return 0
+}
+
+_worktree_inuse_ancestry() {
+    local pid="$$" ppid i=0 chain=" $$ "
+    while [ "$pid" != "1" ] && [ "$i" -lt 50 ]; do
+        i=$((i + 1))
+        ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+        [ -n "$ppid" ] || break
+        case "$chain" in *" $ppid "*) break ;; esac
+        chain="$chain$ppid "
+        pid="$ppid"
+    done
+    printf '%s' "$chain"
+}
+
 worktree_in_use() {
     local path="$1"
     local probe="${path}.worktree-inuse-probe"
@@ -70,21 +141,37 @@ worktree_in_use() {
             return 0
         fi
     fi
+    if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+        if _worktree_inuse_lsof_scan "$path"; then
+            local inuse_lsof_ancestry inuse_lsof_pid
+            inuse_lsof_ancestry=$(_worktree_inuse_ancestry)
+            for inuse_lsof_pid in $_WORKTREE_INUSE_LSOF_PIDS; do
+                case "$inuse_lsof_ancestry" in *" $inuse_lsof_pid "*) continue ;; esac
+                WORKTREE_INUSE_RESULT="in-use-confirmed"
+                WORKTREE_INUSE_DETAIL="Process $inuse_lsof_pid holds a file or working directory inside '$path' -- confirmed via lsof, not inferred from a blocked rename. Holder command: ($(ps -o command= -p "$inuse_lsof_pid" 2>/dev/null | cut -c1-80))."
+                return 0
+            done
+        elif [ -z "$WORKTREE_INUSE_DARWIN_WARNED" ]; then
+            WORKTREE_INUSE_DARWIN_WARNED=1
+            echo "worktree-inuse: this platform (Darwin) has no /proc and lsof gave no usable answer -- in-use detection here falls back to the rename probe alone, which does NOT detect a holder (POSIX rename ignores open handles/cwd, same as Linux)." >&2
+        fi
+    fi
     if [ "${WORKTREE_INUSE_READONLY:-0}" = "1" ]; then
         return 1
     fi
-    if [ -z "$WORKTREE_INUSE_DARWIN_WARNED" ] && [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
-        WORKTREE_INUSE_DARWIN_WARNED=1
-        echo "worktree-inuse: this platform (Darwin) has no /proc to scan for a live holder -- in-use detection here falls back to the rename probe alone, which does NOT detect a holder (POSIX rename ignores open handles/cwd, same as Linux)." >&2
-    fi
 
+    _WORKTREE_INUSE_PATH="$path"
+    _WORKTREE_INUSE_PROBE="$probe"
+    _worktree_inuse_arm_traps
     if ! mv "$path" "$probe" 2>/dev/null; then
+        _worktree_inuse_disarm_traps
         WORKTREE_INUSE_RESULT="in-use-skipped"
         WORKTREE_INUSE_DETAIL="Renaming the worktree directory was blocked, which means the final removal step git needs would be blocked too -- most likely because a live process still has it open, though that was not directly confirmed."
         return 0
     fi
 
     if ! mv "$probe" "$path" 2>/dev/null; then
+        _worktree_inuse_disarm_traps
         WORKTREE_INUSE_RESULT="probe-stranded"
         if [ -e "$path" ]; then
             WORKTREE_INUSE_DETAIL="The in-use probe renamed the worktree to '$probe' and then failed to rename it back -- and '$path' is now occupied by something else. Do not run mv or rm -- inspect both '$probe' and '$path' and reconcile them by hand."
@@ -93,6 +180,8 @@ worktree_in_use() {
         fi
         return 0
     fi
+
+    _worktree_inuse_disarm_traps
 
     if [ ! -e "$path/.git" ]; then
         WORKTREE_INUSE_RESULT="probe-stranded"
