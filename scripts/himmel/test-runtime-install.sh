@@ -158,5 +158,26 @@ git -C "$primary" remote set-url origin "$tmp/other.git"
 bash "$REC" check-rev origin/main >/dev/null 2>&1; rc=$?
 check "origin that drifted from the record: refused" "$rc" "4"
 
+h3="$tmp/h3"
+bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h3" >/dev/null 2>&1
+bash "$INSTALL" --pointer "$tmp/p2" --archive-dir "$rel" --home "$h3" >/dev/null 2>&1
+prev_before=$(readlink "$h3/previous")
+rm -f "$h3/active"; mkdir "$h3/active"
+bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h3" >/dev/null 2>&1; rc=$?
+check "a directory at active: refused" "$rc" "1"
+check "a directory at active: previous is not rewritten" "$(readlink "$h3/previous")" "$prev_before"
+
+h4="$tmp/h4"
+bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1
+rm -f "$h4/store/$d1/himmel"; mkdir "$h4/store/$d1/himmel"
+bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1; rc=$?
+check "a directory at the stored binary: refused" "$rc" "1"
+rmdir "$h4/store/$d1/himmel"
+printf 'outside\n' > "$tmp/outside"; chmod 600 "$tmp/outside"
+ln -s "$tmp/outside" "$h4/store/$d1/himmel"
+bash "$INSTALL" --pointer "$tmp/p1" --archive-dir "$rel" --home "$h4" >/dev/null 2>&1; rc=$?
+check "a symlink at the stored binary: replaced by a real file" "$rc$([ -L "$h4/store/$d1/himmel" ] && echo L || echo F)" "0F"
+check "a symlink at the stored binary: its target keeps its mode" "$(find "$tmp/outside" -perm 600 | wc -l | tr -d ' ')" "1"
+
 echo "passes=$passes fails=$fails"
 [ "$fails" -eq 0 ]

@@ -31,13 +31,13 @@ git -C "$primary" fetch --quiet origin || die "fetch from origin failed; HEAD un
 [ -n "$rev" ] || rev=refs/remotes/origin/main
 full=$(git -C "$primary" rev-parse --verify --quiet "$rev^{commit}") || die "unknown revision $rev"
 
+tmp="$(tmpdir)" || die "cannot create a scratch directory"
+trap 'rm -rf "$tmp"' EXIT
 sync_locked() {
     gate=(bash "$HERE/station-record.sh" check-rev "$full")
     [ -z "$approved" ] || gate+=(--approve-off-anchor "$approved")
     "${gate[@]}" || exit $?
     ! git -C "$primary" rev-parse --verify --quiet HEAD >/dev/null || git -C "$primary" merge-base --is-ancestor HEAD "$full" || die "cannot fast-forward $primary to $full (it is behind or diverged); HEAD and the active runtime are untouched"
-    tmp="$(tmpdir)" || die "cannot create a scratch directory"
-    trap 'rm -rf "$tmp"' EXIT
     entry=$(git -C "$primary" ls-tree --full-tree "$full" -- scripts/himmel/runtime.pointer 2>/dev/null) || die "cannot read the tree of $full; HEAD and the active runtime are untouched"
     if [ -n "$entry" ]; then
         git -C "$primary" show "$full:scripts/himmel/runtime.pointer" > "$tmp/pointer" 2>/dev/null || die "cannot read the pointer at $full; HEAD and the active runtime are untouched"

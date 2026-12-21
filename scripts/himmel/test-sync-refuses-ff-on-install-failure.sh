@@ -105,6 +105,26 @@ check "an older ancestor: sync refused" "$rc" "1"
 check "an older ancestor: HEAD did not move" "$(head_of)" "$c_unlocked"
 check "an older ancestor: the runtime is untouched" "$(active_hash)" "$d2"
 
+noflock="$tmp/noflock"; mkdir -p "$noflock"
+for t in git bash sh awk sed grep cat tr head tail mkdir rm mv cp ln chmod readlink uname dirname basename mktemp sleep kill tar jq shasum sha256sum wc date env cut sort find ls printf pwd cmp touch id true false; do
+    src=$(command -v "$t" 2>/dev/null) && case "$src" in /*) ln -sf "$src" "$noflock/$t" ;; esac
+done
+lockfile="$primary/.git/himmel-sync.lock"
+rm -f "$lockfile"
+PATH="$noflock" bash "$SYNC" >/dev/null 2>&1; rc=$?
+check "without flock: first sync succeeds" "$rc" "0"
+check "without flock: no lock file is left behind" "$([ -e "$lockfile" ] && echo left || echo gone)" "gone"
+PATH="$noflock" bash "$SYNC" >/dev/null 2>&1; rc=$?
+check "without flock: the second sync succeeds" "$rc" "0"
+
+commit_pointer v3.0.0 "$(printf '%064d' 9)" >/dev/null
+g reset -q --hard "$c_unlocked"
+bash "$HERE/station-record.sh" set --primary "$primary/scripts/himmel" >/dev/null 2>&1
+bash "$SYNC" --archive-dir "$rel" >/dev/null 2>&1; rc=$?
+check "subdirectory primary: a bad locked pointer still refuses" "$([ "$rc" -ne 0 ] && echo failed || echo ok)" "failed"
+check "subdirectory primary: HEAD did not move" "$(head_of)" "$c_unlocked"
+bash "$HERE/station-record.sh" set --primary "$primary" >/dev/null 2>&1
+
 g checkout -q -b side
 g commit -q --allow-empty -m off-anchor
 g push -q origin side 2>/dev/null
