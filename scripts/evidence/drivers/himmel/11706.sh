@@ -34,7 +34,7 @@ echo "   exit $rc"
 echo "3. the same verb with a router that exits 3"
 mkdir -p "$w/scripts/handover/chief-kit" "$w/scripts/lanes" || fail "no fixture tree"
 cp scripts/handover/chief-kit/judge-ladder.sh "$w/scripts/handover/chief-kit/judge-ladder.sh" || fail "no fixture ladder"
-printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$w/scripts/lanes/route.mjs"
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$w/scripts/lanes/route.mjs" || fail "no fixture router"
 out="$(bash "$w/scripts/handover/chief-kit/judge-ladder.sh" route first trust "$head40" 2>&1)"
 rc=$?
 printf '%s\n' "$out"
