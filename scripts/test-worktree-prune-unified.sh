@@ -234,6 +234,8 @@ printf 'feat/t3-self merged\n' >> "$STATES"
 out=$(PRUNE_CWD="$W_SELF" run_prune --apply)
 expect "7: the caller's own tree is kept" "$out" is_dir "$W_SELF"
 expect "7: the reason names the caller's directory" "$out" has "$out" "caller's own working directory"
+out=$(cd "$W_SELF" && run_prune --apply)
+expect "7: a parent process sitting in the tree keeps it" "$out" is_dir "$W_SELF"
 out=$(run_prune --apply)
 expect "7: the same tree is pruned from the primary checkout" "$out" is_gone "$W_SELF"
 

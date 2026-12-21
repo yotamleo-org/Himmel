@@ -1811,6 +1811,16 @@ if [ "$ORPHANS" -eq 1 ]; then
 fi
 
 CALLER_CWD=$(pwd -P)
+ancestor_inside() {
+    local pid=$$ dir
+    [ -d /proc/self ] || return 1
+    while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+        dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) || dir=""
+        case "$dir/" in "$1"/*) return 0 ;; esac
+        pid=$(awk '{ sub(/^.*\) /, ""); print $2 }' "/proc/$pid/stat" 2>/dev/null) || pid=""
+    done
+    return 1
+}
 PRUNED=0
 PARTIAL=0
 SKIPPED=0
@@ -1864,12 +1874,12 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
-        case "$CALLER_CWD/" in "$wt_norm"/*)
+        if case "$CALLER_CWD/" in "$wt_norm"/*) true ;; *) ancestor_inside "$wt_norm" ;; esac; then
             keep_class "$wt" live
-            echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory is inside it"
+            echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory, or one of its parent processes, is inside it"
             SKIPPED=$((SKIPPED+1))
-            continue ;;
-        esac
+            continue
+        fi
         if t3_tree "$wt" && [ "$(uname -s)" = "Darwin" ]; then
             keep_class "$wt" t3
             echo "KEEP clean-garden: ${br:-detached} ($wt): T3 worktree, and macOS cannot prove no live process is inside"
