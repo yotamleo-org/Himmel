@@ -1449,6 +1449,7 @@ sq15() {
     rq_hold
     rq_start W 9
     rq_until rq_ticket_exists W
+    rq_until test ! -e "$QD/t.0.0000000001.deadold-1-1" -a ! -e "$QD/t.0.0000000003.junkold-1-1"
     rq_check 'dead old ticket reaped' test ! -e "$QD/t.0.0000000001.deadold-1-1"
     rq_check 'ownerless old ticket reaped' test ! -e "$QD/t.0.0000000003.junkold-1-1"
     rq_check 'ownerless fresh ticket kept' test -e "$QD/t.0.0000000004.junknew-1-1"
