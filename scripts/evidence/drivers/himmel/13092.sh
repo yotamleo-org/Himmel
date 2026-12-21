@@ -48,4 +48,5 @@ echo "   run-helper exit $rc"
 [ "$rc" -ne 0 ] || fail "run-helper started a script that changed after approval"
 [ ! -e "$out" ] || fail "the tampered script ran"
 
-echo "EVIDENCE-CLAIM holds: the approved helper ran with one key; the changed script was refused and did not start"
+echo "the approved helper ran with one key; the changed script was refused and did not start"
+echo "EVIDENCE-CLAIM holds"
