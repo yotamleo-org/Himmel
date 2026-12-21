@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/station-ops/bypass-launchd.sh, the go-code launch route for allowlisted HIMMEL_*_OK flags.
 # Usage: bash scripts/station-ops/test-bypass-launchd.sh
+# selector: tree-scan
 # shellcheck disable=SC2119,SC2120 # t3_start and t3l_body take optional arguments
 set -uo pipefail
 unset HIMMEL_WORKER_SESSION_TABS
