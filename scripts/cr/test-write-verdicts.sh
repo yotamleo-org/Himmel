@@ -292,6 +292,12 @@ check "$(wc -l < "$git_dir/cr-aggregate-verdicts/pb1" | tr -d ' ')" "2" "pushbac
 check "$?" "0" "an extensionless Makefile:42 citation is accepted"
 ( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=the value is %snull%s\n' '`' '`' | bash "$SCRIPT" aggregate --branch pb4 ) 2>/dev/null
 check "$?" "2" "a lone inline identifier is not evidence"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=the value is %snull%s, so %sundefined%s is expected\n' '`' '`' '`' '`' | bash "$SCRIPT" aggregate --branch pb5 ) 2>/dev/null
+check "$?" "2" "two identifier spans in prose are not a command"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=ci/BuildDockerfile:42 says so\n' | bash "$SCRIPT" aggregate --branch pb6 ) 2>/dev/null
+check "$?" "2" "a Dockerfile suffix on another name is not a Dockerfile citation"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=ran %s./scripts/cr/test-x.sh%s and it passed\n' '`' '`' | bash "$SCRIPT" aggregate --branch pb7 )
+check "$?" "0" "an argument-free executed script is a command"
 
 printf 'SENTINEL' >"$git_dir/cr-aggregate-verdicts/pb2"
 ( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=this is wrong\n' | bash "$SCRIPT" aggregate --branch pb2 ) 2>/dev/null

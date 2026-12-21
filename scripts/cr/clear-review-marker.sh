@@ -922,7 +922,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // must stay single so the shell never expands the JS.
           let vlabel = o.verdict || "no-verdict";
           if (o.verdict === "pushback") {
-              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|`[^`\s]+\s[^`]+`/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
+              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9`])`(?:[^`\s]+\s[^`]+|\.?\/[^`\s]+)`/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
           }
           blocking.push((o.finding_id || "?") + "(" + o.severity + "," + vlabel + ")");
           blockingFiles.push({ id: o.finding_id || "?",

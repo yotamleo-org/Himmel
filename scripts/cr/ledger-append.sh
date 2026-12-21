@@ -452,7 +452,7 @@ DISPROVAL_JS='
   const NAMES = ["busybox ash","busybox sh","git-bash","busybox","freebsd","openbsd","netbsd","macos","darwin","bsd","msys","mingw","wsl","alpine","zsh","ksh","mksh","yash","posh","dash","bash","ash"];
   const VER = "[^A-Za-z0-9]{0,3}(?:v|version )?([0-9]+)\\.([0-9]+)", PRE = "(?<![A-Za-z0-9_-])";
   const MAJOR = "(?:[ \\t]{1,2}(?:v|version )?([0-9]+)(?![0-9]|\\.[0-9]))?";
-  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|`[^`\s]+\s[^`]+`/.test(String(t || ""));
+  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9`])`(?:[^`\s]+\s[^`]+|\.?\/[^`\s]+)`/.test(String(t || ""));
   const measured = (t) => /measured|probed|reproduc|empiric|re-?verified|tested (on|under|against)|(on|under) (a )?real/i.test(t);
   const scan = (t) => {
     let rest = String(t || ""); const named = [], bare = [], versioned = [], vers = {};

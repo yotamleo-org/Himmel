@@ -2228,6 +2228,13 @@ CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=p
 check "amend: a lone inline identifier is not evidence" "$?" "2"
 CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="rg -n guard shows scripts/cr/x.sh:42" --reason "x" 2>/dev/null
 check "amend to pushback with evidence in the finding's reason is accepted" "$?" "0"
+check "the accepted amend persists the counter-evidence as the finding's reason" "$(grep -c 'rg -n guard shows scripts/cr/x.sh:42' "$PB")" "1"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-9 --severity imp --file f --line 9 --verdict pushback --reason-code wrong --reason "the value is \`null\`, so \`undefined\` is expected" 2>/dev/null
+check "two identifier spans in prose are refused" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-10 --severity imp --file f --line 10 --verdict pushback --reason-code wrong --reason "ran \`./scripts/cr/test-x.sh\` and it passed" 2>/dev/null
+check "an argument-free executed script is accepted" "$?" "0"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-11 --severity imp --file f --line 11 --verdict pushback --reason-code wrong --reason "ci/BuildDockerfile:42 says so" 2>/dev/null
+check "a Dockerfile suffix on another name is refused" "$?" "2"
 PBB="$tmp/pushback-batch-rows.jsonl"
 PBH=$(printf 'b%.0s' $(seq 1 40))
 printf '{"branch":"b","head":"%s","model":"m","id":"pb-7","severity":"imp","file":"f","line":1,"verdict":"pushback","reason_code":"wrong","reason":"no evidence here"}\n{"branch":"b","head":"%s","model":"m","id":"pb-8","severity":"imp","file":"f","line":2,"verdict":"pushback","reason_code":"wrong","reason":"see scripts/cr/x.sh:42"}\n' "$PBH" "$PBH" > "$PBB"
