@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, existsSync } from 'node:fs';
+import { mkdirSync, utimesSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -237,6 +237,28 @@ test('twelve parallel creates against one store all succeed and all survive', as
     assert.deepEqual(results.map((r) => r.code), Array(12).fill(0), results.map((r) => r.err).join());
     const titles = store(s.file).promises.map((p) => p.title).sort();
     assert.deepEqual(titles, Array.from({ length: 12 }, (_, i) => `p${i}`).sort());
+    assert.equal(existsSync(`${s.file}.lock`), false);
+  } finally { s.done(); }
+});
+
+test('a crashed holder lock is reclaimed once: eight parallel creates all succeed and all survive', async () => {
+  const s = scratch();
+  try {
+    const dead = spawnSync(process.execPath, ['-e', '0']).pid;
+    mkdirSync(`${s.file}.lock`);
+    writeFileSync(`${s.file}.lock.pid`, `${dead}\n`);
+    const old = new Date(Date.now() - 120000);
+    utimesSync(`${s.file}.lock`, old, old);
+    const runs = Array.from({ length: 8 }, (_, i) => new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI, 'create', '--title', `r${i}`, '--file', s.file], {
+        env: { ...process.env, HIMMEL_PROMISES_NOW: NOW, HIMMEL_PROMISES_FILE: '' },
+      });
+      child.on('close', (code) => resolve(code));
+    }));
+    const codes = await Promise.all(runs);
+    const titles = store(s.file).promises.map((p) => p.title).sort();
+    assert.deepEqual(codes, Array(8).fill(0));
+    assert.deepEqual(titles, Array.from({ length: 8 }, (_, i) => `r${i}`).sort());
     assert.equal(existsSync(`${s.file}.lock`), false);
   } finally { s.done(); }
 });

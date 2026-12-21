@@ -2,10 +2,11 @@
 /*
 # standalone-cli: operator — run by hand to create, list, edit and remove the user's own promises
 */
-import { lstatSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, openSync, closeSync, writeSync } from 'node:fs';
+import { lstatSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { isMain } from './is-main.mjs';
+import { withDirLock } from './dir-lock.mjs';
 
 export const STATUSES = ['active', 'met', 'retired'];
 const FIELDS = ['checks', 'createdAt', 'id', 'owner', 'status', 'tickets', 'title', 'updatedAt'];
@@ -86,33 +87,16 @@ export function saveStore(path, data) {
   }
 }
 
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const alive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
-};
-
 function withLock(path, fn) {
   mkdirSync(dirname(path), { recursive: true });
   const lock = `${path}.lock`;
-  let fd;
-  for (let tries = 0; fd === undefined; tries++) {
-    try {
-      fd = openSync(lock, 'wx', 0o600);
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let owner = NaN;
-      try { owner = Number(readFileSync(lock, 'utf8')); } catch { owner = NaN; }
-      if (Number.isInteger(owner) && owner > 0 && !alive(owner)) rmSync(lock, { force: true });
-      else if (tries >= 800) fail(`store ${path} is locked by another process (${lock})`);
-      else sleep(25);
-    }
-  }
   try {
-    writeSync(fd, String(process.pid));
-    return fn();
-  } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
+    return withDirLock(lock, { waitMs: 20000, crashAfterS: 30 }, () => {
+      try { return fn(); } finally { rmSync(`${lock}.pid`, { force: true }); }
+    });
+  } catch (e) {
+    if (e.code === 'DIRLOCK') fail(`store ${path} is locked by another process (${lock})`);
+    throw e;
   }
 }
 
