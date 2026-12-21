@@ -93,8 +93,8 @@ _hs_operator_only() {
 }
 
 _hs_sha256() {
-    if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1" | cut -d' ' -f1
-    else shasum -a 256 <"$1" | cut -d' ' -f1
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1" | cut -d' ' -f1 # read-sink-ok: hashes only; callers pass a script that _hs_script_ok already vetted
+    else shasum -a 256 <"$1" | cut -d' ' -f1 # read-sink-ok: hashes only; callers pass a script that _hs_script_ok already vetted
     fi
 }
 
