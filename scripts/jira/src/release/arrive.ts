@@ -90,7 +90,7 @@ export const NO_ARRIVAL: Readonly<Record<string, string>> = {
   'scripts/jira/src/mcp.ts': 'the create bridge runs jira create with a version flag, which files through operations/create.ts',
   'scripts/jira/src/commands/move.ts': 'move --to-project runs runCreate, which files through operations/create.ts',
   'scripts/jira/src/commands/slice.ts': 'a slice Sub-task copies its parent\'s existing Fix Versions and adds none; a Subtask is placed by no rule',
-  'scripts/jira/src/commands/get.ts':'reads a key\'s Fix Versions for display and writes none',
+  'scripts/jira/src/commands/get.ts': 'reads a key\'s Fix Versions for display and writes none',
   'scripts/jira/src/commands/mirror.ts': 'copies Fix Versions into the mirror and writes none to Jira',
   'scripts/jira/src/commands/intake-gate.ts': 'checks a placement against a frozen version and writes none',
   'scripts/jira/src/release/rule-apply.ts': 'rm-apply applies a ruling, which is the arrival; filing there would file a request for each ruling',
