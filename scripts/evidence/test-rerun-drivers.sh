@@ -3,6 +3,7 @@
 # Layer: runs the real runner over synthetic driver dirs against the current HEAD.
 # Nearest test: test-mutate-targets.sh replays the same # mutate: targets statically.
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 cd "$(dirname "$0")/../.." || exit 1
 . scripts/lib/prim.sh || exit 1
@@ -57,7 +58,7 @@ case "$out" in *"drivers=2 "*) ok "--limit bounds the sweep" ;; *) bad "--limit:
 bash "$RUN" --dir "$scratch/d" --timeout 1 --report-only --report "$scratch/r.tsv" > /dev/null 2>&1
 check "--report writes one row per driver" "$(wc -l < "$scratch/r.tsv" | tr -d ' ')" 8
 
-bash "$RUN" --timeout 00 > /dev/null 2>&1; check "zero-padded zero --timeout exits 2" "$?" 2
+bash "$RUN" --timeout 00 --driver "$scratch/d/01-holds.sh" > /dev/null 2>&1; check "zero-padded zero --timeout exits 2" "$?" 2
 
 mkdir -p "$scratch/many"
 for i in 01 02 03 04 05 06 07 08 09 10 11 12; do cp "$scratch/d/01-holds.sh" "$scratch/many/$i.sh"; done
