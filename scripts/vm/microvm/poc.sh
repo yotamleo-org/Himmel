@@ -627,6 +627,7 @@ boot_guest() {
     local job=$1 slot=$2 dir tap start ms i
     dir="$(jobdir "$job")" tap="$(tap_name "$job")"
     mkdir -p "$dir/in" || fail "cannot create $dir"
+    [ -r "$KVM_DEV" ] && [ -w "$KVM_DEV" ] || sudo setfacl -m "u:$(id -un):rw" "$KVM_DEV" || fail "cannot open $KVM_DEV"
     echo "$slot" > "$dir/slot"
     verify_generation "$GEN" || fail "the generation differs from the approved lock"
     echo "hmv-$job-$(random_hex 16)" > "$SCRATCH/slot$slot.token"
