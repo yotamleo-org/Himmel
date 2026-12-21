@@ -161,7 +161,7 @@ if [ "$intent_src" = none ] && [ -n "$pr_body" ] && [ -f "$pr_body" ] && [ -r "$
     awk '
         /^#+[[:space:]]/ {
             match($0, /^#+/); lvl = RLENGTH
-            if (tolower($0) ~ /^#+[[:space:]]*(what|dod|definition of done|done|scope)/) { keep = 1; klvl = lvl }
+            if (tolower($0) ~ /^#+[[:space:]]*(what|dod|definition of done|done|scope)/) { if (!(keep && lvl > klvl)) { keep = 1; klvl = lvl } }
             else if (!(keep && lvl > klvl)) keep = 0
         }
         keep { print }
