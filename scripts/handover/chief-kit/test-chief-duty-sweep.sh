@@ -1162,6 +1162,68 @@ sweep
 hasnt "successor-owed: an unreadable thread list never raises the duty" "DUTY subchief-successor-owed" "$OUT"
 has "successor-owed: and says so" "DUTY? subchief-threads unread" "$OUT"
 
+SH_A="$WORK/sh-a-handoff.md"; SH_B="$WORK/sh-b-handoff.md"; printf 'h\n' > "$SH_A"; printf 'h\n' > "$SH_B"
+touch_at "$((NOW - 600))" "$SH_A"; touch_at "$((NOW - 600))" "$SH_B"
+sh_ret() { printf -- '- 10:30 SUBCHIEF-RETIRING shard=%s handoff=%s\n' "$1" "$2"; }
+sh_threads() { printf '{"threads":[%s],"owned":[]}\n' "$1" > "$STUB/t3-list.out"; }
+sh_thr() { printf '{"threadId":"%s","title":"%s","state":"running","createdAt":"2027-01-15T07:55:00.000Z"}' "$1" "$2"; }
+sh_rows() { printf '%s\n' "$OUT" | grep -c "^DUTY shard-succession-owed $1 "; }
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sweep
+check "shard: two retiring shards raise one succession row each" "1 1" "$(sh_rows a) $(sh_rows b)"
+has "shard: the row names the handoff" "handoff=$SH_A" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")
+- 10:50 SUBCHIEF-STARTED s1 shard=a
+- 10:51 SHARD-APPROVAL shard=a pr=11"
+sh_threads "$(sh_thr s1 chief-a-subchief)"
+sweep
+check "shard: restarting shard a clears only a's succession duty" "0 1" "$(sh_rows a) $(sh_rows b)"
+has "shard: a's pending approval survives its restart" "DUTY shard-approvals-owed a " "$OUT"
+has "shard: the approval row counts it" "1 untransferred" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sh_threads "$(sh_thr s1 chief-a-subchief),$(sh_thr s2 chief-b-subchief)"
+sweep
+hasnt "shard: healthy shards (a running successor each) raise nothing" "shard-succession-owed" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sh_threads "$(sh_thr s2 chief-b-subchief)"
+sweep
+check "shard: a successor titled for shard b does not clear shard a" "1 0" "$(sh_rows a) $(sh_rows b)"
+world; sc_chief "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s9 chief-sc10-subchief)"; sweep
+check "shard: shard sc1 is not cleared by a thread titled for sc10" "1" "$(sh_rows sc1)"
+world; sc_chief "$(sh_ret a "$SH_A")"; sweep
+has "shard: first stall says retry" ":: next: retry" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
+has "shard: second stall says replace" ":: next: replace" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
+has "shard: third stall says escalate" ":: next: escalate" "$OUT"
+has "shard: escalate names a BLOCKED Results line" 'BLOCKED shard=a' "$OUT"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; sweep
+has "shard: a missing checkpoint escalates, never retries" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A")
+- 10:51 SUBCHIEF-STARTED s1 shard=a
+$(sh_ret a "$SH_A")"; sweep
+has "shard: a STARTED bullet resets the attempt count" ":: next: retry" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2"; sweep
+hasnt "shard: 2 untransferred approvals do not pause" "PAUSED" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2
+- 10:53 SHARD-APPROVAL shard=a pr=3"; sweep
+has "shard: 3 untransferred approvals pause the shard" "PAUSED" "$OUT"
+has "shard: and name the operator ask" "OPERATOR-ASK untransferred-approvals" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2
+- 10:53 SHARD-APPROVAL shard=a pr=3
+- 10:54 SHARD-APPROVAL-TAKEN shard=a pr=2"; sweep
+hasnt "shard: a taken approval no longer counts toward the pause" "PAUSED" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=b pr=2
+- 10:53 SHARD-APPROVAL shard=b pr=3"; sweep
+hasnt "shard: approvals are counted per shard, never summed across shards" "PAUSED" "$OUT"
+world; sc_chief "$SC_RETIRE
+- 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
+has "shard: a shard-tagged STARTED never closes the unsharded retire duty" "DUTY subchief-successor-owed " "$OUT"
+
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
 bash "$SWEEP" >/dev/null 2>&1; check "usage: no args exits 2" 2 "$?"
