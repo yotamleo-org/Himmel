@@ -261,7 +261,7 @@ cat > "$G" <<'JSON'
 {"providerInstances":{"claudeAgent_worker-gcp":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"GCLOUD","value":"/opt/gcloud"},{"name":"GCP_WORKER_PROJECT","value":"demo-proj-123"}],"config":{}}}}
 JSON
 expect_rc "worker-gcp with GCLOUD and GCP_WORKER_PROJECT renders (not a bypass): rc 0" 0 env T3_PI_PROFILES=worker-gcp bash "$GEN" --settings-file "$G"
-env T3_PI_PROFILES=worker-gcp bash "$GEN" --apply --settings-file "$G" >/dev/null 2>&1
+expect_rc "worker-gcp apply succeeds: rc 0" 0 env T3_PI_PROFILES=worker-gcp bash "$GEN" --apply --settings-file "$G"
 expect_eq "worker-gcp apply keeps the operator GCLOUD and GCP_WORKER_PROJECT" "$(jq -r '[.providerInstances["claudeAgent_worker-gcp"].environment[] | select(.name=="GCLOUD" or .name=="GCP_WORKER_PROJECT") | .value] | join(",")' "$G")" "/opt/gcloud,demo-proj-123"
 expect_eq "worker-gcp apply writes no *_OK or BYPASS entry" "$(jq -r '[.providerInstances["claudeAgent_worker-gcp"].environment[].name | select(test("_OK$|BYPASS"))] | length' "$G")" 0
 
