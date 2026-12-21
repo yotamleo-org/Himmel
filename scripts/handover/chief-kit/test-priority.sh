@@ -323,6 +323,13 @@ for edit in 's/"cost","title"/"a","title"/' 's/"parallel"/"other"/' 's/"rank":1,
     apply bad ignored 1932; check "tracks: apply refuses $edit" 1 "$?"
 done
 check "tracks: invalid edits never append" 4 "$(nlines "$HIMMEL_FILL_ORDER")"
+for snap in '[{"key":"ACME-2"},{"key":"ACME-2"}]' '{"key":"ACME-2"}' '[{"key":"nope"}]' \
+            '[{"key":"ACME-2","labels":"ui"}]' '[{"key":"ACME-2","epic":7}]' '[{"key":"ACME-2","sector":["core"]}]'; do
+    printf '%s' "$snap" > "$WORK/bad-tickets.json"
+    out="$(bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/bad-tickets.json" 2>/dev/null)"
+    check "tracks: malformed snapshot $snap exits 1" 1 "$?"
+    check "tracks: malformed snapshot $snap prints no placements" "" "$out"
+done
 
 allowed="scripts/handover/chief-kit/priority.sh
 scripts/handover/chief-kit/fill_order.py
