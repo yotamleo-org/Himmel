@@ -139,6 +139,11 @@ case "$1 $2" in
   "api repos/o/r/pulls/42/files"*)
     [ "${GH_STUB_TRUST:-}" = files-fail ] && exit 1
     printf '%s\t%s\n' "${GH_STUB_TRUST_FILE:-README.md}" "${GH_STUB_TRUST_PREV:-}" ;;
+  "api repos/o/r/pulls/42/reviews"*)
+    case "$GH_STUB_MODE" in
+      cr-ci-api-error|body-api-error) exit 1 ;;
+    esac
+    echo '[]' ;;
   "api repos/o/r/pulls/42")
     echo 'abc123|1' ;;
   "repo view")
@@ -289,7 +294,28 @@ GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
 cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" | grep -q "BLOCK: codex (hard) cannot be read at head abc123" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
-GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-open 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=body-api-error t body-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "could not read what it needs" "$TMP/err-body-api-error-fails-closed" || { echo "FAIL body-api-error-fails-closed: no diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=clean t merge-healthy-negative-control-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+mkdir -p "$TMP/nojq-bin"
+for _tool in sed tr grep cat dirname mktemp rm head sleep git pgrep kill awk; do
+    _p=$(type -P "$_tool" 2>/dev/null) && ln -sf "$_p" "$TMP/nojq-bin/$_tool"
+done
+nojq_t() {
+  local name="$1" want="$2" cmd="$3" rc=0
+  export GH_STUB_LOG="$TMP/calls-$name.log"; : > "$GH_STUB_LOG"
+  payload Bash "$cmd" | PATH="$TMP/nojq-bin:$TMP/bin" GH_STUB_MODE=clean "$BASH" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name" || rc=$?
+  if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
+  else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  err: /' "$TMP/err-$name"; fi
+}
+nojq_t no-jq-merge-denies 2 "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "jq is not on PATH" "$TMP/err-no-jq-merge-denies" || { echo "FAIL no-jq-merge-denies: diagnostic does not name jq"; fail=$((fail+1)); }
+nojq_t no-jq-flag-first-merge-denies 2 "gh -R o/r pr merge 42"
+nojq_t no-jq-git-status-allows 0 "git status"
+nojq_t no-jq-git-merge-allows 0 "git merge main"
+nojq_t no-jq-ghc-merge-allows 0 "ghc pr merge 42"
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t lookup-fail-selector-and-reanchor-denies 2 Bash "gh pr merge 42 --squash"
 grep -q "cannot resolve the PR" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny names no lookup reason"; fail=$((fail+1)); }
 grep -q "merge-on-green.sh" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny does not name merge-on-green.sh"; fail=$((fail+1)); }
