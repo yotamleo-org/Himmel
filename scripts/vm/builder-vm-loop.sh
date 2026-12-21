@@ -90,9 +90,9 @@ push_changes() {
     rm -f "$old.s" "$new.s" "$old.p" "$new.p"
     g_ssh "mkdir -p $G_DIR" || { rm -f "$new" "$changed" "$gone"; die "cannot reach the guest"; }
     if [ -s "$changed" ]; then
-        sed 's|^|./|' "$changed" | tar -C "$G_WT" -cf - -T - | g_ssh "tar -C $G_DIR -xf -"
+        sed 's|^|./|' "$changed" | tr '\n' '\0' | tar -C "$G_WT" --null -T - -cf - | g_ssh "tar -C $G_DIR -xf -"
         st=("${PIPESTATUS[@]}")
-        if [ "${st[1]}" -ne 0 ] || [ "${st[2]}" -ne 0 ]; then
+        if [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -ne 0 ]; then
             rm -f "$new" "$changed" "$gone"; die "the copy to the guest did not complete"
         fi
     fi
@@ -139,7 +139,7 @@ cmd_start() {
         lease=none
     fi
     state_write "$session" "$vm" "$target" "$wt" "$lease" "$port" || {
-        [ "$lease" != held ] || bash "$LEASE" drop "$vm" >/dev/null 2>&1
+        [ "$lease" != held ] || bash "$LEASE" drop "$vm" >/dev/null 2>&1 || die "cannot write the session state, and the lease drop for $vm failed: drop it by hand"
         die "cannot write the session state"
     }
     load_session "$session"

@@ -109,6 +109,7 @@ printf 'SECRET=1\n' > "$WT/.env"
 printf '{}\n' > "$WT/x.local.json"
 printf 'TOKEN=1\n' > "$WT/.npmrc"
 printf 'dash\n' > "$WT/-n"
+printf 'pad\n' > "$WT/ lead "
 printf 'exit 1\n' > "$WT/probe.sh"
 sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
 check "start succeeds on a feature worktree" rc_is 0
@@ -123,6 +124,7 @@ check "a gitignored secret is not staged" missing "$G/.env"
 check "a *.local.json file is not staged" missing "$G/x.local.json"
 check "an .npmrc token file is not staged" missing "$G/.npmrc"
 check "a file named like a tar option is staged as a file" test -f "$G/-n"
+check "a file name with edge spaces is staged verbatim" test -f "$G/ lead "
 
 out=$(loop run --session "$sess" -- bash probe.sh); rc=$?
 check "run returns the failing exit code" rc_is 1
