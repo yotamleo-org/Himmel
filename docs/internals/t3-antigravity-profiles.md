@@ -451,9 +451,9 @@ station. `bash scripts/t3/agy-history-clean.sh run` is the opt-in job that does.
   (it has no flag that names a provider home, and the himmel guard refuses probing it against one), so the first
   dry run on a real station is the check: if it lists nothing, the layout differs and the job needs a fix.
 - **Schedule: off until you arm it.** `agy-history-clean.sh arm` installs the daily user timer
-  `himmel-agy-history-clean` (systemd only, no cron fallback); a plain `arm` schedules a dry run whose list
-  lands in the journal. `arm --apply --copy-confirmed [--older-than <days>] [--keep-recent <n>]` schedules the
-  deleting run. `status` and `disarm` do what they say; `--dry-run` on `arm` or `disarm` changes nothing.
+  `himmel-agy-history-clean` (systemd only, no cron fallback); `arm` schedules only a dry run whose list
+  lands in the journal. Verify a fresh copy before each manual `run --apply --copy-confirmed`.
+  The timer refuses those flags. `status` and `disarm` do what they say; `--dry-run` on `arm` or `disarm` changes nothing.
 - It never calls agy, writes no harness setting, and never touches a Codex, Claude or Gemini store.
 
 Test: `bash scripts/quiet-run.sh suite -- bash scripts/t3/test-agy-history-clean.sh` (synthetic homes only).

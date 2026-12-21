@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# agy-history-clean.sh - opt-in retention for the T3 Antigravity provider homes. Usage: agy-history-clean.sh run [--older-than <days>] [--keep-recent <n>] [--apply --copy-confirmed] | arm [--dry-run] [same run flags] | status | disarm [--dry-run]
+# agy-history-clean.sh - opt-in retention for the T3 Antigravity provider homes. Usage: agy-history-clean.sh run [--dry-run] [--older-than <days>] [--keep-recent <n>] [--apply --copy-confirmed] | arm [--dry-run] [age and count flags] | status | disarm [--dry-run]
 # DRY RUN unless --apply AND --copy-confirmed (the compressed history copy comes first, then this). Per provider home <home>/antigravity-acp it removes conversation databases (with -wal and -shm) and their work folders (brain/<id>) older than --older-than days (default 30), keeps the --keep-recent newest conversations (default 5), skips a conversation a live process names or holds open, skips symlinks, and keeps the top-level *.md artifact files of a work folder.
-# It never calls agy, never writes a harness setting, and never touches a Codex, Claude or Gemini store. arm installs a daily systemd user timer: a dry-run schedule unless armed with --apply --copy-confirmed. Exit: 0 done; 1 a removal failed; 2 usage error, refused flags or no systemd user manager for arm.
+# It never calls agy, never writes a harness setting, and never touches a Codex, Claude or Gemini store. arm installs a daily systemd user timer: a dry-run schedule only. Exit: 0 done; 1 inventory, removal or unit operation failed; 2 usage error, refused flags or no systemd user manager for arm.
 set -uo pipefail
-set -f
+unset GLOBIGNORE
+set +f
+shopt -s nullglob dotglob
 umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
@@ -12,11 +14,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 
 UNIT_BASE="himmel-agy-history-clean"
 PROV="${AGYCLEAN_PROVIDERS_DIR:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata/providers/antigravity}"
-UNIT_DIR="${AGYCLEAN_UNIT_DIR:-${HOME:-}/.config/systemd/user}"
+UNIT_DIR="${AGYCLEAN_UNIT_DIR:-${XDG_CONFIG_HOME:-${HOME:-}/.config}/systemd/user}"
 SC="${AGYCLEAN_SYSTEMCTL:-systemctl}"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
-usage() { echo "Usage: agy-history-clean.sh run [--older-than <days>] [--keep-recent <n>] [--apply --copy-confirmed] | arm [--dry-run] [run flags] | status | disarm [--dry-run]" >&2; exit 2; }
+usage() { echo "Usage: agy-history-clean.sh run [--dry-run] [--older-than <days>] [--keep-recent <n>] [--apply --copy-confirmed] | arm [--dry-run] [--older-than <days>] [--keep-recent <n>] | status | disarm [--dry-run]" >&2; exit 2; }
 die() { echo "agy-history-clean: $1" >&2; exit "${2:-2}"; }
 is_pos_int() { case "$1" in ''|*[!0-9]*|0*) return 1 ;; esac; [ "${#1}" -le 5 ]; }
 is_nonneg_int() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 5 ]; }
@@ -43,6 +45,10 @@ while [ $# -gt 0 ]; do
 done
 is_pos_int "$DAYS" || die "--older-than needs a whole number of days, 1 or more"
 is_nonneg_int "$KEEP" || die "--keep-recent needs a whole number, 0 or more"
+[[ $sub != run || $DRY != 1 ]] || APPLY=0
+if [[ $sub == arm && ( $APPLY == 1 || $CONFIRMED == 1 ) ]]; then
+    die "arm schedules previews only; verify a fresh copy before each manual apply"
+fi
 if [ "$APPLY" -eq 1 ] && [ "$CONFIRMED" -eq 0 ]; then
     die "--apply needs --copy-confirmed: take and verify the history copy first (docs/setup/session-history.md), then clean"
 fi
@@ -52,7 +58,7 @@ newest_of() {
     local f m best=0
     for f in "$@"; do
         [ -e "$f" ] || continue
-        m="$(mtime_of "$f")" || continue
+        m="$(mtime_of "$f")" || return 1
         [ "$m" -le "$best" ] || best="$m"
     done
     printf '%s' "$best"
@@ -60,21 +66,15 @@ newest_of() {
 kib_of() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
 ps_args() { if [ -n "${AGYCLEAN_PS:-}" ]; then "$AGYCLEAN_PS"; else ps -axo args= 2>/dev/null; fi; }
 
-PS_OUT=""
 is_live() {
-    local id="$1" f
+    local id="$1" PS_OUT
+    PS_OUT="$(ps_args)" || die "cannot inspect live processes" 1
     grep -qF -- "$id" <<<"$PS_OUT" && return 0
-    if command -v lsof >/dev/null 2>&1; then
-        for f in "$2" "$2-wal" "$2-shm"; do
-            [ -e "$f" ] || continue
-            [ -z "$(lsof -t -- "$f" 2>/dev/null)" ] || return 0
-        done
+    if [[ -e $2 || -e $2-wal || -e $2-shm ]] && command -v lsof >/dev/null 2>&1; then
+        [ -z "$(lsof -t -- "$2" "$2-wal" "$2-shm" 2>/dev/null)" ] || return 0
     fi
-    return 1
-}
-
-removable_entries() {
-    find "$1" -mindepth 1 -maxdepth 1 ! \( -type f -name '*.md' \) -print 2>/dev/null
+    PS_OUT="$(ps_args)" || die "cannot refresh live processes" 1
+    grep -qF -- "$id" <<<"$PS_OUT"
 }
 
 N_ITEMS=0
@@ -82,110 +82,106 @@ N_KIB=0
 N_FAIL=0
 
 take() {
-    local kind="$1" id="$2" age="$3" kib="$4"
+    local kind="$1" id="$2" age="$3" db="$4" kib
     shift 4
-    N_ITEMS=$((N_ITEMS + 1))
-    N_KIB=$((N_KIB + kib))
+    kib="$(kib_of "$@")"
+    if is_live "$id" "$db"; then
+        printf '  skip    live  %s\n' "$id"
+        return 1
+    fi
     if [ "$APPLY" -eq 0 ]; then
         printf '  remove  %s  %s  %s KiB  %sd\n' "$kind" "$id" "$kib" "$age"
-        return 0
-    fi
-    if rm -rf -- "$@"; then
+    elif [[ -L ${db%/*} || -L ${db%/conversations/*}/brain || -L ${db%/conversations/*}/brain/$id ]]; then
+        return 1
+    elif rm -rf -- "$@"; then
         printf '  removed %s  %s  %s KiB  %sd\n' "$kind" "$id" "$kib" "$age"
     else
         printf '  FAILED  %s  %s\n' "$kind" "$id"
         N_FAIL=$((N_FAIL + 1))
+        return 1
     fi
+    N_ITEMS=$((N_ITEMS + 1))
+    N_KIB=$((N_KIB + kib))
 }
 
 take_entries() {
-    local id="$1" age="$2" entries="$3" p kib
-    [ -n "$entries" ] || return 0
-    while IFS= read -r p; do
-        [ -n "$p" ] || continue
-        kib="$(kib_of "$p")"
-        take work "$id" "$age" "$kib" "$p"
-    done <<EOF
-$entries
-EOF
+    local dir="$1" id="$2" age="$3" db="$4" p
+    [[ -d $dir && ! -L $dir && ! -L ${dir%/*} ]] || return 0
+    for p in "$dir"/*; do
+        [[ -L $p || ( -f $p && $p == *.md ) ]] && continue
+        [[ ! -e $db && ! -L $db || $APPLY == 0 ]] || break
+        take work "$id" "$age" "$db" "$p" || break
+    done
 }
 
 clean_home() {
-    local acp="$1" cutoff="$2" now="$3" db id m rank=0 age kib p convs
-    local seen=""
+    local acp="$1" cutoff="$2" now="$3" db id m rank=0 age p convs recent
+    local conversations="$acp/conversations" brain="$acp/brain"
+    [[ ! -L $conversations && ! -L $brain ]] || return 0
+    for p in "$conversations" "$brain"; do
+        [[ -e $p ]] || continue
+        [[ -d $p && -r $p && -x $p ]] || die "cannot inventory $p" 1
+        find "$p" -maxdepth 1 -print >/dev/null ||
+            die "cannot inventory $p" 1
+    done
     convs="$(
-        find "$acp/conversations" -maxdepth 1 -name '*.db' -type f -print 2>/dev/null | while IFS= read -r db; do
-            printf '%s\t%s\n' "$(newest_of "$db" "$db-wal" "$db-shm")" "$(basename "$db" .db)"
+        for db in "$conversations"/*.db; do
+            [[ -f $db && ! -L $db ]] || continue
+            id=${db##*/}; id=${id%.db}
+            [[ $id =~ ^[a-zA-Z0-9_-]+$ ]] || continue
+            m="$(newest_of "$db" "$db-wal" "$db-shm")" || exit 1
+            printf '%s\t%s\n' "$m" "$id"
         done | LC_ALL=C sort -rn
-    )"
-    while IFS="$(printf '\t')" read -r m id; do
+    )" || die "cannot rank conversations" 1
+    while IFS=$'\t' read -r m id; do
         [ -n "$id" ] || continue
-        seen="$seen $id "
         rank=$((rank + 1))
-        db="$acp/conversations/$id.db"
+        db="$conversations/$id.db"
         if [ "$rank" -le "$KEEP" ]; then
             printf '  keep    recent  %s\n' "$id"
             continue
         fi
         [ "$m" -lt "$cutoff" ] || continue
-        if [ -L "$acp/brain/$id" ]; then
-            printf '  skip    symlink  %s\n' "$id"
-            continue
-        fi
-        if is_live "$id" "$db"; then
-            printf '  skip    live  %s\n' "$id"
-            continue
-        fi
+        [[ ! -L $brain/$id && ! -L $conversations && ! -L $brain ]] || continue
+        for p in "$db" "$db-wal" "$db-shm"; do
+            [[ ! -L $p && ( ! -e $p || -f $p ) ]] || continue 2
+        done
+        [[ -f $db && $(newest_of "$db" "$db-wal" "$db-shm") == "$m" ]] || continue
         age=$(((now - m) / 86400))
-        kib="$(kib_of "$db" "$db-wal" "$db-shm")"
-        take conv "$id" "$age" "$kib" "$db" "$db-wal" "$db-shm"
-        [ ! -d "$acp/brain/$id" ] || take_entries "$id" "$age" "$(removable_entries "$acp/brain/$id")"
-    done <<EOF
-$convs
-EOF
-    [ -d "$acp/brain" ] || return 0
-    while IFS= read -r p; do
-        [ -n "$p" ] || continue
-        id="$(basename "$p")"
-        case "$seen" in *" $id "*) continue ;; esac
-        if [ -L "$p" ]; then
-            printf '  skip    symlink  %s\n' "$id"
-            continue
-        fi
-        [ -d "$p" ] || continue
-        [ -z "$(find "$p" -mtime "-$DAYS" -print 2>/dev/null | head -n 1)" ] || continue
-        if is_live "$id" "$acp/conversations/$id.db"; then
-            printf '  skip    live  %s\n' "$id"
-            continue
-        fi
-        m="$(newest_of "$p")"
-        take_entries "$id" "$(((now - m) / 86400))" "$(removable_entries "$p")"
-    done <<EOF
-$(find "$acp/brain" -mindepth 1 -maxdepth 1 -print 2>/dev/null | LC_ALL=C sort)
-EOF
+        take conv "$id" "$age" "$db" "$db" "$db-wal" "$db-shm" || continue
+        take_entries "$brain/$id" "$id" "$age" "$db"
+    done <<< "$convs"
+    for p in "$brain"/*; do
+        [[ -d $p && ! -L $p && ! -L $brain ]] || continue
+        id=${p##*/}
+        [[ $id =~ ^[a-zA-Z0-9_-]+$ ]] || continue
+        db="$conversations/$id.db"
+        [[ ! -e $db && ! -L $db && ! -e $db-wal && ! -e $db-shm ]] || continue
+        recent="$(find "$p" -mtime "-$DAYS" -print -quit)" || die "cannot inventory $p" 1
+        [ -z "$recent" ] || continue
+        m="$(mtime_of "$p")" || die "cannot stat $p" 1
+        take_entries "$p" "$id" "$(((now - m) / 86400))" "$db"
+    done
 }
 
 cmd_run() {
     local now cutoff home acp n=0
     now="$(date +%s)"
     cutoff=$((now - DAYS * 86400))
-    PS_OUT="$(ps_args)"
+    ps_args >/dev/null || die "cannot inspect live processes" 1
     if [ "$APPLY" -eq 1 ]; then
         echo "agy-history-clean: REAL RUN, older than $DAYS days, keeping the newest $KEEP conversations per home"
     else
         echo "agy-history-clean: DRY RUN, nothing is deleted (older than $DAYS days, newest $KEEP conversations per home kept)"
     fi
     if [ -d "$PROV" ] && [ ! -L "$PROV" ]; then
-        while IFS= read -r home; do
-            [ -n "$home" ] || continue
+        for home in "$PROV"/*; do
             acp="$home/antigravity-acp"
             [ -d "$home" ] && [ ! -L "$home" ] && [ -d "$acp" ] && [ ! -L "$acp" ] || continue
             n=$((n + 1))
             echo "home $(basename "$home")"
             clean_home "$acp" "$cutoff" "$now"
-        done <<EOF
-$(find "$PROV" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | LC_ALL=C sort)
-EOF
+        done
     fi
     if [ "$APPLY" -eq 1 ]; then
         echo "total: $n homes, $N_ITEMS items deleted, $N_KIB KiB, $N_FAIL failed"
@@ -210,24 +206,22 @@ unit_active() { command -v "$SC" >/dev/null 2>&1 && "$SC" --user show-environmen
 timer_enabled() { unit_active && "$SC" --user is-enabled "$UNIT_BASE.timer" >/dev/null 2>&1; }
 
 render_unit() {
-    local src="$1" root="$2" args="$3" line out=""
-    [ -f "$src" ] && [ ! -L "$src" ] || { echo "agy-history-clean: no unit template $src" >&2; return 1; }
-    while IFS= read -r line || [ -n "$line" ]; do
-        line="${line//@HIMMEL_ROOT@/$root}"
-        out="$out${line//@RUN_ARGS@/$args}"$'\n'
-    done < "$src"
-    printf '%s' "$out"
+    local root="$2" args="$3" src
+    case "$1" in service|timer) src="$HERE/../station-ops/units/$UNIT_BASE.$1" ;; *) return 1 ;; esac
+    [ -f "$src" ] && [ ! -L "$src" ] || return 1
+    sed -e "s|@RUN_ARGS@|$args|g" -e "s|@HIMMEL_ROOT@|$root|g" -e "s|@PROVIDERS@|$PROV|g" "$src"
 }
 
 cmd_arm() {
-    local root args svc tmr units="$HERE/../station-ops/units"
+    local root args svc tmr
     root="$(resolve_root)" || die "cannot resolve the primary checkout" 2
     [[ "$root" =~ $PATH_RE ]] || die "the checkout path '$root' holds a character a unit cannot carry" 2
     args=" --older-than $DAYS --keep-recent $KEEP"
-    [ "$APPLY" -eq 0 ] || args=" --apply --copy-confirmed$args"
+    [[ -f $root/scripts/t3/agy-history-clean.sh && -r $root/scripts/t3/agy-history-clean.sh ]] || die "cleanup script missing in primary checkout"
+    [[ $PROV =~ $PATH_RE ]] || die "unsupported provider path for timer"
     unit_active || die "arm needs a working systemctl --user (a systemd user manager)" 2
-    svc="$(render_unit "$units/$UNIT_BASE.service" "$root" "$args")" && [ -n "$svc" ] || die "the service unit did not render, nothing was written" 2
-    tmr="$(render_unit "$units/$UNIT_BASE.timer" "$root" "$args")" && [ -n "$tmr" ] || die "the timer unit did not render, nothing was written" 2
+    svc="$(render_unit service "$root" "$args")" && [ -n "$svc" ] || die "the service unit did not render, nothing was written" 2
+    tmr="$(render_unit timer "$root" "$args")" && [ -n "$tmr" ] || die "the timer unit did not render, nothing was written" 2
     if [ "$DRY" -eq 1 ]; then
         echo "DRY agy-history-clean: would install $UNIT_BASE.service and .timer in $UNIT_DIR and enable the timer (run$args)"
         return 0
@@ -235,7 +229,7 @@ cmd_arm() {
     mkdir -p "$UNIT_DIR" || return 1
     printf '%s' "$svc" | atomic_write "$UNIT_DIR/$UNIT_BASE.service" || return 1
     printf '%s' "$tmr" | atomic_write "$UNIT_DIR/$UNIT_BASE.timer" || return 1
-    "$SC" --user daemon-reload || die "systemctl --user daemon-reload failed" 1
+    "$SC" --user daemon-reload || die "unit reload failed" 1 # t13b-ok: reload user units after explicit arm
     "$SC" --user enable --now "$UNIT_BASE.timer" || die "enabling the timer failed" 1
     echo "agy-history-clean ARMED: daily timer (run$args)"
 }
@@ -263,7 +257,7 @@ cmd_disarm() {
         ! timer_enabled || die "disabling the timer failed, nothing was removed" 1
     fi
     rm -f "$UNIT_DIR/$UNIT_BASE.service" "$UNIT_DIR/$UNIT_BASE.timer" || die "cannot remove the unit files in $UNIT_DIR" 1
-    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || die "systemctl --user daemon-reload failed" 1; fi
+    if unit_active; then "$SC" --user daemon-reload >/dev/null 2>&1 || die "systemctl --user daemon-reload failed" 1; fi # t13b-ok: reload user units after explicit disarm
     echo "agy-history-clean: disarmed"
 }
 

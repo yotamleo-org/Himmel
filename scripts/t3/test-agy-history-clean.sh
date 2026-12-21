@@ -65,7 +65,7 @@ printf '/usr/bin/bash\nagy --conversation old-live --print hi\n'
 EOF
 chmod +x "$SHIM/ps"
 export AGYCLEAN_PROVIDERS_DIR="$HOMES"
-export AGYCLEAN_PS="$SHIM/ps" HIMMEL_TEST_FIXTURE=1 AGYCLEAN_ROOT=/opt/himmel-fixture
+export AGYCLEAN_PS="$SHIM/ps" HIMMEL_TEST_FIXTURE=1 AGYCLEAN_ROOT="$WORK/primary"
 export HOME="$WORK/fakehome"
 mkdir -p "$HOME"
 
@@ -84,6 +84,14 @@ for id in new-a new-b mid-keep young-1; do
     grep -Eq "^ +remove +[a-z]+ +$id " <<<"$out" && fail "dry run lists young or recent $id as removable" || pass "dry run does not list $id as removable"
 done
 case "$out" in *"total"*"KiB"*) pass "dry run prints the total size" ;; *) fail "dry run prints the total size: $out" ;; esac
+
+for flags in "--dry-run" "--apply --copy-confirmed --dry-run" "--dry-run --copy-confirmed --apply"; do
+    read -ra opts <<< "$flags"
+    out="$(bash "$TOOL" run --keep-recent 0 "${opts[@]}")"
+    check "$flags exits successfully" "$?" 0
+    [[ $out == *"DRY RUN"* ]] || fail "$flags missing preview"
+    check "$flags preserves every entry" "$(listing "$HOMES")" "$before"
+done
 
 echo "2. a real run needs both flags"
 build "$HOMES"
@@ -131,7 +139,43 @@ printf 'precious\n' > "$WORK/outside/data"
 rm -rf "$h/brain/orphan-old"
 ln -s "$WORK/outside" "$h/brain/orphan-old"
 bash "$TOOL" run --apply --copy-confirmed --older-than 30 --keep-recent 1 >/dev/null 2>&1
+check "symlink skip succeeds" "$?" 0
+[ -L "$h/brain/orphan-old" ] || fail "link removed"
 check "the symlink target is intact" "$(cat "$WORK/outside/data" 2>/dev/null)" precious
+
+apply_all() { bash "$TOOL" run --apply --copy-confirmed --keep-recent 0 >/dev/null 2>&1; }
+build "$HOMES"
+mv "$h/brain" "$WORK/external"
+ln -s "$WORK/external" "$h/brain"
+apply_all || fail "linked brain root"
+check "linked brain contents kept" "$(yn "$WORK/external/old-a/.system_generated")" yes
+build "$HOMES"
+before="$(listing "$HOMES")"
+AGYCLEAN_PS=/bin/false apply_all
+check "failed process inventory stops cleanup" "$?" 1
+check "failed ps preserves inventory" "$(listing "$HOMES")" "$before"
+cat > "$SHIM/resume" <<'EOF'
+#!/usr/bin/env bash
+if [ -e "$HOME/checked" ]; then echo "agy old-a"; fi
+touch "$HOME/checked"
+EOF
+chmod +x "$SHIM/resume"
+AGYCLEAN_PS="$SHIM/resume" apply_all || fail "resume check"
+check "resumed database stays" "$(yn "$h/conversations/old-a.db")" yes
+check "resumed work stays" "$(yn "$h/brain/old-a/.system_generated")" yes
+build "$HOMES"
+before="$(listing "$HOMES")"
+chmod 000 "$h/conversations"
+bash "$TOOL" run >/dev/null 2>&1
+check "incomplete preview fails" "$?" 1
+apply_all
+check "incomplete inventory blocks apply" "$?" 1
+chmod 700 "$h/conversations"
+check "unreadable inventory preserves work" "$(listing "$HOMES")" "$before"
+touch "$WORK/precious" "$h/brain/old-a/"$'line\nprecious'
+(cd "$WORK" && apply_all) || fail "newline cleanup"
+check "newline stays one operand" "$(yn "$WORK/precious")" yes
+check "newline entry removed" "$(yn "$h/brain/old-a/"$'line\nprecious')" no
 
 echo "6. an empty or missing provider folder is not an error"
 rm -rf "$HOMES"
@@ -145,7 +189,9 @@ bash "$TOOL" run --keep-recent -1 >/dev/null 2>&1; check "--keep-recent -1 exits
 bash "$TOOL" bogus >/dev/null 2>&1; check "an unknown subcommand exits 2" "$?" 2
 
 echo "8. the schedule is off until armed"
-UNITS="$WORK/units"
+export XDG_CONFIG_HOME="$WORK/config" T3CODE_HOME="$WORK/custom-t3"
+unset AGYCLEAN_PROVIDERS_DIR AGYCLEAN_UNIT_DIR
+UNITS="$XDG_CONFIG_HOME/systemd/user"
 LOG="$WORK/sc.log"
 cat > "$SHIM/systemctl" <<'EOF'
 #!/usr/bin/env bash
@@ -154,8 +200,13 @@ case "$*" in *show-environment*) exit 0 ;; *is-enabled*) [ -f "$SC_STATE" ] ;; *
 EOF
 chmod +x "$SHIM/systemctl"
 export SC_LOG="$LOG" SC_STATE="$WORK/sc.enabled"
-export AGYCLEAN_SYSTEMCTL="$SHIM/systemctl" AGYCLEAN_UNIT_DIR="$UNITS"
+export AGYCLEAN_SYSTEMCTL="$SHIM/systemctl"
 out="$(bash "$TOOL" status 2>&1)"; check "status before arming says not armed" "${out%% *}" "not"
+bash "$TOOL" arm >/dev/null 2>&1
+check "missing primary script refused" "$?" 2
+check "missing primary writes nothing" "$(yn "$UNITS")" no
+mkdir -p "$AGYCLEAN_ROOT/scripts/t3"
+cp "$TOOL" "$AGYCLEAN_ROOT/scripts/t3/"
 bash "$TOOL" arm --dry-run >/dev/null 2>&1; check "arm --dry-run exits 0" "$?" 0
 check "arm --dry-run writes no unit" "$(yn "$UNITS")" no
 check "arm --dry-run enables nothing" "$(yn "$SC_STATE")" no
@@ -168,9 +219,12 @@ case "$(printf '%s\n' "$svc" | grep '^ExecStart=')" in *"--apply"*) fail "a plai
 case "$svc" in *"@"*) fail "an unrendered placeholder is left: $svc" ;; *) pass "no placeholder is left" ;; esac
 check "arm enabled the timer" "$(yn "$SC_STATE")" yes
 out="$(bash "$TOOL" status 2>&1)"; check "status after arming says ARMED" "${out%% *}" "ARMED"
-bash "$TOOL" arm --apply --copy-confirmed --older-than 45 --keep-recent 7 >/dev/null 2>&1; check "arm --apply --copy-confirmed exits 0" "$?" 0
-svc="$(cat "$UNITS/himmel-agy-history-clean.service" 2>/dev/null)"
-case "$svc" in *"run --apply --copy-confirmed --older-than 45 --keep-recent 7"*) pass "the deleting schedule carries both flags and the age" ;; *) fail "the deleting schedule carries both flags: $svc" ;; esac
+[[ $svc == *"Environment=AGYCLEAN_PROVIDERS_DIR=$T3CODE_HOME/userdata/providers/antigravity"* ]] || fail "custom provider path absent"
+bash "$TOOL" arm --apply --copy-confirmed >/dev/null 2>&1
+check "persistent confirmation refused" "$?" 2
+bash "$TOOL" disarm --dry-run >/dev/null 2>&1 || fail "disarm preview"
+check "preview and refused arm preserve XDG unit" "$(cat "$UNITS/himmel-agy-history-clean.service")" "$svc"
+check "preview leaves timer enabled" "$(yn "$SC_STATE")" yes
 bash "$TOOL" disarm >/dev/null 2>&1; check "disarm exits 0" "$?" 0
 check "disarm removes the service unit" "$(yn "$UNITS/himmel-agy-history-clean.service")" no
 check "disarm removes the timer unit" "$(yn "$UNITS/himmel-agy-history-clean.timer")" no

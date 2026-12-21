@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: agy-history-clean.sh dry-runs by default and lists old Antigravity items with their size, and a real run needs two flags and removes only old items, keeping the newest ones and a live one.
 # not-shown: a real provider home, real conversation sizes, the systemd timer, and macOS
-# mutate: scripts/t3/agy-history-clean.sh:91
+# mutate: scripts/t3/agy-history-clean.sh:48
 set -u
 
 repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
@@ -38,7 +38,11 @@ before="$(listing)"
 echo "1. a synthetic provider home: 5 conversations (90, 70, 60, 3 and 1 days old), one in use by a live process"
 
 echo "2. the default run is a dry run: it lists the old items and their size, deletes nothing"
-dry_out="$(bash "$tool" run --older-than 30 --keep-recent 2 2>&1)"
+dry_out="$(bash "$tool" run --older-than 30 --keep-recent 2 2>&1)" || { echo "EVIDENCE-CLAIM fails: preview failed"; exit 1; }
+for id in old-a old-b; do
+    grep -Eq "^ +remove +conv +$id +[0-9]+ KiB" <<< "$dry_out" || { echo "EVIDENCE-CLAIM fails: missing $id size"; exit 1; }
+done
+bash "$tool" run --keep-recent 2 --apply --copy-confirmed --dry-run >/dev/null || { echo "EVIDENCE-CLAIM fails: explicit preview failed"; exit 1; }
 [ "$(listing)" = "$before" ] || { echo "EVIDENCE-CLAIM fails: the dry run changed the provider home"; exit 1; }
 printf '%s\n' "$dry_out" | shown
 echo "   file listing before and after the dry run: identical ($before)"
