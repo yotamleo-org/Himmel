@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // ui-names.mjs — the shared UI glossary: internal names to the plain-English names a user reads.
-// Zero dependencies. Fail closed: a malformed glossary throws, never half-loads.
-// CLI: ui-names.mjs validate | dump | step <internal> | word <internal>  (+ --file <path>, --fallback)
-import { readFileSync, realpathSync } from 'node:fs';
+// Fail closed: a malformed glossary throws, never half-loads. CLI: ui-names.mjs validate | dump | step <internal> | word <internal>  (+ --file <path>, --fallback)
+import { readFileSync } from 'node:fs';
+import { isMain } from './is-main.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -92,15 +92,7 @@ function cli(argv) {
   return { err: `ui-names: unknown ${cmd} "${key}"`, code: 1 };
 }
 
-const isMain = () => {
-  try {
-    return fileURLToPath(import.meta.url) === realpathSync(process.argv[1]);
-  } catch {
-    return false;
-  }
-};
-
-if (process.argv[1] && isMain()) {
+if (isMain(import.meta.url)) {
   try {
     const r = cli(process.argv.slice(2));
     if (r.out !== undefined) console.log(r.out);
