@@ -1390,6 +1390,7 @@ describe('create — unplaced follow-up', () => {
       mkdirSync(join(baseRoot, 'specs', 'decisions'), { recursive: true });
       writeFileSync(join(baseRoot, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
       await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
+      expect(issueBody().fields['labels']).toContain('operator-directed');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     });
 

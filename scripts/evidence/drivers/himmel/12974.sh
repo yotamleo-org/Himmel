@@ -24,7 +24,7 @@ console.log("agent self-tag refused=" + (typeof g === "function" && g("x,operato
 console.log("agent verified path refused=" + (typeof g === "function" && g("operator-directed", true, "create", agent) !== undefined));
 console.log("human shell refused=" + (typeof g === "function" && g("operator-directed", false, "create", {}) !== undefined));
 console.log("agent plain label refused=" + (typeof g === "function" && g("a,b", false, "create", agent) !== undefined));
-' 2>&1)"
+' 2>&1)" || fail "the bun probe exited non-zero"
 printf '%s\n' "$out"
 
 grep -qx 'frozen proposal rule=V propose=v1.1.3 target=null' <<< "$out" || fail "a frozen-version proposal is not kept as a proposal"
