@@ -983,6 +983,14 @@ class UnifiedFirecrawlBaseUrlTests(unittest.TestCase):
         self.assertEqual(got, "https://legacy.example")
         self.assertIn("not valid JSON", err.getvalue())
 
+    def test_undecodable_config_is_loud_and_falls_back_to_the_env(self):
+        self.cfg.write_bytes(b"\xff\xfe{")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            got = fetch_health.firecrawl_base_url(self.env(FIRECRAWL_BASE_URL="https://legacy.example"))
+        self.assertEqual(got, "https://legacy.example")
+        self.assertIn("cannot be read", err.getvalue())
+
     def test_probe_uses_the_unified_base_url(self):
         self.cfg.write_text('{"egress":{"firecrawl_base_url":"https://fc.example"}}')
         seen = {}

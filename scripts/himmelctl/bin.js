@@ -5941,7 +5941,15 @@ function cmdConfigMigrate(args) {
     return 0;
   }
   const gated = (todo.find((item) => lunaConfigLib.isProtectedPath(item.dotted)) || todo[0]).dotted;
-  const mutator = (doc) => { for (const item of todo) setLeaf(doc, item.keys, item.value); };
+  const migrateLib = require('./lib/overlay-migrate.js');
+  const mutator = (doc) => {
+    for (const item of todo) {
+      if (migrateLib.classify(migrateLib.dig(doc, item.keys), item.value) === 'conflict') {
+        throw Object.assign(new Error(`${item.dotted} changed while migrating; keep one, then re-run`), { code: 'EINVALID_CONFIG' });
+      }
+      setLeaf(doc, item.keys, item.value);
+    }
+  };
   if (!args.apply) {
     const code = writeConfigDoc('migrate', gated, mutator, { dryRun: true }, `migrate ${todo.map((item) => item.dotted).join(', ')}`);
     if (code === 0) console.log('config migrate: dry run only; pass --apply to write (the legacy sources are left in place for one release)');

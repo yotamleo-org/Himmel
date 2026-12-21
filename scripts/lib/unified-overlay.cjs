@@ -34,8 +34,11 @@ function unifiedLeaf(dotted, env = process.env) {
 
 function unifiedOverlay(name, env = process.env) {
   const v = unifiedLeaf(`overlays.${name}`, env);
-  if (v === null || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length === 0) return undefined;
-  return v;
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) {
+    throw Object.assign(new Error(`overlays.${name} in ${configFile(env)} must be an object`), { code: 'EUNIFIED' });
+  }
+  return Object.keys(v).length === 0 ? undefined : v;
 }
 
 function canon(v) {
@@ -50,6 +53,7 @@ const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 function pick({ unified, legacy, label }) {
   if (unified !== undefined && legacy !== undefined) {
+    if (legacy !== null && typeof legacy === 'object' && !Array.isArray(legacy) && Object.keys(legacy).length === 0) return { value: unified, from: 'unified' };
     if (!same(unified, legacy)) {
       throw Object.assign(new Error(`conflict: ${label} hold different values — keep one (himmelctl config migrate --apply moves the legacy one)`), { code: 'ECONFLICT' });
     }

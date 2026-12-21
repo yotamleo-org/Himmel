@@ -353,7 +353,7 @@ def firecrawl_base_url(env: dict[str, str]) -> str:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return legacy
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         print(f"fetch-health: WARN: {path}: cannot be read ({error}); using FIRECRAWL_BASE_URL", file=sys.stderr)
         return legacy
     try:

@@ -1,5 +1,6 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -11,11 +12,21 @@ function cacheDir(env) {
   return env.HIMMELCTL_CACHE_DIR || path.join(env.HOME || os.homedir(), '.claude', 'himmel');
 }
 
+function primaryRoot(root) {
+  try {
+    const common = execFileSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return common && path.resolve(path.dirname(common)) !== path.resolve(root) ? path.dirname(common) : null;
+  } catch { return null; }
+}
+
 const SOURCES = [
   {
     keys: ['overlays', 'lanes'],
     label: 'lanes.local.json',
-    files: (env, root) => [path.join(cacheDir(env), 'lanes.local.json'), path.join(root, 'scripts', 'lanes', 'lanes.local.json')],
+    files: (env, root) => [path.join(cacheDir(env), 'lanes.local.json'),
+      primaryRoot(root) && path.join(primaryRoot(root), 'scripts', 'lanes', 'lanes.local.json'),
+      path.join(root, 'scripts', 'lanes', 'lanes.local.json')].filter(Boolean),
   },
   {
     keys: ['overlays', 'critics'],
@@ -58,13 +69,16 @@ function plan({ env = process.env, root, raw }) {
       continue;
     }
     if (legacy.value === undefined) continue;
-    const current = dig(raw || {}, source.keys);
-    const unset = current === undefined || (isObject(current) && Object.keys(current).length === 0);
-    if (unset) items.push({ keys: source.keys, dotted, from: legacy.from, value: legacy.value, action: 'set' });
-    else if (overlay.same(current, legacy.value)) items.push({ keys: source.keys, dotted, from: legacy.from, value: legacy.value, action: 'already' });
-    else conflicts.push(`${dotted} in config.json differs from ${legacy.from}; keep one, then re-run`);
+    const state = classify(dig(raw || {}, source.keys), legacy.value);
+    if (state === 'conflict') conflicts.push(`${dotted} in config.json differs from ${legacy.from}; keep one, then re-run`);
+    else items.push({ keys: source.keys, dotted, from: legacy.from, value: legacy.value, action: state });
   }
   return { items, conflicts, errors };
 }
 
-module.exports = { plan, SOURCES };
+function classify(current, value) {
+  if (current === undefined || (isObject(current) && Object.keys(current).length === 0)) return 'set';
+  return overlay.same(current, value) ? 'already' : 'conflict';
+}
+
+module.exports = { plan, classify, dig, SOURCES };

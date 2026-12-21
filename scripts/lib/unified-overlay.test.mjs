@@ -51,3 +51,13 @@ test('pick: both set and equal (key order aside) is fine; both set and different
   assert.throws(() => u.pick({ unified: { a: 1 }, legacy: { a: 2 }, label: 'overlays.lanes vs lanes.local.json' }),
     (e) => e.code === 'ECONFLICT' && /overlays\.lanes vs lanes\.local\.json/.test(e.message));
 });
+
+test('a present overlay that is not an object is refused, never read as absent', () => {
+  withConfig('{"overlays":{"lanes":[]}}', (env) => {
+    assert.throws(() => u.unifiedOverlay('lanes', env), (e) => e.code === 'EUNIFIED' && /must be an object/.test(e.message));
+  });
+});
+
+test('pick: an empty legacy record beside a set unified overlay is not a conflict', () => {
+  assert.deepEqual(u.pick({ unified: { a: 1 }, legacy: {}, label: 'x' }), { value: { a: 1 }, from: 'unified' });
+});
