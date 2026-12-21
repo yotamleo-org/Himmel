@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: lean-skills carries superpowers 7.1.0 with every recorded himmel deviation still in place, and minerva names the two overrides of 7.1.0's new brainstorming shortcuts.
 # verify: fix
-# mutate: marketplace/plugins/himmel-ops/skills/minerva/SKILL.md:185
+# mutate: scripts/upstreams.json:216
 # not-shown: a live Claude session reading the vendored skills, and the upstream release diff, which needs the network (https://github.com/obra/superpowers/releases/tag/v7.1.0)
 set -uo pipefail
 
@@ -15,7 +15,7 @@ t=marketplace/plugins/lean-skills/hooks/test-note-superpowers-prefix.sh
 
 echo "1. the pinned release"
 grep -q '^vendored_from=obra/superpowers@7.1.0 ' "$v" || fail "VENDORED.md does not name 7.1.0"
-grep -q '"synced_base": "7.1.0"' scripts/upstreams.json || fail "upstreams.json does not name 7.1.0"
+python3 -I -c 'import json,sys; r=[x for x in json.load(open(sys.argv[1]))["entries"] if x["name"]=="superpowers-skills"]; sys.exit(0 if r and r[0].get("synced_base")=="7.1.0" else 1)' scripts/upstreams.json || fail "upstreams.json superpowers-skills row is not at 7.1.0"
 grep -q 'superpowers-skills   obra/superpowers      synced_base 7.1.0' "$v" || fail "VENDORED.md row not at 7.1.0"
 echo "   VENDORED.md and upstreams.json both at 7.1.0"
 
