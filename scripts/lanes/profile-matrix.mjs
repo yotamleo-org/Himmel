@@ -545,7 +545,7 @@ function checkBudgetAndGrants(st, pending, generated) {
   }
   for (const h of HARNESSES) {
     for (const g of generated[h]) {
-      const body = JSON.stringify(g.entry);
+      const body = JSON.stringify({ ...g.entry, purpose: undefined });
       for (const token of GRANT_TOKENS) if (body.includes(token)) st.problems.push(`${cellKey(g.name, h)}: a generated entry may not carry ${token}`);
     }
   }

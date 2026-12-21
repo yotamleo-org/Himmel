@@ -291,6 +291,14 @@ test('no grant in generated entries', () => {
   }
 });
 
+test('grant scan ignores the role purpose prose', () => {
+  const root = fx();
+  emit(root);
+  jedit(root, ROLES, (p) => { p.profiles.alpha.purpose = 'Review environment changes'; });
+  const r = run(root, '--write');
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test('hash change demotes to unproven', () => {
   const root = fx();
   ok(run(root, '--write'), '--write');
