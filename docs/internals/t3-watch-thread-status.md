@@ -58,5 +58,5 @@ a comment. The verifier fails closed when a payload lacks any field above or its
 - `bash scripts/verify/t3-wake-contract.sh --dry-run` checks the recorded contract offline. Add `--fixture-dir DIR`
   (`rows.tsv`, `payload.tsv`) to check observations, and `--json` for machine output.
 - `bash scripts/verify/t3-wake-contract.sh --live --repo OWNER/NAME --fixture-dir DIR` is for observations taken on a
-  disposable project. It refuses the production repo and any repo not named `disposable-*`, `*-disposable`, `sandbox`
-  or `scratch`.
+  disposable project. It refuses the production repo and any repo not named `disposable-*`, `*-disposable`, `sandbox-*`,
+  `*-sandbox`, `scratch-*` or `*-scratch`.

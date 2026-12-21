@@ -29,4 +29,23 @@ echo "   exit $rc"
 [ "$rc" -ne 0 ] || fail "--live accepted the production repo"
 printf '%s\n' "$out" | grep -q 'refuses the production repo' || fail "--live did not refuse the production repo by name"
 
+. scripts/lib/prim.sh || fail "no prim.sh"
+fx="$(tmpdir)" || fail "no scratch directory"
+trap 'rm -rf "$fx"' EXIT
+tab="$(printf '\t')"
+printf 'green_checks%spass%sn\nred_checks%spass%sn\npayload_safety%spass%sn\ndelegate_completion%spass%sn\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/rows.tsv"
+printf 'pr_number%s1\npr_url%su\ncheck_name%sc\ncheck_url%su\ncomment_excerpt%sx\nauthor%sa\ncomment_boundary%suntrusted\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/payload.tsv"
+echo "3. bash $sut --dry-run --fixture-dir <fixture missing toplevel_control>"
+bash "$sut" --dry-run --fixture-dir "$fx" >/dev/null 2>&1
+rc=$?
+echo "   exit $rc"
+[ "$rc" -ne 0 ] || fail "a missing wake row was accepted"
+printf 'toplevel_control%spass%sn\n' "$tab" "$tab" >> "$fx/rows.tsv"
+sed 's/untrusted$/trusted/' "$fx/payload.tsv" > "$fx/p2" && mv "$fx/p2" "$fx/payload.tsv"
+echo "4. bash $sut --dry-run --fixture-dir <fixture without the untrusted boundary>"
+bash "$sut" --dry-run --fixture-dir "$fx" >/dev/null 2>&1
+rc=$?
+echo "   exit $rc"
+[ "$rc" -ne 0 ] || fail "a payload without the untrusted boundary was accepted"
+
 echo "EVIDENCE-CLAIM holds"

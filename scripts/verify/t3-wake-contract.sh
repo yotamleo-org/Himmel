@@ -20,13 +20,13 @@ USAGE_EOF
 
 die() { echo "t3-wake-contract: $1" >&2; exit "${2:-2}"; }
 
-mode=dry; json=0; dir=""; repo=""
+mode=dry; json=0; dir=""; dir_given=0; repo=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) mode=dry ;;
         --live) mode=live ;;
         --json) json=1 ;;
-        --fixture-dir) [ "$#" -ge 2 ] || die "--fixture-dir needs a directory"; dir="$2"; shift ;;
+        --fixture-dir) [ "$#" -ge 2 ] || die "--fixture-dir needs a directory"; dir="$2"; dir_given=1; shift ;;
         --repo) [ "$#" -ge 2 ] || die "--repo needs OWNER/NAME"; repo="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown argument: $1" ;;
@@ -42,15 +42,15 @@ if [ "$mode" = live ]; then
     esac
     case "$lower" in
         */*-disposable|*/disposable-*|*/*-sandbox|*/sandbox-*|*/*-scratch|*/scratch-*) ;;
-        *) die "--live repo $repo is not named as disposable (disposable-*, *-disposable, sandbox, scratch)" ;;
+        *) die "--live repo $repo is not named as disposable (disposable-*, *-disposable, sandbox-*, *-sandbox, scratch-*, *-scratch)" ;;
     esac
-    [ -n "$dir" ] || die "--live needs --fixture-dir holding the observations taken on $repo"
+    [ "$dir_given" = 1 ] || die "--live needs --fixture-dir holding the observations taken on $repo"
 fi
 
 work=""
 trap '[ -z "$work" ] || rm -rf "$work"' EXIT
 
-if [ -z "$dir" ]; then
+if [ "$dir_given" = 0 ]; then
     . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../lib/prim.sh" || die "no shared lib" 1
     work="$(tmpdir)" || die "no scratch dir" 1
     dir="$work"
@@ -85,7 +85,7 @@ row_note() { awk -F"$tab" -v r="$1" '$1 == r { print $3; exit }' "$dir/rows.tsv"
 
 if [ -f "$dir/rows.tsv" ]; then
     awk -F"$tab" 'NF != 3 || $1 == "" { exit 1 }' "$dir/rows.tsv" || note_bad "rows.tsv has a malformed line (need row<TAB>result<TAB>note)"
-    while IFS="$tab" read -r id _; do
+    while IFS="$tab" read -r id _ || [ -n "$id" ]; do
         case " $ROWS " in *" $id "*) ;; *) note_bad "unknown row $id" ;; esac
     done < "$dir/rows.tsv"
     [ "$(cut -f1 "$dir/rows.tsv" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] || note_bad "duplicate row id in rows.tsv"
@@ -94,6 +94,7 @@ fi
 payload_val() { awk -F"$tab" -v f="$1" '$1 == f { print $2; exit }' "$dir/payload.tsv" 2>/dev/null; }
 payload_ok=1
 if [ -f "$dir/payload.tsv" ]; then
+    [ "$(cut -f1 "$dir/payload.tsv" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] || { payload_ok=0; note_bad "duplicate field in payload.tsv"; }
     for f in $FIELDS; do
         [ -n "$(payload_val "$f")" ] || { payload_ok=0; note_bad "wake payload lacks field $f"; }
     done
@@ -102,7 +103,7 @@ else
     payload_ok=0
 fi
 
-esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\t\r\n' '   '; }
+esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\t\r\n' '   ' | tr -d '\000-\037\177'; }
 
 table=""
 jrows=""

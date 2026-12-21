@@ -98,7 +98,26 @@ expect "missing payload.tsv fails closed" 1 "payload.tsv missing" --dry-run --fi
 
 expect "json failure reports ok:false" 1 '"ok":false' --json --fixture-dir "$ROOT/noboundary"
 
+d="$ROOT/dupfield"
+fixture "$d"
+printf 'comment_boundary\ttrusted\n' >> "$d/payload.tsv"
+expect "a duplicate payload field fails closed" 1 "duplicate field in payload.tsv" --dry-run --fixture-dir "$d"
+
+d="$ROOT/nonl"
+fixture "$d"
+printf 'surprise\tpass\tx' >> "$d/rows.tsv"
+expect "an unknown last row without a newline fails closed" 1 "unknown row surprise" --dry-run --fixture-dir "$d"
+
+expect "an empty --fixture-dir fails closed, never the built-in" 1 "rows.tsv missing" --dry-run --fixture-dir ""
+
+d="$ROOT/ansi"
+fixture "$d"
+sed 's/^red_checks\tpass\t.*/red_checks\tpass\t\x1b[31mred\x1b[0m/' "$d/rows.tsv" > "$d/r" && mv "$d/r" "$d/rows.tsv"
+out="$(bash "$SUT" --json --dry-run --fixture-dir "$d")"
+case "$out" in *"$(printf '\033')"*) bad "json output carries a raw escape byte" ;; *) ok "json output carries no raw escape byte" ;; esac
+
 echo "== live mode"
+expect "live refuses a bare sandbox name" 2 "not named as disposable" --live --repo example/sandbox --fixture-dir "$good"
 expect "live refuses the production repo" 2 "refuses the production repo" --live --repo yotamleo-org/Himmel --fixture-dir "$good"
 expect "live refuses the production repo in any case" 2 "refuses the production repo" --live --repo YOTAMLEO-ORG/HIMMEL --fixture-dir "$good"
 expect "live refuses any repo named himmel" 2 "refuses the production repo" --live --repo someone/himmel --fixture-dir "$good"
