@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# evidence: on a guard-change head with pair_scope set, the reviewer gate holds and the marker clear refuses with one reviewer family, and both pass with two non-author families.
-# not-shown: the critic panel that writes the ledger rows (the driver records the rows through ledger-append.sh), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites
+# verify: feature
+# evidence: on a guard-change head with pair_scope set, the reviewer gate holds and the marker clear refuses with one reviewer family, and both pass with two non-author families; a 4th full review round past the cap is refused with exit 8 and the three design-rethink questions.
+# mutate: scripts/cr/review-round.sh:2093
 set -u
+# not-shown: the critic panel that writes the ledger rows (the driver records the rows through ledger-append.sh), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites, the second-delta and new-work-after-cap refusals that print the same block (driver contract: https://github.com/yotamleo-org/Himmel)
 
 root="$PWD"
 [ -f "$root/scripts/lib/pair-scope.sh" ] || { echo "setup: pair-scope.sh is absent"; exit 2; }
@@ -121,6 +123,19 @@ has "$out" "NOTE: k=2 met (google,openai)" || bad="$bad pair-not-noted"
 clear_marker
 has "$out" "marker cleared for feat/x" || bad="$bad pair-marker-not-cleared"
 [ "$rc" -eq 0 ] || bad="$bad pair-clear-exit-$rc"
+
+echo "== 3. a 4th full review round past the cap"
+mkdir -p .git/cr-review-rounds/feat
+printf '3\n' > .git/cr-review-rounds/feat/x.round
+out="$(bash "$r/scripts/cr/review-round.sh" start --branch feat/x --full 2>&1)"
+rc=$?
+printf '%s\n' "$out" | grep -E 'refused|RETHINK' | sed 's/^/   /'
+echo "   review-round exit: $rc"
+[ "$rc" -eq 8 ] || bad="$bad round4-exit-$rc"
+has "$out" "a --full round past the cap is refused" || bad="$bad round4-not-refused"
+has "$out" "RETHINK 1. What assumption did the last 2+ fixes share?" || bad="$bad rethink-q1-missing"
+has "$out" "RETHINK 2. What concrete evidence would disprove that assumption?" || bad="$bad rethink-q2-missing"
+has "$out" "RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?" || bad="$bad rethink-q3-missing"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
