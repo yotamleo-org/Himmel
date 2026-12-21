@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: balance-machines.mjs rejects a malformed machine registry, picks the idle secondary machine over a busier primary, and refuses when every machine is full.
 # verify: feature
-# mutate: scripts/lanes/balance-machines.mjs:79
+# mutate: scripts/lanes/balance-machines.mjs:77
 # not-shown: a live T3 fleet and real station occupancy (https://github.com/yotamleo/himmel), which S2 wires into fleet-fill
 set -u
 
