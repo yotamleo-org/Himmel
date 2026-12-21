@@ -319,7 +319,7 @@ try {
 }
 
 seed_after_mirror() {
-  [ "${WORKER_SESSION_LANE:-}" != openrouter ] || seed_worker_trust
+  [ "${WORKER_SESSION_LANE:-}" != openrouter ] || [ "${OPENROUTER_NO_SEED:-}" = 1 ] || seed_worker_trust
   [ "$PRINT_ENV" -eq 1 ] || seed_read_fence
 }
 

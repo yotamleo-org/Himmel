@@ -647,6 +647,9 @@ setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED still seeds the fence" 0
 check "no-seed launch still carries the fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+rm -f "$FAKEHOME/.claude-openrouter/.claude.json"
+WORKER_SESSION_LANE=openrouter OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED in the worker lane launches" 0
+check "no-seed worker launch writes no trust seed" test ! -e "$FAKEHOME/.claude-openrouter/.claude.json"
 
 FENCE_CMD="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(j.hooks.PreToolUse[0].hooks[0].command)' "$SETTINGS")"
 mkdir -p "$WORK/luna/.obsidian" "$WORK/luna/Personal" "$WORK/luna/handovers" "$WORK/code"

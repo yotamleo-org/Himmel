@@ -120,16 +120,16 @@ function main() {
       for (const e of ents) {
         if (++n > SCAN_ENTRIES || Date.now() - t0 > SCAN_MS) deny(what + ": " + JSON.stringify(rawPath) + " is too large to verify free of PHI or private-vault content; search a narrower path");
         const full = d + SEP + e.name;
-        if (lc(e.name) === ".salus") hit("a .salus marked workspace (" + full + ")");
+        if (lc(e.name) === ".salus") hit("a .salus marked workspace");
         let isDir = e.isDirectory();
         let real = full;
         if (e.isSymbolicLink()) {
           real = canon(full);
           try { isDir = fs.statSync(real).isDirectory(); } catch (_) { isDir = false; }
-          if (reason(real) || (isDir && containsDenied(real))) hit("a protected path through the symlink " + full);
+          if (reason(real) || (isDir && containsDenied(real))) hit("a protected path through a symlink");
         }
         if (!isDir) continue;
-        if (e.name === ".obsidian") hit("a vault known by its .obsidian marker (" + d + ")");
+        if (e.name === ".obsidian") hit("a vault known by its .obsidian marker");
         if (e.name === ".git" || e.name === "node_modules") continue;
         if (!seen.has(real)) { seen.add(real); queue.push(real); }
       }
