@@ -61,6 +61,13 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ANCHOR="$(cd "$HERE/../.." && pwd)"
+ROUTE_MJS="${DEPENDABOT_ROUTE_MJS:-$ANCHOR/scripts/lanes/route.mjs}"
+route_ask() {
+    local out
+    out="$(node "$ROUTE_MJS" ask --kind "$1" --no-lanes)" || return 1
+    ROUTED_MODEL="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)" || return 1
+    ROUTED_EFFORT="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' effort_sent)" || return 1
+}
 GH="${GH_CMD:-gh}"
 refuse() { echo "dependabot-go: refused - $*" >&2; exit 2; }
 
@@ -101,9 +108,10 @@ sweep_one() {
         if grep -qx DIFF-UNREADABLE "$q" || [ "$(wc -c < "$q")" -gt 60000 ]; then
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
         fi
+        route_ask research || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
         { mkdir -p "$judged" && mkdir "$judged/$qid"; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
         if ! jout=$(bash "${DEPENDABOT_JUDGE_CALL:-$ANCHOR/scripts/api-lane/judge-call.sh}" --qid "$qid" --pr "$pr" --head "$sha" --question-file "$q" \
-            --model claude-sonnet-5-5 --max-budget-usd 0.50 --effort medium --timeout 600 --judge dbot-judge 2>&1); then
+            --model "$ROUTED_MODEL" --max-budget-usd 0.50 --effort "$ROUTED_EFFORT" --timeout 600 --judge dbot-judge 2>&1); then
             rm -f "$q"
             if { mkdir "$judged/$qid.failed" && rmdir "$judged/$qid"; } 2>/dev/null; then  # swallow-ok: a held claim is the safe side
                 skip "the judge call recorded no verdict, released for one retry: ${jout##*$'\n'}"
