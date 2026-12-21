@@ -400,7 +400,12 @@ for t12_sig in TERM INT HUP; do
     t12_dir="$TMPDIR_ROOT/t12-$t12_sig-wt"
     mkdir -p "$t12_dir"
     touch "$t12_dir/.git"
-    t12_out=$("$BASH" -c "$sig_child" _ "$WT_INUSE_LIB" "$t12_dir" "$t12_sig" 2>&1)
+    if command -v perl >/dev/null 2>&1; then
+        # shellcheck disable=SC2016  # perl's $SIG, not a shell variable
+        t12_out=$(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$BASH" -c "$sig_child" _ "$WT_INUSE_LIB" "$t12_dir" "$t12_sig" 2>&1)
+    else
+        t12_out=$("$BASH" -c "$sig_child" _ "$WT_INUSE_LIB" "$t12_dir" "$t12_sig" 2>&1)
+    fi
     t12_rc=$?
     if [ -e "$t12_dir/.git" ]; then
         pass "T12: SIG$t12_sig between the renames leaves the worktree restored at its path"
