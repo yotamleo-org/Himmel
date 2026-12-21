@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: the OpenRouter read fence stops denying .salus, phi-root, egress-denylist and private-vault reads, or stops failing closed on bad input.
 set -u
+set +B
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FENCE="$HERE/openrouter-read-fence.sh"
 FAILS=0
@@ -72,8 +73,10 @@ expect "Grep glob filter with traversal denied" 2 "$(call Grep "{\"pattern\":\"x
 expect "Glob pattern under Clippings denied" 2 "$(call Glob "{\"pattern\":\"$V/Clippings/*.md\"}")"
 expect "Glob wildcard above the vault denied" 2 "$(call Glob "{\"pattern\":\"$W/lu*/Personal/*\"}")"
 expect "Glob traversal after a wildcard denied" 2 "$(call Glob "{\"pattern\":\"src/*/../../../luna/Personal/*\"}")"
-expect "Glob in the repo allowed" 0 "$(call Glob "{\"pattern\":\"src/**/*.txt\",\"path\":\"$R\"}")"
-expect "Glob over handovers allowed" 0 "$(call Glob "{\"pattern\":\"$V/handovers/**/*.md\"}")"
+expect "Glob in the repo allowed" 0 "$(call Glob "{\"pattern\":\"**/*.txt\",\"path\":\"$R/src\"}")"
+expect "Glob from a repo holding a symlink to Personal denied" 2 "$(call Glob "{\"pattern\":\"src/**/*.txt\",\"path\":\"$R\"}")"
+expect "Glob over handovers allowed" 0 "$(call Glob "{\"pattern\":\"$V/handovers/day/**/*.md\"}")"
+expect "Glob over handovers holding an escape symlink denied" 2 "$(call Glob "{\"pattern\":\"$V/handovers/**/*.md\"}")"
 
 expect "Bash cat Personal denied" 2 "$(call Bash "{\"command\":\"cat $V/Personal/diary/e.md\"}")"
 expect "Bash quoted Personal path denied" 2 "$(call Bash "{\"command\":\"cat \\\"$V/Personal/diary/e.md\\\"\"}")"
@@ -158,6 +161,36 @@ if [ "$rc" -eq 2 ] && grep -q "path is under a phi-roots entry" "$W/err.txt"; th
 expect "the deny reason names the fence on stderr" 2 "$(call Read "{\"file_path\":\"$V/Personal/diary/e.md\"}")"
 grep -q "openrouter-read-fence: DENIED" "$W/err.txt" || { FAILS=$((FAILS + 1)); echo "FAIL: deny reason missing from stderr"; }
 
+
+P="$W/parent"
+mkdir -p "$P/deep/er/ws" "$P/clean/src" "$P/mvp/mv/.obsidian" "$P/mvp/mv/Private" "$P/nm/node_modules/pkg"
+: > "$P/deep/er/ws/.salus"
+printf 'x\n' > "$P/deep/er/ws/p.txt"
+printf 'x\n' > "$P/clean/src/ok.txt"
+printf 'x\n' > "$P/mvp/mv/Private/p.md"
+for tool in Grep Glob; do
+  pat='"pattern":"x"'; [ "$tool" = Glob ] && pat='"pattern":"**/*.txt"'
+  expect "$tool from a parent of an unlisted .salus workspace denied" 2 "$(call "$tool" "{$pat,\"path\":\"$P/deep\"}")"
+  expect "$tool from a parent of a marker-only vault denied" 2 "$(call "$tool" "{$pat,\"path\":\"$P/mvp\"}")"
+  expect "$tool from a clean subtree allowed" 0 "$(call "$tool" "{$pat,\"path\":\"$P/clean\"}")"
+  expect "$tool skips node_modules" 0 "$(call "$tool" "{$pat,\"path\":\"$P/nm\"}")"
+done
+expect "Glob pattern base at a parent of a .salus workspace denied" 2 "$(call Glob "{\"pattern\":\"$P/deep/**/*.txt\"}")"
+printf '%s' "{\"tool_name\":\"Grep\",\"cwd\":\"$P/deep\",\"tool_input\":{\"pattern\":\"x\"}}" | ( cd "$P/deep" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>"$W/err.txt" )
+rc=$?
+if [ "$rc" -eq 2 ] && grep -q "recursive search" "$W/err.txt"; then PASSES=$((PASSES + 1)); echo "ok: Grep with no path from a cwd above a .salus workspace denied"; else FAILS=$((FAILS + 1)); echo "FAIL: pathless Grep from a parent cwd (exit $rc)"; fi
+printf '%s' "{\"tool_name\":\"Grep\",\"cwd\":\"$P/clean\",\"tool_input\":{\"pattern\":\"x\"}}" | ( cd "$P/clean" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>&1 )
+rc=$?
+if [ "$rc" -eq 0 ]; then PASSES=$((PASSES + 1)); echo "ok: Grep with no path from a clean cwd allowed"; else FAILS=$((FAILS + 1)); echo "FAIL: pathless Grep from a clean cwd (exit $rc)"; fi
+
+mkdir -p "$R/\$HOME/sub"
+printf 'x\n' > "$R/\$HOME/sub/lit.txt"
+ln -s "$V/Personal" "$R/\$HOME/pers"
+expect "a literal \$HOME dir holding a safe file is judged as a literal path" 0 "$(call Read "{\"file_path\":\"$R/\$HOME/sub/lit.txt\"}")"
+expect "a literal \$HOME dir symlinked to Personal denied" 2 "$(call Read "{\"file_path\":\"$R/\$HOME/pers/diary/e.md\"}")"
+expect "a relative literal \$HOME dir symlinked to Personal denied" 2 "$(call Read "{\"file_path\":\"\$HOME/pers/diary/e.md\"}")"
+expect "a relative \$HOME path is still expanded into a phi root" 2 "$(call Read "{\"file_path\":\"\$HOME/../phi/chart/p.txt\"}")"
+expect 'another shell variable in a literal field still denied' 2 "$(call Read "{\"file_path\":\"\$OTHER/x\"}")"
 echo
 echo "openrouter-read-fence: $PASSES passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

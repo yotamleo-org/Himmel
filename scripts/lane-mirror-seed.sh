@@ -281,7 +281,7 @@ seed_with_lock() {
     sleep 0.5
     seed_lock_ticks=$(( seed_lock_ticks + 1 ))
   done
-  if [ "$RESEED" -eq 1 ] || [ ! -f "$CONFIG_DIR/.seeded" ] || config_seed_stale; then
+  if [ "${SEED_SKIP_MIRROR:-0}" != 1 ] && { [ "$RESEED" -eq 1 ] || [ ! -f "$CONFIG_DIR/.seeded" ] || config_seed_stale; }; then
     seed_config_dir
   fi
   seed_after_mirror

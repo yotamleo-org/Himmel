@@ -291,15 +291,6 @@ try {
 ' "$CONFIG_DIR/.claude.json" "$or_primary" || seed_fail "seed worker onboarding and primary-root trust"
 }
 
-seed_after_mirror() {
-  [ "${WORKER_SESSION_LANE:-}" != openrouter ] || seed_worker_trust
-}
-
-if [ "${OPENROUTER_NO_SEED:-}" != 1 ] \
-  && { [ "${WORKER_SESSION_LANE:-}" = openrouter ] || [ ! -f "$CONFIG_DIR/.seeded" ] || [ "$RESEED" -eq 1 ] || config_seed_stale; }; then
-  if [ "$PRINT_ENV" -eq 1 ]; then seed_with_lock >&2; else seed_with_lock; fi
-fi
-
 seed_read_fence() {
   local fence="$HERE/guardrails/openrouter-read-fence.sh"
   [ -r "$fence" ] || seed_fail "find the read fence $fence"
@@ -326,7 +317,25 @@ try {
 } catch(e) { console.error("claude-openrouter: read-fence seed failed: "+e.message); process.exit(4); }
 ' "$CONFIG_DIR/settings.json" "$fence" || seed_fail "seed the read fence into $CONFIG_DIR/settings.json"
 }
-if [ "$PRINT_ENV" -eq 0 ]; then seed_read_fence; fi
+
+seed_after_mirror() {
+  [ "${WORKER_SESSION_LANE:-}" != openrouter ] || seed_worker_trust
+  [ "$PRINT_ENV" -eq 1 ] || seed_read_fence
+}
+
+or_take_lock=0
+# shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
+SEED_SKIP_MIRROR=1
+if [ "${OPENROUTER_NO_SEED:-}" != 1 ] \
+  && { [ "${WORKER_SESSION_LANE:-}" = openrouter ] || [ ! -f "$CONFIG_DIR/.seeded" ] || [ "$RESEED" -eq 1 ] || config_seed_stale; }; then
+  or_take_lock=1
+  # shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
+  SEED_SKIP_MIRROR=0
+fi
+[ "$PRINT_ENV" -eq 1 ] || or_take_lock=1
+if [ "$or_take_lock" -eq 1 ]; then
+  if [ "$PRINT_ENV" -eq 1 ]; then seed_with_lock >&2; else seed_with_lock; fi
+fi
 
 OPENROUTER_MIN_CREDIT_USD="${OPENROUTER_MIN_CREDIT_USD:-3}"
 credit_surfaced=0
