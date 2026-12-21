@@ -161,6 +161,8 @@ family_for_model() {
     case "$lc" in
         *gpt-oss*|*gptoss*)                                  echo open ;;
         *claude*|*anthropic*)                                echo claude ;;
+        *gemini*)                                            echo gemini ;;
+        *grok*)                                              echo grok ;;
         *gpt-6*|*gpt-5*|*gpt5*|*gpt-4*|*gpt4*|*o1*|*o3*|*codex*) echo gpt ;;
         *qwen*|*kimi*|*moonshot*|*glm*|*deepseek*|*mistral*|*llama*) echo open ;;
         *)                                                   echo open ;;
@@ -664,6 +666,8 @@ if [ -n "$charter_file" ]; then
     gpt_intro="$charter_text"
     claude_intro="$charter_text"
     open_intro="$charter_text"
+    gemini_intro="$charter_text"
+    grok_intro="$charter_text"
 else
     gpt_intro="You are the first-pass code reviewer in an automated review pipeline.
 <task>Review ONLY the unified diff in <diff></diff> and report findings.</task>"
@@ -671,6 +675,10 @@ else
 Review ONLY the unified diff in <diff></diff>."
     open_intro="You are the first-pass code reviewer in an automated review pipeline.
 Review ONLY the unified diff below."
+    gemini_intro="You are the first-pass code reviewer in an automated review pipeline.
+Review ONLY the unified diff in <diff></diff>."
+    grok_intro="You are the first-pass code reviewer in an automated review pipeline.
+Review ONLY the unified diff in <diff></diff>."
 fi
 
 if [ "$artifact_mode" -eq 1 ]; then
@@ -699,6 +707,33 @@ $structure
 </output_format>
 $rules$persp_block$known_block
 IMPORTANT: Output EXACTLY the structure in <output_format> and nothing else — no preamble, no explanation, no code fences.
+$trunc_note$ctx_block
+$fence_open
+$diff_in
+$fence_close" ;;
+    gemini)
+        role_prompt="$gemini_intro
+$rules$persp_block$known_block
+$trunc_note$ctx_block
+$fence_open
+$diff_in
+$fence_close
+<output_format>
+$structure
+</output_format>
+Report only defects you can anchor to a cited line; a review with zero findings is a correct and complete answer, so write (0 found) rather than padding it with style nits. If the evidence for a finding is missing, say so instead of guessing. Do not explain your reasoning. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences." ;;
+    grok)
+        role_prompt="$grok_intro
+Follow these numbered steps in order:
+1. Read only the content in $fence_open$fence_close.
+2. Report only defects you can prove from it; never speculate.
+3. Cite each finding as $open_cite_hint and re-check that the line exists in the diff before you write it.
+4. Drop any finding whose citation you cannot confirm.
+5. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences.
+<output_format>
+$structure
+</output_format>
+$rules$persp_block$known_block
 $trunc_note$ctx_block
 $fence_open
 $diff_in
