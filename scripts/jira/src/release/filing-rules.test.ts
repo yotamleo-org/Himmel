@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type CreateFacts, type ReleaseIn, type TicketIn } from './filing-rules.js';
+import { agentSession, currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type CreateFacts, type ReleaseIn, type TicketIn } from './filing-rules.js';
 
 const C = 'v1.1.3';
 const N = 'v1.1.4';
@@ -124,13 +124,22 @@ describe('V: a proposal for the frozen current stays a proposal', () => {
 });
 
 describe('operatorDirectedRefusal', () => {
-  const agent = { CLAUDECODE: '1' };
   it('refuses only an agent session naming the label with no verified path', () => {
-    expect(operatorDirectedRefusal('x, Operator-Directed', false, 'create', agent)).toMatch(/--decision <n> --words/);
-    expect(operatorDirectedRefusal('operator-directed', false, 'edit', agent)).not.toMatch(/--decision/);
-    expect(operatorDirectedRefusal('operator-directed', true, 'create', agent)).toBeUndefined();
-    expect(operatorDirectedRefusal('operator-directed', false, 'create', {})).toBeUndefined();
-    expect(operatorDirectedRefusal('a,b', false, 'create', agent)).toBeUndefined();
-    expect(operatorDirectedRefusal(undefined, false, 'create', agent)).toBeUndefined();
+    expect(operatorDirectedRefusal('x, Operator-Directed', false, 'create', true)).toMatch(/--decision <n> --words/);
+    expect(operatorDirectedRefusal('operator-directed', false, 'edit', true)).not.toMatch(/--decision/);
+    expect(operatorDirectedRefusal('operator-directed', true, 'create', true)).toBeUndefined();
+    expect(operatorDirectedRefusal('operator-directed', false, 'create', false)).toBeUndefined();
+    expect(operatorDirectedRefusal('a,b', false, 'create', true)).toBeUndefined();
+    expect(operatorDirectedRefusal(undefined, false, 'create', true)).toBeUndefined();
+  });
+});
+
+describe('agentSession', () => {
+  it('is an agent when CLAUDECODE=1 here or in an ancestor, so env -u does not clear it', () => {
+    expect(agentSession({ CLAUDECODE: '1' }, () => null)).toBe(true);
+    expect(agentSession({}, () => '1')).toBe(true);
+    expect(agentSession({ CLAUDECODE: '' }, () => '1')).toBe(true);
+    expect(agentSession({}, () => null)).toBe(false);
+    expect(agentSession({ CLAUDECODE: '0' }, () => null)).toBe(false);
   });
 });

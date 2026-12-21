@@ -19,10 +19,13 @@ const t = m.ticketFromCreate({ priority: "", labels: [], type: "Task", proposedV
 const p = m.placeByRules(t, rel);
 console.log("frozen proposal rule=" + p?.rule + " propose=" + p?.propose + " target=" + p?.target);
 const g = m.operatorDirectedRefusal;
-const agent = { CLAUDECODE: "1" };
+const agent = m.agentSession({ CLAUDECODE: "1" }, () => null);
+const cleared = m.agentSession({}, () => "1");
+const human = m.agentSession({}, () => null);
 console.log("agent self-tag refused=" + (typeof g === "function" && g("x,operator-directed", false, "create", agent) !== undefined));
+console.log("agent with CLAUDECODE cleared refused=" + (typeof g === "function" && g("operator-directed", false, "create", cleared) !== undefined));
 console.log("agent verified path refused=" + (typeof g === "function" && g("operator-directed", true, "create", agent) !== undefined));
-console.log("human shell refused=" + (typeof g === "function" && g("operator-directed", false, "create", {}) !== undefined));
+console.log("human shell refused=" + (typeof g === "function" && g("operator-directed", false, "create", human) !== undefined));
 console.log("agent plain label refused=" + (typeof g === "function" && g("a,b", false, "create", agent) !== undefined));
 ' 2>&1)"
 probe_rc=$?
@@ -31,6 +34,7 @@ printf '%s\n' "$out"
 
 grep -qx 'frozen proposal rule=V propose=v1.1.3 target=null' <<< "$out" || fail "a frozen-version proposal is not kept as a proposal"
 grep -qx 'agent self-tag refused=true' <<< "$out" || fail "an agent session can self-tag operator-directed"
+grep -qx 'agent with CLAUDECODE cleared refused=true' <<< "$out" || fail "an agent session clears CLAUDECODE to self-tag operator-directed"
 grep -qx 'agent verified path refused=false' <<< "$out" || fail "the verified operator path is refused"
 grep -qx 'human shell refused=false' <<< "$out" || fail "a human shell is refused"
 grep -qx 'agent plain label refused=false' <<< "$out" || fail "an ordinary label is refused"

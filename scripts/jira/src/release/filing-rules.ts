@@ -1,4 +1,5 @@
 import { isSerious } from './operator-work.js';
+import { AGENT_MARKERS, ancestorValue } from './fence-ancestry.js';
 
 export type Rule = 'Ch' | 'F' | 'A' | 'S' | 'W' | 'H' | 'L' | 'P' | 'V' | 'M';
 
@@ -115,13 +116,18 @@ export function ticketFromCreate(f: CreateFacts): TicketIn {
   };
 }
 
+/** Whether this is an agent session: CLAUDECODE=1 here, or in the start-up env of an ancestor, so `env -u CLAUDECODE` does not clear it. */
+export function agentSession(env: NodeJS.ProcessEnv = process.env, ancestor: () => string | null = () => ancestorValue('CLAUDECODE', { markers: AGENT_MARKERS })): boolean {
+  return env['CLAUDECODE'] === '1' || ancestor() === '1';
+}
+
 /**
- * The refusal when an autonomous agent session (CLAUDECODE=1) names the operator-directed label with no verified
+ * The refusal when an autonomous agent session names the operator-directed label with no verified
  * operator path: `verified` is true for a --decision and --words pair or the bridge's --operator-update pointer
  * (create), or a bridge session (edit). Undefined when the label is absent, the caller is no agent, or the path is verified.
  */
-export function operatorDirectedRefusal(labels: string | undefined, verified: boolean, surface: 'create' | 'edit' = 'create', env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (labels === undefined || env['CLAUDECODE'] !== '1' || verified) return undefined;
+export function operatorDirectedRefusal(labels: string | undefined, verified: boolean, surface: 'create' | 'edit', agent: boolean): string | undefined {
+  if (labels === undefined || !agent || verified) return undefined;
   if (!labels.split(',').some((l) => l.trim().toLowerCase() === 'operator-directed')) return undefined;
   const how = surface === 'create'
     ? 'pass --decision <n> --words "<the operator\'s words>", or file through the Telegram bridge (--operator-update)'

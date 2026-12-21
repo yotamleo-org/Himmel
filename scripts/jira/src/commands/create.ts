@@ -24,7 +24,7 @@ import { ctxFor, refuseRequest, refuseTestJiraPost } from './release.js';
 import { decisionWords, operatorDecision, operatorFence, releaseForProject, request as releaseRequest, requestWithWords } from '../release/engine.js';
 import type { TicketFacts } from '../release/operator-work.js';
 import { loadOrThrow } from '../release/engine-core.js';
-import { currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
+import { agentSession, currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
 import { releaseRoot } from '../release/paths.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { isTestProject } from '../live-test-guard.js';
@@ -354,7 +354,7 @@ function assertBacklogDecision(o: PlacementOptions): void {
 
 /** Checks the gate, backlog and chief-override flags before anything is filed; returns the override reason. */
 export function checkPlacementFlags(o: PlacementOptions): string | undefined {
-  const selfTag = operatorDirectedRefusal(o.labels, (o.decision !== undefined && o.words !== undefined) || o.operatorUpdate !== undefined);
+  const selfTag = operatorDirectedRefusal(o.labels, (o.decision !== undefined && o.words !== undefined) || o.operatorUpdate !== undefined, 'create', agentSession());
   if (selfTag !== undefined) throw new CreateRefused(`jira create: ${selfTag}`);
   if (o.gate !== undefined) assertIntakeGate(o.gate);
   if (o.backlog && (o.gate !== undefined || o.fixVersion !== undefined)) {
