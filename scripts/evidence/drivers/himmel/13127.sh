@@ -22,14 +22,16 @@ mk "$w/mixed/c.sh" 'sleep 30'
 mk "$w/mixed/d.sh" '# mutate: scripts/evidence/no-such-file.sh:3
 echo "EVIDENCE-CLAIM holds"'
 
+show() { printf '%s\n' "$1" | awk -F'\t' 'NF > 1 { n = split($1, p, "/"); print p[n] "\t" $2; next } { print }'; }
+
 echo "1. a directory of passing drivers"
 out=$(bash "$run" --dir "$w/good" 2>&1); rc=$?
-printf '%s\n' "$out"
+show "$out"
 [[ $rc -eq 0 ]] || fail "all-holds sweep exited $rc"
 
 echo "2. a mixed directory, strict"
 out=$(bash "$run" --dir "$w/mixed" --timeout 1 2>&1); rc=$?
-printf '%s\n' "$out"
+show "$out"
 [[ $rc -eq 1 ]] || fail "mixed sweep exited $rc, not 1"
 [[ $out == *"RERUN-SUMMARY drivers=4 holds=1 broken=1 timeout=1 obsolete-target=1 skipped=0"* ]] || fail "the classes were not sorted as expected"
 
