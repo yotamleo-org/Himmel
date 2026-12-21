@@ -15,6 +15,7 @@ T=$(mktemp -d "$BASE/gostep-rec.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/home"; chmod 700 "$T/home"
 export HOME="$T/home" HIMMEL_TMP_ROOT="$T" HIMMEL_STATE_DB_DIR="$T/state" HIMMEL_STATE_NOW=2026-12-01T10:00:00.000Z
+unset HIMMEL_GO_STEP_OFF
 SHA=$(printf 'a%.0s' $(seq 40))
 st() { node "$CLI" "$@"; }
 
@@ -49,6 +50,10 @@ check "title helper keys the step by the title ticket" "$(st go-step get T-3 9 |
 rc=0; go_step_record_title "no ticket here" 9 "$SHA" judge || rc=$?
 check "title without ticket: exit 0" "$rc" 0
 check "title without ticket: nothing written" "$(st go-step get T-3 9 | jq -r .step)" ready
+HIMMEL_GO_STEP_OFF=1 go_step_record T-4 11 "$SHA" ready
+check "switch on (=1): nothing written" "$(st go-step list | jq -c '[.[] | select(.ticket == "T-4")] | length')" 0
+HIMMEL_GO_STEP_OFF=0 go_step_record T-4 11 "$SHA" ready
+check "switch =0 still records" "$(st go-step get T-4 11 | jq -r .step)" ready
 
 for f in scripts/handover/chief-kit/go.sh scripts/handover/merge-on-green.sh; do
   if grep -q 'go_step_record' "$REPO/$f"; then ok "$f calls go_step_record"; else bad "$f calls go_step_record"; fi

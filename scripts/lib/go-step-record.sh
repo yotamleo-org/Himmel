@@ -8,7 +8,7 @@ _GSR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 go_step_record() {
     local ticket="${1:-}" pr="${2:-}" head="${3:-}" step="${4:-}" cli to=""
-    [ -z "${HIMMEL_GO_STEP_OFF:-}" ] || return 0
+    [ "${HIMMEL_GO_STEP_OFF:-}" != 1 ] || return 0
     [ -n "$ticket" ] && [ -n "$pr" ] && [ -n "$head" ] && [ -n "$step" ] || return 0
     command -v node >/dev/null 2>&1 || return 0
     cli="$_GSR_DIR/../state/himmel-state.mjs"
