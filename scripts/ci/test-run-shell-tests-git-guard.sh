@@ -39,8 +39,10 @@ git init -q "$repo" || exit 1
 mkdir -p "$repo/scripts" "$repo/suites" || exit 1
 cp -R "$CI_DIR" "$CI_DIR/../lib" "$repo/scripts/" || exit 1
 cp "$RUNNER" "$repo/scripts/ci/run-shell-tests.sh" || exit 1
+[ -z "${SUITE_BWRAP_LIB:-}" ] || cp "$SUITE_BWRAP_LIB" "$repo/scripts/lib/suite-bwrap.sh" || exit 1
 cat > "$repo/suites/test-prune.sh" <<'SHEOF'
 #!/usr/bin/env bash
+# suite-sandbox: git-overlay
 root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -n "${GUARD_WANT_ADD:-}" ]; then
     git -C "$root" worktree add -q --detach "$TMPDIR/added" || exit 1

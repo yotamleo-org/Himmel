@@ -58,6 +58,12 @@ _sb_probe() {
   "$_b" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
 }
 
+_sb_net_probe() {
+  local _b
+  _b=$(_sb_bwrap_bin) || return 1
+  "$_b" --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
+}
+
 _sb_overlay_ok() {
   local _b
   _b=$(_sb_bwrap_bin) || return 1
@@ -150,6 +156,7 @@ suite_bwrap_decide() {
     return 0
   fi
   if _r=$(_sb_direct_reason "$_suite"); then echo "direct allowlist $_r"; return 0; fi
+  _sb_net_host_reason "$_suite" >/dev/null || _sb_net_probe || { echo "suite_bwrap_decide: bwrap works here but cannot unshare the network namespace — refusing, never running direct" >&2; return 2; }
   echo bwrap
 }
 
@@ -173,7 +180,7 @@ for p in $left; do
 done >&9
 exit "$rc"'
 
-_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
+_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw="" _SB_EXTRA_BINDS=()
 _sbx_is_same_or_ancestor() {
   local cand="$1" a
   [ -n "$2" ] && [ -d "$2" ] || return 1
@@ -220,13 +227,30 @@ _sbx_dir_contains_inode() {
   [ -n "$hit" ]
 }
 
+_sb_cred_name() {
+  case "$1" in
+    GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|HF_TOKEN|SLACK_BOT_TOKEN) return 0 ;;
+    ANTHROPIC_*|OPENAI_*|OPENROUTER_*|AWS_*|GOOGLE_APPLICATION_CREDENTIALS|SSH_AUTH_SOCK|SSH_AGENT_PID) return 0 ;;
+    *_TOKEN|*_API_KEY|*_APIKEY|*_SECRET|*_SECRET_KEY|*_ACCESS_KEY|*_PASSWORD|*_PASSWD|*_CREDENTIALS) return 0 ;;
+  esac
+  return 1
+}
+
+_sb_cred_unsetenv() {
+  local _v
+  for _v in $(compgen -e); do
+    case "$_v" in ''|[!A-Za-z_]*|*[!A-Za-z0-9_]*) continue ;; esac
+    ! _sb_cred_name "$_v" || printf '%s\n' "$_v"
+  done
+}
+
 _sb_node_modules() {
   find "$1" -maxdepth 4 -name .git -prune -o -name node_modules -type d -prune -print 2>/dev/null | LC_ALL=C sort
 }
 
 _sandbox_setup() {
   local _root="$1" _suite="$2" _tmp="$3" _home_rw="$4"
-  local _d _r _common _primary _path _repo_env="" _prim_env="" _nm _sub _hit
+  local _d _r _common _primary _path _repo_env="" _prim_env="" _nm _sub _hit _hv
   if ! type himmel_tmp_home_root >/dev/null 2>&1 && [ -r "$_SB_LIBDIR/himmel-tmp.sh" ]; then
     # shellcheck source=himmel-tmp.sh
     . "$_SB_LIBDIR/himmel-tmp.sh"
@@ -235,7 +259,8 @@ _sandbox_setup() {
   _sbx_head=("$_sb_bin" --die-with-parent --unshare-pid)
   if _sb_net_host_reason "$_suite" >/dev/null; then _hit=1; else _hit=0; fi
   [ "$_hit" -eq 1 ] || _sbx_head+=(--unshare-net)
-  _sbx_head+=(--ro-bind / / --dev /dev --proc /proc --new-session
+  _sbx_head+=(--ro-bind / / --dev /dev --proc /proc
+    --new-session
     --tmpfs "$(_sb_sysdir tmp)" --tmpfs /run --ro-bind-data 3 "$(_sb_marker_path)")
   _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"
@@ -287,11 +312,19 @@ _sandbox_setup() {
       [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
       ;;
   esac
-  for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"} \
-    /run/systemd/resolve /run/NetworkManager /run/resolvconf; do
+  for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"}; do
     [ -z "$_d" ] || _sbx_base+=(--ro-bind-try "$_d" "$_d")
   done
+  if [ "$_hit" -eq 1 ]; then
+    for _d in /run/systemd/resolve /run/NetworkManager /run/resolvconf; do
+      _sbx_base+=(--ro-bind-try "$_d" "$_d")
+    done
+  fi
   _sbx_base+=(--bind "$_root" "$_root")
+  [ ! -f "$_root/.git" ] || _sbx_base+=(--ro-bind "$_root/.git" "$_root/.git")
+  for _d in ${_SB_EXTRA_BINDS[@]+"${_SB_EXTRA_BINDS[@]}"}; do
+    _sbx_base+=(--bind "$_d" "$_d")
+  done
   _d="$_common"
   [ -n "$_d" ] || [ ! -d "$_root/.git" ] || _d="$_root/.git"
   if [ -n "$_d" ]; then
@@ -310,6 +343,14 @@ _sandbox_setup() {
   done <<< "$(_sb_node_modules "$_root")"
   _sbx_base+=(--ro-bind-try "$HOME/.bun/install/cache" "$HOME/.bun/install/cache")
   [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
+  while IFS= read -r _nm; do
+    [ -z "$_nm" ] || _sbx_base+=(--unsetenv "$_nm")
+  done <<< "$(_sb_cred_unsetenv)"
+  for _nm in TMPDIR TMP TEMP; do
+    eval "_hv=\${$_nm-}"
+    [ -n "$_hv" ] || continue
+    case "$_hv/" in "$_tmp"/*) ;; *) _sbx_base+=(--setenv "$_nm" "$_tmp") ;; esac
+  done
   _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
     --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
     --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
@@ -322,10 +363,12 @@ _sandbox_setup() {
 
 _suite_bwrap_build() {
   local _home_rw="" _tmp="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}/suite-bwrap-argv" _suite _sb_bin
+  _SB_EXTRA_BINDS=()
   while [ $# -gt 0 ]; do
     case "$1" in
       --home-rw) [ $# -ge 2 ] || return 2; _home_rw=$2; shift 2 ;;
       --tmp) [ $# -ge 2 ] || return 2; _tmp=$2; shift 2 ;;
+      --bind) [ $# -ge 2 ] || return 2; _SB_EXTRA_BINDS+=("$2"); shift 2 ;;
       --) shift; break ;;
       *) break ;;
     esac
@@ -337,12 +380,25 @@ _suite_bwrap_build() {
   SUITE_BWRAP_ARGV=("${_sbx[@]}")
 }
 
+suite_bwrap_argv() {
+  _suite_bwrap_build "$@"
+}
+
+suite_bwrap_prepare_tmp() {
+  local _t=$1 _nm _sub
+  mkdir -p "$_t/.home" "$_t/.pwhome" "$_t/.vartmp" || return 1
+  while IFS= read -r _nm; do
+    [ -n "$_nm" ] || continue
+    for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done  # swallow-ok: an unwritable node_modules just gets no cache mount
+  done <<< "$(_sb_node_modules "${REPO_ROOT:-$PWD}")"
+}
+
 suite_bwrap_exec() {
-  local _dec_opts=() _build_opts=() _suite _dec _tag _reason _tmp _rc _nm _sub _root
+  local _dec_opts=() _build_opts=() _suite _dec _tag _reason _tmp _rc _root
   while [ $# -gt 0 ]; do
     case "$1" in
       --arg|--setup) [ $# -ge 2 ] || return 2; _dec_opts+=("$1" "$2"); shift 2 ;;
-      --home-rw) [ $# -ge 2 ] || return 2; _build_opts+=("$1" "$2"); shift 2 ;;
+      --home-rw|--bind) [ $# -ge 2 ] || return 2; _build_opts+=("$1" "$2"); shift 2 ;;
       *) break ;;
     esac
   done
@@ -363,11 +419,7 @@ suite_bwrap_exec() {
   esac
   _root="${REPO_ROOT:-$PWD}"
   _tmp=$(_sb_scratch "$_root") || return 2
-  mkdir -p "$_tmp/.home" "$_tmp/.pwhome" "$_tmp/.vartmp" || { rm -rf "$_tmp"; return 2; }
-  while IFS= read -r _nm; do
-    [ -n "$_nm" ] || continue
-    for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done  # swallow-ok: an unwritable node_modules just gets no cache mount
-  done <<< "$(_sb_node_modules "$_root")"
+  suite_bwrap_prepare_tmp "$_tmp" || { rm -rf "$_tmp"; return 2; }
   if ! _suite_bwrap_build ${_build_opts[@]+"${_build_opts[@]}"} --tmp "$_tmp" "$_suite"; then
     rm -rf "$_tmp"
     return 2

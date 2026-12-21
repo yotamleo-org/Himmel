@@ -2263,51 +2263,31 @@ ${_key#"$tier_repo_root"/}
   return 1
 }
 
-SUITE_DIRECT_DEFAULT="
-*/scripts/lib/test-afk-sudo.sh  checks real root ownership and file groups, which a user namespace does not map
-"
-SUITE_DIRECT="${SUITE_DIRECT-$SUITE_DIRECT_DEFAULT}"
-_suite_direct_reason() {
-  local _glob _reason
-  while read -r _glob _reason; do
-    [ -n "$_glob" ] || continue
-    # shellcheck disable=SC2254  # the list entries are patterns
-    case "/$1" in $_glob) printf '%s' "$_reason"; return 0 ;; esac
-  done <<< "$SUITE_DIRECT"
-  return 1
-}
-
-_sandbox_probe() {
-  command -v bwrap >/dev/null 2>&1 \
-    && bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
-}
+# shellcheck source=../lib/suite-bwrap.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/suite-bwrap.sh" || { echo "run-shell-tests.sh: cannot load scripts/lib/suite-bwrap.sh — refusing" >&2; exit 2; }
 
 SUITE_SANDBOX="${SUITE_SANDBOX:-auto}"
 sandbox_active=0 sandbox_why=""
-case "$SUITE_SANDBOX" in
-  off) sandbox_why="SUITE_SANDBOX=off" ;;
-  bwrap)
-    if ! _sandbox_probe; then
-      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but bwrap is missing or cannot create a namespace here — refusing" >&2
-      exit 2
-    fi
-    sandbox_active=1
-    ;;
-  auto)
-    if [ "$(uname -s)" != Linux ]; then sandbox_why="not Linux"
-    elif [ "${GITHUB_ACTIONS:-}" = true ]; then sandbox_why="CI runner"
-    elif [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then sandbox_why="inside a test fixture"
-    elif [ "$witness_on" -eq 1 ]; then sandbox_why="home-canary run: its witness must see HOME writes"
-    elif _s="$scan_resolved/"; [ "${_s#"$(pwd -P)"/}" = "$_s" ]; then sandbox_why="scan root outside this runner's tree"
-    elif [ "$list_only" -eq 1 ] && [ "$classify" -eq 0 ]; then sandbox_why="--list"
-    elif ! _sandbox_probe; then sandbox_why="bwrap missing or cannot create a namespace"
-    else sandbox_active=1
-    fi
-    ;;
-  *)
-    printf 'ERROR: SUITE_SANDBOX="%s" is invalid — must be auto, bwrap, or off.\n' "$SUITE_SANDBOX" >&2
-    exit 2
-    ;;
+_sb_why_arg="" _sb_why_setup=""
+_s="$scan_resolved/"
+if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then _sb_why_arg="inside a test fixture"
+elif [ "$witness_on" -eq 1 ]; then _sb_why_arg="home-canary run: its witness must see HOME writes"
+elif [ "${_s#"$(pwd -P)"/}" = "$_s" ]; then _sb_why_arg="scan root outside this runner's tree"
+elif [ "$list_only" -eq 1 ] && [ "$classify" -eq 0 ]; then _sb_why_arg="--list"
+fi
+if [ -f "$REPO_ROOT/.git" ]; then
+  _wt_common=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir) || _wt_common=""
+  case "$_wt_common" in /?*) ;; *) _sb_why_setup="linked worktree's primary checkout cannot be discovered" ;; esac
+fi
+_sb_decide_args=()
+[ -z "$_sb_why_arg" ] || _sb_decide_args+=(--arg "$_sb_why_arg")
+[ -z "$_sb_why_setup" ] || _sb_decide_args+=(--setup "$_sb_why_setup")
+_sb_dec=$(suite_bwrap_decide ${_sb_decide_args[@]+"${_sb_decide_args[@]}"} /dev/null/run-shell-tests-probe) || exit 2
+case "$_sb_dec" in
+  bwrap) sandbox_active=1 ;;
+  "direct "*) _sb_dec=${_sb_dec#direct }; sandbox_why=${_sb_dec#* } ;;
+  *) echo "run-shell-tests.sh: unreadable sandbox decision [$_sb_dec]" >&2; exit 2 ;;
 esac
 _home_bad=0
 _home_real=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
@@ -2326,18 +2306,6 @@ if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
   fi
   sandbox_active=0 sandbox_why="HOME cannot be made private"
 fi
-if [ "$sandbox_active" -eq 1 ] && [ -f "$REPO_ROOT/.git" ]; then
-  _wt_common=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir) || _wt_common=""
-  case "$_wt_common" in /?*) ;; *) _wt_common="" ;; esac
-  if [ -z "$_wt_common" ]; then
-    if [ "$SUITE_SANDBOX" = bwrap ]; then
-      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but this linked worktree's primary checkout cannot be discovered, so its .env cannot be masked — refusing" >&2
-      exit 2
-    fi
-    sandbox_active=0 sandbox_why="linked worktree's primary checkout cannot be discovered"
-  fi
-fi
-
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
 _suite_slot_default() {
@@ -2432,158 +2400,6 @@ _host_lock_flock() {
 }
 _host_lock_drop() {
   [ -z "$_host_lock" ] || [ "$_host_lock_nested" -eq 1 ] || exec 8>&-
-}
-
-# shellcheck disable=SC2016  # expands inside the sandbox
-_SBX_REAP='"$@" 9>&-; rc=$?
-IFS= read -r l </proc/$$/stat; set -- ${l##*) }; pg=$3; n=0
-while :; do
-  left=""
-  for s in /proc/[0-9]*/stat; do
-    p=${s#/proc/}; p=${p%/stat}
-    [ "$p" != 1 ] && [ "$p" != "$$" ] || continue
-    IFS= read -r l <"$s" 2>/dev/null || continue
-    set -- ${l##*) }
-    [ "$3" != "$pg" ] || [ "$1" = Z ] || left="$left $p"
-  done
-  [ -n "$left" ] && [ "$n" -lt 5 ] || break
-  sleep 0.2; n=$((n + 1))
-done
-for p in $left; do
-  printf "process survived the suite: pid %s (%s)\n" "$p" "$(tr "\0" " " </proc/$p/cmdline | cut -c1-120)"
-done >&9
-exit "$rc"'
-
-_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
-_sbx_is_same_or_ancestor() {
-  local cand="$1" a
-  [ -n "$2" ] && [ -d "$2" ] || return 1
-  a=$(CDPATH='' cd -P -- "$2" && pwd -P && printf x) || return 1
-  a="${a%x}"; a="${a%$'\n'}"
-  case "$a" in /*) ;; *) return 1 ;; esac
-  while :; do
-    [ "$cand" -ef "$a" ] && return 0
-    [ "$a" = "/" ] && return 1
-    a="${a%/*}"; [ -n "$a" ] || a="/"
-  done
-}
-_sbx_no_submount() {
-  [ -r /proc/self/mountinfo ] || return 1
-  _SBX_P="$1" awk '
-    BEGIN { p = ENVIRON["_SBX_P"] "/" }
-    {
-      mp = $5
-      gsub(/\\040/, " ", mp); gsub(/\\011/, "\t", mp); gsub(/\\012/, "\n", mp); gsub(/\\134/, "\\", mp)
-      if (index(mp, p) == 1) exit 1
-    }
-  ' /proc/self/mountinfo
-}
-_sbx_real_file() {
-  local f="$1" l n=0 d parent
-  _SBX_REAL_OUT=""
-  while [ -L "$f" ] && [ "$n" -lt 40 ]; do
-    l=$(readlink -- "$f" && printf x) || return 1
-    l="${l%x}"; l="${l%$'\n'}"
-    case "$l" in /*) f="$l" ;; *) f="${f%/*}/$l" ;; esac
-    n=$((n + 1))
-  done
-  [ ! -L "$f" ] || return 1
-  parent="${f%/*}"; parent="${parent:-/}"
-  d=$(CDPATH='' cd -P -- "$parent" && pwd -P && printf x) || return 1
-  d="${d%x}"; d="${d%$'\n'}"
-  _SBX_REAL_OUT="${d%/}/${f##*/}"
-  [ "$_SBX_REAL_OUT" -ef "$1" ] || { _SBX_REAL_OUT=""; return 1; }
-}
-_sbx_dir_contains_inode() {
-  local dir="$1" real="$2" hit
-  [ -n "$real" ] || return 1
-  hit=$(find -P "$dir" -samefile "$real" -print -quit) || return 0
-  [ -n "$hit" ]
-}
-_sandbox_setup() {
-  local _d _r _common _primary _path _repo_env="" _prim_env=""
-  _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
-  _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
-    --new-session
-    --tmpfs /tmp --tmpfs /run)
-  _sbx_base=() _sbx_mask=()
-  IFS=: read -ra _path <<< "$PATH"
-  _common="${_wt_common:-}"
-  _primary=""
-  case "$_common/" in "$REPO_ROOT"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
-  if [ -f "$REPO_ROOT/.env" ]; then
-    _sbx_real_file "$REPO_ROOT/.env" || { echo "run-shell-tests.sh: cannot resolve $REPO_ROOT/.env to mask it — refusing" >&2; exit 2; }
-    _repo_env="$_SBX_REAL_OUT"
-  fi
-  if [ -n "$_primary" ] && [ -f "$_primary/.env" ]; then
-    _sbx_real_file "$_primary/.env" || { echo "run-shell-tests.sh: cannot resolve $_primary/.env to mask it — refusing" >&2; exit 2; }
-    _prim_env="$_SBX_REAL_OUT"
-  fi
-  for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
-    "$HOME/.local/share/claude" "$HOME/.local/share/uv" "$HOME/.bun/bin" \
-    "$HOME/.bun/install/global" "${_path[@]}"; do
-    while [ "${_d%/}" != "$_d" ]; do _d="${_d%/}"; done
-    case "$_d" in "$HOME"/*|"$_sbx_pw"/*) ;; *) continue ;; esac
-    case "/$_d/" in */./*|*/../*) continue ;; esac
-    [ -d "$_d" ] || continue
-    _r=$(CDPATH='' cd -P -- "$_d" && pwd -P && printf x) || continue
-    _r="${_r%x}"; _r="${_r%$'\n'}"
-    [ "$_r" -ef "$_d" ] || continue
-    [ "$_r" != "/" ] || continue
-    [ ! "$_r" -ef / ] || continue
-    case "$HOME/" in "$_r"/*) continue ;; esac
-    case "$_sbx_pw/" in "$_r"/*) continue ;; esac
-    case "$REPO_ROOT/" in "$_r"/*) continue ;; esac
-    [ -z "$_primary" ] || case "$_primary/" in "$_r"/*) continue ;; esac
-    ! _sbx_is_same_or_ancestor "$_r" "$HOME" || continue
-    ! _sbx_is_same_or_ancestor "$_r" "$_sbx_pw" || continue
-    ! _sbx_is_same_or_ancestor "$_r" "$REPO_ROOT" || continue
-    [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
-    [ -z "$_repo_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_repo_env%/*}" || continue
-    [ -z "$_prim_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_prim_env%/*}" || continue
-    [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
-    [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
-    ! _sbx_dir_contains_inode "$_r" "$_repo_env" || continue
-    ! _sbx_dir_contains_inode "$_r" "$_prim_env" || continue
-    _sbx_no_submount "$_r" || continue
-    _sbx_base+=(--ro-bind "$_r" "$_d")
-  done
-  case "$_common/" in
-    "$REPO_ROOT"/*|/) ;;
-    *)
-      _sbx_base+=(--ro-bind "$_primary" "$_primary")
-      [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
-      ;;
-  esac
-  for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"} \
-    /run/systemd/resolve /run/NetworkManager /run/resolvconf; do
-    [ -z "$_d" ] || _sbx_base+=(--ro-bind-try "$_d" "$_d")
-  done
-  _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
-  _d="$scan_resolved/"
-  [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
-  _d="$_common"
-  [ -n "$_d" ] || [ ! -d "$REPO_ROOT/.git" ] || _d="$REPO_ROOT/.git"
-  if [ -n "$_d" ]; then
-    if "${_sbx_head[@]}" --overlay-src "$_d" --tmp-overlay "$_d" true >/dev/null 2>&1; then
-      _sbx_base+=(--overlay-src "$_d" --tmp-overlay "$_d")
-    else
-      _sbx_base+=(--ro-bind "$_d" "$_d")
-    fi
-  fi
-  [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
-  _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
-    --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
-    --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
-}
-_sandbox_argv() {
-  local _tmp="$1" _live="$2"
-  mkdir -p "$_tmp/.home" "$_tmp/.pwhome" "$_tmp/.vartmp" || return 1
-  _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" /var/tmp)
-  [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
-  _sbx+=(--bind "$_tmp/.home" "$HOME" "${_sbx_base[@]}"
-    --bind "$_tmp" "$_tmp" --bind "$_live" "$_live"
-    ${_sbx_mask[@]+"${_sbx_mask[@]}"} bash -c "$_SBX_REAP" sbx)
 }
 
 parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.txt}"
@@ -3021,8 +2837,15 @@ _suite_attempts() {
     suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
   fi
   [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
-  if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _suite_direct_reason "$suite_key" >/dev/null; then
-    _sandbox_argv "$suite_tmp" "$live_root" || suite_tmp=''
+  if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _sb_direct_reason "$suite_key" >/dev/null; then
+    _sb_binds=(--bind "$live_root")
+    _s="$scan_resolved/"
+    [ "${_s#"$REPO_ROOT"/}" != "$_s" ] || _sb_binds+=(--bind "$scan_resolved")
+    if suite_bwrap_prepare_tmp "$suite_tmp" && suite_bwrap_argv "${_sb_binds[@]}" --tmp "$suite_tmp" "$suite_key"; then
+      _sbx=("${SUITE_BWRAP_ARGV[@]}")
+    else
+      suite_tmp=''
+    fi
   fi
   _lane_term_pending=0
   if [ -n "${_lane_live:-}" ]; then
@@ -3032,7 +2855,7 @@ _suite_attempts() {
   { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
     export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     export HIMMEL_TEST_FIXTURE=1
-    unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX SUITE_DIRECT
+    unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
@@ -3047,7 +2870,11 @@ _suite_attempts() {
       # shellcheck disable=SC2030
       export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
     fi
-    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
+    if [ "${#_sbx[@]}" -gt 0 ]; then
+      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+    else
+      bash "$suite" >"$log" 2>&1 </dev/null
+    fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -3504,7 +3331,6 @@ if [ "$list_only" -eq 0 ]; then
   run_start=$((run_start + SECONDS - _lock_from))
   scan_root_abort_if_vanished
   if [ "$sandbox_active" -eq 1 ]; then
-    _sandbox_setup
     printf 'sandbox: bwrap (per suite; --classify lists the direct-host ones)\n'
   fi
   # shellcheck source=../lib/suite-semaphore.sh
@@ -3556,7 +3382,7 @@ while IFS= read -r suite <&3; do
     elif [ "$sandbox_active" -eq 0 ]; then
       n_direct=$((n_direct + 1))
       printf '[DIRECT] %s — sandbox off: %s\n' "$suite" "$sandbox_why"
-    elif _direct_why=$(_suite_direct_reason "$suite_key"); then
+    elif _direct_why=$(_sb_direct_reason "$suite_key"); then
       n_direct=$((n_direct + 1))
       printf '[DIRECT] %s — %s\n' "$suite" "$_direct_why"
     else

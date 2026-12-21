@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: A local suite run decides sandboxed unless its own library says otherwise: a net-host header in a test file is ignored, HIMMEL_SUITE_SANDBOXED=1 does not mean nested, a marker file with the wrong content does not mean nested, and a git-overlay header is honoured, all decided by the library with no bwrap in the guest.
+# evidence: A local suite run decides sandboxed unless its own library says otherwise: a net-host header in a test file is ignored, HIMMEL_SUITE_SANDBOXED=1 does not mean nested, a marker file with the wrong content does not mean nested, a git-overlay header is honoured, a host that denies only network namespaces is refused rather than run direct, and the sandbox argv unsets exported login variables and leaves no resolver socket, all decided by the library with no bwrap in the guest.
 # verify: feature
-# mutate: scripts/lib/suite-bwrap.sh::_c" = "$SUITE_SANDBOX_MARKER
+# mutate: scripts/lib/suite-bwrap.sh::|| _sb_net_probe ||
 set -u
 # not-shown: The real bwrap namespace, which scripts/lib/test-suite-bwrap.sh proves on a Linux host with https://github.com/containers/bubblewrap
 
@@ -26,6 +26,7 @@ unset SUITE_SANDBOX GITHUB_ACTIONS HIMMEL_TEST_FIXTURE SUITE_DIRECT SUITE_NET_HO
 
 _sb_uname() { echo Linux; }
 _sb_probe() { return 0; }
+_sb_net_probe() { return 0; }
 _sb_home_bad() { return 1; }
 _sb_bwrap_bin() { echo /usr/bin/bwrap; }
 _sb_overlay_ok() { return 0; }
@@ -57,5 +58,18 @@ echo "   decision: $d"
 echo "4. a git-overlay header is honoured, and the default keeps .git read-only"
 argv_of "$REPO_ROOT/test-overlay.sh" | grep -qx -- '--tmp-overlay' || fail "the git-overlay header was not honoured"
 if argv_of "$REPO_ROOT/test-nethost.sh" | grep -qx -- '--tmp-overlay'; then fail "the default run got a writable .git overlay"; fi
+
+echo "5. a host that denies only network namespaces is refused, never run direct"
+d=$(_sb_net_probe() { return 1; }; suite_bwrap_decide "$REPO_ROOT/test-nethost.sh" 2>/dev/null); rc=$?
+echo "   decision: [$d] rc=$rc"
+[ "$rc" -eq 2 ] && [ -z "$d" ] || fail "a net-only denial gave [$d] rc=$rc instead of a refusal"
+
+echo "6. exported login variables are unset and no resolver socket is bound under an unshared network"
+v1=GH_TOKEN
+v2=ANTHROPIC_API_KEY
+a=$(export "$v1=on" "$v2=on"; argv_of "$REPO_ROOT/test-nethost.sh")
+printf '%s\n' "$a" | grep -qx -- "$v1" || fail "$v1 was not unset in the sandbox argv"
+printf '%s\n' "$a" | grep -qx -- "$v2" || fail "$v2 was not unset in the sandbox argv"
+if printf '%s\n' "$a" | grep -qx -- '/run/systemd/resolve'; then fail "the resolver socket directory is bound under an unshared network"; fi
 
 echo "EVIDENCE-CLAIM holds"

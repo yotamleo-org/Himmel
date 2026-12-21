@@ -2112,11 +2112,12 @@ SHEOF
   fi
 
   echo "== Case 36: --classify names bwrap vs direct-host, with the reason =="
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/scripts/test-hostly.sh"
-  out36=$(SUITE_SANDBOX=bwrap SUITE_DIRECT='*/test-hostly.sh needs the host thing' bash "$RUNNER" --classify "$sb35/scripts" 2>&1); rc36=$?
+  mkdir -p "$sb35/scripts/lib"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/scripts/lib/test-afk-sudo.sh"
+  out36=$(SUITE_SANDBOX=bwrap SUITE_DIRECT='*/test-home.sh an env list is ignored' bash "$RUNNER" --classify "$sb35/scripts" 2>&1); rc36=$?
   if [ "$rc36" -eq 0 ] \
      && grepq "$out36" -E '^\[BWRAP \] .*test-home\.sh$' \
-     && grepq "$out36" -E '^\[DIRECT\] .*test-hostly\.sh — needs the host thing$' \
+     && grepq "$out36" -E '^\[DIRECT\] .*test-afk-sudo\.sh — checks real root ownership and file groups, which a user namespace does not map$' \
      && grepq "$out36" -F ' bwrap: 1' && grepq "$out36" -F ' direct: 1'; then
     pass "36: --classify splits the two lanes and runs nothing"
   else
@@ -2154,7 +2155,7 @@ SHEOF
   fi
   mkdir -p "$sb35/tree/scripts" "$sb35/tree-sibling"
   cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/tree/scripts/"
-  cp "$sb35/scripts/test-hostly.sh" "$sb35/tree-sibling/test-hostly.sh"
+  cp "$sb35/scripts/lib/test-afk-sudo.sh" "$sb35/tree-sibling/test-hostly.sh"
   out38b=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
     bash "$sb35/tree/scripts/ci/run-shell-tests.sh" --classify "$sb35/tree-sibling" 2>&1); rc38b=$?
   if [ "$rc38b" -eq 0 ] && grepq "$out38b" -F 'scan root outside'; then
@@ -2316,7 +2317,8 @@ SHEOF
   fi
   rm -f "$sb35/home/nllink"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
-  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  SBLIB="$(dirname "$RUNNER")/../lib/suite-bwrap.sh"
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$SBLIB"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$SBLIB"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$SBLIB"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$SBLIB"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then
     echo "  [SKIP] 39g: no unprivileged mount namespace here"
   else
@@ -2439,18 +2441,26 @@ if [ -n "$sb37" ]; then
   printf '#!/usr/bin/env bash\nexit 0\n' > "$sb37/test-a.sh"
   out37=$(cd "$RST_FIXTURE_DIR/../.." && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
     PATH="$sb37:$PATH" bash "$RUNNER" --classify scripts/ci 2>&1); rc37=$?
-  if [ "$rc37" -eq 0 ] && grepq "$out37" -F 'sandbox off: ' && ! grepq "$out37" -F '[BWRAP ]'; then
-    if [ "$(uname -s)" != Linux ] || grepq "$out37" -F 'sandbox off: bwrap missing or cannot create a namespace'; then
-      pass "37a: auto with a failing bwrap runs every suite direct and says why"
+  _real_bwrap=0
+  for _bw in /usr/bin/bwrap /bin/bwrap; do
+    if [ -x "$_bw" ] && "$_bw" --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1; then _real_bwrap=1; fi
+  done
+  if [ "$_real_bwrap" -eq 1 ]; then
+    if [ "$rc37" -eq 0 ] && grepq "$out37" -F '[BWRAP ]' && ! grepq "$out37" -F 'sandbox off: bwrap missing'; then
+      pass "37a: a failing bwrap earlier on PATH is ignored; the fixed-directory bwrap decides"
     else
-      fail "37a: wrong fallback reason; out: $out37"
+      fail "37a: rc=$rc37 out: $out37"
     fi
+  elif [ "$rc37" -eq 0 ] && grepq "$out37" -F 'sandbox off: ' && ! grepq "$out37" -F '[BWRAP ]'; then
+    pass "37a: auto with no usable bwrap runs every suite direct and says why"
   else
     fail "37a: rc=$rc37 out: $out37"
   fi
   out37b=$(SUITE_SANDBOX=bwrap PATH="$sb37:$PATH" bash "$RUNNER" "$sb37" 2>&1); rc37b=$?
-  if [ "$rc37b" -eq 2 ] && grepq "$out37b" -F 'refusing'; then
-    pass "37b: SUITE_SANDBOX=bwrap with a failing bwrap -> rc 2"
+  if [ "$_real_bwrap" -eq 1 ]; then
+    printf '  SKIP  37b: a usable bwrap exists here; the forced-bwrap refusal is proved by test-suite-bwrap.sh\n'
+  elif [ "$rc37b" -eq 2 ] && grepq "$out37b" -F 'refusing'; then
+    pass "37b: SUITE_SANDBOX=bwrap with no usable bwrap -> rc 2"
   else
     fail "37b: expected rc 2; rc=$rc37b out: $out37b"
   fi
