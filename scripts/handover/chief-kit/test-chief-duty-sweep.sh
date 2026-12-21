@@ -290,6 +290,26 @@ sweep
 check "judge-owed: spec content never rewritten" "$sum1" "$(sha256sum "$SPEC" | cut -d' ' -f1)"
 check "judge-owed: spec file never replaced" "$mt1" "$(stat -c %Y "$SPEC" 2>/dev/null || stat -f %m "$SPEC")"
 has "judge-owed: the classifier reads the selected verdict file" "--verdict-file $B/verdicts/j101a/judge.md $H2 $H1" "$(cat "$STUB/delta-calls")"
+has "judge-owed: the finding item carries the router's J2 answer and its ROUTE line" "(router: J2 sonnet high, ROUTE: judge re-judge finding $H1)" "$OUT"
+printf 'trust\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
+sweep
+has "judge-owed: the trust item carries the router's J0 answer and its ROUTE line" "(router: J0 opus high, ROUTE: judge re-judge trust $H1)" "$OUT"
+RROOT="$(cd "$HERE/../../.." && pwd)"
+FK="$WORK/fk-router"
+mkdir -p "$FK/scripts/handover/chief-kit" "$FK/scripts/lanes"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; case "$b" in lanes | handover) ;; *) ln -s "$f" "$FK/scripts/$b" ;; esac; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do ln -s "$f" "$FK/scripts/handover/chief-kit/$(basename "$f")"; done
+for f in "$RROOT"/scripts/lanes/*; do b="$(basename "$f")"; [ "$b" = route.mjs ] || ln -s "$f" "$FK/scripts/lanes/$b"; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK/$b" ] || ln -s "$f" "$FK/$b"; done
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$FK/scripts/lanes/route.mjs"
+rm -rf "$WORK/w/state/chief-duty-judge"
+SWEEP_REAL="$SWEEP"; SWEEP="$FK/scripts/handover/chief-kit/chief-duty-sweep.sh"
+sweep
+SWEEP="$SWEEP_REAL"
+has "judge-owed: a failing router leaves a judge-owed item that says the router refused" "the router refused the judge ask" "$OUT"
+hasnt "judge-owed: a failing router names no dispatch command" "gen-judge-brief.py" "$OUT"
+check "judge-owed: a failing router writes no spec" "" "$(ls "$WORK/w/state/chief-duty-judge" 2>/dev/null)"
 printf 'none\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
 sweep
 hasnt "judge-owed: delta none needs no judge" "judge-owed" "$OUT"

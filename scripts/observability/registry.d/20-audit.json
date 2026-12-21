@@ -1,0 +1,504 @@
+{
+  "ledgers": [
+    {
+      "id": "hermes-egress",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/hermes-egress.jsonl",
+      "override_env": "HIMMEL_HERMES_EGRESS_LEDGER",
+      "writer": "scripts/hermes/egress-gate.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded (audit trail)",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "google-private-egress",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/google-private-egress.jsonl",
+      "override_env": "",
+      "writer": "scripts/lib/google-private-egress.mjs",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded (audit trail)",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "classifier-denials",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/classifier-denials.jsonl",
+      "override_env": "HIMMEL_CLASSIFIER_DENIALS_LOG",
+      "writer": "scripts/hooks/log-classifier-denial.sh",
+      "readers": [
+        "scripts/handover/chief-kit/tick.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "agent-faults",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/agent-faults.jsonl",
+      "override_env": "HIMMEL_AGENT_FAULTS_FILE",
+      "writer": "scripts/handover/chief-kit/report-fault.sh",
+      "readers": [
+        "scripts/handover/chief-kit/report-fault.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "guard-refusals",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/guard-refusals.jsonl",
+      "override_env": "HIMMEL_GUARD_REFUSALS_LOG",
+      "writer": "scripts/hooks/guard-t3-thread-tools.sh",
+      "readers": [
+        "scripts/handover/chief-kit/chief-duty-sweep.sh",
+        "scripts/himmel-doctor.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "retask-guard",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/retask-guard.log",
+      "override_env": "HIMMEL_RETASK_GUARD_LOG",
+      "writer": "scripts/hooks/guard-retask-channel.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "cadence-alerts",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/cadence-alerts.log",
+      "override_env": "CADENCE_ALERT_FILE",
+      "writer": "scripts/luna/cadence-alert.sh",
+      "readers": [],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 0,
+      "envelope": [],
+      "grandfathered": true
+    },
+    {
+      "id": "branch-deletes",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/branch-deletes.log",
+      "override_env": "HIMMEL_BRANCH_DELETE_LOG",
+      "writer": "scripts/git/delete-approved-branch.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "hook-chain-skips",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "<repo>/.claude/logs/hook-chain-skips.jsonl",
+      "override_env": "RUN_HOOK_CHAIN_SKIP_LOG",
+      "writer": "scripts/hooks/run-hook-with-bash.js",
+      "readers": [
+        "scripts/observability/flow-exporter.ts"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "eval-changes",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/eval-changes.jsonl",
+      "override_env": "HIMMEL_EVAL_CHANGES_LEDGER",
+      "writer": "scripts/eval/lib/eval_feedback.py",
+      "readers": [
+        "scripts/eval/worker-digest/failure_review.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "judge-adjudication",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/eval/judge-accuracy/adjudication.jsonl",
+      "override_env": "HIMMEL_JUDGE_ADJUDICATION",
+      "writer": "scripts/eval/judge-accuracy/judge_accuracy.py",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "mcp-audit",
+      "class": "audit",
+      "bound": "max_bytes:1048576",
+      "default_path": "~/.himmel/state/mcp-audit.jsonl",
+      "override_env": "MCP_POLICY_AUDIT_LOG",
+      "writer": "scripts/hooks/mcp-policy.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "renamed to .1 once it reaches audit.max_bytes in scripts/guardrails/mcp-policy.json (default 1 MiB)",
+      "retention": "one rotated generation",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "worker-failures",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/leg-failures.jsonl",
+      "override_env": "HIMMEL_WORKER_SESSION_FAILURES_LEDGER",
+      "writer": "scripts/eval/worker-digest/worker_ledger.py",
+      "readers": [
+        "scripts/eval/worker-digest/tool-health.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "failure-routes",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/failure-routes.log.jsonl",
+      "override_env": "HIMMEL_FAILURE_ROUTES_LOG",
+      "writer": "scripts/eval/worker-digest/failure_router.py",
+      "readers": [
+        "scripts/handover/chief-kit/tick.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "user-reports",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/user-reports.jsonl",
+      "override_env": "HIMMEL_USER_REPORTS",
+      "writer": "scripts/report/himmel_report.py",
+      "readers": [
+        "scripts/eval/friction/friction.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "outside-pr-approvals",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/outside-pr-approvals.jsonl",
+      "override_env": "",
+      "writer": "scripts/telegram/chief-route.ts",
+      "readers": [
+        "scripts/lib/outside-contributors.sh",
+        "scripts/cr/pr-check-outside.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "The only writer is the operator's Telegram approve verb (routeApprove in chief-route.ts); it appends one stage review row per PR and head, with the envelope keys, after the gate, the reply check and the live-head check. outside_pr_authorize in scripts/lib/outside-contributors.sh reads it and ignores the envelope. There is no path override."
+    },
+    {
+      "id": "launch-refusals",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/launch-refusals.jsonl",
+      "override_env": "",
+      "writer": "scripts/handover/chief-kit/headed-arm-worker.sh",
+      "readers": [
+        "scripts/eval/worker-digest/tool-health.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 2,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "Launch attempts of headed-arm-worker.sh. v2 (kind launch-attempt): an attempt-started row once a real launch's arguments are parsed, then one terminal row from the EXIT trap, both with one attempt_id; phase (brief-validation, usage-preflight, bus-registration, handoff, manifest, unknown), outcome (refused, launched, already-running, indeterminate, postlaunch-error; launched and already-running come from the headed-arm.sh child's own word, never the exit code), cause (closed set), rc, the first line of a refusal. An attempt with no terminal row reads unknown. v1 rows (kind launch-refused, refusals only) stay readable as legacy. Never written on --dry-run. There is no path override."
+    },
+    {
+      "id": "cr-critic-scores",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "<git-common-dir>/cr-critic-scores.jsonl",
+      "override_env": "CR_LEDGER",
+      "writer": "scripts/cr/ledger-append.sh",
+      "readers": [
+        "scripts/check-ci.sh",
+        "scripts/ci/ship-loop-measure.py",
+        "scripts/config-ui/reviewers.ts",
+        "scripts/config-ui/server.ts",
+        "scripts/cr/class-recurrence.sh",
+        "scripts/cr/claude-floor-review.sh",
+        "scripts/cr/clear-review-marker.sh",
+        "scripts/cr/cr-pending-audit.sh",
+        "scripts/cr/cr-round-metrics.sh",
+        "scripts/cr/cr-scores.sh",
+        "scripts/cr/cr-thread-recorder.sh",
+        "scripts/cr/cr-tune.sh",
+        "scripts/cr/critic-first-pass.sh",
+        "scripts/cr/critic-pair.cjs",
+        "scripts/cr/critic-panel.sh",
+        "scripts/cr/dependabot-go.sh",
+        "scripts/cr/export-cr-training-data.py",
+        "scripts/cr/file-deferred-issues.sh",
+        "scripts/cr/finding-reraise.js",
+        "scripts/cr/handover-bridge.sh",
+        "scripts/cr/known-findings.sh",
+        "scripts/cr/outside-security-audit.sh",
+        "scripts/cr/panel-first-pass.sh",
+        "scripts/cr/review-round.sh",
+        "scripts/cr/set-impl-family.sh",
+        "scripts/cr/standards-cadence.sh",
+        "scripts/cr/write-verdicts.sh",
+        "scripts/eval/bug-origin/bug-origin-report.py",
+        "scripts/eval/cr-ledger/cr_ledger_eval.py",
+        "scripts/eval/decision-158-answers.py",
+        "scripts/eval/deferred-outcome.py",
+        "scripts/eval/review-page.py",
+        "scripts/handover/chief-kit/board.mjs",
+        "scripts/handover/chief-kit/chief-duty-sweep.sh",
+        "scripts/handover/chief-kit/cr-disposition.sh",
+        "scripts/handover/chief-kit/delta-class.sh",
+        "scripts/handover/chief-kit/grant-round.sh",
+        "scripts/handover/chief-kit/ready-check.sh",
+        "scripts/handover/chief-kit/shepherd.sh",
+        "scripts/handover/merge-on-green.sh",
+        "scripts/handover/worker-timeline.sh",
+        "scripts/himmel-doctor.sh",
+        "scripts/hooks/check-cr-before-push.sh",
+        "scripts/lanes/bench/scorecard/fleet-scorecard.sh",
+        "scripts/lanes/bench/scorecard/ledger-metrics.sh",
+        "scripts/lib/cr-first-release.sh",
+        "scripts/lib/model-family.cjs",
+        "scripts/lib/outside-contributors.sh",
+        "scripts/lib/pr-head-reviewed.sh",
+        "scripts/lib/review-ledger-evidence.sh",
+        "scripts/lib/review-merge-gate.sh",
+        "scripts/lib/verify-judge-route.mjs",
+        "scripts/luna/clip-relevance-collect.py",
+        "scripts/t3/impl-family-sweep.sh",
+        "scripts/telegram/auto-action.sh",
+        "scripts/telegram/round-guard.ts",
+        "scripts/usage/usage-compute.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "hook-integrity-bypass",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "<git-common-dir>/hook-integrity-bypass.jsonl",
+      "override_env": "",
+      "writer": "scripts/hooks/hook-integrity.js",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts",
+        "session",
+        "session_id",
+        "cwd",
+        "worktree",
+        "hook_paths",
+        "via"
+      ],
+      "grandfathered": false,
+      "additional_writers": [
+        "scripts/hooks/block-worker-write-fence.sh",
+        "marketplace/plugins/himmel-ops/hooks/hook-integrity.js"
+      ]
+    },
+    {
+      "id": "ticket-status-events",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/status-events.jsonl",
+      "override_env": "TICKET_STATUS_STATE_DIR",
+      "writer": "scripts/lib/ticket-status.sh",
+      "readers": [
+        "scripts/config-ui/phase-stats.ts",
+        "scripts/handover/chief-kit/chain-state.mjs",
+        "scripts/handover/chief-kit/chief-wait.sh",
+        "scripts/handover/chief-kit/gen-briefs.py",
+        "scripts/handover/chief-kit/next-dispatchable.sh",
+        "scripts/handover/chief-kit/open-resume-notes.sh",
+        "scripts/handover/chief-kit/proof-validate.py",
+        "scripts/handover/chief-kit/status-drift.sh",
+        "scripts/handover/chief-kit/status-sweep.sh",
+        "scripts/handover/chief-kit/tick.sh",
+        "scripts/handover/chief-kit/worker-jira-status.sh",
+        "scripts/handover/merge-on-green.sh",
+        "scripts/lib/merge-rows-effective.py",
+        "scripts/state/db.mjs",
+        "scripts/state/ingest.mjs",
+        "scripts/state/shadow.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded (authoritative lifecycle log — I12)",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": false,
+      "authoritative": true
+    }
+  ]
+}

@@ -102,4 +102,26 @@ for unranked in cursor grok acpRegistry_github_copilot; do
   run resolve "$unranked" mid >/dev/null; [ "$?" = 2 ] && pass "unranked provider $unranked is refused (rc 2)" || fail "$unranked not refused"
 done
 
+out="$(run route first trust abc123)"; [ "$?" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus high')" ] && pass "route: a first trust judge prints its ROUTE line and the router's J0 answer" || fail "route first trust ($out)"
+out="$(run route first non-trust)"; [ "$?" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first non-trust\nJ3 opus medium')" ] && pass "route: a first non-trust judge is J3 at medium" || fail "route first non-trust ($out)"
+out="$(run route re-judge finding)"; [ "$?" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge re-judge finding\nJ2 sonnet high')" ] && pass "route: a finding re-judge is J2 on Sonnet at high" || fail "route re-judge finding ($out)"
+run route first bogus >/dev/null; [ "$?" = 2 ] && pass "route: an unknown delta class is a usage refusal (rc 2)" || fail "route bogus class not refused"
+run route later trust >/dev/null; [ "$?" = 2 ] && pass "route: an unknown phase is a usage refusal (rc 2)" || fail "route bogus phase not refused"
+run route first trust 'abc;x' >/dev/null; [ "$?" = 2 ] && pass "route: a non-hex head is refused (rc 2)" || fail "route bad head not refused"
+
+FAKE="$WORK/fake"
+mkdir -p "$FAKE/scripts/handover/chief-kit" "$FAKE/scripts/lanes"
+cp "$SUT" "$FAKE/scripts/handover/chief-kit/judge-ladder.sh"
+FSUT="$FAKE/scripts/handover/chief-kit/judge-ladder.sh"
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$FAKE/scripts/lanes/route.mjs"
+out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
+[ "$rc" = 3 ] && has "route: a router that fails refuses (rc 3), fail closed" "$out" "router refused" || fail "route with a failing router: rc=$rc out=$out"
+case "$out" in *"ROUTE:"*) fail "route: a failing router still printed a ROUTE line ($out)" ;; *) pass "route: a failing router prints no ROUTE line" ;; esac
+printf 'console.log(JSON.stringify({ rule: "J0", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
+out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
+[ "$rc" = 3 ] && has "route: an answer with no alias refuses (rc 3)" "$out" "no rule, alias and effort" || fail "route with a partial answer: rc=$rc out=$out"
+printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
+out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus high')" ] && pass "route control: a stub router with a whole answer is accepted" || fail "route control: rc=$rc out=$out"
+
 [ "$fails" = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
