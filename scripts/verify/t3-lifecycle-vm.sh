@@ -495,8 +495,10 @@ inv_offenders() {
 }
 
 mac_leftovers() {
+    local scan
     # shellcheck disable=SC2016
-    vmux 'for p in "$HOME/.claude/himmel" "$HOME"/Library/LaunchAgents/*himmel* "$HOME"/.local/bin/himmel*; do [ -e "$p" ] && echo "$p"; done; command -v himmelctl; true'
+    scan='for p in "$HOME/.claude/himmel" "$HOME"/Library/LaunchAgents/*himmel* "$HOME"/.local/bin/himmel*; do [ -e "$p" ] && echo "$p"; done; command -v himmelctl; true'
+    vmux "bash -c $(printf '%q' "$scan")"
 }
 
 os_release() {
