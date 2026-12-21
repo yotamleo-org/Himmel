@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# test-repo.sh — disposable test repositories for the builder verification loop,
+# repo-harness.sh — disposable test repositories for the builder verification loop,
 # and a hard refusal of the production repository as a push target.
-# Usage: test-repo.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status
+# Usage: repo-harness.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status
 set -uo pipefail
 
 SENTINEL=".himmel-test-repo"
@@ -88,7 +88,7 @@ is_marked() { [ -f "$1/$SENTINEL" ]; }
 
 seed_bare() {
   local dir="$1" seed
-  seed=$(mktemp -d "$(dirname "$dir")/.test-repo-seed.XXXXXX") || return 1
+  seed=$(mktemp -d "$(dirname "$dir")/.test-repo-seed.XXXXXX") || return 1 # prim-ok: the seed must sit beside the target so the move stays on one filesystem
   git init -q --bare -b main "$dir" || { rm -rf "$seed"; return 1; }
   (
     cd "$seed" && git init -q -b main . \
@@ -154,5 +154,5 @@ case "${1:-}" in
   reset-local) shift; cmd_reset "$@" ;;
   validate-target) shift; cmd_validate "$@" ;;
   status) cmd_status ;;
-  *) die "usage: test-repo.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status" 2 ;;
+  *) die "usage: repo-harness.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status" 2 ;;
 esac

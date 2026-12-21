@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Promise: the production-repo refusal or the local seed/reset behavior of test-repo.sh regresses unnoticed.
-# Suite for scripts/testing/test-repo.sh: local disposable repo and the production-repo hard refusal.
+# Promise: the production-repo refusal or the local seed/reset behavior of repo-harness.sh regresses unnoticed.
+# Suite for scripts/testing/repo-harness.sh: local disposable repo and the production-repo hard refusal.
 # shellcheck disable=SC2015,SC2337
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TR="$HERE/test-repo.sh"
+TR="$HERE/repo-harness.sh"
 pass=0; fail=0
 ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }

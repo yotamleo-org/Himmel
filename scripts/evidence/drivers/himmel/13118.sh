@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# evidence: test-repo.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, userinfo, query, case) as a target while accepting a test-named repo.
+# evidence: repo-harness.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, userinfo, query, case) as a target while accepting a test-named repo.
 # verify: feature
-# mutate: scripts/testing/test-repo.sh:75
+# mutate: scripts/testing/repo-harness.sh:75
 # not-shown: a push to the real GitHub test repository, which the operator creates once (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-[ -f scripts/testing/test-repo.sh ] || fail no-test-repo-script
+[ -f scripts/testing/repo-harness.sh ] || fail no-test-repo-script
 
 d="$(mktemp -d "${TMPDIR:?}/ev-13118.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$d"' EXIT
 export HIMMEL_TEST_REPOS_JSON="$d/none.json"
 unset HIMMEL_TEST_GITHUB_REPO HIMMEL_TEST_LOCAL_REPO
-trs() { bash scripts/testing/test-repo.sh "$@"; }
+trs() { bash scripts/testing/repo-harness.sh "$@"; }
 
 for v in "yotamleo-org/Himmel" "YOTAMLEO-ORG/HIMMEL/" "https://github.com/yotamleo-org/Himmel.git" "git@github.com:yotamleo-org/Himmel.git" "ssh://git@github.com/yotamleo/Himmel?a=1"; do # env-literal-ok: negative-control production spellings
   err="$(trs validate-target "$v" 2>&1 >/dev/null)"; rc=$?

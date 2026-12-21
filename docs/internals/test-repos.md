@@ -2,13 +2,13 @@
 
 The builder loop pushes, branches and syncs. It does that against a disposable
 test repository, never against production (`yotamleo-org/Himmel`).
-`scripts/testing/test-repo.sh` owns both the targets and the refusal.
+`scripts/testing/repo-harness.sh` owns both the targets and the refusal.
 
 ## Local private repo
 
 ```bash
-bash scripts/testing/test-repo.sh init-local <dir>    # bare repo, main + seed commit, tag himmel-test-seed
-bash scripts/testing/test-repo.sh reset-local <dir>   # back to the seed commit; drops every other branch and tag
+bash scripts/testing/repo-harness.sh init-local <dir>    # bare repo, main + seed commit, tag himmel-test-seed
+bash scripts/testing/repo-harness.sh reset-local <dir>   # back to the seed commit; drops every other branch and tag
 ```
 
 `init-local` writes the sentinel `.himmel-test-repo` into `<dir>`. `reset-local`
@@ -27,8 +27,8 @@ Configure one target. Order: the argument, `HIMMEL_TEST_GITHUB_REPO`, then
 ```
 
 ```bash
-bash scripts/testing/test-repo.sh validate-target [url-or-slug]   # prints owner/repo, or refuses
-bash scripts/testing/test-repo.sh status                          # validates, then prints both targets
+bash scripts/testing/repo-harness.sh validate-target [url-or-slug]   # prints owner/repo, or refuses
+bash scripts/testing/repo-harness.sh status                          # validates, then prints both targets
 ```
 
 A target passes only when its repo name contains `test` or `sandbox`, or its
@@ -47,6 +47,6 @@ path are refused too. An `allowlist` entry never lifts the production refusal.
 Create a private GitHub repository named like `himmel-test-sandbox` under the
 operator's account or org, give the builder's credential push rights to it
 only, then record it in `~/.himmel/test-repos.json` or
-`HIMMEL_TEST_GITHUB_REPO`. Check with `test-repo.sh status`.
+`HIMMEL_TEST_GITHUB_REPO`. Check with `repo-harness.sh status`.
 
 Suite: `scripts/testing/test-test-repo.sh`.
