@@ -52,6 +52,22 @@ for needle in \
   if grep -qF "$needle" "$TPL"; then ok "template carries '$needle'"; else bad "template carries '$needle'"; fi
 done
 
+for needle in \
+  "## Your shard" \
+  "its workers, its capacity, its checkpoint" \
+  "and its waiter" \
+  "resumes this shard alone from that checkpoint" \
+  "Escalate one step up only" \
+  "main-fleet GO and the merge stay with the main chief" \
+  "provider lane authority is retained" \
+  "at 3 untransferred approvals pause new approvals"; do
+  if tr '\n' ' ' < "$TPL" | tr -s ' ' | grep -qF "$needle"; then
+    ok "template shard clause '$needle'"
+  else
+    bad "template shard clause '$needle'"
+  fi
+done
+
 cross_family_count="$(grep -cF "another model family than the author" "$TPL" || true)"
 if [ "$cross_family_count" -ge 2 ]; then
   ok "cross-family wording covers both critic and judge ($cross_family_count matches)"

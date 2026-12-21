@@ -514,6 +514,17 @@ before 'merges: the record comes before the span and the brief' "$gorule" 'worke
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'preface: a probe quoting the current token is answered, any other ignored' "$(flat "$(cat "$PREFACE")")" 'A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.'
 
+shard="$(flat "$(awk '/^## 3c\. Sub-chief shard ownership/ { f = 1; next } f && /^## / { exit } f' "$RETASK")")"
+contains 'retask 3c: the shard owns workers, capacity, checkpoint' "$shard" 'its workers, its capacity (live-worker count'
+contains 'retask 3c: the shard owns its waiter' "$shard" 'and its waiter'
+contains 'retask 3c: one shard retiring touches no other' "$shard" "One shard's retirement never touches another's"
+contains 'retask 3c: the successor resumes the shard alone from the checkpoint' "$shard" 'resumes that shard alone, from the checkpoint'
+contains 'retask 3c: a stale checkpoint is BLOCKED, not rebuilt' "$shard" 'never rebuilt from memory'
+contains 'retask 3c: escalation goes one step up only' "$shard" 'one step up only'
+contains 'retask 3c: main-fleet GO and merge stay with the main chief' "$shard" 'main-fleet GO and the merge stay with the main chief'
+contains 'retask 3c: provider lane authority is retained' "$shard" 'Provider lane authority is retained'
+contains 'retask 3c: the pause threshold is 3 untransferred approvals' "$shard" 'at 3 untransferred approvals the sub-chief pauses'
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-succession-docs.sh'
     exit 0

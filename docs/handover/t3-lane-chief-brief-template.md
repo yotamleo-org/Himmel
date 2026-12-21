@@ -69,6 +69,16 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 
+## Your shard
+
+You own one shard, your provider lane's picks: its workers, its capacity, its checkpoint (your HANDOFF file and
+Results lines) and its waiter. A retiring sub-chief's successor resumes this shard alone from that checkpoint;
+a missing or stale checkpoint is `BLOCKED`, never rebuilt from memory. Escalate one step up only, to the main
+chief, as a `BLOCKED` or `OPERATOR-ASK` Results line. The main-fleet GO and the merge stay with the main chief;
+your GO covers your shard's PRs only, and provider lane authority is retained: you widen no scope. Count each
+approval the main chief has not seen as untransferred; at 3 untransferred approvals pause new approvals and
+write `OPERATOR-ASK untransferred-approvals`. Detail: `{{HIMMEL_DIR}}/docs/internals/retask-channel.md` §3c.
+
 ## What goes up
 
 Only what is the operator's alone, as one Results line
