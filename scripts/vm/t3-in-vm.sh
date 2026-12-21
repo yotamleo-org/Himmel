@@ -58,13 +58,13 @@ if [ -n "$UD" ]; then
     case "$UD" in /*) ;; *) die 2 "--userdata-dir must be an absolute guest path" ;; esac
     case "$UD" in *[!A-Za-z0-9_./-]*) die 2 "--userdata-dir may hold only letters, digits and _ . / -" ;; esac
     case "$UD/" in */../* | */./* | *//*) die 2 "--userdata-dir may hold no .. or . segment" ;; esac
-    case "$UD" in */t3vm-*) ;; *) die 2 "--userdata-dir must end in a t3vm-* directory so teardown only removes what it made" ;; esac
+    case "${UD##*/}" in t3vm-*) ;; *) die 2 "--userdata-dir must end in a t3vm-* directory so teardown only removes what it made" ;; esac
     case "$UD/" in */.t3/*) die 2 "refusing a .t3 path: --userdata-dir must be isolated, never a default T3 home" ;; esac
     for h in "${HOME:-}" "${T3CODE_HOME:-}"; do
         [ -n "$h" ] || continue
         case "$UD/" in "${h%/}/.t3/"* | "${h%/}/") die 2 "refusing host T3 state path $UD" ;; esac
     done
-    case "$UD" in "${T3CODE_HOME:-/nonexistent-t3-home}" | "${T3CODE_HOME:-/nonexistent-t3-home}"/*) die 2 "refusing host T3 state path $UD" ;; esac
+    t="${T3CODE_HOME:-/nonexistent-t3-home}"; case "$UD" in "${t%/}" | "${t%/}"/*) die 2 "refusing host T3 state path $UD" ;; esac
 fi
 
 UDREL=""
@@ -84,14 +84,14 @@ guest_prog() {
     cat <<'GUEST'
 set -u
 [ -n "$UD" ] || UD="$HOME/$UDREL"
-case "$UD" in */t3vm-*) ;; *) echo "PROBE-FAIL: unsafe userdata dir"; exit 1 ;; esac
-pids() { pgrep -f -- "--base-dir $UD" 2>/dev/null || true; }
+case "${UD##*/}" in t3vm-*) ;; *) echo "PROBE-FAIL: unsafe userdata dir"; exit 1 ;; esac
+pids() { pgrep -f -- "--base-dir $UD( |\$)" 2>/dev/null || true; }
 stop_all() {
     [ ! -f "$UD/t3.pid" ] || kill "$(cat "$UD/t3.pid")" 2>/dev/null || true
     local i
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
         [ -z "$(pids)" ] && break
-        pkill -f -- "--base-dir $UD" 2>/dev/null || true
+        pkill -f -- "--base-dir $UD( |\$)" 2>/dev/null || true
         sleep 0.5
     done
     [ -z "$(pids)" ] || { echo "PROBE-FAIL: T3 processes survive the stop"; return 1; }
@@ -117,9 +117,9 @@ probe)
     done
     [ -n "$up" ] || { echo "PROBE-FAIL: t3 serve did not listen: $(tail -n 3 "$UD/serve.log" 2>/dev/null)"; stop_all; exit 1; }
     echo "PROBE-START ok version=$v"
-    w="$(HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1 bash -c "$WORKER" 2>&1)"
-    case "$w" in *HIMMEL_CONSOLE_LEG=1*) ;; *) echo "PROBE-FAIL: worker lost HIMMEL_CONSOLE_LEG=1: $w"; stop_all; exit 1 ;; esac
-    case "$w" in *HIMMEL_WORKER=1*) ;; *) echo "PROBE-FAIL: worker lost HIMMEL_WORKER=1: $w"; stop_all; exit 1 ;; esac
+    w="$(HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1 bash -c "$WORKER" 2>&1)"; wrc=$?; [ "$wrc" -eq 0 ] || { echo "PROBE-FAIL: worker command exited $wrc: $w"; stop_all; exit 1; }
+    case " $w " in *[[:space:]]HIMMEL_CONSOLE_LEG=1[[:space:]]*) ;; *) echo "PROBE-FAIL: worker lost HIMMEL_CONSOLE_LEG=1: $w"; stop_all; exit 1 ;; esac
+    case " $w " in *[[:space:]]HIMMEL_WORKER=1[[:space:]]*) ;; *) echo "PROBE-FAIL: worker lost HIMMEL_WORKER=1: $w"; stop_all; exit 1 ;; esac
     echo "PROBE-MARKERS ok"
     stop_all || exit 1
     ;;

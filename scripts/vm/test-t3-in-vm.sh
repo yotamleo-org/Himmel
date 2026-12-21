@@ -125,6 +125,20 @@ check "the lost worker marker is named" out_has "worker lost HIMMEL_WORKER=1"
 check "worker-marker failure still tears down" gone "$UD"
 
 reset_logs
+run run --vm vm-a --userdata-dir "$UD" --worker-cmd 'echo HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=10'; rc=$?
+check "HIMMEL_WORKER=10 is not HIMMEL_WORKER=1" rc_is 1
+check "the prefix-match failure still tears down" gone "$UD"
+
+reset_logs
+run run --vm vm-a --userdata-dir "$UD" --worker-cmd 'echo HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1; exit 7'; rc=$?
+check "a worker command that exits nonzero exits 1" rc_is 1
+check "the worker exit status is named" out_has "worker command exited 7"
+
+reset_logs
+run provision --vm vm-a --userdata-dir "$WORK/guest/t3vm-up/data"; rc=$?
+check "a userdata dir inside a t3vm-* parent is refused with exit 2" rc_is 2
+
+reset_logs
 FAKE_T3_NOLISTEN=1 run run --vm vm-a --userdata-dir "$UD"; rc=$?
 check "a t3 that never listens exits 1" rc_is 1
 check "the listen failure is reported" out_has "t3 serve did not listen"
