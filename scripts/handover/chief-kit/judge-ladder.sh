@@ -83,6 +83,23 @@ case "$cmd" in
       *) echo "judge-ladder: unknown tier '${2:-}' (cheap|mid|top|sonnet|opus|fable)" >&2; exit 2 ;;
     esac
     ;;
+  route)
+    [ "$#" -ge 3 ] && [ "$#" -le 4 ] || { echo "usage: judge-ladder.sh route <first|re-judge> <trust|non-trust|finding|none> [<head>]" >&2; exit 2; }
+    case "$2" in first | re-judge) ;; *) echo "judge-ladder: route phase must be first or re-judge, not '$2'" >&2; exit 2 ;; esac
+    case "$3" in trust | non-trust | finding | none) ;; *) echo "judge-ladder: route delta class must be trust, non-trust, finding or none, not '$3'" >&2; exit 2 ;; esac
+    case "${4:-}" in *[!0-9a-f]*) echo "judge-ladder: route head must be lowercase hex" >&2; exit 2 ;; esac
+    root="$(cd "$(dirname "$0")/../../.." && pwd)"
+    ans="$(node "$root/scripts/lanes/route.mjs" ask --kind judge --phase "$2" --delta-class "$3" --no-lanes 2>&1)" \
+      || { echo "judge-ladder: the router refused a judge ask ($2 $3): $ans" >&2; exit 3; }
+    shape="$(printf '%s' "$ans" | python3 -I -c 'import json,sys
+d = json.load(sys.stdin)
+for k in ("rule", "alias", "effort"):
+    if not isinstance(d.get(k), str) or not d[k] or " " in d[k]:
+        sys.exit(1)
+print(d["rule"], d["alias"], d["effort"])' 2>/dev/null)" \
+      || { echo "judge-ladder: the router answered a judge ask ($2 $3) with no rule, alias and effort; refusing" >&2; exit 3; }
+    printf 'ROUTE: judge %s %s%s\n%s\n' "$2" "$3" "${4:+ $4}" "$shape"
+    ;;
   resolve)
     [ "$#" -eq 3 ] || { echo "usage: judge-ladder.sh resolve <provider> <cheap|mid|top|sonnet|opus|fable>" >&2; exit 2; }
     cls="$(tier_class "$3")" || { echo "judge-ladder: unknown tier '$3'" >&2; exit 2; }
@@ -148,7 +165,7 @@ case "$cmd" in
     esac
     ;;
   *)
-    echo "usage: judge-ladder.sh next-tier <tier> | resolve <provider> <tier> | convene <seat> <mid|top|opus|fable> | convene <seat> sonnet --delta finding | convene <seat> cheap --delta finding | breakglass <class>" >&2
+    echo "usage: judge-ladder.sh next-tier <tier> | resolve <provider> <tier> | route <phase> <delta-class> [head] | convene <seat> <mid|top|opus|fable> | convene <seat> sonnet --delta finding | convene <seat> cheap --delta finding | breakglass <class>" >&2
     exit 2
     ;;
 esac
