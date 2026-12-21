@@ -3059,15 +3059,15 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
     hl_many small 5
     pids=()
     for hl_w in r1 r2 r3 r4; do
-      hl_run "locks/$hl_w" "$sbX/$hl_w" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
+      hl_run "locks/$hl_w" "$sbX/$hl_w" SUITE_SLOTS=4 HIMMEL_SUITE_SLOTS=6 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
     done
     hl_wait 'hl_saw r1 start && hl_saw r2 start && hl_saw r3 start && hl_saw r4 start'
     hl_owners=$(cat "$sbX"/locks/one.lock/owner "$sbX"/locks/one.lock.[234]/owner 2>/dev/null | grep '^scan=' | sort -u | wc -l | tr -d ' ')
-    hl_run locks/r5 "$sbX/r5" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
+    hl_run locks/r5 "$sbX/r5" SUITE_SLOTS=4 HIMMEL_SUITE_SLOTS=6 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
     hl_wait 'hl_waiting locks_r5'
     hl_fifth=0
     ! hl_waiting locks_r5 || hl_saw r5 start || hl_fifth=1
-    hl_run locks/small "$sbX/small" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
+    hl_run locks/small "$sbX/small" SUITE_SLOTS=4 HIMMEL_SUITE_SLOTS=6 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pids+=("$!")
     hl_wait 'hl_saw small start'
     hl_fast=0
     ! grep -qs '^scan=.*small' "$sbX/locks/one.lock.fast/owner" || hl_fast=1

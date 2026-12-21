@@ -186,7 +186,7 @@ _suite_sem_busy_report() {
         printf 'Retry, waiting up to 60s for a slot:\n'
         printf '  SUITE_LOCK_WAIT=60 %s\n' "$hint"
         printf 'Run it once; do not loop on rc 75.\n'
-        printf 'The budget is HIMMEL_SUITE_SLOTS (default 6), set in the LAUNCHING shell.\n'
+        printf 'The budget is HIMMEL_SUITE_SLOTS (default 3), set in the LAUNCHING shell.\n'
     } >&2
 }
 
@@ -291,7 +291,7 @@ _suite_sem_acquire_until() {
         return 0
     fi
     dir=$(suite_sem_dir)
-    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
+    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     if ! mkdir -p "$dir" 2>/dev/null; then
         printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
@@ -736,7 +736,7 @@ suite_sem_acquire_ranked() {
         printf 'ERR suite-semaphore: the ranked acquire must be called from the waiting process, not a subshell\n' >&2
         return 2
     fi
-    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
+    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     _SQ_SLOTS="$n"
     if _suite_sem_held_ok; then
         _suite_sem_finish reentrant 0
