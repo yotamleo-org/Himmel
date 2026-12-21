@@ -1786,6 +1786,40 @@ want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb
 if [ "$pins20" = "$want20" ] && grepq "$(cat "$W20/out.txt")" 'DRIFT DETECTED'; then ok "token loads: the report for the three pinned remotes is unchanged"; else bad "token loads: report changed: $pins20"; fi
 rm -rf "$W20"
 
+HP="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-harness.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+mkdir -p "$HP/h"
+printf '{"id":"cursor","plugins":{"superpowers":"native @ 7.0.2","pstack":{"mode":"per-skill","native":"0.15.48","himmel_copy":["statechart"]},"qmd":"himmel copy","graphify":"via .claude path","humanizer":"unavailable"}}\n' >"$HP/h/cursor.json"
+printf '{"id":"codex","plugins":{"i-have-adhd":"native @ 1ecea199"}}\n' >"$HP/h/codex.json"
+hp_run() { DRIFT_HARNESS_DIR="$HP/h" DRIFT_HARNESS_INSTALLED="$1" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; }
+printf '{"cursor":{"superpowers":"6.1.1","pstack":"0.15.48"},"codex":{"i-have-adhd":"1ecea1999aaa"}}\n' >"$HP/old.json"
+hp_run "$HP/old.json"; hp_rc=$?
+hp_out="$(cat "$HP/out.txt")"
+if [ "$hp_rc" -eq 2 ] && grepq "$hp_out" 'cursor/superpowers: DRIFT'; then ok "harness plugins: cursor superpowers native @ 7.0.2 vs installed 6.1.1 -> DRIFT (exit 2)"; else bad "harness plugins: 6.1.1 not reported as drift (rc=$hp_rc): $hp_out"; fi
+if grepq "$hp_out" 'cursor/superpowers: DRIFT.*7\.0\.2.*6\.1\.1'; then ok "harness plugins: the drift line names pin and installed version"; else bad "harness plugins: drift line missing versions: $hp_out"; fi
+printf '{"cursor":{"superpowers":"7.0.2","pstack":"0.15.48"},"codex":{"i-have-adhd":"1ecea1999aaa"}}\n' >"$HP/new.json"
+hp_run "$HP/new.json"; hp_rc=$?
+hp_out="$(cat "$HP/out.txt")"
+if [ "$hp_rc" -eq 0 ] && ! grepq "$hp_out" 'DRIFT'; then ok "harness plugins: installed 7.0.2 -> no drift (exit 0)"; else bad "harness plugins: 7.0.2 reported drift (rc=$hp_rc): $hp_out"; fi
+if grepq "$hp_out" 'cursor/superpowers: CURRENT' && grepq "$hp_out" 'codex/i-have-adhd: CURRENT'; then ok "harness plugins: matching pins read CURRENT, a short SHA pin matches its long installed SHA"; else bad "harness plugins: CURRENT lines missing: $hp_out"; fi
+printf '{"cursor":{"superpowers":"7.0.2","pstack":"0.15.40"},"codex":{"i-have-adhd":"1ecea1999aaa"}}\n' >"$HP/pstack.json"
+hp_run "$HP/pstack.json"; hp_rc=$?
+if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'cursor/pstack: DRIFT'; then ok "harness plugins: a per-skill pstack native pin is compared too"; else bad "harness plugins: per-skill pin drift missed (rc=$hp_rc)"; fi
+printf '{"cursor":{"qmd":"0.0.1","graphify":"0.0.1","humanizer":"0.0.1"}}\n' >"$HP/copy.json"
+hp_run "$HP/copy.json"; hp_rc=$?
+if [ "$hp_rc" -eq 0 ] && ! grepq "$(cat "$HP/out.txt")" 'qmd: DRIFT\|graphify: DRIFT\|humanizer: DRIFT'; then ok "harness plugins: himmel copy, via .claude path and unavailable are never compared"; else bad "harness plugins: a non-native value was compared (rc=$hp_rc)"; fi
+hp_run "$HP/absent.json"; hp_rc=$?
+if [ "$hp_rc" -eq 0 ] && grepq "$(cat "$HP/out.txt")" 'UNCHECKED' && ! grepq "$(cat "$HP/out.txt")" 'DRIFT'; then ok "harness plugins: no installed-versions record -> UNCHECKED, never drift"; else bad "harness plugins: absent record not UNCHECKED (rc=$hp_rc)"; fi
+printf '{"cursor":{"superpowers":"7.0.2"}}\n' >"$HP/part.json"
+hp_run "$HP/part.json"; hp_rc=$?
+if [ "$hp_rc" -eq 0 ] && grepq "$(cat "$HP/out.txt")" 'codex/i-have-adhd: UNCHECKED'; then ok "harness plugins: an item with no installed version is UNCHECKED, not drift"; else bad "harness plugins: partial record mishandled (rc=$hp_rc)"; fi
+printf 'not json' >"$HP/h/grok.json"
+hp_run "$HP/new.json"; hp_rc=$?
+if [ "$hp_rc" -eq 3 ]; then ok "harness plugins: a malformed descriptor is INCOMPLETE (exit 3)"; else bad "harness plugins: malformed descriptor rc=$hp_rc"; fi
+rm -f "$HP/h/grok.json"
+DRIFT_HARNESS_INSTALLED="$HP/absent.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
+if [ "$hp_rc" -eq 0 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers'; then ok "harness plugins: the shipped descriptors are read by default"; else bad "harness plugins: shipped descriptors not read (rc=$hp_rc)"; fi
+rm -rf "$HP"
+
 echo ""
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi
 echo "all checks passed."

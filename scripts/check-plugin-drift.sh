@@ -162,6 +162,85 @@ if [ "${1:-}" = "--manifest-only" ]; then
   exit $?
 fi
 
+check_harness_plugins() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  ? python3 not available — harness plugin pins UNCHECKED."
+    return 3
+  fi
+  python3 - "${DRIFT_HARNESS_DIR:-$ROOT/scripts/harnesses}" "${DRIFT_HARNESS_INSTALLED:-${HOME:-/nonexistent}/.himmel/harness-plugin-versions.json}" <<'PY'
+import glob, json, os, re, sys
+
+desc_dir, installed_path = sys.argv[1], sys.argv[2]
+drift = incomplete = False
+installed = {}
+if os.path.isfile(installed_path):
+    try:
+        with open(installed_path) as fh:
+            installed = json.load(fh)
+        if not isinstance(installed, dict):
+            raise ValueError('not an object')
+    except (OSError, ValueError):
+        print(f'  ? {installed_path}: installed-versions record unreadable — UNCHECKED')
+        installed, incomplete = {}, True
+else:
+    print(f'  (no installed-versions record at {installed_path}; every native pin reads UNCHECKED)')
+
+def norm(v):
+    v = str(v).strip()
+    return v[1:] if v[:1] in ('v', 'V') and v[1:2].isdigit() else v
+
+def same(pin, got):
+    pin, got = norm(pin), norm(got)
+    if pin == got:
+        return True
+    hexish = re.compile(r'[0-9a-f]{7,}')
+    shorter, longer = sorted((pin, got), key=len)
+    return bool(hexish.fullmatch(pin) and hexish.fullmatch(got) and longer.startswith(shorter))
+
+files = sorted(f for f in glob.glob(os.path.join(desc_dir, '*.json')) if os.path.basename(f) != 'harness.schema.json')
+if not files:
+    print(f'  (no harness descriptors under {desc_dir}; nothing to compare)')
+for path in files:
+    name = os.path.basename(path)[:-5]
+    try:
+        with open(path) as fh:
+            doc = json.load(fh)
+        plugins = doc['plugins']
+        if not isinstance(plugins, dict):
+            raise ValueError('plugins is not an object')
+    except (OSError, ValueError, KeyError, TypeError):
+        print(f'  ? {name}: descriptor unreadable or has no plugins map — UNCHECKED')
+        incomplete = True
+        continue
+    got_all = installed.get(name) if isinstance(installed.get(name), dict) else {}
+    for item, value in plugins.items():
+        if isinstance(value, dict) and value.get('mode') == 'per-skill':
+            pin = value.get('native')
+        elif isinstance(value, str) and value.startswith('native @ '):
+            pin = value[len('native @ '):]
+        else:
+            continue
+        if not isinstance(pin, str) or not pin.strip():
+            print(f'  ? {name}/{item}: native pin is empty — UNCHECKED')
+            incomplete = True
+            continue
+        got = got_all.get(item)
+        if not isinstance(got, str) or not got.strip():
+            print(f'  - {name}/{item}: UNCHECKED (pin {pin}; no installed version recorded)')
+        elif same(pin, got):
+            print(f'  - {name}/{item}: CURRENT   (native @ {pin})')
+        else:
+            print(f'  - {name}/{item}: DRIFT     (descriptor pins native @ {pin}, installed {got})')
+            drift = True
+sys.exit(2 if drift else 3 if incomplete else 0)
+PY
+}
+
+if [ "${1:-}" = "--harness-plugins" ]; then
+  check_harness_plugins
+  exit $?
+fi
+
 manifest_version() {
   git show "$1" 2>/dev/null | python3 -c 'import json,sys
 try:
@@ -1064,6 +1143,15 @@ else
   [ $((pin_rc & 1)) -ne 0 ] && drift=1
   if [ $((pin_rc & 2)) -ne 0 ] || [ "$pin_rc" -gt 3 ]; then incomplete=1; fi
 fi
+
+echo ""
+echo "== harness plugins (descriptor native pins vs installed versions) =="
+check_harness_plugins
+case $? in
+  0) ;;
+  2) drift=1 ;;
+  *) incomplete=1 ;;
+esac
 
 echo ""
 if [ "$drift" -ne 0 ]; then
