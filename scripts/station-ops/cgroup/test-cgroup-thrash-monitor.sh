@@ -96,6 +96,17 @@ CGROUP_RUN_FS="$W/run-fs" CGROUP_RUN_PROC_CGROUP="$W/proc-cgroup" CGROUP_RUN_OOM
 res="$(cat "$W/res")"
 has "$res" "swap_peak=536870912" && has "$res" "full_stall_us=45000000" && pass "result file carries swap_peak and full_stall_us" || fail "res: $res"
 
+echo "== cr_child survives an unreadable memory.pressure =="
+rm -f "$W/run-fs/user.slice/$unit/memory.pressure"
+mkdir "$W/run-fs/user.slice/$unit/memory.pressure"
+for want in 0 7; do
+    CGROUP_RUN_FS="$W/run-fs" CGROUP_RUN_PROC_CGROUP="$W/proc-cgroup" CGROUP_RUN_OOM_ADJ="$W/oom" \
+        bash "$RUN" --child "$W/res2" "$unit" observe 0 -- bash -c "exit $want" 2>"$W/res2.err"
+    got=$?
+    [ "$got" = "$want" ] && grep -q "peak=$((7 * GIB))" "$W/res2" && ! grep -q 'unbound' "$W/res2.err" \
+        && pass "exit $want survives and peak is recorded" || fail "exit $want: got $got; $(cat "$W/res2" "$W/res2.err")"
+done
+
 lib="$W/cgroup-run-lib.sh"
 sed '$d' "$RUN" > "$lib"
 thrash_rows() {

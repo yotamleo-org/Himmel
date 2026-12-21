@@ -141,7 +141,7 @@ cr_append_event() (
 )
 
 cr_child() {
-  local res="$1" unit="$2" mode="$3" adj="$4" cpath scoped=no peak="" swap="" stall="" rc line
+  local res="$1" unit="$2" mode="$3" adj="$4" cpath scoped=no peak="" swap="" stall="" rc line=""
   shift 4
   [ "${1:-}" = -- ] && shift
   cpath="$(cr_cgroup_path)" || cpath=""
