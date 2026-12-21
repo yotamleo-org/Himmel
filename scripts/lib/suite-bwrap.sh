@@ -229,7 +229,7 @@ _sbx_dir_contains_inode() {
 
 _sb_cred_name() {
   case "$1" in
-    GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|HF_TOKEN|SLACK_BOT_TOKEN) return 0 ;;
+    DOCKER_AUTH_CONFIG|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|HF_TOKEN|SLACK_BOT_TOKEN) return 0 ;;
     ANTHROPIC_*|OPENAI_*|OPENROUTER_*|AWS_*|GOOGLE_APPLICATION_CREDENTIALS|SSH_AUTH_SOCK|SSH_AGENT_PID) return 0 ;;
     *_TOKEN|*_API_KEY|*_APIKEY|*_SECRET|*_SECRET_KEY|*_ACCESS_KEY|*_PASSWORD|*_PASSWD|*_CREDENTIALS) return 0 ;;
   esac
@@ -320,11 +320,11 @@ _sandbox_setup() {
       _sbx_base+=(--ro-bind-try "$_d" "$_d")
     done
   fi
-  _sbx_base+=(--bind "$_root" "$_root")
-  [ ! -f "$_root/.git" ] || _sbx_base+=(--ro-bind "$_root/.git" "$_root/.git")
   for _d in ${_SB_EXTRA_BINDS[@]+"${_SB_EXTRA_BINDS[@]}"}; do
     _sbx_base+=(--bind "$_d" "$_d")
   done
+  _sbx_base+=(--bind "$_root" "$_root")
+  [ ! -f "$_root/.git" ] || _sbx_base+=(--ro-bind "$_root/.git" "$_root/.git")
   _d="$_common"
   [ -n "$_d" ] || [ ! -d "$_root/.git" ] || _d="$_root/.git"
   if [ -n "$_d" ]; then

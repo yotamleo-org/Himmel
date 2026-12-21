@@ -228,12 +228,20 @@ lacks "plain-env-kept-HOME_LIKE" "$C2" "--unsetenv
 HOME_LIKE"
 eq "cred-name-token-suffix" "$(_sb_cred_name FOO_TOKEN; echo $?)" "0"
 eq "cred-name-plain" "$(_sb_cred_name PATH; echo $?)" "1"
+eq "cred-name-docker-auth-config" "$(_sb_cred_name DOCKER_AUTH_CONFIG; echo $?)" "0"
 WT="$SCRATCH/wtrepo"
 mkdir -p "$WT"
 printf 'gitdir: %s/nowhere\n' "$SCRATCH" > "$WT/.git"
 printf '#!/usr/bin/env bash\necho plain\n' > "$WT/test-plain.sh"
 W=$( REPO_ROOT="$WT"; cd "$WT" && _suite_bwrap_build "$WT/test-plain.sh" >/dev/null 2>&1 && printf '%s\n' "${SUITE_BWRAP_ARGV[@]}" )
 has "linked-worktree-git-pointer-ro" "$W" "--ro-bind
+$WT/.git
+$WT/.git"
+W2=$( REPO_ROOT="$WT"; cd "$WT" && _suite_bwrap_build --bind "$SCRATCH" "$WT/test-plain.sh" >/dev/null 2>&1 && printf '%s\n' "${SUITE_BWRAP_ARGV[@]}" )
+W2_AFTER=${W2#*"--bind
+$SCRATCH
+$SCRATCH"}
+has "git-pointer-ro-after-ancestor-extra-bind" "$W2_AFTER" "--ro-bind
 $WT/.git
 $WT/.git"
 T=$(TMPDIR=/host/only/tmp argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
