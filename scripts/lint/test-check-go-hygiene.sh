@@ -33,7 +33,19 @@ expect() {
     esac
 }
 
+mkdir -p "$T/nogo"
+ln -s "$(command -v dirname)" "$T/nogo/dirname"
 printf 'package p\n' > "$T/min.go"
+OUT="$(PATH="$T/nogo" "$BASH" "$CHECK" "$T/min.go" 2>"$T/err")"; RC=$?
+ERR="$(cat "$T/err")"
+expect "a missing go toolchain fails closed" 2 "no go toolchain"
+
+if ! command -v go >/dev/null 2>&1; then
+    echo "SKIP: go toolchain unavailable, the rows that build the checker did not run"
+    echo "check-go-hygiene: $PASS passed, $FAIL failed"
+    [ "$FAIL" -eq 0 ]
+    exit
+fi
 
 cat > "$T/clean.go" <<'EOF'
 // Package p is documented.
