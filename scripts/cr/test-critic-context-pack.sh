@@ -147,4 +147,33 @@ lacks "$out" "W-NOTES" "pr-body tier: the next top-level heading still ends it"
 bash "$SCRIPT" --repo "$repo" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then ok "no diff source exits 2"; else bad "no diff source exit $rc"; fi
 
+r2="$tmp/repo2"
+mkdir -p "$r2"
+git -C "$r2" init -q -b main
+git -C "$r2" config user.email t@example.invalid
+git -C "$r2" config user.name t
+git -C "$r2" config commit.gpgsign false
+printf 'branch_fn() { echo 1; }\n' > "$r2/br.sh"
+printf 'main_fn() { echo 1; }\n' > "$r2/mn.sh"
+printf 'uni_fn() { echo 1; }\nuni_fn\n' > "$r2/é.sh"
+printf 'sp_fn() { echo 1; }\nsp_fn\n' > "$r2/sp ace.sh"
+printf 'branch_fn\nuni_fn\nsp_fn\nmain_fn\n' > "$r2/caller.sh"
+git -C "$r2" add -A
+git -C "$r2" commit -q -m base
+git -C "$r2" checkout -q -b feat
+printf 'branch_fn() { echo 2; }\n' > "$r2/br.sh"
+printf 'uni_fn() { echo 2; }\nuni_fn\n' > "$r2/é.sh"
+printf 'sp_fn() { echo 2; }\nsp_fn\n' > "$r2/sp ace.sh"
+git -C "$r2" commit -q -am feat
+git -C "$r2" checkout -q main
+printf 'main_fn() { echo 2; }\n' > "$r2/mn.sh"
+git -C "$r2" commit -q -am "main advances"
+
+out="$(bash "$SCRIPT" --repo "$r2" --base main --head feat 2>"$tmp/err")"
+has "$out" "### \`branch_fn\`" "merge-base diff: the branch's own function is a symbol after main advanced"
+lacks "$out" 'main_fn' "merge-base diff: a change only main made is not in the pack"
+lacks "$out" '\303' "non-ASCII path: the changed file is not its own external caller"
+lacks "$out" '- sp ace.sh:' "space path: the changed file is not its own external caller"
+has "$out" 'caller.sh:2: uni_fn' "non-ASCII path: the real caller is still cited"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

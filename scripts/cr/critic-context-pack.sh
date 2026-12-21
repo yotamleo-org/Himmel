@@ -88,11 +88,11 @@ redact_stream() {
 if [ -n "$diff_files" ]; then
     cp "$diff_files" "$tmp/diff" || die "cannot read the diff"
 else
-    git -C "$repo" -c core.quotepath=false diff -U0 --no-color --no-ext-diff --no-textconv "$base" "$head" -- > "$tmp/diff" 2>/dev/null \
+    git -C "$repo" -c core.quotepath=false diff -U0 --no-color --no-ext-diff --no-textconv "$base...$head" -- > "$tmp/diff" 2>/dev/null \
         || die "cannot diff $base $head in $repo"
 fi
 
-awk '/^\+\+\+ / { p = substr($0, 5); if (p == "/dev/null") next; if (substr(p, 1, 2) == "b/") p = substr(p, 3); print p }' \
+awk '/^\+\+\+ / { p = substr($0, 5); if (p == "/dev/null") next; sub(/\t.*$/, "", p); if (substr(p, 1, 2) == "b/") p = substr(p, 3); print p }' \
     "$tmp/diff" | sort -u > "$tmp/touched"
 awk '
 function sym(s,   t, n) {
@@ -120,10 +120,10 @@ while IFS= read -r sym; do
     wflag="-F"
     case "$sym" in *[!A-Za-z0-9_]*) ;; *) wflag="-Fw" ;; esac
     if [ -n "$head" ] && [ -z "$diff_files" ]; then
-        git -C "$repo" grep -n -I "$wflag" -e "$sym" "$head" -- 2>/dev/null \
+        git -C "$repo" -c core.quotepath=false grep -n -I "$wflag" -e "$sym" "$head" -- 2>/dev/null \
             | awk -v pre="$head:" 'index($0, pre) == 1 { print substr($0, length(pre) + 1) }' > "$tmp/raw"
     else
-        git -C "$repo" grep -n -I "$wflag" -e "$sym" -- 2>/dev/null > "$tmp/raw"
+        git -C "$repo" -c core.quotepath=false grep -n -I "$wflag" -e "$sym" -- 2>/dev/null > "$tmp/raw"
     fi
     awk -v max="$max_callers" -v re="$SECRET_RE" -v rfile="$tmp/ranges" '
         NR == FNR { ex[$0] = 1; next }
