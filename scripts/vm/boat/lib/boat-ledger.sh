@@ -169,7 +169,7 @@ boat_admission() {
         def num: type == "number";
         def reasons:
             (if $at > $now or $now - $at > 30 then "stale-limits" else empty end),
-            (if ($l.canStart == true and $l.billingStatus == "active" and ($l | has("teamId") | not)) then empty else "account-cannot-start" end),
+            (if ($l.canStart == true and ($l.billingStatus == "active" or ($plan == "trial" and $l.billingStatus == "trialing")) and ($l | has("teamId") | not)) then empty else "account-cannot-start" end),
             (if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
             (if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num) then
                 (if $l.activeSandboxes < $l.maxActiveSandboxes and $l.activeSandboxes < cap then empty else "active-cap" end)
