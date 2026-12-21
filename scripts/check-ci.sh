@@ -451,7 +451,7 @@ _no_wait_pending() {
 }
 
 _grace_deadline() {
-    [ "$MAX_WAIT" -gt 0 ] && [ "$(_budget_left)" -le 0 ] || return 0
+    [ "$GRACE" -gt 0 ] && [ "$MAX_WAIT" -gt 0 ] && [ "$(_budget_left)" -le 0 ] || return 0
     echo "check-ci: DEADLINE-PENDING — the ${MAX_WAIT}s --max-wait deadline passed inside the ${GRACE}s --grace window ($1); not an error, re-invoke" >&2
     _deadline_exit
 }
