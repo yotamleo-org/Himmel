@@ -52,7 +52,7 @@ clone="$scratch/repo"
 head_sha=""
 if [ "$have_git" -eq 1 ]; then
     head_sha="$(git -C "$ROOT" rev-parse HEAD)" || exit 2
-    if ! git clone -q --local --no-checkout "$ROOT" "$clone" 2>/dev/null || ! git -C "$clone" checkout -q --detach "$head_sha" 2>/dev/null; then
+    if ! git clone -q --local --no-hardlinks --no-checkout "$ROOT" "$clone" 2>/dev/null || ! git -C "$clone" checkout -q --detach "$head_sha" 2>/dev/null; then
         echo "rerun-drivers: cannot clone HEAD" >&2
         exit 2
     fi
