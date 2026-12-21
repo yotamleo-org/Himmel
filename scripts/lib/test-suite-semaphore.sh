@@ -195,42 +195,42 @@ stop_holder
 
 new_sem
 DEF_HOLDERS=''; DEF_SLEEPERS=''
-for t in a b c d e f; do
+for t in a b c; do
     start_holder "$SEM" "def-$t"
     DEF_HOLDERS="$DEF_HOLDERS $HOLDER"; DEF_SLEEPERS="$DEF_SLEEPERS $SLEEPER_FILE"
 done
-if [ -e "$SEM/slot-1" ] && [ -e "$SEM/slot-6" ] && [ ! -e "$SEM/slot-7" ]; then
-    pass "default HIMMEL_SUITE_SLOTS admits 6 concurrent suites"
+if [ -e "$SEM/slot-1" ] && [ -e "$SEM/slot-3" ] && [ ! -e "$SEM/slot-4" ]; then
+    pass "default HIMMEL_SUITE_SLOTS admits 3 concurrent suites"
 else
-    fail "default HIMMEL_SUITE_SLOTS did not admit exactly 6 concurrent suites"
+    fail "default HIMMEL_SUITE_SLOTS did not admit exactly 3 concurrent suites"
 fi
 qr "$SEM" -- true >/dev/null 2>&1; RC=$?
 if [ "$RC" = "75" ]; then
-    pass "default HIMMEL_SUITE_SLOTS refuses the 7th (rc 75)"
+    pass "default HIMMEL_SUITE_SLOTS refuses the 4th (rc 75)"
 else
-    fail "default HIMMEL_SUITE_SLOTS 7th suite -- expected rc 75, got rc=$RC"
+    fail "default HIMMEL_SUITE_SLOTS 4th suite -- expected rc 75, got rc=$RC"
 fi
 for sp in $DEF_SLEEPERS; do kill -TERM "$(cat "$sp" 2>/dev/null)" 2>/dev/null; done
 for h in $DEF_HOLDERS; do wait "$h" 2>/dev/null || true; done
 
 new_sem
 OLD_HOLDERS=''; OLD_SLEEPERS=''
-for t in a b c; do
-    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=3
+for t in a b; do
+    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=2
     OLD_HOLDERS="$OLD_HOLDERS $HOLDER"; OLD_SLEEPERS="$OLD_SLEEPERS $SLEEPER_FILE"
     [ -n "${OLD1_HOLDER:-}" ] || { OLD1_HOLDER=$HOLDER; OLD1_SLEEPER=$SLEEPER_FILE; }
 done
 start_holder "$SEM" new-a
 NEW_HOLDER=$HOLDER; NEW_SLEEPER=$SLEEPER_FILE
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
-if [ -e "$SEM/slot-4" ] && [ "$RC_OLD" = "75" ]; then
-    pass "mixed fleet: new process takes slot-4, an old 3-slot process is refused (rc 75, no hang)"
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
+if [ -e "$SEM/slot-3" ] && [ "$RC_OLD" = "75" ]; then
+    pass "mixed fleet: new process takes slot-3, an old 2-slot process is refused (rc 75, no hang)"
 else
-    fail "mixed fleet -- expected slot-4 held and old rc 75, got slot-4=$([ -e "$SEM/slot-4" ] && echo present || echo absent) rc=$RC_OLD"
+    fail "mixed fleet -- expected slot-3 held and old rc 75, got slot-3=$([ -e "$SEM/slot-3" ] && echo present || echo absent) rc=$RC_OLD"
 fi
 kill -TERM "$(cat "$OLD1_SLEEPER")" 2>/dev/null
 wait "$OLD1_HOLDER" 2>/dev/null || true
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
 if [ "$RC_OLD" = "0" ]; then
     pass "mixed fleet: an old process proceeds once an old holder releases (no deadlock)"
 else
@@ -1792,7 +1792,7 @@ if [ "$RC" = 75 ] && [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$ERR")" = 1 ] \
     && [ "$HINT_LINE" = "SUITE_LOCK_WAIT=60 $HR_CMD" ] \
     && ! grep -qF 'e.g. 1800' <<<"$ERR" \
     && grep -qF 'do not loop on rc 75' <<<"$ERR" \
-    && grep -qF 'HIMMEL_SUITE_SLOTS (default 6)' <<<"$ERR"; then
+    && grep -qF 'HIMMEL_SUITE_SLOTS (default 3)' <<<"$ERR"; then
     pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command without the old 1800 example"
 else
     fail "busy hint: busy report -- expected rc 75 and one 60s command, got rc=$RC err: $ERR"
