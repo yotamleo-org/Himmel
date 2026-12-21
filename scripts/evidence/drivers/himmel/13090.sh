@@ -49,6 +49,6 @@ grep -q 'gateAllow=true env=none bypass=false' "$scratch/profile.out" || fail "w
 grep -qx 'autocompact=true' "$scratch/profile.out" || fail "worker-gcp is not in t3ClaudeAutocompact.profiles"
 node scripts/lanes/plugin-profiles.mjs --purposes > "$scratch/purposes.json" 2>&1 || fail "plugin-profiles.mjs --purposes failed"
 grep -q '"worker-gcp"' "$scratch/purposes.json" || fail "plugin-profiles.mjs does not resolve worker-gcp"
-echo "plugin-profiles.mjs resolves worker-gcp"
+echo "the resolver names worker-gcp"
 
 echo "EVIDENCE-CLAIM holds"
