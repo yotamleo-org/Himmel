@@ -514,7 +514,7 @@ EOF
   [ -n "$PROOF_USD" ] && [ -n "$PROOF_PROOFS" ] && [[ "$_allow_rows" =~ ^[1-9][0-9]*$ ]] && [ -n "$_allow_last" ] ||
     refuse_allowance "allowance-reader-failed: the allowance answer is incomplete"
   _allow_commas="${_allow_chain//[^,]/}"
-  [[ "$_allow_chain" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] && [ "${#_allow_commas}" = "$((_allow_rows - 1))" ] ||
+  [[ "$_allow_chain" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] && [ "$_allow_rows" -le 2000 ] && [ "${#_allow_commas}" = "$((_allow_rows - 1))" ] ||
     refuse_allowance "allowance-reader-failed: the allowance answer carries no chain digest for each of its $_allow_rows rows"
   PROOF_ANCHOR="$_allow_rows:$_allow_last" PROOF_CHAIN="$_allow_chain"
   [ -z "${ANTHROPIC_API_KEY:-}" ] || refuse_allowance "allowance-caller-key: a proof call draws the roster key of the account the ledger books; a caller ANTHROPIC_API_KEY is refused"

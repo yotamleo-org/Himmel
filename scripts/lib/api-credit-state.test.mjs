@@ -1686,6 +1686,13 @@ test('a reserve with no chain digests, or a malformed list, is refused and write
   assert.equal(ledger(f).accounts?.A, undefined);
 });
 
+test('a chain too long to pass as one argument is refused, and the longest passing chain is accepted', () => {
+  const f = fixture();
+  roomy(f);
+  assert.equal(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '2001', '--last', 'O-R1-2001', '--chain', dgs(2001).join(',')], NO_ACCOUNT).reason, 'invalid-arguments');
+  assert.equal(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '2000', '--last', 'O-R1-2000', '--chain', dgs(2000).join(',')], NO_ACCOUNT).verdict, 'PROCEED');
+});
+
 test('an anchor stored before the digest existed is accepted once and upgraded in place', () => {
   const f = fixture();
   seed(f, 2, 'O-R1-0002');

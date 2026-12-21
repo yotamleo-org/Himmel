@@ -797,7 +797,7 @@ other accounts are already booked.
   and the `proof state unseeded` refusal, and a ledger whose stored anchor was
   deleted by hand is seeded again from the reader. What stays trusted is the
   reader: the digests come from the signed chain the launcher reads. A chain of
-  more than 4096 rows is refused as an invalid argument.
+  more than 2000 rows is refused as an invalid argument.
 - `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the reader only under a fixture
   credit roster (`HIMMEL_API_CREDIT_CONFIG`) whose `ledger_path` lies outside the
   real state directory; the default roster, a copy or a link of it, and a config

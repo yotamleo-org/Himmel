@@ -272,7 +272,7 @@ const PROOF_VERSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const PROOF_KEY = /^[A-Z][A-Z0-9]+-[1-9][0-9]*$/;
 const PROOF_ROWS = /^(0|[1-9][0-9]{0,8})$/;
 const PROOF_DIGEST = /^[0-9a-f]{64}$/;
-const PROOF_MAX_ROWS = 4096;
+const PROOF_MAX_ROWS = 2000;
 const proofPrefix = (version) => `proof:${version}:`;
 function proofVersion(value) {
   if (typeof value !== 'string' || !PROOF_VERSION.test(value)) refuse('invalid-identity');
