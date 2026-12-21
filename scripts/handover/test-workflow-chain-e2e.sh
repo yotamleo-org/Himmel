@@ -251,6 +251,7 @@ echo "-- merge stage: merge-on-green.sh over go.sh's GO [${SECONDS}s]"
 worker_merge() {
     local exp="$1" name="$2" stub="$3"
     shift 3
+    # shellcheck disable=SC2031  # HANDOVER_DIR is exported once at top level; the subshell hits are in the sourced harness
     MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$HANDOVER_DIR" STUB_SHA="$stub" run_mog "$exp" "$name" "$@"
 }
 F0=$FAIL
@@ -258,6 +259,7 @@ worker_merge 17 "c: the PR head moved past the GO" "$STALE" -- --go "$GO_FILE"
 harness_row "$F0" "c: merge-on-green.sh refuses a GO for another head (exit 17)"
 no_merge "c: the stale head made no merge call"
 contains "c: the refusal is audited as a missing GO for that head" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-go repo=" # read-sink-ok: the suite's own scratch audit log
+# shellcheck disable=SC2031  # same export as above
 contains "c: the refusal names the GO path of the moved head" "$LAST_ERR" "has no chief GO ($HANDOVER_DIR/.locks/go/77.$STALE)"
 F0=$FAIL
 worker_merge 17 "e: a worker without --go" "$SHA"
