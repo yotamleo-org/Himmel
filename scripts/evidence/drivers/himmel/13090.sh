@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: poc.sh takes --billed as the billed opt-in with HIMMEL_BILLED_OK unset, still refuses a run with neither, and the registry defines a worker-gcp profile that carries no bypass variable.
+# evidence: poc.sh takes --billed as the billed opt-in with HIMMEL_BILLED_OK unset, still refuses a run with neither, the registry defines a worker-gcp profile that carries no bypass variable, and the profile matrix records a decision for it.
 # verify: fix
-# mutate: scripts/vm/microvm/poc.sh::HIMMEL_BILLED_OK=1; export HIMMEL_BILLED_OK
+# mutate: scripts/lanes/profile-matrix.json::"worker-gcp": {::+2
 # not-shown: a real gcloud call, billed GCP spend, a booted microVM and a T3 thread launched on the worker-gcp profile; gcloud is a missing stub (https://cloud.google.com/sdk/gcloud)
 set -u
 
@@ -50,5 +50,12 @@ grep -qx 'autocompact=true' "$scratch/profile.out" || fail "worker-gcp is not in
 node scripts/lanes/plugin-profiles.mjs --purposes > "$scratch/purposes.json" 2>&1 || fail "plugin-profiles.mjs --purposes failed"
 grep -q '"worker-gcp"' "$scratch/purposes.json" || fail "plugin-profiles.mjs does not resolve worker-gcp"
 echo "the resolver names worker-gcp"
+
+echo "4. the profile matrix records a decision for worker-gcp"
+[ -f scripts/lanes/profile-matrix.mjs ] || fail "no profile matrix at this ref"
+node scripts/lanes/profile-matrix.mjs --check > "$scratch/matrix.out" 2>&1; rc=$?
+cat "$scratch/matrix.out"
+[ "$rc" = 0 ] || fail "profile-matrix --check exited $rc"
+echo "the matrix decides every profile"
 
 echo "EVIDENCE-CLAIM holds"
