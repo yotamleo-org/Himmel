@@ -108,6 +108,13 @@ printf '#!/usr/bin/env bash\n# evidence: dirty\necho "EVIDENCE-CLAIM fails: dirt
 out=$(bash "$fx/scripts/evidence/rerun-drivers.sh" --report-only 2>&1)
 case "$out" in *"holds=1 "*) ok "an uncommitted driver edit does not change the HEAD verdict" ;; *) bad "dirty driver: $out" ;; esac
 
+mkdir -p "$scratch/gc"
+printf '#!/usr/bin/env bash\n# evidence: synthetic\ngit config --global rerun.probe 1 || { echo "EVIDENCE-CLAIM fails: git config --global"; exit 1; }\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/gc/a.sh"
+gc_before=$(git config --global --list 2>/dev/null | cksum)
+out=$(bash "$RUN" --dir "$scratch/gc" 2>&1)
+case "$out" in *"holds=1 "*) ok "a driver may run git config --global" ;; *) bad "git config --global: $out" ;; esac
+check "host git config is untouched" "$(git config --global --list 2>/dev/null | cksum)" "$gc_before"
+
 bash "$RUN" --bogus > /dev/null 2>&1; check "unknown flag exits 2" "$?" 2
 bash "$RUN" --limit abc > /dev/null 2>&1; check "bad --limit exits 2" "$?" 2
 bash "$RUN" --timeout 0 > /dev/null 2>&1; check "bad --timeout exits 2" "$?" 2

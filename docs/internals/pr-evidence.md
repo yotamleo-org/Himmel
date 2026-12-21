@@ -167,7 +167,7 @@ It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaw
 | `obsolete-target` | its `# mutate:` target no longer resolves to a code line at HEAD |
 | `skipped` | no `# evidence:` header |
 
-It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2.
+It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2. A committed driver runs from its copy in the HEAD clone; an uncommitted or untracked driver file runs in the live checkout.
 
 ### The E2E-first driver bar
 
