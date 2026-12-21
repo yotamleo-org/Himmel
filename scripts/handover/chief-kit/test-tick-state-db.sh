@@ -324,6 +324,12 @@ BLK4
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
         1ee23a7be6e3f5d3649af8d1a53a1918d3287ad9f230b25a99ee3e0061af3331
     same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
+    sed -n '/^hold-released=<released>/,/^$/p' "$SUT" > "$SCR/tk8-hr-help"
+    sed -n '/^holdrel_tail=""$/,/^$/p' "$SUT" > "$SCR/tk8-hr-scan"
+    sed -n '/^    \[ -z "\$holdrel_tail" \]/p' "$SUT" > "$SCR/tk8-hr-verbose"
+    sed -n '/^    parked_tail="\$parked_tail\$holdrel_tail"$/p' "$SUT" > "$SCR/tk8-hr-parked"
+    same 'TK8 exact hold-release additions' "$(cat "$SCR"/tk8-hr-{help,scan,verbose,parked} | sha256sum | cut -d' ' -f1)" \
+        265b6dd7c826c9c21bdd170384a2338a15de3ca471856d10557293bc35c8bbee
     tk8_pool_blocks
 }
 tk8_pool_blocks() {
@@ -383,7 +389,7 @@ tk8_diff() {
             if (h == "") return
             body = h; sub(/^[^\n]*\n/, "", body)
             bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
-            for (k = 5; k <= 10; k++) if (rem == blk[k]) { h = ""; return }
+            for (k = 5; k <= 14; k++) if (rem == blk[k]) { h = ""; return }
             for (k = 1; k <= 4; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
             n = split(rem, a, "\n"); left = 0
             for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
@@ -391,7 +397,7 @@ tk8_diff() {
             if (hit == 2 && left != r2) bad = 1
             if (hit == 3 && left != r3) bad = 1
             if (hit == 4 && left != r4) bad = 1
-            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design|tick_slack|FLEET_LAUNCH_|holdrel_tail|hold-released=/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
+            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design|tick_slack|FLEET_LAUNCH_/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
             if (bad) print h
             h = ""
         }
@@ -399,6 +405,7 @@ tk8_diff() {
             load(b1, 1); load(b2, 2); load(b3, 3); load(b4, 4)
             load(dir "/tk8-dev-scan", 5); load(dir "/tk8-dev-verbose", 6); load(dir "/tk8-dev-compact", 7)
             load(dir "/tk8-armref-help", 8); load(dir "/tk8-armref-scan", 9); load(dir "/tk8-armref-verbose", 10)
+            load(dir "/tk8-hr-help", 11); load(dir "/tk8-hr-scan", 12); load(dir "/tk8-hr-verbose", 13); load(dir "/tk8-hr-parked", 14)
         }
         /^@@/ { flush(); h = $0; next }
         h != "" { h = h ORS $0 }

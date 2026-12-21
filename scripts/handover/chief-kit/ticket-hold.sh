@@ -40,7 +40,8 @@ usage() {
     echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>] [--park-worker]" >&2
     echo "       --park-worker: a hold on a ticket with a running worker (live, idle, idle-held, an unreadable lock) is refused (exit 3, no label) unless it is given;" >&2
     echo "       with it the worker is told to stop and its record is set to parked before the label, and a park that fails is exit 1 with no hold" >&2
-    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh, or t3-send.sh for a T3 thread), called as <cmd> <session name or thread id> <text>" >&2
+    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh), called as <cmd> <session name> <text>; a T3 thread is sent the text on stdin by t3-send.sh <thread> -" >&2
+    echo "       a --thread (or the record's t3_thread) that thread-list.sh shows running, or cannot read, counts as a running worker; a T3 worker with no thread in the record or on the command line is not found" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
     echo "       ticket-hold.sh <KEY> --release [--owner <who>]" >&2
     echo "       ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <text> --owner <who>" >&2
@@ -135,8 +136,15 @@ chain_log() {
     fi
 }
 
+t3_thread_state() {
+    local out
+    # gnu-ok: chief kit is Linux-only; swallow-ok: an unreadable list reads as unreadable, which the caller treats as running
+    out=$(timeout -k 2 "${TICKET_HOLD_T3_TIMEOUT:-20}" bash "${TICKET_HOLD_T3_LIST:-${STATUS_DRIFT_T3_LIST:-$HERE/../../t3/thread-list.sh}}" --no-procs 2>/dev/null) || { echo unreadable; return 0; }
+    jq -r --arg t "$1" '.threads | if type == "array" then ([.[] | select(.threadId == $t) | .state] | first // "absent") else "unreadable" end' <<<"$out" 2>/dev/null || echo unreadable
+}
+
 park_worker() {
-    local rstate leg doc msg parkcmd census session thread target running=0
+    local rstate leg doc msg parkcmd census session thread target sent running=0
     ts_record_read "$KEY" || return 0
     rstate=$(jq -r '.state // ""' <<<"$TS_REC")
     leg=$(jq -r '.leg // ""' <<<"$TS_REC")
@@ -151,6 +159,9 @@ park_worker() {
         esac
     else
         case "$rstate" in live | idle) running=1 ;; esac
+    fi
+    if [ "$running" -eq 0 ] && [ -n "$thread" ]; then
+        case "$(t3_thread_state "$thread")" in running | unreadable) running=1 ;; esac
     fi
     [ "$running" -eq 1 ] || return 0
     [ "$rstate" != parked ] || return 0
@@ -169,16 +180,19 @@ park_worker() {
         [ "$GD_HITS" -ne 1 ] || session=$GD_SESSION
     fi
     msg="HOLD on $KEY by $OWNER: stop work now, commit nothing more and do not push; wait for the hold to be released. Reason: $ROWREASON"
-    parkcmd="${TICKET_HOLD_PARK_CMD:-}"
+    sent=0
     if [ -n "$session" ]; then
         target=$session
-        [ -n "$parkcmd" ] || parkcmd="bash $HERE/inbox-send.sh"
+        parkcmd="${TICKET_HOLD_PARK_CMD:-bash $HERE/inbox-send.sh}"
+        # shellcheck disable=SC2086  # the seam is a command line
+        if $parkcmd "$target" "$msg" >/dev/null 2>&1; then sent=1; fi
     elif [ -n "$thread" ]; then
         target=$thread
-        [ -n "$parkcmd" ] || parkcmd="bash $HERE/../../t3/t3-send.sh"
+        parkcmd="${TICKET_HOLD_T3_SEND:-bash $HERE/../../t3/t3-send.sh}"
+        # shellcheck disable=SC2086  # the seam is a command line
+        if printf '%s\n' "$msg" | $parkcmd "$target" - >/dev/null 2>&1; then sent=1; fi
     fi
-    # shellcheck disable=SC2086  # the seam is a command line
-    if [ -z "$target" ] || ! $parkcmd "$target" "$msg" >/dev/null 2>&1 || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
+    if [ -z "$target" ] || [ "$sent" -ne 1 ] || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
         row result=miss stage=park
         echo "ticket-hold: $KEY: the worker ${leg:-?} could not be parked (no session name or T3 thread resolved, or the send failed); no hold was placed" >&2
         exit 1

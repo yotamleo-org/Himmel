@@ -54,12 +54,25 @@ cat >"$tmp/census-stub.sh" <<'EOS'
 cat "$FX/census" 2>/dev/null
 exit 0
 EOS
-chmod +x "$tmp/jira-stub.sh" "$tmp/park-stub.sh" "$tmp/lock-stub.sh" "$tmp/census-stub.sh"
+cat >"$tmp/t3send-stub.sh" <<'EOS'
+#!/usr/bin/env bash
+echo "$1 $2" >> "$FX/t3.log"
+cat > "$FX/t3.stdin"
+[ ! -e "$FX/t3.fail" ]
+EOS
+cat >"$tmp/t3list-stub.sh" <<'EOS'
+#!/usr/bin/env bash
+[ ! -e "$FX/t3.unreadable" ] || exit 2
+printf '{"threads":[%s],"owned":[]}\n' "$(cat "$FX/t3.threads" 2>/dev/null)"
+EOS
+chmod +x "$tmp/jira-stub.sh" "$tmp/park-stub.sh" "$tmp/lock-stub.sh" "$tmp/census-stub.sh" "$tmp/t3send-stub.sh" "$tmp/t3list-stub.sh"
 
 FX="$tmp/fx"
 export FX
 export TICKET_STATUS_QUEUE_LOCK="$tmp/lock-stub.sh"
 export TICKET_HOLD_PARK_CENSUS="$tmp/census-stub.sh"
+export TICKET_HOLD_T3_SEND="$tmp/t3send-stub.sh"
+export TICKET_HOLD_T3_LIST="$tmp/t3list-stub.sh"
 export WORKER_SESSION_JIRA_CLI="$tmp/jira-stub.sh"
 export TICKET_HOLD_PARK_CMD="$tmp/park-stub.sh"
 export TICKET_STATUS_STATE_DIR="$tmp/state"
@@ -193,11 +206,48 @@ check "park 14: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
 check "park 14: nothing is sent" "$(cat "$FX/park.log" 2>/dev/null)" ""
 check "park 14: the record stays live" "$(jq -r .state "$tmp/state/workers/$K.json")" live
 
+t3thread() { printf '%s{"threadId":"%s","state":"%s"}' "$([ -s "$FX/t3.threads" ] && echo ,)" "$1" "$2" >> "$FX/t3.threads"; }
+
 held_worker LIVE live 11
 : > "$FX/census"
+t3thread th-9001 running
 hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
 check "park 15: a T3 worker with no census session is parked through its thread" "$rc" 0
-check "park 15: the thread is the send target" "$(cut -d'|' -f1 "$FX/park.log")" th-9001
+check "park 15: t3-send.sh gets the thread id and - as its two arguments" "$(cat "$FX/t3.log")" "th-9001 -"
+check "park 15: the stop notice arrives on its stdin" "$(grep -c "HOLD on $K by op: stop work" "$FX/t3.stdin")" 1
+check "park 15: the session sender is not used" "$(cat "$FX/park.log" 2>/dev/null)" ""
+
+reset
+worker $K "" none
+t3thread th-9001 running
+hold $K --reason r --owner op --thread th-9001; rc=$?
+check "park 19: --thread naming a running T3 thread is refused when the record has no doc and state none" "$rc" 3
+check "park 19: and no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+hold $K --reason r --owner op --thread th-9001 --park-worker; rc=$?
+check "park 19: --park-worker parks it through the thread" "$rc" 0
+check "park 19: the thread is sent the notice" "$(cat "$FX/t3.log")" "th-9001 -"
+check "park 19: and the label is written" "$(cat "$FX/labels.$K")" held
+
+reset
+worker $K "" none
+t3thread th-9001 settled
+hold $K --reason r --owner op --thread th-9001; rc=$?
+check "park 20: a thread that is not running holds as before" "$rc" 0
+check "park 20: and nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+
+reset
+worker $K "" none
+touch "$FX/t3.unreadable"
+hold $K --reason r --owner op --thread th-9001; rc=$?
+check "park 21: an unreadable thread list is refused, never read as stopped" "$rc" 3
+
+reset
+worker $K "" none
+t3thread th-9001 running
+touch "$FX/t3.fail"
+hold $K --reason r --owner op --thread th-9001 --park-worker; rc=$?
+check "park 22: a T3 send that fails is exit 1" "$rc" 1
+check "park 22: and no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
 
 if command -v flock >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
     REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
