@@ -123,5 +123,30 @@ out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
 printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
 out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
 [ "$rc" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus high')" ] && pass "route control: a stub router with a whole answer is accepted" || fail "route control: rc=$rc out=$out"
+stub_effort() {
+  printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: %s }));\n' "$1" > "$FAKE/scripts/lanes/route.mjs"
+}
+refuses_effort() {
+  stub_effort "$2"
+  out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
+  if [ "$rc" = 3 ]; then
+    case "$out" in *"ROUTE:"*) fail "$1: printed a ROUTE line ($out)" ;; *) pass "$1" ;; esac
+  else
+    fail "$1: rc=$rc out=$out"
+  fi
+}
+refuses_effort "route: an unknown effort refuses (rc 3), no ROUTE line" '"ultra"'
+refuses_effort "route: an effort with a newline refuses (rc 3), no ROUTE line" '"high\nmax"'
+refuses_effort "route: an empty effort refuses (rc 3), no ROUTE line" '""'
+refuses_effort "route: a non-string effort refuses (rc 3), no ROUTE line" '5'
+refuses_effort "route: a cased effort refuses (rc 3), no ROUTE line" '"High"'
+printf 'console.log(JSON.stringify({ rule: "J0\\nX", alias: "opus", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
+out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
+[ "$rc" = 3 ] && pass "route: a rule with a newline refuses (rc 3)" || fail "route newline rule: rc=$rc out=$out"
+for e in low medium high xhigh max; do
+  stub_effort "\"$e\""
+  out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus %s' "$e")" ] && pass "route control: effort $e is accepted" || fail "route control effort $e: rc=$rc out=$out"
+done
 
 [ "$fails" = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

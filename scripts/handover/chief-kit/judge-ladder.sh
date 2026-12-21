@@ -91,13 +91,15 @@ case "$cmd" in
     root="$(cd "$(dirname "$0")/../../.." && pwd)"
     ans="$(node "$root/scripts/lanes/route.mjs" ask --kind judge --phase "$2" --delta-class "$3" --no-lanes 2>&1)" \
       || { echo "judge-ladder: the router refused a judge ask ($2 $3): $ans" >&2; exit 3; }
-    shape="$(printf '%s' "$ans" | python3 -I -c 'import json,sys
+    shape="$(printf '%s' "$ans" | python3 -I -c 'import json,re,sys
 d = json.load(sys.stdin)
+word = re.compile(r"[A-Za-z0-9._-]+\Z")
 for k in ("rule", "alias", "effort"):
-    if not isinstance(d.get(k), str) or not d[k] or " " in d[k]:
+    if not isinstance(d.get(k), str) or not word.match(d[k]):
         sys.exit(1)
+if d["effort"] not in ("low", "medium", "high", "xhigh", "max"): sys.exit(1)
 print(d["rule"], d["alias"], d["effort"])' 2>/dev/null)" \
-      || { echo "judge-ladder: the router answered a judge ask ($2 $3) with no rule, alias and effort; refusing" >&2; exit 3; }
+      || { echo "judge-ladder: the router answered a judge ask ($2 $3) with no rule, alias and effort, or an unknown effort; refusing" >&2; exit 3; }
     printf 'ROUTE: judge %s %s%s\n%s\n' "$2" "$3" "${4:+ $4}" "$shape"
     ;;
   resolve)
