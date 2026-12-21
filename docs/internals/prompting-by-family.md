@@ -17,8 +17,8 @@ stays on the `open` scaffold.
 | Grok / Grok Build | `*grok*` | Use short numbered imperatives. Make the last steps a citation check: re-check every `file:line` cite against the diff, and drop a finding whose cite cannot be confirmed. |
 | Open | everything else, including `gpt-oss` and `composer*` | Rigid `FORMAT` framing, reproduce the headings exactly, output nothing else. |
 
-Rules that hold for every family: cite `file:line` from the diff only; the
-validator drops a finding whose cite is not in the diff; a charter file replaces
+Rules that hold for every family: cite `file:line` from a diff hunk, or from a `[context]` line the change
+breaks; the validator drops a finding whose cite is neither; a charter file replaces
 the intro of every family.
 
 ## Option matrix by `(providerInstanceId, model.id)`
