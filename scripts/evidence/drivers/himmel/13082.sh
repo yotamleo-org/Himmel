@@ -23,15 +23,16 @@ const real = await import(target);
 mock.module(target, () => ({ ...real, walk: () => ({ stop: 'allow' }) }));
 EOF
 
-echo "1. bun test --preload fence-allow scripts/jira/src/release/release-state.test.ts -t 'required parent remainder'"
-out="$(bun test --preload "$pre" scripts/jira/src/release/release-state.test.ts -t 'required parent remainder' 2>&1)"
-rc=$?
-printf '%s\n' "$out" | grep -E '^\((pass|fail)\) .*(removal|conflict still fires)|^ *[0-9]+ (pass|fail)$'
-echo "   exit $rc"
-
-[ "$rc" -eq 0 ] || fail "the release-state suite failed"
+n=0
 for t in 'a later applied operator removal drops' 'with no later removal the conflict still fires' 'a removal before a newer re-intake'; do
-    printf '%s\n' "$out" | grep -q "^(pass).*$t" || fail "not shown passing: $t"
+    n=$((n + 1))
+    echo "$n. bun test --preload fence-allow scripts/jira/src/release/release-state.test.ts -t '$t'"
+    out="$(bun test --preload "$pre" scripts/jira/src/release/release-state.test.ts -t "$t" 2>&1)"
+    rc=$?
+    printf '%s\n' "$out" | grep -E '^ *[0-9]+ (pass|fail)$'
+    echo "   exit $rc"
+    [ "$rc" -eq 0 ] || fail "the release-state suite failed: $t"
+    printf '%s\n' "$out" | grep -qE '^ *1 pass$' || fail "not shown passing: $t"
 done
 echo "EVIDENCE-CLAIM holds"
 exit 0
