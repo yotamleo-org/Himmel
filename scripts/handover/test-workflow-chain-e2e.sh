@@ -9,6 +9,19 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 CK="$HERE/chief-kit"
 
+if [ -z "${CHAIN_E2E_GITIFIED:-}" ] && ! git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    GITIFIED=$(mktemp -d "${TMPDIR:-/tmp}/chain-e2e-repo.XXXXXX") || exit 1
+    cp -a "$REPO_ROOT/." "$GITIFIED/" || exit 1
+    git -C "$GITIFIED" init -q --initial-branch=main || exit 1
+    git -C "$GITIFIED" add -A >/dev/null 2>&1 || exit 1
+    git -C "$GITIFIED" -c user.name=chain -c user.email=chain@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "chore: exported tree" || exit 1
+    CHAIN_E2E_GITIFIED=1 bash "$GITIFIED/scripts/handover/test-workflow-chain-e2e.sh"
+    GITIFIED_RC=$?
+    chmod -R u+rwX "$GITIFIED"
+    rm -rf "$GITIFIED"
+    exit "$GITIFIED_RC"
+fi
+
 MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . "$HERE/test-merge-on-green.sh"
