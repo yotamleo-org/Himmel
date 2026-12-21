@@ -159,6 +159,28 @@ function cmdStatus(flags) {
   return 0;
 }
 
+function cmdProof([, op, ...args]) {
+  if (op === 'list' && args.length <= 1) {
+    const { db } = openRead();
+    if (!db) return noDb();
+    out(JSON.stringify(D.ticketProofMeta(db, { ticket: args[0] })));
+    return 0;
+  }
+  const [ticket, value, proof_target, ...rest] = args;
+  if (op !== 'set' || !ticket || !['true', 'false'].includes(value) || rest.length) {
+    usage('proof list [ticket] | proof set <ticket> <true|false> [proof_target]');
+  }
+  const { R, db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  const result = life(db, (tx) => {
+    if (txMeta(tx).enabled !== '1') throw new StateDbError('disabled', 'state is disabled');
+    D.setTicketProofMeta(tx, { ticket, needs_model_call: value === 'true', proof_target }, OPR);
+  });
+  reconcileHint(R, db);
+  out(JSON.stringify({ event_id: result.ids[0] }));
+  return 0;
+}
+
 function cmdVerify(flags) {
   const { db } = openRead();
   if (!db) return noDb();
@@ -319,6 +341,7 @@ export function main(argv) {
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
+    case 'proof': return cmdProof(pos);
     case 'verify': return cmdVerify(flags);
     case 'ingest': return cmdIngest(flags);
     case 'cache-reset': return cmdCacheReset();
@@ -332,7 +355,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
   }
 }
 

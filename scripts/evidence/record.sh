@@ -15,7 +15,7 @@ refuse() {
 }
 usage() {
     if [ "$mode" = verify ]; then
-        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
+        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
     printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
@@ -125,7 +125,7 @@ pin_commit="$(git -C "$ROOT" rev-parse "$pin^{commit}")"
 for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh \
     scripts/evidence/compose.mjs scripts/evidence/publish.sh scripts/evidence/prove.sh \
     scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh \
-    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py .gitleaks.toml; do
+    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py scripts/evidence/mutate-resolve.awk .gitleaks.toml; do
     here_has=0
     [ -e "$ROOT/$p" ] && here_has=1
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
@@ -369,11 +369,12 @@ cols="${size%x*}" rows="${size#*x}"
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
 apply_mutant() {
-    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat has_runtime=""
-    [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
+    local path="${mutate%%:*}" line entry status body bun numstat has_runtime=""
+    [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
     [ "${entry#*$'\t'}" = "$path" ] && [ -f "$run/work/$path" ] && [ ! -L "$run/work/$path" ] || refuse "mutate-invalid"
+    line="$(MUT_VALUE="$mutate" awk -f "$HERE/mutate-resolve.awk" "$run/work/$path")" || refuse "mutate-invalid"
     status="$(git -C "$ROOT" -c core.quotePath=false diff --name-status -M "$base" "$ref" 2>/dev/null \
         | awk -F'\t' -v p="$path" '$NF == p { print substr($1, 1, 1) }')"
     case "$status" in

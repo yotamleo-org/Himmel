@@ -18,7 +18,8 @@ const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'mal
   'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness']);
-const BOOLS = new Set(['overflow', 'rebase']);
+const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
+export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
 const DEFAULT_CAP = 1024;
 
@@ -33,6 +34,7 @@ export const BODY_SPECS = {
   'state.migrate': spec('from! to! file'),
   'state.cache-reset': spec('reason'),
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
+  'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
   'ticket.held': spec('ticket! kind! reason! owner! set_at! review_by! review_synthetic! on thread until_date line_sha rebase flags'),
   'ticket.hold-released': spec('ticket! reason line_sha rebase flags'),
   'pr.seen': spec('repo! number! branch! author! is_draft! is_fork! created_at! gh_state head slice'),
@@ -94,6 +96,12 @@ export function validateBody(kind, body) {
     out[k] = clean(v, k, kind);
   }
   for (const k of sp.req) if (out[k] === undefined) throw new StateDbError('bad-body', `${kind}: missing ${k}`);
+  if (kind === 'ticket.proof_meta.set') {
+    if (body.proof_target !== undefined && !PROOF_TARGETS.includes(body.proof_target)) {
+      throw new StateDbError('bad-body', 'invalid proof_target');
+    }
+    out.proof_target ??= 'sandbox';
+  }
   return out;
 }
 
@@ -226,6 +234,7 @@ export const reducers = {
       lock_seen=excluded.lock_seen, lock_gone_sweeps=excluded.lock_gone_sweeps, record_present=excluded.record_present, event_id=excluded.event_id`,
     [b.key, b.leg ?? null, b.doc ?? null, b.state, b.raw_state ?? null, b.malformed ?? 0, b.lock_seen ?? null, b.lock_gone_sweeps ?? null, b.record_present, row.id]);
   },
+  'ticket.proof_meta.set'() {},
   'ticket.held': foldHolds,
   'ticket.hold-released': foldHolds,
   'pr.seen'(tx, row) {
