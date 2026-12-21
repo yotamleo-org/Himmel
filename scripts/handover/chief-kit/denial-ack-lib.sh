@@ -98,9 +98,10 @@ denial_unacked() {
 denial_record_problem() {
     local d pg class pts err
     d="$(denial_ack_dir)"; pg="$d/$1.page"
-    err="$(LC_ALL=C ls -ld -- "$pg" 2>&1 >/dev/null)"
-    case "$err" in *".page': Permission denied"|*".page: Permission denied") printf 'unreadable %s' "$pg"; return 0 ;; esac
-    [ -e "$pg" ] || [ -L "$pg" ] || return 1
+    if ! err="$(LC_ALL=C ls -ld -- "$pg" 2>&1 >/dev/null)"; then
+        case "$err" in *": No such file or directory") return 1 ;; esac
+        printf 'unreadable %s' "$pg"; return 0
+    fi
     { [ -r "$pg" ] && [ -f "$pg" ]; } || { printf 'unreadable %s' "$pg"; return 0; }
     class="$(denial_field "$pg" class)"; pts="$(denial_field "$pg" ts)"
     case "$class" in SHIP-STEP|PAUSE-RISK|REPEAT) ;; *) printf 'corrupt %s' "$pg"; return 0 ;; esac

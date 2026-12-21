@@ -762,7 +762,11 @@ rm -rf "$acks38"; mkdir -p "$acks38"
 printf 'garbage without fields\n' > "$acks38/feat+worker-38.page"
 dry38
 check "38h a garbled page record fails closed (rc 14)" "$rc38" "14"
-contains "38h the refusal says corrupt and names the file" "$out38" "feat+worker-38.page is corrupt"
+contains "38h the refusal says corrupt and names the file" "$out38" "$acks38/feat+worker-38.page is corrupt"
+contains "38h the refusal gives the corrupt repair" "$out38" "then delete the file and launch again"
+not_contains "38h the refusal does not send a corrupt page to ack-denial.sh" "$out38" "ack-denial.sh"
+dry38 --ignore-denials
+check "38o --ignore-denials launches over a garbled page (rc 0)" "$rc38" "0"
 
 rm -rf "$acks38"; mkdir -p "$acks38"
 printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 30))" > "$acks38/feat+worker-38.page"
@@ -772,7 +776,8 @@ dry38
 chmod 600 "$acks38/feat+worker-38.page"
 if [ "$(id -u)" = 0 ]; then echo "skip - 38j chmod 000 page (running as root)"; else
 check "38j an unreadable (chmod 000) page record fails closed (rc 14)" "$rc38" "14"
-contains "38j the refusal says unreadable and names the file" "$out38" "feat+worker-38.page is unreadable"
+contains "38j the refusal says unreadable and names the file" "$out38" "$acks38/feat+worker-38.page is unreadable"
+contains "38j the refusal gives the unreadable repair" "$out38" "restore access to the file and its directory"
 fi
 dry38
 check "38k the same page readable and acked launches (negative control)" "$rc38" "0"
@@ -781,6 +786,7 @@ dry38
 chmod 700 "$acks38"
 if [ "$(id -u)" = 0 ]; then echo "skip - 38l chmod 000 record dir (running as root)"; else
 check "38l an inaccessible record directory fails closed (rc 14)" "$rc38" "14"
+contains "38l the refusal names the page path" "$out38" "$acks38/PROJ-38-worker.page is unreadable"
 fi
 mkdir -p "$tmp/anc38/acks"
 printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 30))" > "$tmp/anc38/acks/feat+worker-38.page"
@@ -789,10 +795,59 @@ HIMMEL_DENIAL_ACK_DIR="$tmp/anc38/acks" dry38
 chmod 700 "$tmp/anc38"
 if [ "$(id -u)" = 0 ]; then echo "skip - 38m chmod 000 ancestor (running as root)"; else
 check "38m an inaccessible ancestor of the record directory fails closed (rc 14)" "$rc38" "14"
+contains "38m the refusal names the page path" "$out38" "$tmp/anc38/acks/PROJ-38-worker.page is unreadable"
 fi
 mkdir -p "$tmp/Permission denied.page/acks"
 HIMMEL_DENIAL_ACK_DIR="$tmp/Permission denied.page/acks" dry38
 check "38n a record path that spells the error text with no page record launches (rc 0)" "$rc38" "0"
+
+pg38="$acks38/feat+worker-38.page"
+rm -rf "$acks38"; mkdir -p "$acks38"
+printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=abc\n' > "$pg38"
+dry38
+check "38p a valid class with a non-numeric ts fails closed (rc 14)" "$rc38" "14"
+contains "38p the refusal says corrupt and names the file" "$out38" "$pg38 is corrupt"
+rm -rf "$acks38"; mkdir -p "$pg38"
+dry38
+check "38q a page that is a directory fails closed (rc 14)" "$rc38" "14"
+contains "38q the refusal says unreadable and names the file" "$out38" "$pg38 is unreadable"
+rm -rf "$acks38"; mkdir -p "$acks38"; ln -s "$tmp/nonexistent38" "$pg38"
+dry38
+check "38r a dangling-symlink page fails closed (rc 14)" "$rc38" "14"
+contains "38r the refusal says unreadable and names the file" "$out38" "$pg38 is unreadable"
+rm -rf "$acks38"
+
+d38s="$tmp/o'brien38/acks"
+mkdir -p "$d38s"; printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 30))" > "$d38s/feat+worker-38.page"
+chmod 000 "$d38s"
+HIMMEL_DENIAL_ACK_DIR="$d38s" dry38
+chmod 700 "$d38s"
+if [ "$(id -u)" = 0 ]; then echo "skip - 38s chmod 000 apostrophe dir (running as root)"; else
+check "38s a record directory with an apostrophe in its path fails closed (rc 14)" "$rc38" "14"
+contains "38s the refusal says unreadable and names the file" "$out38" "$d38s/PROJ-38-worker.page is unreadable"
+fi
+: > "$tmp/file38"
+HIMMEL_DENIAL_ACK_DIR="$tmp/file38" dry38
+check "38t a regular file as the record directory fails closed (rc 14)" "$rc38" "14"
+contains "38t the refusal says unreadable and names the file" "$out38" "$tmp/file38/PROJ-38-worker.page is unreadable"
+ln -s loopb38 "$tmp/loopa38"; ln -s loopa38 "$tmp/loopb38"
+HIMMEL_DENIAL_ACK_DIR="$tmp/loopa38" dry38
+check "38u a symlink loop as the record directory fails closed (rc 14)" "$rc38" "14"
+contains "38u the refusal says unreadable and names the file" "$out38" "$tmp/loopa38/PROJ-38-worker.page is unreadable"
+d38v="$tmp/No such file or directory"
+mkdir -p "$d38v"; printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 30))" > "$d38v/feat+worker-38.page"
+chmod 000 "$d38v"
+HIMMEL_DENIAL_ACK_DIR="$d38v" dry38
+chmod 700 "$d38v"
+if [ "$(id -u)" = 0 ]; then echo "skip - 38v chmod 000 error-named dir (running as root)"; else
+check "38v a record directory named like the absent error still fails closed (rc 14)" "$rc38" "14"
+contains "38v the refusal says unreadable and names the file" "$out38" "$d38v/PROJ-38-worker.page is unreadable"
+fi
+rm -rf "$acks38"; mkdir -p "$acks38"
+printf 'garbage without fields\n' > "$acks38/PROJ-38-worker.page"
+dry38
+check "38w a garbled page under the session-name key fails closed (rc 14)" "$rc38" "14"
+contains "38w the refusal says corrupt and names the file" "$out38" "$acks38/PROJ-38-worker.page is corrupt"
 
 rm -rf "$acks38"
 page38 PROJ-38-real SHIP-STEP "$((now38 - 30))"

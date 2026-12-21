@@ -1140,7 +1140,11 @@ if [ "$IGNORE_DENIALS" -eq 0 ] && [ -r "$HERE/denial-ack-lib.sh" ]; then
         _den_key="$(denial_key "$_den_label")" || continue
         if _den_bad="$(denial_record_problem "$_den_key")"; then
             _launch_refusal_note denial-unacked "the denial record for $_den_key is ${_den_bad%% *}: ${_den_bad#* }"
-            echo "headed-arm-worker: refusing to launch $NAME: the denial record ${_den_bad#* } is ${_den_bad%% *}. Repair it (fix its permissions, or once the denial is reviewed delete a corrupt page record and run: bash $HERE/ack-denial.sh $_den_key), or pass --ignore-denials to launch anyway" >&2
+            case "${_den_bad%% *}" in
+                unreadable) _den_fix="restore access to the file and its directory, then launch again" ;;
+                *) _den_fix="review why the worker was parked, then delete the file and launch again" ;;
+            esac
+            echo "headed-arm-worker: refusing to launch $NAME: the denial record ${_den_bad#* } is ${_den_bad%% *}. Repair: $_den_fix (or pass --ignore-denials to launch anyway)" >&2
             exit 14
         fi
         if _den_hit="$(denial_unacked "$_den_key")"; then
@@ -1149,7 +1153,7 @@ if [ "$IGNORE_DENIALS" -eq 0 ] && [ -r "$HERE/denial-ack-lib.sh" ]; then
             exit 14
         fi
     done
-    unset _den_label _den_key _den_hit _den_bad
+    unset _den_label _den_key _den_hit _den_bad _den_fix
 fi
 
 unset -v HEADED_ARM_LAUNCHER_ENV_LINES

@@ -222,8 +222,8 @@ check_bank() {
     if [ "$(printf '%s' "$value" | jq -r '.state // empty' 2>/dev/null)" != measured ]; then
         reason="$(printf '%s' "$value" | jq -r '.reason // empty' 2>/dev/null)"
         case "$reason" in
-            *"cache unreadable"*|*"cache unparseable"*|*"cache malformed"*)
-                refuse B "BANK unreadable reason=\"$reason\"; the Codex bank cache exists but cannot be used: fix its permissions or delete it so the next probe rewrites it"
+            *"cache unreadable"*|*"cache unparseable"*|*"cache malformed"*|*"cache has no usable capturedAt"*)
+                refuse B "BANK unreadable file=${CODEX_USAGE_CACHE:-$HOME/.himmel/cache/codex-bank.json} reason=\"$reason\"; the Codex bank cache exists but cannot be used: fix its permissions or delete it so the next probe rewrites it"
                 return 0 ;;
         esac
         echo "PREFLIGHT WARN BANK unknown reason=\"${reason:-codex bank reader printed no value}\"" >&2

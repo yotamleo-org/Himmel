@@ -329,15 +329,38 @@ has "an unknown bank still passes" "PREFLIGHT OK" "$out"
 echo '{not json' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
 check "an unparseable cache refuses (fail closed)" "$rc" 1
-has "an unparseable cache is a BANK unreadable refusal naming the repair" "PREFLIGHT BANK unreadable reason=\"codex bank cache unparseable" "$out"
+has "an unparseable cache is a BANK unreadable refusal naming the repair" "PREFLIGHT BANK unreadable file=$T/bank.json reason=\"codex bank cache unparseable" "$out"
 has "the refusal names the repair" "delete it so the next probe rewrites it" "$out"
+has "the refusal names the cache file (unparseable)" "file=$T/bank.json" "$out"
+echo '{}' > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "a cache with no limits array refuses" "$rc" 1
+has "the refusal names the cache file (no limits array)" "file=$T/bank.json" "$out"
+printf '{"limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "a cache with no capturedAt refuses" "$rc" 1
+has "the refusal names the cache file (no capturedAt)" "file=$T/bank.json" "$out"
+printf '{"capturedAt":"yesterday","limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "a cache whose capturedAt is not a date refuses" "$rc" 1
+has "the refusal names the cache file (capturedAt not a date)" "file=$T/bank.json" "$out"
+: > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "an empty cache file refuses" "$rc" 1
+has "the refusal names the cache file (empty)" "file=$T/bank.json" "$out"
+mkdir -p "$T/home/.himmel/cache"
+echo '{not json' > "$T/home/.himmel/cache/codex-bank.json"
+run env -u CODEX_USAGE_CACHE HOME="$T/home" LAUNCH_PREFLIGHT_ROUTE="$T/route-stub.mjs" bash "$PF" check "$bb" --repo "$T/repo" "${CODEX_FLAGS[@]}"
+check "a broken cache at the default path refuses" "$rc" 1
+has "the refusal names the default cache path" "file=$T/home/.himmel/cache/codex-bank.json" "$out"
 bank_cache 10
 chmod 000 "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
 chmod 600 "$T/bank.json"
 if [ "$(id -u)" = 0 ]; then echo "skip - chmod 000 cache (running as root)"; else
 check "an unreadable (chmod 000) cache refuses (fail closed)" "$rc" 1
-has "an unreadable cache is a BANK unreadable refusal" "PREFLIGHT BANK unreadable reason=\"codex bank cache unreadable" "$out"
+has "an unreadable cache is a BANK unreadable refusal" "PREFLIGHT BANK unreadable file=$T/bank.json reason=\"codex bank cache unreadable" "$out"
+has "the refusal names the cache file (chmod 000)" "file=$T/bank.json" "$out"
 fi
 bank_cache 10
 bank_run "${CODEX_FLAGS[@]}"
