@@ -100,6 +100,9 @@ EOF
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_LOG/npm-args"
 [ "${NPM_MODE:-ok}" = fail ] && exit 1
+if [ "${NODE_ENV:-}" = production ]; then
+  case " $* " in *" --include=dev "*) ;; *) exit 0 ;; esac
+fi
 prefix=""
 while [ $# -gt 0 ]; do
   if [ "$1" = "--prefix" ]; then prefix="$2"; shift; fi
@@ -302,11 +305,23 @@ C_XDG_SET=yes invoke --check never
 assert_rc "--check passes with the pinned Pele installed" 0 "$RC"
 assert_contains "--check reports ready with the pinned Pele" "statechart: ready" "$OUT"
 
-new_case pele-no-npm yes
+cp "$C_SITE/node_modules/pele/package.json" "$CASE/installed.json"
+NPM_MODE=fail C_XDG_SET=yes invoke --install never
+assert_rc "--install reuses the pinned Pele even when npm would fail" 0 "$RC"
+if [ ! -e "$C_LOG/npm-args" ]; then pass "a matching Pele skips npm ci"; else fail "a matching Pele skips npm ci"; fi
+assert_same_file "the installed Pele is untouched" "$CASE/installed.json" "$C_SITE/node_modules/pele/package.json"
+
+new_case pele-production yes
+NODE_ENV=production C_XDG_SET=yes invoke --install ok
+assert_rc "--install installs Pele under NODE_ENV=production" 0 "$RC"
+assert_contains "production install includes dev dependencies" "ci --ignore-scripts --include=dev" "$(cat "$C_LOG/npm-args")"
+
+new_case "pele no npm" yes
 rm -f "$C_BIN/npm"
 C_XDG_SET=yes invoke --install ok
 assert_nonzero "--install refuses without npm" "$RC"
 assert_contains "missing npm is explained with the manual command" "npm is required to install the Pele renderer" "$OUT"
+assert_contains "manual install includes dev dependencies" "npm --prefix $(printf '%q' "$C_SITE") ci --ignore-scripts --include=dev" "$OUT"
 assert_not_contains "missing npm never reports ready" "statechart: ready" "$OUT"
 
 new_case pele-npm-fails yes

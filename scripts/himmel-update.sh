@@ -1724,20 +1724,20 @@ update_statechart_renderer() {
     local why="Pele not installed (pinned $PELE_PINNED)"
     [ "$PELE_STATE" = "mismatch" ] && why="Pele $PELE_INSTALLED installed but site/package.json pins $PELE_PINNED"
     if [ "$mode" = "check" ]; then
-        STATUS_statechart="drift"; DETAIL_statechart="$why — apply runs npm ci --ignore-scripts in site/"
+        STATUS_statechart="drift"; DETAIL_statechart="$why — apply runs npm ci --ignore-scripts --include=dev in site/"
         return 0
     fi
     if ! command -v npm >/dev/null 2>&1; then
         STATUS_statechart="skipped"; DETAIL_statechart="$why — no npm on PATH; install Node.js, the next update retries"
         return 0
     fi
-    echo "==> statechart renderer (npm ci --ignore-scripts in site/)"
-    if npm --prefix "$site" ci --ignore-scripts --silent && statechart_pele_state "$site"; then
+    echo "==> statechart renderer (npm ci --ignore-scripts --include=dev in site/)"
+    if npm --prefix "$site" ci --ignore-scripts --include=dev --silent && statechart_pele_state "$site"; then
         STATUS_statechart="updated"; DETAIL_statechart="Pele $PELE_INSTALLED installed in site/node_modules"
         return 0
     fi
     STATUS_statechart="failed"
-    DETAIL_statechart="$why — npm ci failed; by hand: npm --prefix site ci --ignore-scripts"
+    DETAIL_statechart="$why — npm ci failed; by hand: npm --prefix site ci --ignore-scripts --include=dev"
     return 1
 }
 

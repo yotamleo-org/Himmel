@@ -561,7 +561,11 @@ claude_ok_12="$TMP/claude-ok-test12"; make_claude_stub "$claude_ok_12" 0
 bin_12="$TMP/bin-test12"; mkdir -p "$bin_12" "$TMP/sc12"
 cat > "$bin_12/npm" <<'STUB'
 #!/bin/sh
+case "$1" in --version|view|root) exit 0 ;; esac
 printf '%s\n' "$*" >> "$SC12_CALLS"
+if [ "${NODE_ENV:-}" = production ]; then
+    case " $* " in *" --include=dev "*) ;; *) exit 0 ;; esac
+fi
 prefix=""
 while [ $# -gt 0 ]; do [ "$1" = "--prefix" ] && prefix="$2"; shift; done
 mkdir -p "$prefix/node_modules/pele"
@@ -575,16 +579,16 @@ run_12() {
             HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_12" HERMES_HOME="$TMP/no-hermes" \
             CLAUDE_USER_SETTINGS="$fake_home_12/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_12/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_12=$?
-    calls_12=$(grep -- '--ignore-scripts' "$TMP/sc12/calls" || true)
+    calls_12=$(cat "$TMP/sc12/calls")
 }
 
 run_12 --check
 assert_contains "statechart --check: reports drift when Pele is absent" "statechart  *drift  *Pele not installed" "$out_12"
 assert_eq "statechart --check: installs nothing" "" "$calls_12"
 
-run_12 --only statechart
+NODE_ENV=production run_12 --only statechart
 assert_eq "statechart --only: rc 0" "0" "$rc_12"
-assert_contains "statechart --only: runs npm ci --ignore-scripts on site/" "ci --ignore-scripts" "$calls_12"
+assert_contains "statechart --only: includes dev dependencies in production" "ci --ignore-scripts --include=dev" "$calls_12"
 assert_contains "statechart --only: the status row says updated" "statechart  *updated  *Pele 1.13.0" "$out_12"
 
 run_12 --only statechart

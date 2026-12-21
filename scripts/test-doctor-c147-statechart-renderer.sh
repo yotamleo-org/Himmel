@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # pass/fail chains are single commands
 # Usage: bash scripts/test-doctor-c147-statechart-renderer.sh
-# Promise: doctor C147 stops WARNing when the pinned Pele statechart renderer is absent or at another version, or stops saying OK when it is installed and matches the pin.
+# Promise: doctor C147 WARNs when the pinned Pele statechart renderer is absent or at another version and says OK when it is installed and matches the pin.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

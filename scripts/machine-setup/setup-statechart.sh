@@ -161,12 +161,13 @@ write_env() {
 }
 
 install_pele() {
+  statechart_pele_state "$SITE_DIR" && return 0
   if ! command -v npm >/dev/null 2>&1; then
-    echo "statechart: npm is required to install the Pele renderer and is not on PATH. Install Node.js with npm (macOS 'brew install node'; Ubuntu 'sudo apt install nodejs npm'), then re-run --install, or run: npm --prefix $SITE_DIR ci --ignore-scripts" >&2
+    echo "statechart: npm is required to install the Pele renderer and is not on PATH. Install Node.js with npm (macOS 'brew install node'; Ubuntu 'sudo apt install nodejs npm'), then re-run --install, or run: npm --prefix $(printf '%q' "$SITE_DIR") ci --ignore-scripts --include=dev" >&2
     return 1
   fi
-  if ! npm --prefix "$SITE_DIR" ci --ignore-scripts; then
-    echo "statechart: npm ci failed for $SITE_DIR; Pele is not installed" >&2
+  if ! npm --prefix "$SITE_DIR" ci --ignore-scripts --include=dev; then
+    echo "statechart: npm ci failed for $SITE_DIR" >&2
     return 1
   fi
 }
