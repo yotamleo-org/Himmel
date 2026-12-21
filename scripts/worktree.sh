@@ -43,7 +43,8 @@ Flags:
                         beyond main). The tip is saved first on
                         refs/checkpoints/<slug>-reclaim; if that write fails the
                         tree is kept. A T3 thread worktree (path contains
-                        /.t3/worktrees/) is always refused. An OPEN PR, an unresolvable PR state
+                        /.t3/worktrees/) is pruned only with a MERGED PR at its exact head;
+                        a closed or missing PR keeps it. An OPEN PR, an unresolvable PR state
                         (gh/cache failure), or a MERGED PR whose head does not
                         match the recorded merge are still refused -- never
                         widened by this flag. Every other prune gate (in-use,
