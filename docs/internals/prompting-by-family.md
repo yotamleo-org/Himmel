@@ -14,7 +14,7 @@ stays on the `open` scaffold.
 | Claude | `*claude*`, `*anthropic*` | Wrap the parts in XML tags. Keep the prefix (rules, format) byte-stable and put the variable diff last, so the prompt cache holds. End with one `IMPORTANT:` line on the exact output format. |
 | GPT | `gpt-6*`, `gpt-5*`, `gpt-4*`, `o1`, `o3`, `codex` (not `gpt-oss`) | Put the task in the developer message. Say the instructions are exhaustive and consistent, and never add a default that contradicts a later rule. Ask for only the format content. |
 | Gemini | `*gemini*` | Use one delimiter kind. Put context first and the question last. State outright that zero findings is a valid answer, so it does not pad with style nits. Ask it to say when evidence is missing rather than guess. Do not ask for step-by-step reasoning. Gemini 4 caches implicitly (free) on prompts of 4,096 tokens or more, so keep the fixed part at the top and identical each call. |
-| Grok / Grok Build | `*grok*` | Use short numbered imperatives. Make the last steps a citation check: re-check every `file:line` cite against the diff, and drop a finding whose cite cannot be confirmed. |
+| Grok / Grok Build | `*grok*` | Use short numbered imperatives. Make the last steps a citation check: re-check every `file:line` cite against the diff or the supplied context, and drop a finding whose cite cannot be confirmed. |
 | Open | everything else, including `gpt-oss` and `composer*` | Rigid `FORMAT` framing, reproduce the headings exactly, output nothing else. |
 
 Rules that hold for every family: cite `file:line` from a diff hunk, or from a `[context]` line the change
