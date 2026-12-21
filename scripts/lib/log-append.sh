@@ -113,8 +113,14 @@ while :; do
             if [ "$nopid" -gt 150 ]; then
                 nopid=0
                 if ! rmdir -- "$lock" 2>/dev/null; then
-                    stale=$((stale + 1))
-                    mv -- "$lock" "$lock.stale.$$.$stale" 2>/dev/null
+                    live=0
+                    for f in "$lock"/p.*; do
+                        case "${f##*/p.}" in ''|*[!0-9]*) ;; *) [ -e "$f" ] && live=1 ;; esac
+                    done
+                    if [ "$live" -eq 0 ]; then
+                        stale=$((stale + 1))
+                        mv -- "$lock" "$lock.stale.$$.$stale" 2>/dev/null
+                    fi
                 fi
                 continue
             fi
@@ -195,7 +201,11 @@ if [ "$max" -gt 0 ] && [ "$size" -gt 0 ] && [ $((size + need)) -gt "$max" ]; the
         ln -- "$rot" "$bak" 2>/dev/null || mv -- "$rot" "$bak" 2>/dev/null || fail "cannot keep the archive $rot"
         kept=1
     fi
-    mv -f -- "$file" "$rot" || { rm -f -- "$bak"; fail "cannot rotate $file"; }
+    if ! mv -f -- "$file" "$rot"; then
+        [ "$kept" -eq 0 ] || [ -e "$rot" ] || mv -f -- "$bak" "$rot"
+        rm -f -- "$bak"
+        fail "cannot rotate $file"
+    fi
     if ! link_into_place "$tmp"; then
         if link_into_place "$rot"; then
             if [ "$kept" -eq 1 ]; then mv -f -- "$bak" "$rot"; else rm -f -- "$rot"; fi

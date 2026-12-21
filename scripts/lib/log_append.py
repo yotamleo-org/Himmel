@@ -159,7 +159,7 @@ def acquire(lock):
                 nopid += 1
                 if nopid > 150:
                     nopid = 0
-                    if not quietly(os.rmdir, lock):
+                    if not quietly(os.rmdir, lock) and not any(n[2:].isascii() and n[2:].isdigit() for n in owner_files(lock)):
                         stale += 1
                         quietly(os.rename, lock, "%s.stale.%d.%d" % (lock, os.getpid(), stale))
                     continue
@@ -240,6 +240,8 @@ def main():
             try:
                 os.rename(file, rot)
             except OSError as e:
+                if kept and not lstat(rot):
+                    quietly(os.rename, bak, rot)
                 quietly(os.unlink, bak)
                 fail("cannot rotate %s: %s" % (file, e))
             try:

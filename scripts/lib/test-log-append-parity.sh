@@ -383,11 +383,31 @@ fi
 exec "$real_ln" "\$@"
 EOF
 chmod +x "$shim/ln"
+real_mv=$(command -v mv)
+cat > "$shim/mv" <<EOF
+#!/bin/bash
+last=\${!#}
+if [ -n "\${MV_FAIL:-}" ] && [ "\$last" = "\$MV_FAIL" ] && [ ! -e "\$MV_FAIL.mvhit" ]; then
+    : > "\$MV_FAIL.mvhit"
+    exit 1
+fi
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$shim/mv"
 cat > "$hooks/fail-link.mjs" <<'EOF'
 import fs from 'node:fs';
 const t = process.env.LINK_TARGET;
 const link = fs.linkSync;
+const rename = fs.renameSync;
 let done = false;
+let renamed = false;
+fs.renameSync = function (a, b) {
+  if (!renamed && process.env.RENAME_FAIL && b === process.env.RENAME_FAIL) {
+    renamed = true;
+    throw Object.assign(new Error('injected'), { code: 'EACCES' });
+  }
+  return rename.call(this, a, b);
+};
 fs.linkSync = function (a, b) {
   if (process.env.LINK_KIND === 'nolink') throw Object.assign(new Error('injected'), { code: 'EPERM' });
   if (!done && b === t) {
@@ -405,7 +425,19 @@ import sys
 
 target = os.environ["LINK_TARGET"]
 real_link = os.link
+real_rename = os.rename
 done = []
+renamed = []
+
+
+def failing_rename(src, dst, *a, **k):
+    if not renamed and os.environ.get("RENAME_FAIL") and dst == os.environ["RENAME_FAIL"]:
+        renamed.append(1)
+        raise PermissionError(13, "injected")
+    return real_rename(src, dst, *a, **k)
+
+
+os.rename = failing_rename
 
 
 def failing_link(src, dst, *a, **k):
@@ -426,13 +458,13 @@ sys.argv = [script] + sys.argv[1:]
 runpy.run_path(script, run_name="__main__")
 EOF
 link_run() {
-    local impl=$1 kind=$2 f=$3
+    local impl=$1 kind=$2 f=$3 fail_to=${4:-}
     printf 'live-1\nlive-2\n' > "$f"
     printf 'ARCHIVE\n' > "$f.1"
     case "$impl" in
-        sh) LINK_TARGET="$f" LINK_KIND="$kind" PATH="$shim:$PATH" tmo 20 bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        mjs) LINK_TARGET="$f" LINK_KIND="$kind" tmo 20 node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        py) LINK_TARGET="$f" LINK_KIND="$kind" LOG_APPEND_PY="$PY" tmo 20 python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" PATH="$shim:$PATH" tmo 20 bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
     esac
 }
 for impl in sh mjs py; do
@@ -452,6 +484,18 @@ for impl in sh mjs py; do
     check "$impl on a filesystem without hard links: the line lands" "$(cat "$d/c.log")" "newline-newline"
     check "$impl on a filesystem without hard links: the old log is the archive" "$(cat "$d/c.log.1")" "$(printf 'live-1\nlive-2')"
     [ -z "$(ls "$d"/c.log.new.* "$d"/c.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file without hard links"
+    link_run "$impl" nolink "$d/e.log" "$d/e.log.1"
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 when the live log could not move to .1 without hard links"
+    check "$impl without hard links, failed move to .1: the live log stays" "$(cat "$d/e.log")" "$(printf 'live-1\nlive-2')"
+    check "$impl without hard links, failed move to .1: the archive survives as .1" "$(cat "$d/e.log.1")" "ARCHIVE"
+    [ -z "$(ls "$d"/e.log.new.* "$d"/e.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file after a failed move to .1"
+    link_run "$impl" nolink "$d/g.log" "$d/g.log"
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 when neither link nor move could publish"
+    check "$impl without hard links, failed publish: the live log is restored" "$(cat "$d/g.log")" "$(printf 'live-1\nlive-2')"
+    check "$impl without hard links, failed publish: the archive is restored" "$(cat "$d/g.log.1")" "ARCHIVE"
+    [ -z "$(ls "$d"/g.log.new.* "$d"/g.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file after a failed publish"
     link_run "$impl" dir "$d/b.log"
     rc=$?
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 with a directory at the log path"
@@ -528,8 +572,12 @@ cat > "$shim2/rmdir" <<EOF
 last=\${!#}
 if [ -n "\${SWEEP_LOCK:-}" ] && [ "\$last" = "\$SWEEP_LOCK" ] && [ ! -e "\$SWEEP_LOCK.hit" ]; then
     : > "\$SWEEP_LOCK.hit"
-    rm -rf "\$SWEEP_LOCK"
-    ln -s "\$SWEEP_VICTIM" "\$SWEEP_LOCK"
+    if [ -n "\${SWEEP_PUBLISH:-}" ]; then
+        : > "\$SWEEP_LOCK/p.\$SWEEP_PUBLISH"
+    else
+        rm -rf "\$SWEEP_LOCK"
+        ln -s "\$SWEEP_VICTIM" "\$SWEEP_LOCK"
+    fi
 fi
 exec "$real_rmdir" "\$@"
 EOF
@@ -542,8 +590,12 @@ let done = false;
 fs.rmdirSync = function (p, ...rest) {
   if (!done && p === t) {
     done = true;
-    fs.rmSync(t, { recursive: true, force: true });
-    fs.symlinkSync(process.env.SWEEP_VICTIM, t);
+    if (process.env.SWEEP_PUBLISH) {
+      fs.writeFileSync(`${t}/p.${process.env.SWEEP_PUBLISH}`, '');
+    } else {
+      fs.rmSync(t, { recursive: true, force: true });
+      fs.symlinkSync(process.env.SWEEP_VICTIM, t);
+    }
   }
   return rmdir.call(this, p, ...rest);
 };
@@ -562,8 +614,11 @@ done = []
 def swapping_rmdir(path, *a, **k):
     if not done and path == target:
         done.append(1)
-        shutil.rmtree(target)
-        os.symlink(os.environ["SWEEP_VICTIM"], target)
+        if os.environ.get("SWEEP_PUBLISH"):
+            open(os.path.join(target, "p." + os.environ["SWEEP_PUBLISH"]), "w").close()
+        else:
+            shutil.rmtree(target)
+            os.symlink(os.environ["SWEEP_VICTIM"], target)
     return real_rmdir(path, *a, **k)
 
 
@@ -589,6 +644,37 @@ for impl in sh mjs py; do
     check "$impl symlink swapped in at the lock path during the sweep: the append still lands" "$(cat "$f" 2>/dev/null)" "after-sweep"
     check "$impl sweep never deleted a file outside the lock" "$(cat "$d/victim/victim.txt" "$d/victim/pid")" "$(printf 'keep\nkeep')"
     [ ! -e "$f.lock" ] && ok || bad "$impl left a lock behind after the sweep"
+    links=0
+    for st in "$f".lock.stale.*; do
+        [ -L "$st" ] && links=$((links + 1))
+    done
+    check "$impl sweep fixture really installed the symlink" "$links" "1"
+done
+sleep 30 &
+live_owner=$!
+pids=()
+for impl in sh mjs py; do
+    d="$root/rescan-$impl"
+    mkdir -p "$d"
+    f="$d/r.log"
+    mkdir "$f.lock"
+    printf 'junk\n' > "$f.lock/pid"
+    case "$impl" in
+        sh) ( SWEEP_LOCK="$f.lock" SWEEP_PUBLISH="$live_owner" PATH="$shim2:$PATH" tmo 7 bash "$SH" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
+        mjs) ( SWEEP_LOCK="$f.lock" SWEEP_PUBLISH="$live_owner" tmo 7 node --import "$hooks/swap-rmdir.mjs" "$MJS" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
+        py) ( SWEEP_LOCK="$f.lock" SWEEP_PUBLISH="$live_owner" LOG_APPEND_PY="$PY" tmo 7 python3 "$hooks/swap_rmdir.py" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
+    esac
+    pids+=($!)
+done
+wait "${pids[@]}"
+kill "$live_owner" 2>/dev/null
+wait "$live_owner" 2>/dev/null
+for impl in sh mjs py; do
+    d="$root/rescan-$impl"
+    f="$d/r.log"
+    check "$impl kept waiting on an owner that appeared during the sweep" "$(cat "$d/rc")" "124"
+    [ -e "$f.lock/p.$live_owner" ] && ok || bad "$impl removed the lock of an owner that appeared during the sweep"
+    [ -z "$(ls -d "$f".lock.stale.* 2>/dev/null)" ] && ok || bad "$impl renamed away a lock with a live owner marker"
 done
 for impl in sh mjs py; do
     d="$root/junk-$impl"

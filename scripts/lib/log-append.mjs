@@ -87,7 +87,7 @@ for (;;) {
       nopid += 1;
       if (nopid > 150) {
         nopid = 0;
-        if (!quietly(() => fs.rmdirSync(lock))) {
+        if (!quietly(() => fs.rmdirSync(lock)) && !ownerFiles().some((n) => /^p\.[0-9]+$/.test(n))) {
           stale += 1;
           quietly(() => fs.renameSync(lock, `${lock}.stale.${process.pid}.${stale}`));
         }
@@ -138,7 +138,11 @@ if (maxBytes > 0 && size > 0 && size + body.length > maxBytes) {
   if (kept) {
     try { place(rot, bak); } catch (e) { fail(`cannot keep the archive ${rot}: ${e.message}`); }
   }
-  try { fs.renameSync(file, rot); } catch (e) { fs.rmSync(bak, { force: true }); fail(`cannot rotate ${file}: ${e.message}`); }
+  try { fs.renameSync(file, rot); } catch (e) {
+    if (kept && !lstat(rot)) quietly(() => fs.renameSync(bak, rot));
+    fs.rmSync(bak, { force: true });
+    fail(`cannot rotate ${file}: ${e.message}`);
+  }
   try { place(tmp, file); } catch (e) {
     if (quietly(() => place(rot, file))) {
       if (kept) quietly(() => fs.renameSync(bak, rot)); else fs.rmSync(rot, { force: true });
