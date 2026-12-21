@@ -456,7 +456,7 @@ default_roster() {
 }
 read_allowance() {
   local out="$1" pid i=0 common reader
-  common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"
+  common="$(env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"
   reader=(node "$(dirname "$common")/scripts/jira/dist/index.js")
   [ -z "${HIMMEL_API_ALLOWANCE_READER:-}" ] || default_roster || reader=("$HIMMEL_API_ALLOWANCE_READER")
   env -u ANTHROPIC_API_KEY -u HIMMEL_API_PROOF "${reader[@]}" release allowance-status --version "$PROOF_VERSION" --json >"$out" 2>/dev/null </dev/null &

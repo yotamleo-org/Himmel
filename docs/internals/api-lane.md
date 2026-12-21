@@ -770,7 +770,10 @@ cleared, since jobs still held by other accounts are already booked.
   failed call settles at zero, which books the maximum), so retries spend the
   allowance faster than the provider bills.
 - A hand-edited ledger file, or one restored from before the anchor was set, is
-  caught only by the `chain shrank` and `proof state unseeded` refusals.
+  caught only by the `chain shrank` and `proof state unseeded` refusals. The
+  anchor is a row count and the last row id, so an operator chain restored to an
+  older state and then grown past the stored count is not told apart from the
+  real one; the ledger trusts what the launcher reads from the signed chain.
 - `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the reader only under a non-default
   credit roster (`HIMMEL_API_CREDIT_CONFIG`); with the default roster it is ignored.
 - `HIMMEL_API_PROOF`, `HIMMEL_API_PROOF_CHIEF` and that seam are removed from the
