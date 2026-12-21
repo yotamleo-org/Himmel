@@ -226,6 +226,16 @@
         "resolve": "role"
       }
     },
+    "worker-gcp": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
     "worker-e2e": {
       "antigravity": {
         "state": "generate",

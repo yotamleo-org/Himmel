@@ -28,6 +28,7 @@ This page shows no proof state. Run `node scripts/lanes/profile-matrix.mjs --sta
 | `worker-bus` | missing: generation lands in slice 2 | missing: generation lands in slice 3 |
 | `worker-vm` | missing: generation lands in slice 2 | missing: generation lands in slice 3 |
 | `worker-e2e` | missing: generation lands in slice 2 | missing: generation lands in slice 3 |
+| `worker-gcp` | missing: generation lands in slice 2 | missing: generation lands in slice 3 |
 | `lane-review` | not-applicable: restriction disallowedTools has no enforcement on antigravity | missing: generation lands in slice 3 |
 | `auditor` | not-applicable: restriction disallowedTools has no enforcement on antigravity | missing: generation lands in slice 3 |
 | `lane-content` | missing: generation lands in slice 2 | missing: generation lands in slice 3 |
