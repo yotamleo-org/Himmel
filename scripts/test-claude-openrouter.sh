@@ -518,4 +518,148 @@ pe "print-env refuses a key limit under the floor with ample credit" 5 OPENROUTE
 rm -f "$BIN/key.json"
 pe "print-env refuses an unknown key balance" 5 OPENROUTER_NO_SEED=1; empty_stdout "unknown key balance"
 
+write_catalog() {
+  cat > "$1" <<'JSON'
+{ "version": 1,
+  "models": [
+    { "id": "gpt-x", "provider_slugs": { "openrouter": "openai/gpt-x" }, "status": "current", "context_window": 400000 },
+    { "id": "gemini-y", "provider_slugs": { "openrouter": "google/gemini-y" }, "status": "current", "context_window": 200000 },
+    { "id": "nowindow", "provider_slugs": { "openrouter": "openai/no-window" }, "status": "current" },
+    { "id": "gone", "provider_slugs": { "openrouter": "openai/gone" }, "status": "retired", "context_window": 100000 },
+    { "id": "claude-sonnet-5-5", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }, "status": "current" }
+  ] }
+JSON
+}
+has_env() { grep -qxF "$1" "$WORK/child-env.txt"; }
+no_env() { ! grep -q "^$1=" "$WORK/child-env.txt"; }
+
+setup; KEY="or-test-123"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+write_catalog "$WORK/catalog.json"; export CLAUDE_OPENROUTER_CATALOG="$WORK/catalog.json"
+OPENROUTER_MODEL=openai/gpt-x t "non-Anthropic openai slug launches" 0
+check "openai main model reaches the child" has_env "ANTHROPIC_MODEL=openai/gpt-x"
+check "window derives from the catalog context_window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"
+for tier in HAIKU SONNET OPUS; do
+  check "$tier tier defaults to the non-Anthropic main model" has_env "ANTHROPIC_DEFAULT_${tier}_MODEL=openai/gpt-x"
+done
+check "no Anthropic thinking extra-body reaches an openai model" no_env CLAUDE_CODE_EXTRA_BODY
+
+OPENROUTER_MODEL=google/gemini-y t "non-Anthropic google slug launches" 0
+check "google window derives from the catalog" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"
+check "google tiers default to the main model" has_env "ANTHROPIC_DEFAULT_SONNET_MODEL=google/gemini-y"
+check "no thinking extra-body reaches a google model" no_env CLAUDE_CODE_EXTRA_BODY
+
+OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.5 t "an explicit Anthropic tier beside an openai main launches" 0
+check "explicit tier is kept" has_env "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5"
+check "unset tiers still follow the main model" has_env "ANTHROPIC_DEFAULT_HAIKU_MODEL=openai/gpt-x"
+check "mixed vendors send no thinking extra-body" no_env CLAUDE_CODE_EXTRA_BODY
+check "mixed vendors compact at the smallest known window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"
+
+export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":4096}}'
+OPENROUTER_MODEL=openai/gpt-x t "caller thinking extra-body with an openai model launches" 0
+check "caller thinking extra-body is dropped for openai" no_env CLAUDE_CODE_EXTRA_BODY
+grep -q "dropping CLAUDE_CODE_EXTRA_BODY" "$WORK/out.txt" || { echo "FAIL: dropped extra-body not announced"; FAILS=$((FAILS+1)); }
+export CLAUDE_CODE_EXTRA_BODY='{"metadata":{"user_id":"x"}}'
+OPENROUTER_MODEL=openai/gpt-x t "caller neutral extra-body with an openai model launches" 0
+check "caller neutral extra-body passes through" has_env 'CLAUDE_CODE_EXTRA_BODY={"metadata":{"user_id":"x"}}'
+unset CLAUDE_CODE_EXTRA_BODY
+
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 t "Anthropic main keeps the thinking extra-body" 0
+check "Anthropic thinking extra-body default is set" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
+check "Anthropic window stays the 1M lane window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000"
+check "Anthropic subagent tiers keep their own defaults" has_env "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5"
+
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_HAIKU=openai/gpt-x t "an openai tier under an Anthropic main launches" 0
+check "an openai tier switches the thinking extra-body off" no_env CLAUDE_CODE_EXTRA_BODY
+
+for bad in openai/not-listed 'openai/gpt-x:batch' 'anthropic/claude-sonnet-5.5:batch' 'openai/gone' 'OpenAI/gpt-x' 'gpt-x' 'openai/' '/gpt-x'; do
+  for var in OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS; do
+    rm -f "$WORK/child-env.txt"
+    export "$var=$bad"
+    t "$var refuses $bad (exit 2)" 2
+    unset "$var"
+    grep -q "unknown or malformed $var slug" "$WORK/out.txt" || { echo "FAIL: $var $bad refusal lacks the diagnostic"; FAILS=$((FAILS+1)); }
+    [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: $var $bad launched claude"; FAILS=$((FAILS+1)); }
+  done
+done
+OPENROUTER_MODEL=openai/no-window t "a non-Anthropic slug without a context_window refuses" 2
+grep -q "no context_window" "$WORK/out.txt" || { echo "FAIL: missing context_window not named"; FAILS=$((FAILS+1)); }
+
+OPENROUTER_MODEL=openai/gpt-x OPENROUTER_CONTEXT_WINDOW=123456 t "context window env override launches" 0
+check "env override wins over the catalog window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=123456"
+OPENROUTER_MODEL=openai/gpt-x OPENROUTER_CONTEXT_WINDOW=lots t "non-numeric context window refuses" 2
+
+mkdir -p "$FAKEHOME/.himmel"
+printf '{"openrouter":{"models":[{"slug":"mistral/m-1","context_window":128000},"mistral/m-2"]}}' > "$FAKEHOME/.himmel/config.json"
+OPENROUTER_MODEL=mistral/m-1 t "a slug listed in the himmel config launches" 0
+check "config context_window feeds the compact window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=128000"
+OPENROUTER_MODEL=mistral/m-2 t "a config slug without a window refuses" 2
+printf '{not json' > "$FAKEHOME/.himmel/config.json"
+OPENROUTER_MODEL=openai/gpt-x t "an unreadable himmel config refuses fail-closed" 2
+rm -rf "$FAKEHOME/.himmel"
+printf '{not json' > "$WORK/bad-catalog.json"
+CLAUDE_OPENROUTER_CATALOG="$WORK/bad-catalog.json" t "an unreadable model catalog refuses fail-closed" 2
+printf '{not json' > "$WORK/bad-lanes.json"
+CLAUDE_OPENROUTER_LANES="$WORK/bad-lanes.json" t "an unreadable lane registry refuses fail-closed" 2
+
+pe "print-env shows the derived window and no thinking for openai" 0 OPENROUTER_NO_SEED=1 OPENROUTER_MODEL=openai/no-window OPENROUTER_CONTEXT_WINDOW=64000
+check "print-env prints the override window" grep -qxF "CLAUDE_CODE_AUTO_COMPACT_WINDOW=64000" "$WORK/stdout.txt"
+check "print-env prints no extra-body line for openai" test -z "$(grep '^CLAUDE_CODE_EXTRA_BODY=' "$WORK/stdout.txt")"
+unset CLAUDE_OPENROUTER_CATALOG
+
+fence_entries() { node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log((j.hooks&&j.hooks.PreToolUse||[]).filter(e=>JSON.stringify(e).includes("openrouter-read-fence.sh")).length)' "$SETTINGS"; }
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+t "first launch seeds the read fence" 0
+check "settings.json carries the fence command" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+check "settings.json keeps the unrelated env key" grep -q "HIMMEL_INITIATIVE" "$SETTINGS"
+check "exactly one fence entry after the first launch" test "$(fence_entries)" = 1
+before="$(cksum < "$SETTINGS")" # read-sink-ok: test-owned scratch settings file
+t "second launch" 0
+check "a repeat launch leaves settings.json byte-identical" test "$before" = "$(cksum < "$SETTINGS")" # read-sink-ok: test-owned scratch settings file
+t "third launch with --reseed" 0 --reseed
+check "exactly one fence entry after reseeding" test "$(fence_entries)" = 1
+check "reseeding converges on the same settings.json" test "$before" = "$(cksum < "$SETTINGS")" # read-sink-ok: test-owned scratch settings file
+
+printf '{"disableAllHooks":true,"env":{"KEEP_ME":"1"},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo user-hook"}]}],"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}' > "$SETTINGS"
+t "launch over a user settings.json" 0
+check "the user's own PreToolUse hook survives" grep -q "echo user-hook" "$SETTINGS"
+check "the user's other hook events survive" grep -q "echo stop" "$SETTINGS"
+check "the user's env survives" grep -q "KEEP_ME" "$SETTINGS"
+check "disableAllHooks is cleared" test -z "$(grep disableAllHooks "$SETTINGS")"
+check "the fence is the first PreToolUse entry" test "$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(JSON.stringify(j.hooks.PreToolUse[0]).includes("openrouter-read-fence.sh"))' "$SETTINGS")" = true
+check "still one fence entry" test "$(fence_entries)" = 1
+
+printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"bash \u0027/old/guardrails/openrouter-read-fence.sh\u0027"},{"type":"command","command":"echo sibling-hook"},{"type":"command","command":"echo audit openrouter-read-fence.sh"},{"type":"command","command":"bash \u0027/opt/pre.sh\u0027 \u0026\u0026 bash \u0027/r/guardrails/openrouter-read-fence.sh\u0027"}]}]}}' > "$SETTINGS"
+t "launch over a matcher group that shares the fence with a user hook" 0
+check "the sibling hook in a shared matcher group survives" grep -q "echo sibling-hook" "$SETTINGS"
+check "a sibling hook that only names the script survives" grep -q "echo audit openrouter-read-fence.sh" "$SETTINGS"
+check "a chained user hook that ends in the script path survives" grep -q "/opt/pre.sh" "$SETTINGS"
+check "the stale managed fence command is gone" test -z "$(grep -F "/old/guardrails/" "$SETTINGS")"
+
+printf '{broken' > "$SETTINGS"
+rm -f "$WORK/child-env.txt"
+t "an unparseable settings.json refuses the launch (exit 4)" 4
+[ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: launched past an unseedable fence"; FAILS=$((FAILS+1)); }
+rm -f "$SETTINGS"
+
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED still seeds the fence" 0
+check "no-seed launch still carries the fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+
+FENCE_CMD="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(j.hooks.PreToolUse[0].hooks[0].command)' "$SETTINGS")"
+mkdir -p "$WORK/luna/.obsidian" "$WORK/luna/Personal" "$WORK/luna/handovers" "$WORK/code"
+fenced() { printf '%s' "$1" | ( cd "$WORK/code" && HOME="$FAKEHOME" LUNA_VAULT_PATH="$WORK/luna" bash -c "$FENCE_CMD" >/dev/null 2>&1 ); }
+fenced "{\"tool_name\":\"Read\",\"cwd\":\"$WORK/code\",\"tool_input\":{\"file_path\":\"$WORK/luna/Personal/x.md\"}}"; rc=$?
+check "the seeded fence command denies a private vault read" test "$rc" -eq 2
+fenced "{\"tool_name\":\"Read\",\"cwd\":\"$WORK/code\",\"tool_input\":{\"file_path\":\"$WORK/luna/handovers/h.md\"}}"; rc=$?
+check "the seeded fence command allows handovers" test "$rc" -eq 0
+fenced '{broken'; rc=$?
+check "the seeded fence command fails closed on malformed input" test "$rc" -eq 2
+
+MOVED_CMD="${FENCE_CMD//openrouter-read-fence.sh/gone-fence.sh}"
+printf '{}' | ( cd "$WORK/code" && HOME="$FAKEHOME" bash -c "$MOVED_CMD" >/dev/null 2>&1 ); rc=$?
+check "a moved fence script denies (exit 2) instead of failing open" test "$rc" -eq 2
+
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

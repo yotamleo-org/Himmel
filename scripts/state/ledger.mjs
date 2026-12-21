@@ -199,6 +199,15 @@ export function rebuild(R, dir) {
       for (const t of [...new Set([...owned, ...liveOwned])]) {
         if (!owned.includes(t) || !liveOwned.includes(t)) { out.tables.push({ table: t, rows: 0, differences: 1, note: `table only in the ${owned.includes(t) ? 'rebuilt' : 'live'} database` }); out.differences++; continue; }
         const l = dumpTable(live, t), r = dumpTable(fresh, t);
+        if (t === 'event_kinds' && version === 1) {
+          for (const [metaKey, kind] of [['proof_kind_registered', 'ticket.proof_meta.set'], ['go_step_kind_registered', 'pr.go_step']]) {
+            if (live.prepare('SELECT 1 FROM meta WHERE key=?').get(metaKey) ||
+                live.prepare('SELECT 1 FROM event_kinds WHERE kind=?').get(kind) ||
+                live.prepare('SELECT 1 FROM events WHERE kind=?').get(kind)) continue;
+            const i = r.findIndex(row => JSON.parse(row).kind === kind);
+            if (i !== -1) r.splice(i, 1);
+          }
+        }
         const d = compare(l, r);
         const n = d.live.length + d.rebuilt.length;
         out.tables.push({ table: t, rows: l.length, differences: n, ...(n ? { only_live: d.live.slice(0, 3), only_rebuilt: d.rebuilt.slice(0, 3) } : {}) });

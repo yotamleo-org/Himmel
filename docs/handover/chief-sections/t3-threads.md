@@ -21,10 +21,6 @@ its subagent children too.
   brief) that you send through the guarded `mcp__t3-code__` launch tool. The relay
   holds no background task, so T3 closes it 120 s after its last turn and you
   launch a fresh one. [`docs/internals/t3-relay.md`](../../internals/t3-relay.md).
-  `scripts/t3/keepalive.sh` is no longer part of any relay contract. Run by hand, its
-  default `--max-seconds` is 7000, under the 2-hour cap (7,200,000 ms) the harness puts
-  on a background Bash command, so it ends with `KEEPALIVE-EXPIRED` before the harness
-  kills it.
 - **A chief wakes a released thread** with
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
@@ -47,8 +43,7 @@ its subagent children too.
   It also prints `LINKED-PR <id> <title> linked=<n> open=<m>` for an unsettled
   chief-role thread holding any linked PR, open or merged (report only, never
   woken).
-  Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
-  every 15 polls (about 5 minutes) while it was running.
+  Run it by hand or from a chief duty.
 
 ### Pick the instance by the work
 

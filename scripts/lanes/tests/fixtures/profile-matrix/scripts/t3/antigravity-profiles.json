@@ -1,0 +1,17 @@
+{
+  "deniedRoles": ["signer", "operator"],
+  "profiles": {
+    "worker": {
+      "purpose": "Hand worker fixture",
+      "skillAllow": ["bs-one", "fl-one", "pb-one"],
+      "mcpServers": {}
+    },
+    "bundle": {
+      "purpose": "Hand bundle fixture",
+      "fromProfiles": ["delta-bundle"],
+      "excludePlugins": ["p2@fx"],
+      "excludeSkills": ["p1-c"],
+      "mcpServers": {}
+    }
+  }
+}

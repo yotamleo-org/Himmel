@@ -420,6 +420,36 @@ test('a chain walks the accounts in its order: the call goes to B first and A is
   assert.equal(Object.keys(f.ledger().accounts.A?.jobs ?? {}).length, 0);
 });
 
+function spendAccounts(f, spent) {
+  const snap = JSON.parse(readFileSync(f.p.snapshot, 'utf8'));
+  for (const a of spent) { snap.accounts[a].remaining_usd = '0.00'; }
+  writeFileSync(f.p.snapshot, JSON.stringify(snap));
+  writeFileSync(f.p.config, JSON.stringify({ ...JSON.parse(readFileSync(f.p.config, 'utf8')), enforce_budget: true }));
+  for (const a of ['A', 'B']) writeFileSync(join(f.dir, `key-${a}.env`), `ANTHROPIC_API_KEY=sk-ant-dummy-account-${a.toLowerCase()}-key-${a.repeat(4)}\n`, { mode: 0o600 });
+}
+const CHAIN_ENV = { HIMMEL_API_CHAIN: 'A,B', HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' };
+
+test('every account spent: the judge call stops and never reaches the subscription, even with HIMMEL_API_FALLBACK=on', () => {
+  const f = fixture();
+  spendAccounts(f, ['A', 'B']);
+  const r = f.run(f.args, { ...CHAIN_ENV, HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'REFUSED');
+  assert.ok(!existsSync(f.p.log), 'the claude binary ran: a spent chain reached the subscription or the API');
+  assert.equal(r.art.verdict_path, null);
+});
+
+test('one account open: the same chain with only A spent proceeds on B and records the verdict (control for the all-spent row)', () => {
+  const f = fixture();
+  spendAccounts(f, ['A']);
+  const r = f.run(f.args, CHAIN_ENV);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'RECORDED');
+  assert.ok(existsSync(f.p.log), 'the open account was never called');
+  assert.equal(Object.keys(f.ledger().accounts.B.jobs).length, 1);
+  assert.equal(Object.keys(f.ledger().accounts.A?.jobs ?? {}).length, 0);
+});
+
 test('a timed-out call is TIMEOUT and its reservation is settled in the ledger', () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');

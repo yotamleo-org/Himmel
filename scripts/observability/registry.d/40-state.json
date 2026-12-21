@@ -1,0 +1,117 @@
+{
+  "ledgers": [
+    {
+      "id": "tool-call-census",
+      "class": "state",
+      "bound": "days:14",
+      "default_path": "~/.himmel/tool-call-census.jsonl",
+      "override_env": "HIMMEL_TOOL_CENSUS",
+      "writer": "scripts/observability/tool-call-census.sh",
+      "readers": [
+        "scripts/observability/flow-exporter.ts"
+      ],
+      "format": "jsonl",
+      "rotation": "rewritten per run, keyed by session_id",
+      "retention": "HIMMEL_TOOL_CENSUS_RETAIN_DAYS (default 14d)",
+      "schema_version": 1,
+      "envelope": [],
+      "grandfathered": true
+    },
+    {
+      "id": "weekly-rollup",
+      "class": "state",
+      "bound": "upsert",
+      "default_path": "~/.himmel/state/rollup/weekly.jsonl",
+      "override_env": "WEEKLY_ROLLUP_FILE",
+      "writer": "scripts/eval/weekly-rollup.py",
+      "readers": [
+        "scripts/eval/weekly-rollup.py"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "one row per ISO week and stable version, upserted by kind and key",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "keyword-lag",
+      "class": "state",
+      "bound": "days:30",
+      "default_path": "~/.himmel/state/post-merge-refresh/keyword-lag.jsonl",
+      "override_env": "HIMMEL_KEYWORD_LAG_LEDGER",
+      "writer": "scripts/luna/keyword-lag.py",
+      "readers": [
+        "scripts/luna/keyword-lag.py"
+      ],
+      "format": "jsonl",
+      "rotation": "trimmed by the sampler on each tick: rows whose merged_at is over 30 days old are dropped",
+      "retention": "30 days",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One final row per merge that touches a file the himmel collection indexes: merge, merged_at, first_in_at (null when the merge was still unconfirmed 24 hours after merged_at). Written by the post-merge tick's sampler; keyword-lag.py --report is the one reader and owns the share and its Wilson interval."
+    },
+    {
+      "id": "tmp-reap",
+      "class": "state",
+      "bound": "last-run",
+      "default_path": "~/.himmel/tmp-reap.log",
+      "override_env": "TMP_REAP_CADENCE_LOG",
+      "writer": "scripts/luna/tmp-reap-cadence.sh",
+      "readers": [
+        "scripts/luna/tmp-reap-cadence.sh"
+      ],
+      "format": "text",
+      "rotation": "overwritten by each run",
+      "retention": "last run only",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "The captured output of the hourly disk temp reaper, replaced on every run; the status subcommand reads its last line. It is the cron redirect target, not an append stream."
+    },
+    {
+      "id": "state-ledger",
+      "class": "state",
+      "bound": "max_bytes:1000000",
+      "default_path": "~/.himmel/state/state-ledger.log",
+      "override_env": "LEDGER_STATE_DIR",
+      "writer": "scripts/state/state-ledger.sh",
+      "readers": [
+        "scripts/state/state-ledger.sh",
+        "scripts/himmel-doctor.sh"
+      ],
+      "format": "text",
+      "rotation": "moved to .prev once it reaches 1000000 bytes",
+      "retention": "the current file and one previous",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One block per step of the hourly state-ledger run: a header line carrying the v1 envelope (kind is backup or export) and the exit code, then the last 20 lines of that step's output. The doctor treats the file's presence as the cadence being armed. LEDGER_STATE_DIR moves the folder."
+    }
+  ]
+}
