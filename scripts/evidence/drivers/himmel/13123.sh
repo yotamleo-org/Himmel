@@ -36,7 +36,7 @@ root="$(pwd)"
 rr="$root/scripts/cr/review-round.sh"
 mkdir "$w/bin" "$w/repo"
 git init -q -b feat "$w/repo"
-git -C "$w/repo" -c user.email=ev@example.invalid -c user.name=ev commit -q --allow-empty -m base
+git -C "$w/repo" -c user.email=ev -c user.name=ev commit -q --allow-empty -m base
 base="$(git -C "$w/repo" rev-parse HEAD)"
 # shellcheck disable=SC2016  # the stub's $* and ${...} must stay literal
 printf '#!/bin/sh\ncase "$*" in\n*default_branch*) [ -n "${GH_DEFAULT_OK:-}" ] && echo main || exit 1 ;;\n*compare*) [ -n "${GH_COMPARE_OUT:-}" ] && echo "$GH_COMPARE_OUT" || exit 1 ;;\n*) exit 1 ;;\nesac\n' > "$w/bin/gh"
