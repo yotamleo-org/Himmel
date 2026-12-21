@@ -36,6 +36,7 @@ SIDE_TIMEOUT = 300
 READY_SIDE_TIMEOUT = 60
 SCHEMA = 1
 DRIVER_CLASSES = ('fix', 'feature', 'refactor', 'data')
+MUTATE_TEXT_CUTOFF = ''
 
 REFUSAL_FAIL = frozenset([
     'side-read', 'driver-header', 'driver-secret-path', 'nul-byte', 'text-shape',
@@ -87,6 +88,30 @@ def canon(obj):
 def run(argv, **kw):
     kw.setdefault('stdin', subprocess.DEVNULL)
     return subprocess.run(argv, capture_output=True, **kw)
+
+
+def parse_mutate(value):
+    k = None
+    m = re.fullmatch(r'(.*)::\+([0-9]+)', value, re.S)
+    if m:
+        value, k = m.group(1), m.group(2)
+        if not re.fullmatch(r'[1-9][0-9]?', k) or int(k) > 30:
+            return None
+    m = re.match(r'[A-Za-z0-9_./-]+', value)
+    if not m:
+        return None
+    path, rest = m.group(0), value[m.end():]
+    if path.startswith('/') or '..' in path.split('/'):
+        return None
+    if rest.startswith('::'):
+        text = rest[2:]
+        if not text or '\t' in text:
+            return None
+        return ('text', path, text)
+    n = re.fullmatch(r':([1-9][0-9]*)', rest)
+    if n and k is None:
+        return ('line', path, n.group(1))
+    return None
 
 
 def git(*argv):
@@ -345,7 +370,7 @@ class Verifier(object):
     def toolchain(self):
         own = file_blob(os.path.join(self.anchor, 'scripts', 'evidence', 'verify.py')) or file_blob(os.path.abspath(__file__))
         pinned = ('scripts/evidence/required.sh', 'scripts/evidence/secret-scan.mjs', 'scripts/evidence/render.mjs',
-                  'scripts/evidence/opened-trace.py', 'scripts/verify/paths.tsv', 'scripts/handover/chief-kit/redact.mjs',
+                  'scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk', 'scripts/verify/paths.tsv', 'scripts/handover/chief-kit/redact.mjs',
                   'scripts/guardrails/leak-classes.sh', 'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml')
         return dict(record_blob=file_blob(self.record), verify_blob=own,
                     pinned=dict((p, file_blob(os.path.join(self.anchor, p))) for p in pinned))
@@ -814,13 +839,19 @@ class Verifier(object):
         res['cls'] = cls
         need_mutant = bool(mut) and cls in ('fix', 'feature', 'refactor') and not all_deleted
         if need_mutant:
-            m = re.fullmatch(r'(.+):([1-9][0-9]*)', mut)
-            if not m:
+            parsed = parse_mutate(mut)
+            if not parsed:
                 res.update(verdict='fail', reasons=['mutate-invalid'], category='control')
                 return res
-            if m.group(1) not in present:
-                res.update(verdict='fail', reasons=['mutate-invalid (%s is not a changed runtime file)' % m.group(1)], category='control')
+            if parsed[1] not in present:
+                res.update(verdict='fail', reasons=['mutate-invalid (%s is not a changed runtime file)' % parsed[1]], category='control')
                 return res
+            if parsed[0] == 'line' and touched:
+                hint = 'name the target by text: %s::<text>' % parsed[1]
+                if MUTATE_TEXT_CUTOFF and run(['git', 'merge-base', '--is-ancestor', MUTATE_TEXT_CUTOFF, base]).returncode == 0:
+                    res.update(verdict='fail', reasons=['mutate-invalid (a touched driver names its target by text: %s::<text>)' % parsed[1]], category='control')
+                    return res
+                sys.stderr.write('WARN mutate-line-form-deprecated %s (%s)\n' % (path, hint))
         timeout = self.side_timeout()
         if timeout < 20:
             res.update(verdict='unread', reasons=['budget'])
