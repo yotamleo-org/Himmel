@@ -1738,8 +1738,9 @@ mt_suite="${mt_suite}.sh"
 case "$suites_set" in
     *$'\n'"$mt_suite"$'\n'*)
         mt_rc=0
-        git grep -h '^# mutate:' "$head_sha" -- scripts/evidence/drivers/ | sed -E 's/^# mutate:[[:space:]]*//; s/:.*$//' | grep -v '^$' > "$work/mt-paths" || mt_rc=$?
+        git grep -h '^# mutate:' "$head_sha" -- scripts/evidence/drivers/ > "$work/mt-raw" || mt_rc=$?
         [ "$mt_rc" -le 1 ] || io_fail "listing the mutation targets"
+        sed -E 's/^# mutate:[[:space:]]*//; s/:.*$//' "$work/mt-raw" | grep -v '^$' > "$work/mt-paths" || :
         mt_rc=0
         grep -q '^scripts/evidence/drivers/' "$work/changed" || { [ -s "$work/mt-paths" ] && grep -qxF -f "$work/mt-paths" "$work/changed"; } || mt_rc=$?
         [ "$mt_rc" -le 1 ] || io_fail "matching the mutation targets"
