@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the operator allowance verb writes a signed row from a clean terminal and anchors the credit ledger at it, an agent ancestor is refused, the reader fails closed on a forged row, and the ledger books proof spend across accounts and refuses the reserve that would pass the allowance (https://github.com/yotamleo-org/Himmel)
 # verify: feature
-# mutate: scripts/lib/api-credit-state.mjs:313
+# mutate: scripts/lib/api-credit-state.mjs::if (booked + need > allow) refuse(
 # tools: bun
 # not-shown: the launcher run, the hooks and the station wiring, which are later slices of this ticket, and macOS, where the verb is refused outright (https://github.com/yotamleo-org/Himmel)
 # billed-exempt: the cmdline fixtures only name a claude argv[0] for the refusal check; no claude is ever run
@@ -81,7 +81,7 @@ const refusal = (c: object): string => {
   }
 };
 const results: boolean[] = [];
-const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); console.log(ok ? `ok   ${name}` : `FAIL ${name}: ${JSON.stringify(got).slice(0, 90)}`); };
+const check = (name: string, ok: boolean, got: unknown) => { results.push(ok); console.log(ok ? `ok   ${name}` : `FAIL ${name}: ${JSON.stringify(got ?? null).slice(0, 90)}`); };
 
 declare({ ...ctx(), ...tree() }, { project: "HIMMEL", versions: ["v1.1.3", "v1.1.4"], decision: "106", verbatim: "R = v1.1.3 + v1.1.4", mode: "observe" });
 
@@ -95,7 +95,7 @@ const clean = refusal({ ...ctx(), ...tree() });
 const read = readAllowance("v1.1.3");
 check("a clean terminal writes one signed row, and the reader returns it valid", clean === "" && rowsOf().length === 1 && read.state === "valid" && read.usd === "60.000000", [clean, read.state, read.usd, read.proofs]);
 
-const ledger = () => JSON.parse(readFileSync(ledgerFile, "utf8"));
+const ledger = () => { try { return JSON.parse(readFileSync(ledgerFile, "utf8")); } catch { return { accounts: {} }; } };
 const V = "v1.1.3";
 const last = rowsOf()[0]?.id ?? "none";
 const book = (account: string, ...args: string[]) => {
