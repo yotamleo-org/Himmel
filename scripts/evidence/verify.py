@@ -1032,6 +1032,9 @@ def finish(args, results):
     return 0
 
 
+BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(tool-inventory|layers)\.ts$')
+
+
 def run_cmd(args):
     keys, title = parse_keys(args)
     if not args.names:
@@ -1053,7 +1056,7 @@ def run_cmd(args):
             return finish(args, [dict(key=k, verdict='unread', reasons=['merge-base'], receipt='-', category='tool', sides={}) for k in keys])
         ctx = dict(changed=allp, mbtree=mbtree,
                    all_data=all(re.search(r'\.(json|tsv|csv|toml|yml|yaml|conf)$', p) for p in runtime_all),
-                   ui_path=any(v.class_match('ui', p) for p in runtime_all))
+                   ui_path=any(v.class_match('ui', p) and not BACKEND_UI_MODULE.search(p) for p in runtime_all))
         results = [v.verify_key(k, ctx) for k in keys]
         judged = [r for r in results if r['verdict'] in ('pass', 'fail', 'unread') and r['reasons'] != ['missing-evidence']]
         if judged:
