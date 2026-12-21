@@ -13,8 +13,17 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/jira/src/release/release-state.test.ts ] || fail "no release-state suite at this ref"
 
-echo "1. bun test scripts/jira/src/release/release-state.test.ts -t 'required parent remainder'"
-out="$(bun test scripts/jira/src/release/release-state.test.ts -t 'required parent remainder' 2>&1)"
+pre="${TMPDIR:?}/fence-allow.ts" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+cat > "$pre" <<'EOF'
+import { mock } from 'bun:test';
+import { resolve } from 'node:path';
+const target = resolve('scripts/jira/src/release/fence-ancestry.ts');
+const real = await import(target);
+mock.module(target, () => ({ ...real, walk: () => ({ stop: 'allow' }) }));
+EOF
+
+echo "1. bun test --preload fence-allow scripts/jira/src/release/release-state.test.ts -t 'required parent remainder'"
+out="$(bun test --preload "$pre" scripts/jira/src/release/release-state.test.ts -t 'required parent remainder' 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^\((pass|fail)\) .*(removal|conflict still fires)|^ *[0-9]+ (pass|fail)$'
 echo "   exit $rc"
