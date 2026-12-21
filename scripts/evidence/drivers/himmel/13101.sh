@@ -15,7 +15,7 @@ import path from 'node:path';
 import * as D from './scripts/state/db.mjs';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-'));
 const state = path.join(root, 'state');
-const env = { HOME: path.join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_STATE_DB_DIR: state };
+const env = { HOME: path.join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_STATE_DB_DIR: state, HIMMEL_STATE_NOW: '2026-12-01T10:00:00.000Z' };
 fs.mkdirSync(env.HOME, { mode: 0o700 });
 function cli(...args) {
   const r = spawnSync(process.execPath, ['scripts/state/himmel-state.mjs', ...args], { env, encoding: 'utf8' });
