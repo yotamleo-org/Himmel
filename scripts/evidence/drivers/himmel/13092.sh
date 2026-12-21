@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmel-secrets run-helper starts an operator-approved helper with only its approved keys, and refuses the same helper once its script changes
 # verify: feature
-# mutate: scripts/lib/himmel-secrets-helpers.sh:136
+# mutate: scripts/lib/himmel-secrets-helpers.sh:142
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
