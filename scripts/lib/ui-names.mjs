@@ -2,7 +2,7 @@
 // ui-names.mjs — the shared UI glossary: internal names to the plain-English names a user reads.
 // Zero dependencies. Fail closed: a malformed glossary throws, never half-loads.
 // CLI: ui-names.mjs validate | dump | step <internal> | word <internal>  (+ --file <path>, --fallback)
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,8 +25,8 @@ function checkRows(data, field) {
     if (row.note !== undefined && typeof row.note !== 'string') {
       throw new Error(`glossary ${at}.note must be a string when present`);
     }
-    if (seen.has(row.internal)) throw new Error(`glossary ${at}.internal "${row.internal}" is a duplicate`);
-    seen.add(row.internal);
+    if (aliases(row.internal).some((a) => seen.has(a))) throw new Error(`glossary ${at}.internal "${row.internal}" is a duplicate`);
+    aliases(row.internal).forEach((a) => seen.add(a));
   });
 }
 
@@ -91,7 +91,7 @@ function cli(argv) {
   return { err: `ui-names: unknown ${cmd} "${key}"`, code: 1 };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   try {
     const r = cli(process.argv.slice(2));
     if (r.out !== undefined) console.log(r.out);

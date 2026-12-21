@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +77,7 @@ test('validateGlossary rejects malformed data naming the field', () => {
   assert.throws(() => validateGlossary({ ...ok, steps: [{ internal: 'a', ui: '' }] }), /steps\[0\]\.ui/);
   assert.throws(() => validateGlossary({ ...ok, steps: [{ internal: 5, ui: 'x' }] }), /steps\[0\]\.internal/);
   assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'c', ui: 'd' }, { internal: 'c', ui: 'e' }] }), /duplicate/);
+  assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'c, d', ui: 'x' }, { internal: 'd', ui: 'y' }] }), /duplicate/);
   assert.throws(() => validateGlossary({ ...ok, words: ['str'] }), /words\[0\] must be an object/);
   assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'c', ui: 'd', note: 3 }] }), /words\[0\]\.note/);
 });
@@ -104,6 +105,11 @@ test('CLI', () => {
     assert.match(run('validate', '--file', emptyUi).stderr, /steps\[0\]\.ui/);
     assert.match(run('validate', '--file', nonObj).stderr, /steps\[0\] must be an object/);
     assert.equal(run('validate', '--file', join(dir, 'missing.json')).status, 2);
+
+    const link = join(dir, 'linked.mjs');
+    symlinkSync(CLI, link);
+    const viaLink = spawnSync(process.execPath, [link, 'validate', '--file', bad], { encoding: 'utf8' });
+    assert.equal(viaLink.status, 2);
 
     assert.equal(run('step', 'Closed out').stdout.trim(), 'Agent finished, workspace cleared');
     assert.equal(run('word', 'Check 25').stdout.trim(), 'PR proof');

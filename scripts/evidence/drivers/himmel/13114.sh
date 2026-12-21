@@ -32,6 +32,8 @@ echo "3. a glossary with a duplicate name is refused"
 bad="$(mktemp "${TMPDIR:-.}/ui-names-bad.XXXXXX")" || fail "no scratch file"
 trap 'rm -f "$bad"' EXIT
 printf '%s' '{"steps":[],"words":[{"internal":"a","ui":"b"},{"internal":"a","ui":"c"}]}' > "$bad"
-node scripts/lib/ui-names.mjs validate --file "$bad" >/dev/null 2>&1
-[ "$?" -eq 2 ] || fail "a duplicate name was accepted"
+dup_err="$(node scripts/lib/ui-names.mjs validate --file "$bad" 2>&1 >/dev/null)"
+dup_rc=$?
+[ "$dup_rc" -eq 2 ] || fail "a duplicate name was accepted"
+case "$dup_err" in *duplicate*) ;; *) fail "the refusal was not about the duplicate" ;; esac
 echo "EVIDENCE-CLAIM holds"
