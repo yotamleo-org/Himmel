@@ -344,6 +344,20 @@ oc3-malformed-withdrawal)
     gate oc3no oc3 paid20 no 2026-12-26
     boat_oc3_timely; rc=$?
     ok "an unparsable withdrawal refuses" rc_is 2 ;;
+oc3-withdrawal-without-account-refused)
+    lib
+    export BOAT_NOW=$((T0 + 8 * 86400))
+    gate oc3 oc3 paid20 yes 2026-12-21T00:00:00Z
+    boat_oc3_timely; rc=$?
+    ok "control: timely" rc_is 0
+    gate oc3no oc3 paid20 no 2026-12-26T00:00:00Z '{"account_id": null}'
+    boat_oc3_timely; rc=$?
+    ok "a null account_id refuses" rc_is 2
+    gate oc3no oc3 paid20 no 2026-12-26T00:00:00Z
+    jq -c 'del(.account_id)' "$CASE/evidence/gates/oc3no.json" >"$CASE/w.tmp" && mv "$CASE/w.tmp" "$CASE/evidence/gates/oc3no.json"
+    boat_oc3_timely; rc=$?
+    ok "a missing account_id refuses" rc_is 2
+    ok "no request" no_requests ;;
 billed-optin-required)
     seed_live true
     boat gate-check --run run1 --action model

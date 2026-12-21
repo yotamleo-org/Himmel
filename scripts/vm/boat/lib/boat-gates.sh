@@ -52,7 +52,7 @@ boat_gate_malformed() {
         [ -f "$f" ] || continue
         jq -se 'length == 1 and (.[0] | type == "object")' "$f" >/dev/null 2>&1 || return 0
         case "$(jq -sr --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '.[0] | if .gate != $gate then "other"
-            elif ($gate | IN("oc1", "go-live", "oc4", "oc5")) and ((.account_id | type) != "string" or .account_id == "") then "bad-account"
+            elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5")) and ((.account_id | type) != "string" or .account_id == "") then "bad-account"
             elif .account_id != $acct then "other"
             elif $gate == "release" or ((.plan | IN("trial", "paid20", "both")) and ($gate != "oc1" or .plan != "both")) then "named"
             else "bad-plan" end' "$f")" in
