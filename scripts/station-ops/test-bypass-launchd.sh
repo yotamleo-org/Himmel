@@ -159,7 +159,7 @@ tier_unrowed() {
         { line[++n] = $0; if ($0 !~ /^[ \t]*#/ && $0 ~ /[$][{]![A-Za-z_]/) indirect = 1 }
         END { flush(); for (p in first) printf "%s\t%s\n", p, first[p] }' \
         | LC_ALL=C sort -s -u -t$'\t' -k1,1 | while IFS=$'\t' read -r d s; do
-            grep -v '^#' "$tiers" | cut -f1 | grep -qxF -- "$d" || printf '%s\t%s\n' "$d" "$s"
+            grep -qxF -- "$d" < <(grep -v '^#' "$tiers" | cut -f1) || printf '%s\t%s\n' "$d" "$s"
         done
 }
 tier_problems() {
