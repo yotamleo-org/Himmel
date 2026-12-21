@@ -2,6 +2,7 @@
 # evidence: the brief generator no longer withholds a key on the retired phase:waiting label (a wait is a ticket-hold.sh hold, the held label) and its ship step makes the worker run pr-check-prepublish.sh check, and get the prepublish certificate, before the push and PR.
 # verify: fix
 # mutate: scripts/handover/chief-kit/gen-briefs.py:2693
+# not-shown: the full chief-kit brief suite test-gen-briefs.sh, which covers every brief the generator writes (https://www.gnu.org/software/bash/manual/bash.html)
 # shellcheck disable=SC2016,SC2034,SC2154,SC2329
 set -u
 
@@ -35,3 +36,4 @@ case "$ship" in
 *'pr-check-prepublish.sh" check --title-file <title> --body-file <body>'*'prepublish certificate'*) echo "ship step: runs the prepublish check and names the certificate" ;;
 *) fail "the ship step does not make the worker run pr-check-prepublish.sh check" ;;
 esac
+echo "EVIDENCE-CLAIM holds"
