@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: launcher into a test VM; the operator or chief arming it is the billed act
 # launch-guest.sh - start ONE claude session on a himmel test VM, the sanctioned guest launch for the worker-vm profile.
-# Usage: launch-guest.sh [--dry-run] <vm> <prompt-file>
+# Usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ...
 # launch-profile-ok-file: the claude runs on the guest's own login and config, where no host profile applies
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -15,8 +15,12 @@ case "$GUEST_REPO" in
     *) echo "launch-guest: HIMMEL_GUEST_REPO must be an absolute or ~/ guest path of [A-Za-z0-9._/-], no .." >&2; exit 2 ;;
 esac
 ALLOWED_TOOLS='Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(bash scripts/*:*)'
+if [ "${1:-}" = loop ]; then
+    shift
+    exec bash "$HERE/builder-vm-loop.sh" "$@"
+fi
 DRY=0
-USAGE="usage: launch-guest.sh [--dry-run] <vm> <prompt-file>"
+USAGE="usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ..."
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1; shift ;;
