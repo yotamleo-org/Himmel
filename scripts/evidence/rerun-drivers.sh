@@ -2,6 +2,7 @@
 # rerun-drivers.sh - bounded batch re-verification of merged proof drivers against the current HEAD.
 #   rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 SELF="${BASH_SOURCE[0]}"
 case "$SELF" in /*) ;; *) SELF="$PWD/$SELF" ;; esac
@@ -25,7 +26,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$limit" in ''|*[!0-9]*) usage ;; esac
-case "$tmo" in ''|*[!0-9]*|0) usage ;; esac
+case "$tmo" in ''|*[!0-9]*) usage ;; esac
+limit=$((10#$limit)) tmo=$((10#$tmo))
+[ "$tmo" -gt 0 ] || usage
 
 if [ -n "$one" ]; then
     [ -f "$one" ] || { echo "rerun-drivers: no such driver: $one" >&2; exit 2; }
@@ -33,7 +36,7 @@ if [ -n "$one" ]; then
 else
     [ -d "$dir" ] || { echo "rerun-drivers: no such driver dir: $dir" >&2; exit 2; }
     drivers=()
-    while IFS= read -r f; do drivers+=("$f"); done < <(find "$dir" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)  # gnu-ok: BSD find supports -maxdepth
+    while IFS= read -r f; do drivers+=("$f"); done < <(find "$dir/" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)  # gnu-ok: BSD find supports -maxdepth
 fi
 [ "$limit" -eq 0 ] || [ "${#drivers[@]}" -le "$limit" ] || drivers=("${drivers[@]:0:$limit}")
 
@@ -74,6 +77,9 @@ for drv in "${drivers[@]}"; do
     n=$((n + 1))
     name="$drv"
     case "$drv" in "$ROOT"/*) name="${drv#"$ROOT"/}" ;; esac
+    if [ ! -r "$drv" ]; then
+        emit "$name" broken "unreadable driver"; c_broken=$((c_broken + 1)); continue
+    fi
     if ! grep -q '^# evidence:' "$drv" 2>/dev/null; then
         emit "$name" skipped "no # evidence: header"; c_skipped=$((c_skipped + 1)); continue
     fi

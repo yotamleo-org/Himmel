@@ -57,6 +57,37 @@ case "$out" in *"drivers=2 "*) ok "--limit bounds the sweep" ;; *) bad "--limit:
 bash "$RUN" --dir "$scratch/d" --timeout 1 --report-only --report "$scratch/r.tsv" > /dev/null 2>&1
 check "--report writes one row per driver" "$(wc -l < "$scratch/r.tsv" | tr -d ' ')" 8
 
+bash "$RUN" --timeout 00 > /dev/null 2>&1; check "zero-padded zero --timeout exits 2" "$?" 2
+
+mkdir -p "$scratch/many"
+for i in 01 02 03 04 05 06 07 08 09 10 11 12; do cp "$scratch/d/01-holds.sh" "$scratch/many/$i.sh"; done
+out=$(bash "$RUN" --dir "$scratch/many" --limit 010 --report-only 2>&1)
+case "$out" in *"drivers=10 "*) ok "zero-padded --limit is decimal" ;; *) bad "--limit 010: $out" ;; esac
+
+ln -s "$scratch/d" "$scratch/link"
+out=$(bash "$RUN" --dir "$scratch/link" --timeout 1 --report-only 2>&1)
+case "$out" in *"drivers=8 "*) ok "--dir follows a symlink" ;; *) bad "--dir symlink: $out" ;; esac
+
+mkdir -p "$scratch/unr"
+cp "$scratch/d/01-holds.sh" "$scratch/unr/09-unreadable.sh"
+chmod 000 "$scratch/unr/09-unreadable.sh"
+if [ -r "$scratch/unr/09-unreadable.sh" ]; then
+    ok "unreadable driver case needs a non-root user (skipped)"
+else
+    check "unreadable driver is broken, not skipped" "$(bash "$RUN" --driver "$scratch/unr/09-unreadable.sh" 2>/dev/null | head -n1 | cut -f2)" broken
+fi
+
+mkdir -p "$scratch/decoy"
+git -C "$scratch/decoy" init -q
+echo kept > "$scratch/decoy/f.txt"
+git -C "$scratch/decoy" add f.txt
+git -C "$scratch/decoy" -c user.name=t -c user.email=t@invalid commit -q -m init
+echo edited > "$scratch/decoy/f.txt"
+echo stray > "$scratch/decoy/stray.txt"
+out=$(GIT_DIR="$scratch/decoy/.git" GIT_WORK_TREE="$scratch/decoy" bash "$RUN" --driver "$scratch/d/01-holds.sh" 2>&1)
+case "$out" in *"holds=1 "*) ok "ambient GIT_DIR does not stop the sweep" ;; *) bad "GIT_DIR run: $out" ;; esac
+check "ambient GIT_DIR does not redirect the cleanup" "$(cat "$scratch/decoy/f.txt" "$scratch/decoy/stray.txt" 2>&1 | tr '\n' ' ')" "edited stray "
+
 bash "$RUN" --bogus > /dev/null 2>&1; check "unknown flag exits 2" "$?" 2
 bash "$RUN" --limit abc > /dev/null 2>&1; check "bad --limit exits 2" "$?" 2
 bash "$RUN" --timeout 0 > /dev/null 2>&1; check "bad --timeout exits 2" "$?" 2
