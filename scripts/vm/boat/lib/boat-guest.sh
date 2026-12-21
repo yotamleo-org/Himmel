@@ -60,12 +60,13 @@ S(("::",8765),H).serve_forever()' "$2" '&' ;;
 }
 
 boat_inventory_names() {
-    local out="$1" names n
+    local out="$1" names rest n
     ! grep -q '^file ' <<<"$out" || return 1
     grep -qx 'claude-dir present' <<<"$out" || return 1
     names="$(sed -n 's/^env //p' <<<"$out" | sort)"
     for n in PATH HOME BOAT_ID; do grep -qx "$n" <<<"$names" || return 1; done
-    ! grep -vxE 'ASCII_TOKEN|XAUTHORITY' <<<"$names" | grep -qE 'TOKEN|KEY|SECRET|PASS|AUTH|CRED' || return 1
+    rest="$(grep -vxE 'ASCII_TOKEN|XAUTHORITY' <<<"$names")" || return 1
+    ! grep -qE 'TOKEN|KEY|SECRET|PASS|AUTH|CRED' <<<"$rest" || return 1
     printf '%s\n' "$names"
 }
 
