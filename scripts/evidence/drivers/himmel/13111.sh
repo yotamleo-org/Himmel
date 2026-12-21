@@ -9,7 +9,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 mp=marketplace/plugins
-m=$mp/himmel-ops/skills/minerva/SKILL.md
+ho=$mp/himmel-ops
+m=$ho/skills/minerva/SKILL.md
 v=$mp/lean-skills/VENDORED.md
 t=$mp/lean-skills/hooks/test-note-superpowers-prefix.sh
 [ -f "$m" ] && [ -f "$v" ] && [ -f "$t" ] || { echo "setup: $m, $v or $t absent"; exit 2; }
@@ -26,7 +27,7 @@ grep -q 'a change you showed' "$m" || fail "minerva does not name the shown-whol
 grep -q "wins over superpowers 7.1.0's \"state your reading of the why\"" "$m" || fail "minerva does not keep round 1 asks why"
 
 echo "3. the deviation checks and the new 7.1.0 file"
-[ -f "$mp/lean-skills/skills/subagent-driven-development/references/branch-guard.md" ] || fail "branch-guard.md missing"
+sdd=$mp/lean-skills/skills/subagent-driven-development; [ -f "$sdd/references/branch-guard.md" ] || fail "branch-guard.md missing"
 out="$(bash "$t" 2>&1)"; rc=$?
 printf '%s\n' "$out" | tail -3
 [ "$rc" -eq 0 ] || fail "the deviation suite exited $rc"
