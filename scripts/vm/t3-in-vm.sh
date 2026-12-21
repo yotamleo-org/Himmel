@@ -108,7 +108,7 @@ provision)
 probe)
     mkdir -p "$UD" && chmod 700 "$UD" || { echo "PROBE-FAIL: cannot create $UD"; exit 1; }
     v="$("$T3" --version 2>&1)" && [ -n "$v" ] || { echo "PROBE-FAIL: no t3 version"; exit 1; }
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1 nohup "$T3" serve --base-dir "$UD" --port "$PORT" --no-browser >"$UD/serve.log" 2>&1 </dev/null &
+    HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1 "$T3" serve --base-dir "$UD" --port "$PORT" --no-browser >"$UD/serve.log" 2>&1 </dev/null &
     echo $! >"$UD/t3.pid"
     up=""
     for i in $(seq 1 120); do
