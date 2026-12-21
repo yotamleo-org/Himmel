@@ -41,7 +41,9 @@ chmod 000 "$w/bank.json"
 out="$(pf)"; rc=$?
 chmod 600 "$w/bank.json"
 echo "   chmod 000 rc=$rc"
-if [ "$(id -u)" != 0 ]; then
+if [ "$(id -u)" = 0 ]; then
+    echo "   skipped: running as root, chmod 000 is not enforced"
+else
     [ "$rc" -eq 1 ] || fail "an unreadable bank cache was not refused (rc $rc)"
     case "$out" in *"BANK unreadable"*) ;; *) fail "the unreadable refusal does not name the bank cache" ;; esac
 fi
@@ -63,12 +65,15 @@ printf 'worker=x\ncount=1\nclass=SHIP-STEP\nts=100\n' > "$w/acks/PROJ-13110-w.pa
 printf 'worker=x\ncount=1\nclass=SHIP-STEP\nts=200\n' > "$w/acks/PROJ-13110-w.ack"
 out="$(haw)"; rc=$?
 echo "   valid acked rc=$rc"
+[ "$rc" -eq 0 ] || fail "a valid acked denial record did not launch (rc $rc)"
 case "$out" in *"denial record"*) fail "a valid acked denial record was refused" ;; esac
 chmod 000 "$w/acks/PROJ-13110-w.page"
 out="$(haw)"; rc=$?
 chmod 600 "$w/acks/PROJ-13110-w.page"
 echo "   chmod 000 rc=$rc"
-if [ "$(id -u)" != 0 ]; then
+if [ "$(id -u)" = 0 ]; then
+    echo "   skipped: running as root, chmod 000 is not enforced"
+else
     [ "$rc" -eq 14 ] || fail "an unreadable denial record did not exit 14 (rc $rc)"
     case "$out" in *"is unreadable"*) ;; *) fail "the unreadable refusal does not say unreadable" ;; esac
 fi

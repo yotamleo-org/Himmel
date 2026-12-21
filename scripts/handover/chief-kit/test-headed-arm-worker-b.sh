@@ -776,6 +776,12 @@ contains "38j the refusal says unreadable and names the file" "$out38" "feat+wor
 fi
 dry38
 check "38k the same page readable and acked launches (negative control)" "$rc38" "0"
+chmod 000 "$acks38"
+dry38
+chmod 700 "$acks38"
+if [ "$(id -u)" = 0 ]; then echo "skip - 38l chmod 000 record dir (running as root)"; else
+check "38l an inaccessible record directory fails closed (rc 14)" "$rc38" "14"
+fi
 
 rm -rf "$acks38"
 page38 PROJ-38-real SHIP-STEP "$((now38 - 30))"
