@@ -722,8 +722,9 @@ Linux-only), `allowance-unreadable`, `allowance-caller-key`,
 entry per version, the `{rows, last}` of the operator chain the ledger has seen.
 All four proof commands take the ledger lock:
 
-- `proof-anchor --version <v> --rows <n> --last <id>` only raises the anchor, and
-  runs with no account set. `release operator allowance` calls it after it
+- `proof-anchor --version <v> --rows <n> --last <id>` only raises the anchor
+  (a shorter chain, or the same rows with another last id, is refused `chain
+  shrank`), and runs with no account set. `release operator allowance` calls it after it
   appends its row; if that call fails the row stays written and the verb exits 3
   with the line to run.
 - `proof-anchor --reset ... [--carry-usd <n>]` sets the anchor exactly, so it
@@ -758,8 +759,8 @@ release operator allowance <release> --version <v> --anchor-only [--carry-usd <n
 ```
 
 which runs the same operator fence as the verb, re-reads the verified chain and
-calls `proof-anchor --reset`; `--carry-usd` carries the already-spent amount over
-the rollover.
+calls `proof-anchor --reset`; `--carry-usd` carries only the amount the rollover
+cleared, since jobs still held by other accounts are already booked.
 
 **Residuals.**
 

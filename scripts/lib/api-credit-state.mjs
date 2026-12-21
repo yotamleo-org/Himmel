@@ -327,7 +327,10 @@ function proofCommand(command, options, env, { config, state, statePath, lock, s
   const reset = options.reset === true;
   if (!reset && own(options, 'carry_usd')) refuse('invalid-arguments');
   if (reset && env.CLAUDECODE) refuse('agent-session');
-  if (!reset && stored && anchor.rows <= stored.rows) return { verdict: 'PROCEED', version, anchor: stored, changed: false };
+  if (!reset && stored && anchor.rows <= stored.rows) {
+    if (anchor.rows < stored.rows || anchor.last !== stored.last) refuse('chain shrank');
+    return { verdict: 'PROCEED', version, anchor: stored, changed: false };
+  }
   if (reset && own(options, 'carry_usd')) {
     const carry = money(options.carry_usd);
     if (carry === 0n) refuse('positive-maximum-required');

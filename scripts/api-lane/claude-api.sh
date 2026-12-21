@@ -448,16 +448,11 @@ case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 [ -z "$BAD_REQ" ] || NO_FB="the request itself was refused"
 
 refuse_allowance() { echo "claude-api: refused-allowance: $*" >&2; exit 2; }
-canonical_path() {
-  local d
-  d="$(CDPATH='' builtin cd -P -- "$(dirname -- "$1")" 2>/dev/null && builtin pwd -P)" || { printf '%s' "$1"; return; }
-  printf '%s/%s' "$d" "$(basename -- "$1")"
-}
 default_roster() {
   local home
   [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ] || return 0
   home="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || return 0
-  [ "$(canonical_path "$HIMMEL_API_CREDIT_CONFIG")" = "$(canonical_path "$home/.himmel/state/api-credit/config.json")" ]
+  [ "$HIMMEL_API_CREDIT_CONFIG" -ef "$home/.himmel/state/api-credit/config.json" ]
 }
 read_allowance() {
   local out="$1" pid i=0 reader=(node "$REPO/scripts/jira/dist/index.js")

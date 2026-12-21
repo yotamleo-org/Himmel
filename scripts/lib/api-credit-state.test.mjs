@@ -1553,7 +1553,9 @@ test('P-18: a proof reserve on a ledger that never saw the version is refused un
 test('R16: proof-anchor only raises; --reset sets it exactly, refuses under CLAUDECODE, and --carry-usd books one settled carry job', () => {
   const f = fixture();
   seed(f, 3, 'O-R1-0003');
-  seed(f, 2, 'O-R1-0002');
+  assert.equal(seed(f, 2, 'O-R1-0002').reason, 'chain shrank');
+  assert.equal(seed(f, 3, 'O-R1-9999').reason, 'chain shrank');
+  assert.equal(seed(f, 3, 'O-R1-0003').changed, false);
   assert.deepEqual(ledger(f).proof_anchors[V], { rows: 3, last: 'O-R1-0003' });
   seed(f, 5, 'O-R1-0005');
   assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005' });
