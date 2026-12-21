@@ -1,4 +1,4 @@
-// Promise: the Status page reads himmel-state.db read-only and shows exactly what the database holds: stage counts, tickets, pull requests, holds, waves and what needs the operator, in the operator's UI names; a missing, empty or switched-off database gives an honest empty page.
+// Promise: the Status page reads the state database read-only and shows exactly what the database holds: stage counts, tickets, pull requests, holds, waves and what needs the operator, in the operator's UI names; a missing, empty or switched-off database gives an honest empty page.
 import { test, expect, afterEach } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -68,7 +68,7 @@ test("a missing database is absent, an empty one is switched off, and neither cr
   expect(off.needs.count).toBe(0);
   const broken = scratch();
   mkdirSync(join(broken, "db"));
-  expect(readStatus(Date.now(), join(broken, "db", "himmel-state.db")).source.state).toBe("absent");
+  expect(readStatus(Date.now(), join(broken, "db", "missing.db")).source.state).toBe("absent");
 });
 
 test("reading changes nothing: the database bytes and its event count are the same after a read", () => {
@@ -144,7 +144,6 @@ test("GET /api/status with no database answers an honest empty page, not an erro
   const dir = scratch();
   mkdirSync(join(dir, "home"));
   Object.assign(process.env, { HOME: join(dir, "home"), HIMMEL_TMP_ROOT: dir });
-  delete process.env.HIMMEL_STATE_DB_DIR;
   const r = await get(boot({}).port, "/api/status");
   expect(r.status).toBe(200);
   const j = await r.json();

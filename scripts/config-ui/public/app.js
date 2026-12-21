@@ -718,14 +718,6 @@ async function loadStatus() {
 function statusBars() {
   for (const el of document.querySelectorAll("#main [data-w]")) el.style.width = `${el.dataset.w}%`;
 }
-document.addEventListener("click", (e) => {
-  const b = e.target.closest && e.target.closest("[data-st-view],[data-st-mode],[data-st-bell]");
-  if (!b || currentPage.id !== "status") return;
-  if (b.dataset.stView) statusUi.view = b.dataset.stView;
-  else if (b.dataset.stMode) statusUi.mode = b.dataset.stMode;
-  else statusUi.bell = !statusUi.bell;
-  paint();
-});
 async function loadSoaks() {
   const gen = ++soaksGen;
   try {
@@ -1235,4 +1227,12 @@ document.addEventListener("click", (e) => {
   theme = toggleTheme(document.documentElement, themeStore);
   renderPages();
   $("#pages [data-theme-toggle]")?.focus();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-st-view],[data-st-mode],[data-st-bell]");
+  if (!b || currentPage.id !== "status") return;
+  if (b.dataset.stView) statusUi.view = b.dataset.stView;
+  else if (b.dataset.stMode) statusUi.mode = b.dataset.stMode;
+  else statusUi.bell = !statusUi.bell;
+  paint();
 });

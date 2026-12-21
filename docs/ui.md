@@ -10,7 +10,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app, its rail grouped Project (Configure, Board), Chief (Shift, Morning report, Fleet), Maintainer (Tool health, Workflow, Cost) and System (Health, Agent setup); a Chief or Maintainer entry shows only when its data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app, its rail grouped Project (Status, Configure, Board), Chief (Shift, Morning report, Fleet), Maintainer (Tool health, Workflow, Cost) and System (Health, Agent setup); a Chief or Maintainer entry shows only when its data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -251,6 +251,13 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   CodeRabbit ledgers, and with no evidence the section says "No reviewer evidence yet". With `REVIEW_PAGE_FILE` set it
   serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
   `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
+
+The Status page (`#/status`, first in the rail) reads the state database read-only and never writes it.
+It has four views: Breakdown (tickets by stage and step), Live (what is being worked on, open pull
+requests, holds), Waves (each queue document with its tickets, and the merge queue) and Workflow
+(Whole chain, Main line or By short step, with a live count on every step). A bell lists what needs
+you: a pull request with no assigned agent, a hold whose review is overdue, a ticket waiting for the
+chief's decision. With no state database the page says so and shows no ticket.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

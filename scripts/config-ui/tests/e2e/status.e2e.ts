@@ -1,4 +1,4 @@
-// The Status page in a real browser: the real config UI server reads a populated himmel-state.db (read-only) and the page shows
+// The Status page in a real browser: the real config UI server reads a populated the state database (read-only) and the page shows
 // the seeded tickets in the operator's UI names, switches Breakdown / Live / Waves / Workflow, toggles the three workflow modes
 // and counts what needs the operator in the bell. The page must raise no console error and no uncaught error.
 import { test, expect, type Page } from "@playwright/test";

@@ -1,4 +1,4 @@
-// The Status page's feed: one read-only pass over himmel-state.db (I6: never opens the database for writing).
+// The Status page's feed: one read-only pass over the state database (I6: never opens the database for writing).
 // The database is opened through scripts/state/db.mjs openReader (readOnly + query_only), and its path comes from
 // resolveRoot, so the containment rules of the state store apply here too.
 import { readFileSync } from "node:fs";
