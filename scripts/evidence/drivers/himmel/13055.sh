@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: boat-run.sh refuses a forbidden station variable and a key-shaped argument before any API call, sends noEnv true and never env on every create and fork, withholds key-shaped output, and deletes every recorded sandbox on exit, all against the fake boat API.
 # verify: feature
-# mutate: scripts/vm/boat/boat-run.sh:637
+# mutate: scripts/vm/boat/boat-run.sh:638
 # not-shown: a live boat.dev account, real forks, the tunnel and billing (https://docs.boat.dev), which the T0a and T0b run logs record
 set -u
 

@@ -982,6 +982,13 @@ evidence-claims)
     ok "claim-4: key-shaped output is withheld" test "$rc" != 0 -a -z "$(grep -lF "$leak" "$CASE/out" "$CASE/err" "$CASE/run2.log" 2>/dev/null)"
     echo "sandboxes created: $(jq '.sandboxes | length' "$CASE/fake.json"), still present: $(jq '[.sandboxes[] | select(.deleted | not)] | length' "$CASE/fake.json")"
     ok "claim-5: every recorded sandbox is deleted on exit" test true = "$(jq '.sandboxes | length > 0 and all(.deleted)' "$CASE/fake.json")" ;;
+wave-large-shard-reply)
+    run_setup
+    fake '.shard_pad = 2500'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "a shard reply over 128 KiB was logged whole" test "$(jq -c 'select(.step == "shard-1/2") | .stdout | length' "$CASE/run.log")" -gt 131072
+    ok "the wave was accepted" grep -q '"step":"wave"' "$CASE/run.log" ;;
 commands-overlap-lock-released)
     run_setup
     fake '.shard_barrier = 2'

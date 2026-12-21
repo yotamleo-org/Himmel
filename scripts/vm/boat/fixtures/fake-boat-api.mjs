@@ -37,7 +37,8 @@ function guest(s, name, args) {
     const [i, n] = args[0].split("/").map(Number);
     const mine = list().filter((_, k) => k % n === i - 1);
     const passes = mine.map((x) => `[PASS] ${x} (1s)`).join("\n");
-    return { stdout: `${passes}\n FAIL: 0\nOK: all ${mine.length} run suites passed (0 skipped) skipped=0\n` };
+    const pad = Array.from({ length: s.shard_pad || 0 }, (_, k) => `[SKIP] scripts/pad/test-${k}.sh — not in --only-list scripts/vm/boat/poc-suites.txt\n`).join("");
+    return { stdout: `${pad}${passes}\n FAIL: 0\nOK: all ${mine.length} run suites passed (0 skipped) skipped=0\n` };
   }
   if (name === "mark-read") return { stdout: "own-present\npeer-absent\n" };
   if (name === "e1-fetch") return { stdout: "self-ok\nblocked\n" };

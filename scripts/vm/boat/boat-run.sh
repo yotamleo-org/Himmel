@@ -83,6 +83,7 @@ check_inputs() {
 OWN_RUN=""
 on_exit() {
     local rc=$?
+    trap '' INT TERM
     trap - EXIT
     model_kill
     if [ -n "$OWN_RUN" ]; then teardown_own || rc=6; fi
@@ -159,7 +160,7 @@ list_all() {
         api GET "/sandboxes?$query${cursor:+&cursor=$cursor}" || return $?
         [ "$API_STATUS" = 200 ] || return 5
         jq -e '(.sandboxes | type) == "array" and (.pageInfo.hasMore | type) == "boolean" and all(.sandboxes[]; (.id | type) == "string")' <<<"$API_BODY" >/dev/null 2>&1 || return 5
-        items="$(jq -c --argjson a "$items" '$a + .sandboxes' <<<"$API_BODY")" || return 5
+        items="$(jq -cs '.[0] + .[1].sandboxes' <(printf '%s' "$items") <(printf '%s' "$API_BODY"))" || return 5
         [ "$(jq -r .pageInfo.hasMore <<<"$API_BODY")" = true ] || break
         cursor="$(jq -r '.pageInfo.nextCursor // empty' <<<"$API_BODY")"
         [[ "$cursor" =~ ^[A-Za-z0-9._-]+$ ]] || return 5
@@ -812,7 +813,7 @@ shards() {
         [ "$one" != refused ] || { rc=2; continue; }
         [ -n "$one" ] || { log "shard $k/$n returned nothing releasable"; rc=3; continue; }
         log_event "shard-$k/$n" "$one"
-        shards="$(jq -c --argjson o "$one" '. + [$o]' <<<"$shards")"
+        shards="$(jq -cs '.[0] + [.[1]]' <(printf '%s' "$shards") <(printf '%s' "$one"))"
     done
     [ -z "${rc:-}" ] || return "$rc"
     boat_wave_ok "$INPUTS/poc-suites.txt" "$shards" || { log "wave of $n failed shard acceptance"; return 5; }
