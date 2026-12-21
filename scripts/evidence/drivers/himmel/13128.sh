@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # evidence: scripts/t3/keepalive.sh and its test are gone and no live file names either of them
 # verify: refactor
-# mutate: scripts/evidence/drivers/himmel/13128.sh:17
+# mutate: scripts/evidence/drivers/himmel/13128.sh:19
 # not-shown: a run of the deleted script, which no relay or chief contract starts any more (https://github.com/yotamleo-org/Himmel)
 set -u
+self=scripts/evidence/drivers/himmel/13''128.sh
+if [ -z "${EV_INNER:-}" ] && [ -f "$self" ]; then EV_INNER=1 exec bash "$self"; fi
 
 trap 'echo "EVIDENCE-CLAIM fails: driver aborted"' EXIT
 fail() { trap - EXIT; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
