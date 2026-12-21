@@ -87,7 +87,8 @@ assert_eq "H7 an expired helper is refused" "rc=nonzero" "$(rc agent run-helper 
 assert_eq "H7 an expired helper never ran" "absent" "$(ran)"
 assert_eq "H7 a bad ttl is refused" "rc=nonzero" "$(rc op approve-helper h2 "$HP" --keys FAKE_KEY_A --ttl soon)"
 assert_eq "H7 an empty ttl is refused, not a permanent approval" "rc=nonzero" "$(rc op approve-helper h2 "$HP" --keys FAKE_KEY_A --ttl '')"
-assert_eq "H7 a glob in --keys is refused" "rc=nonzero" "$(rc op approve-helper h2 "$HP" --keys '*')"
+mkdir -p "$TMP/globdir" && : > "$TMP/globdir/FAKE_KEY_A"
+assert_eq "H7 a glob in --keys that matches a valid name is refused" "rc=nonzero" "$(cd "$TMP/globdir" && rc op approve-helper h2 "$HP" --keys 'FAKE_KEY_*')"
 
 assert_eq "H8 an unknown helper is refused" "rc=nonzero" "$(rc agent run-helper nope -- "$OUT")"
 

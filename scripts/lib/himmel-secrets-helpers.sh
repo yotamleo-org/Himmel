@@ -123,13 +123,14 @@ _hs_valid_helper_name() {
 
 _hs_keys_ok() {
     case "$1" in '' | ,* | *, | *,,*) return 1 ;; esac
-    local _hs_k _hs_old=$IFS _hs_rc=0
+    local _hs_k _hs_old=$IFS _hs_rc=0 _hs_noglob=0
+    case $- in *f*) _hs_noglob=1 ;; esac
     set -f
     IFS=,
     # shellcheck disable=SC2206 # split the comma list
     local _hs_l=($1)
     IFS=$_hs_old
-    set +f
+    [ "$_hs_noglob" = 1 ] || set +f
     for _hs_k in "${_hs_l[@]}"; do _hs_valid_name "$_hs_k" || _hs_rc=1; done
     return "$_hs_rc"
 }
