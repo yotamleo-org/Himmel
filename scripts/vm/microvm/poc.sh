@@ -711,11 +711,10 @@ SCRIPT
 set -e
 git config --global user.name poc && git config --global user.email poc@example.invalid
 git config --global --add safe.directory '*'
-git clone -q --template= --no-checkout /opt/himmel '$wt-origin'
-git -C '$wt-origin' remote remove origin
-if [ -e ~/.himmel-run/in.bundle ]; then git -C '$wt-origin' fetch -q ~/.himmel-run/in.bundle refs/heads/$branch; fi
-rmdir '$wt'
-git -C '$wt-origin' worktree add -q -B $branch '$wt' $base
+git clone -q --template= --no-checkout /opt/himmel ~/.himmel-run/origin
+git -C ~/.himmel-run/origin remote remove origin
+if [ -e ~/.himmel-run/in.bundle ]; then git -C ~/.himmel-run/origin fetch -q ~/.himmel-run/in.bundle refs/heads/$branch; fi
+git -C ~/.himmel-run/origin worktree add -q -B $branch '$wt' $base
 cd '$wt'
 [ "\$(git rev-parse HEAD)" = $base ]
 now=\$(python3 -c '
