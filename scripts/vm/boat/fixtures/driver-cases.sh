@@ -30,7 +30,7 @@ oc1_extra() {
     jq -cn --arg s "$KEY_SHA" '{key_sha256: $s, key_id: "key_1", expires_at: "2027-01-15T00:00:00Z", trial_end: "2026-12-27T00:00:00Z", environment_id: "env_1", environment_version: 1}'
 }
 limits() {
-    jq -cn '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
+    jq -cn '{canStart: true, billingStatus: "trialing", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
         sandboxPlanKey: "trial", subscriptionTrialEndsAt: "2026-12-27T00:00:00Z", trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
         starts: {unlimited: false, minute: {limit: 5, used: 0}, hour: {limit: 25, used: 0}, day: {limit: 75, used: 0}}}'
 }
@@ -141,7 +141,7 @@ run_setup() {
         jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
         gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
         gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
-        fake '.limits |= (.sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+        fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
             | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
             | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
     fi
@@ -276,6 +276,29 @@ visibility-private-or-unknown-refused)
         boat preflight
         ok "'$v' exit 2" rc_is 2
     done ;;
+oc1-environment-required)
+    for field in environment_id environment_version; do
+        gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c --arg f "$field" 'del(.[$f])')"
+        for verb in preflight enroll run; do
+            args=()
+            [ "$verb" != run ] || args=(--plan trial --waves 1 --billed --log "$CASE/run.log")
+            boat "$verb" "${args[@]}"
+            ok "no $field: $verb exit 2" rc_is 2
+            ok "no $field: $verb names it" said "oc1 attests no environment id and version"
+        done
+    done
+    ok "no request" no_requests
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+    boat preflight
+    ok "control" rc_is 0 ;;
+oc1-environment-missing-with-held-entry)
+    seed_live true
+    jq -c '.entries[0] |= (.state = "held" | .cause = "malformed-id")' "$CASE/state/runs/run1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/state/runs/run1.json"
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c 'del(.environment_id)')"
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 6" rc_is 6
+    ok "both named" said "oc1 attests no environment id and version; entries stay held"
+    ok "no request" no_requests ;;
 oc4-gate-required)
     mv "$CASE/evidence/gates/oc4.json" "$CASE/oc4.saved"
     boat preflight
@@ -450,6 +473,15 @@ admission)
     }
     adm; ok "control admits" rc_is 0
     refuses() { adm "$1" "${3:-$T0}" "${4:-{\}}"; ok "$2 refused" test "$rc:$(cat "$CASE/out")" = "4:$2"; }
+    adm '.billingStatus = "active"'; ok "an active trial account admits" rc_is 0
+    refuses '.billingStatus = "past_due"' account-cannot-start
+    refuses '.canStart = false' account-cannot-start
+    for row in active:0: trialing:4:account-cannot-start; do
+        IFS=: read -r status want reason <<<"$row"
+        boat_admission paid20 "$(limits | jq -c --arg s "$status" '.billingStatus = $s | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"}')" \
+            "$T0" "$r" '{}' '{"run_id":"run1","run":1,"month":20}' >"$CASE/out"; rc=$?
+        ok "paid20 with billingStatus $status" test "$rc:$(cat "$CASE/out")" = "$want:$reason"
+    done
     refuses '.starts.minute = {limit: 12, used: 9}' remote-window-minute
     adm '.starts.minute = {limit: 12, used: 8}'; ok "admission-at-8-of-12" rc_is 0
     refuses '.activeSandboxes = 2' active-cap
@@ -553,7 +585,19 @@ operation-blocked-held)
     ok "exit 6" rc_is 6
     ok "held" test "$(entry cause)" = operation-unproven
     boat recover
-    ok "no second DELETE" test "$(count_req DELETE)" = 1 ;;
+    ok "no second DELETE" test "$(count_req DELETE)" = 1
+    ok "still held" test "$rc:$(entry cause)" = 6:operation-unproven
+    fake '.delete_statuses = ["completed"]'
+    boat recover
+    ok "a later completed status settles it" test "$rc:$(entry state)" = 0:settled
+    ok "still one DELETE" test "$(count_req DELETE)" = 1 ;;
+operation-blocked-retried)
+    seed_live true
+    fake '.delete_status = "pending" | .delete_statuses = ["processing", "blocked", "blocked", "completed"]'
+    boat recover
+    ok "exit 0" rc_is 0
+    ok "settled" test "$(entry state)" = settled
+    ok "one DELETE" test "$(count_req DELETE)" = 1 ;;
 lost-operation-id-held)
     seed_live true
     fake '.faults = [{method: "DELETE", path: "^/sandboxes/", status: 500, times: 1}]'
@@ -846,7 +890,42 @@ run-sandbox-checks-fail)
         boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
         ok "$over: exit 5" rc_is 5
         ok "$over: deleted" jq -e '.sandboxes[-1].deleted == true' "$CASE/fake.json"
+        field="${over#?}"
+        ok "$over: field named" grep -qx "boat: a sandbox check failed: HTTP 200, state [a-z]*, mismatched fields: ${field%%:*}" "$CASE/err"
     done ;;
+run-start-refused-names-code)
+    run_setup
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 400, times: -1, body: {ok: false, error: {code: "unknown_environment"}}}]'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 5" rc_is 5
+    ok "code named" said "HTTP 400 (unknown_environment)"
+    ok "void and clear" jq -e '.entries[0].state == "void" and .inventory == "clear"' "$CASE"/state/runs/*.json
+    fake '.faults[0].body.error.code = "boat_" + "code_0123456789abcdef"'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
+    ok "a key-shaped code is not printed" said "HTTP 400 (no readable code)" ;;
+run-waits-through-init)
+    run_setup
+    fake '.create_overrides = {state: "init"}'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 5" rc_is 5
+    ok "init is polled until the deadline" test "$(count_req 'GET /sandboxes/sbx_000001?include')" -gt 10
+    ok "state named" said "state init, mismatched fields: not compared"
+    fake '.create_overrides = {state: ("boat_" + "abcdefghijklmnopqrstuv")}'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
+    ok "a key-shaped state is not printed" said "state unreadable"
+    ok "nor written anywhere" test "$(cat "$CASE/out" "$CASE/err" "$CASE/run2.log" | grep -c abcdefghijklmnopqrstuv)" = 0
+    ok "deleted" all_deleted ;;
+run-waits-for-hydrated-fork)
+    run_setup
+    fake '.fork_hydrating = 4'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "no command before the fork is hydrated" test "$(jq -r '.command_before_hydrated // false' "$CASE/fake.json")" = false
+    fake '.fork_hydrating = 1000'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
+    ok "a fork that never hydrates: exit 5" rc_is 5
+    ok "named" said "state hydrating"
+    ok "deleted" all_deleted ;;
 run-golden-preflight-fails)
     run_setup
     fake '.guest = {preflight: {stdout: "head 0000000000000000000000000000000000000009\n"}}'
@@ -855,6 +934,79 @@ run-golden-preflight-fails)
     ok "named" said golden-head-mismatch
     ok "no fork" test "$(requests | grep -c '/fork')" = 0
     ok "golden deleted" jq -e '.sandboxes[0].deleted == true' "$CASE/fake.json" ;;
+inventory-boat-config-keyless-only)
+    . "$BOAT/lib/boat-guest.sh"
+    g="$CASE/guest"
+    mkdir -p "$g/.config/ascii/boat" "$g/.claude"
+    conf() {
+        printf '%s' "$1" >"$g/.config/ascii/boat/config.json"
+        out="$(env HOME="$g" BOAT_ID=x bash -c "$(boat_guest_command inventory)" 2>/dev/null)"
+    }
+    flagged() { grep -qx 'file .config/ascii/boat/config.json' <<<"$out"; }
+    keyless='{"api_url":"https://boat.dev","channel":"ascii-prod"}'
+    conf "$keyless"
+    ok "the keyless file is not flagged" test "$(grep -c '^file ' <<<"$out")" = 0
+    ok "the rest of the inventory still ran" grep -qx 'claude-dir present' <<<"$out"
+    # the variable names a live small sandbox reported on 2026-12-21
+    live_env="AGENTS_SERVER_CHANNEL AGENT_ID ASCII_API_URL ASCII_PORT BACKEND_URL BOX_CLI_API_URL BOX_CLI_CHANNEL BOX_CLI_MODE BOX_CLI_TAG BOX_ID
+        CLAUDE_PATH CODEX_PATH DISPLAY DOTNET_BUNDLE_EXTRACT_BASE_DIR ENVIRONMENT_ID INVOCATION_ID IS_SANDBOX JOURNAL_STREAM LANG LANGUAGE LC_ALL
+        LOGNAME MACHINE_ID MACHINE_IP MACHINE_SUBDOMAIN MEMORY_PRESSURE_WATCH MEMORY_PRESSURE_WRITE NVM_DIR NoDefaultCurrentDirectoryInExePath
+        PRODUCT_MODE RUSTUP_HOME SHELL SYSTEMD_EXEC_PID USER WORK_DIR XAUTHORITY XDG_DATA_DIRS XDG_RUNTIME_DIR"
+    args=(PATH="$PATH" HOME="$g" BOAT_ID=x ASCII_TOKEN=x)
+    for v in $live_env; do args+=("$v=x"); done
+    env -i "${args[@]}" bash -c "$(boat_guest_command inventory)" 2>/dev/null | jq -Rsc '{exitCode: 0, stdout: ., stderr: ""}' |
+        BOAT_SCAN_NEEDLES="" node "$BOAT/scan-stream.mjs" response >"$CASE/scan.out" 2>"$CASE/err"; rc=$?
+    ok "the live variable names pass the leak scan" test "$rc:$(grep -c XDG_RUNTIME_DIR "$CASE/scan.out")" = 0:1
+    while IFS= read -r row; do
+        conf "$row"
+        ok "flagged: ${row//[0-9]/}" flagged
+    done <<ROWS
+{"api_url":"https://boat.dev","channel":"ascii-prod","api_key":"x"}
+{"api_url":"https://boat.dev","channel":"ascii-prod","channel":"ascii-prod"}
+{"api_url":"https://boat.dev.example.invalid","channel":"ascii-prod"}
+{"api_url":"https://boat.dev","channel":"$KEY"}
+{"api_url":"https://boat.dev","channel":"production"}
+{"api_url":"https://boat.dev","channel":{"token":"x"}}
+{"api_url":"https://boat.dev"}
+["api_url","channel"]
+not json
+ROWS
+    conf "$keyless"
+    mkdir -p "$CASE/nopy" && printf '#!/bin/sh\nexit 127\n' >"$CASE/nopy/python3" && chmod +x "$CASE/nopy/python3"
+    PATH="$CASE/nopy:$PATH" conf "$keyless"
+    ok "no python3: flagged" flagged
+    base=$'env PATH\nenv HOME\nenv BOAT_ID\nclaude-dir present'
+    boat_inventory_names "$base"$'\nenv XAUTHORITY\nenv ASCII_TOKEN' >/dev/null; rc=$?
+    ok "XAUTHORITY passes" rc_is 0
+    for v in XAUTHORITY_TOKEN MY_XAUTHORITY AUTH GH_TOKEN; do
+        boat_inventory_names "$base"$'\n'"env $v" >/dev/null; rc=$?
+        ok "$v refused" rc_is 1
+    done
+    boat_inventory_names "$base"$'\nfile .config/ascii/boat/config.json' >/dev/null; rc=$?
+    ok "a flagged file refused" rc_is 1 ;;
+golden-recipe-manifest-passes-scan)
+    # the package list and versions of a live small sandbox on 2026-12-21, in dpkg-query's order
+    cat >"$CASE/stubs/dpkg-query" <<'EOF'
+#!/bin/bash
+fmt="${2#-f=}"
+while read -r name version; do
+    line="${fmt//'${Package}'/$name}"
+    printf '%b' "${line//'${Version}'/$version}"
+done <<'ROWS'
+curl 8.5.0-2ubuntu10.7
+nodejs 20.20.2-1nodesource1
+shellcheck 0.9.0-1
+unzip 6.0-28ubuntu4.1
+ROWS
+EOF
+    chmod +x "$CASE/stubs/dpkg-query"
+    printf 'VERSION_ID="24.04"\nID=ubuntu\n' >"$CASE/os-release"
+    { echo 'stage() { :; }; bun_sha="'"$(printf '%064d' 7)"'" BOAT_COMMIT="'"$(printf '%040d' 1)"'"'
+        sed -n '/^stage manifest$/,$p' "$BOAT/golden-recipe.sh" | sed "s#/etc/os-release#$CASE/os-release#"; } >"$CASE/manifest.sh"
+    bash "$CASE/manifest.sh" | jq -Rsc '{exitCode: 0, stdout: ., stderr: ""}' |
+        BOAT_SCAN_NEEDLES="" node "$BOAT/scan-stream.mjs" response >"$CASE/scan.out" 2>"$CASE/err"; rc=$?
+    ok "released" rc_is 0
+    ok "the versions are in it" grep -qF 'package unzip (6.0-28ubuntu4.1)' "$CASE/scan.out" ;;
 run-inventory-unsafe)
     run_setup
     fake '.guest = {inventory: {stdout: "env PATH\nenv HOME\nenv BOAT_ID\nenv GH_TOKEN\nclaude-dir present\n"}}'
