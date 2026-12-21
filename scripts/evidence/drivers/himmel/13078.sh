@@ -2,14 +2,15 @@
 # evidence: a batch cgroup that sits over memory.high with 2 GiB in swap and a 32% memory.pressure full average gets a cgroup-thrash ledger row and a stderr warning from cgroup-run.sh, and the doctor's C144 check reports the live cgroup and a recent thrash row, while a healthy cgroup stays quiet.
 # verify: feature
 # mutate: scripts/lib/cgroup-run.sh:188
-# not-shown: a real systemd scope under memory reclaim, the suite-semaphore stale-ticket reaping (a later slice) and macOS; the cgroup files are fixtures of https://docs.kernel.org/admin-guide/cgroup-v2.html
+# not-shown: a real systemd scope under memory reclaim, the suite-semaphore stale-ticket reaping (a later slice) and macOS; the cgroup files are fixtures (kernel docs https://docs.kernel.org/)
 # shellcheck disable=SC2329,SC2034  # emit is called by the sourced check; CR_* are read by the sourced cgroup-run.sh
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
 cd "$ROOT" || { echo "EVIDENCE-CLAIM fails: no repository root"; exit 1; }
-RUN=scripts/lib/cgroup-run.sh
-CHK=scripts/lib/doctor-cgroup-checks.sh
+LIB=scripts/lib
+RUN="$LIB/cgroup-run.sh"
+CHK="$LIB/doctor-cgroup-checks.sh"
 [ -f "$CHK" ] || { echo "EVIDENCE-CLAIM fails: $CHK is absent at this commit"; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "EVIDENCE-CLAIM fails: jq is missing"; exit 1; }
 
@@ -52,7 +53,7 @@ err="$(
     export HOME HIMMEL_CGROUP_EVENTS_LEDGER
     # shellcheck disable=SC1090
     . "$lib"
-    CR_UNIT=himmel-batch-suite-1-1.scope; CR_BOUND=true
+    CR_UNIT=one.scope; CR_BOUND=true
     cr_thrash $((7 * gib)) 536870912 45000000 $((6 * gib)) 2>&1
 )"
 echo "   stderr: $(printf '%s' "$err" | cut -c1-90)"
