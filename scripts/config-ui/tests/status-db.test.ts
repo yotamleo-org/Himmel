@@ -81,7 +81,7 @@ test("reading changes nothing: the database bytes and its event count are the sa
 type Rows = Record<string, unknown[]>;
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({
-    all: () => { const t = /FROM (\w+)/.exec(sql)?.[1] ?? ""; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t].filter((r: any) => !sql.includes("outcome = 'complete'") || r.outcome === "complete"); },
+    all: () => { log.push("READ"); const t = /FROM (\w+)/.exec(sql)?.[1] ?? ""; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t].filter((r: any) => !sql.includes("outcome = 'complete'") || r.outcome === "complete"); },
     get: () => undefined,
   }),
   exec: (sql: string) => { log.push(sql); },
@@ -107,6 +107,18 @@ test("a merged subtask does not finish a ticket that still has an open subtask o
   expect(buildModel(fake({ ...base, tickets: [T("P-2", "live")], prs: merged }), Date.now()).tickets[0].stage).toBe("done");
 });
 
+test("a merged pull request on a ticket with no record and unfinished work stays open work, not not-started", () => {
+  const m = buildModel(fake({ ...base, prs: [PR(6, "P-6", { gh_state: "merged" })], slices: [{ ticket: "P-6", state: "open", n: 1 }] }), Date.now());
+  expect(m.tickets.map((t) => [t.key, t.step])).toEqual([["P-6", "agent/idle"]]);
+});
+
+test("a step the state database cannot report is shown as not reported, never as a zero", () => {
+  const m = buildModel(fake(base), Date.now());
+  expect(m.breakdown.stages.flatMap((s) => s.subs).filter((x) => !x.reported).map((x) => x.id)).toEqual(["built/ready"]);
+  const html = renderStatus(m, { view: "workflow", mode: "step" });
+  expect(html).toContain("not reported");
+});
+
 test("an operator hold needs the chief even when the ticket has an open pull request, and an idle ticket is not working now", () => {
   const hold = { ticket: "P-3", kind: "operator", reason: "r", owner: "o", set_at: "2026-12-01T00:00:00Z", review_by: "2999-01-01T00:00:00Z", on_key: null, thread: null, until_date: null };
   const m = buildModel(fake({ ...base, tickets: [T("P-3", "live"), T("P-4", "idle"), T("P-5", "parked")], prs: [PR(3, "P-3")], ticket_holds: [hold] }), Date.now());
@@ -128,7 +140,9 @@ test("a core table that cannot be read is an error, not an empty healthy page; a
 test("the read is one snapshot: a read transaction opens before the first query and is closed after", () => {
   const log: string[] = [];
   buildModel(fake(base, log), Date.now());
-  expect(log).toEqual(["BEGIN", "ROLLBACK"]);
+  expect(log[0]).toBe("BEGIN");
+  expect(log.at(-1)).toBe("ROLLBACK");
+  expect(log.filter((x) => x === "READ").length).toBeGreaterThan(5);
 });
 
 test("buildModel survives a database with only the core tables", () => {

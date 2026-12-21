@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openReader, resolveRoot } from "../state/db.mjs";
 
-export type Db = { prepare(sql: string): { all(...p: unknown[]): any[]; get(...p: unknown[]): any }; exec?(sql: string): void; close(): void };
+export type Db = { prepare(sql: string): { all(...p: unknown[]): any[]; get(...p: unknown[]): any }; exec(sql: string): void; close(): void };
 export type SourceState = "ok" | "absent" | "disabled" | "error";
 
 const UI = JSON.parse(readFileSync(join(import.meta.dir, "public", "ui-names.json"), "utf8")) as {
@@ -15,6 +15,7 @@ export const uiStep = (internal: string) => UI.steps.find((s) => s.internal === 
 const word = (internal: string) => UI.words.find((w) => w.internal === internal)?.ui ?? internal;
 
 type FlowRow = [stage: string, label: string, subs: [id: string, internal: string][], gate: string, gateWhy: string];
+const UNREPORTED = new Set(["built/ready"]);
 const FLOW: FlowRow[] = [
   ["todo", "Not started", [["notstarted", "Not started"], ["chief", "With the chief"], ["waits", "Behind another change"]], "Design signed off",
     "The design passed its reviewer (critic) rounds and is signed. The ticket has a place in the version and nothing blocks it."],
@@ -45,13 +46,14 @@ export function stepOf(t: Row, pr: Row | undefined, holds: Row[], mq: string | u
   if (t.state === "live") return ["agent", "building"];
   if (t.state === "idle") return ["agent", "idle"];
   if (t.state === "parked" || t.state === "IDLE-HELD") return ["agent", "parked"];
+  if (pr?.gh_state === "merged") return ["agent", "idle"];
   return ["todo", "notstarted"];
 }
 
 function emptyModel(now: number, source: { state: SourceState; reason?: string }) {
   const stages = FLOW.map(([id, label, subs, gate, gateWhy]) => ({
     id, label, count: 0, gate, gateWhy, mainLine: MAIN_LINE.includes(id),
-    subs: subs.map(([sid, internal]) => ({ id: `${id}/${sid}`, internal, label: uiStep(internal), count: 0, keys: [] as string[] })),
+    subs: subs.map(([sid, internal]) => ({ id: `${id}/${sid}`, internal, label: uiStep(internal), count: 0, keys: [] as string[], reported: !UNREPORTED.has(`${id}/${sid}`) })),
   }));
   return {
     generatedAt: new Date(now).toISOString(), source: { ...source, lastIngest: null as Row | null, stale: false },
@@ -71,11 +73,11 @@ export type StatusModel = ReturnType<typeof emptyModel>;
 export function buildModel(db: Db, now: number): StatusModel {
   const must = (sql: string): Row[] => db.prepare(sql).all().map((r) => ({ ...r }));
   const all = (sql: string, ...p: unknown[]): Row[] => safe(() => db.prepare(sql).all(...p).map((r) => ({ ...r })), []);
-  db.exec?.("BEGIN");
+  db.exec("BEGIN");
   try {
     return buildIn(db, now, must, all);
   } finally {
-    safe(() => db.exec?.("ROLLBACK"), undefined);
+    safe(() => db.exec("ROLLBACK"), undefined);
   }
 }
 

@@ -20,6 +20,7 @@ const holdChips = (holds) => holds.map((h) => pill(h.expired ? "fail" : "off", `
 
 const sourceBanner = (m) => {
   const s = m.source;
+  if (s.state === "error") return `<p class="sub st-note" data-source="error">${esc(s.reason || "the state database could not be read")}</p>`;
   const ing = s.lastIngest ? `Last complete ingest ${age(s.lastIngest.ageMs)}${s.stale ? " (stale)" : ""}.` : "No complete ingest is recorded yet (stale).";
   if (s.state === "ok") return `<p class="sub" data-source="ok">${esc(ing)}</p>`;
   return `<p class="sub st-note" data-source="${esc(s.state)}">${esc(s.reason || s.state)} ${esc(ing)}</p>`;
@@ -78,13 +79,13 @@ function workflow(m, ui) {
   let body;
   if (mode === "step") {
     const rows = stages.flatMap((s) => s.subs.map((x) =>
-      `<tr data-step="${esc(x.id)}"><td>${esc(s.label)}</td><td>${esc(x.label)}</td><td class="n">${esc(x.count)}</td><td class="mono">${esc(x.keys.join(", "))}</td></tr>`));
+      `<tr data-step="${esc(x.id)}"><td>${esc(s.label)}</td><td>${esc(x.label)}</td><td class="n">${x.reported ? esc(x.count) : "not reported"}</td><td class="mono">${esc(x.keys.join(", "))}</td></tr>`));
     body = table("Steps", ["Stage", "Short step", "Tickets", "Which"], rows);
   } else {
     const shown = mode === "main" ? stages.filter((s) => s.mainLine) : stages;
     body = `<ol class="st-chain" data-mode="${mode}">${shown.map((s) =>
       `<li class="st-node" data-stage="${esc(s.id)}"><div class="st-node-h"><b>${esc(s.label)}</b><span class="st-node-n">${esc(s.count)}</span></div>` +
-      (mode === "chain" ? `<ul>${s.subs.map((x) => `<li data-step="${esc(x.id)}">${esc(x.label)} <b>${esc(x.count)}</b></li>`).join("")}</ul>` : "") +
+      (mode === "chain" ? `<ul>${s.subs.map((x) => `<li data-step="${esc(x.id)}">${esc(x.label)} <b>${x.reported ? esc(x.count) : "–"}</b></li>`).join("")}</ul>` : "") +
       `<div class="st-gate" title="${esc(s.gateWhy)}">Gate: ${esc(s.gate)}</div></li>`).join("")}</ol>`;
   }
   return seg("data-st-mode", WORKFLOW_MODES, mode, "Workflow mode") + body;

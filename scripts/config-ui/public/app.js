@@ -170,7 +170,7 @@ addEventListener("hashchange", route);
 route();
 loadSources();
 loadLayers(landing ? currentPage.id : null);
-loadStatus();
+if (currentPage.id !== "status") loadStatus();
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
