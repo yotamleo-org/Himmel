@@ -2266,6 +2266,7 @@ ${_key#"$tier_repo_root"/}
 [ -r "$REPO_ROOT/scripts/lib/suite-bwrap.sh" ] || { echo "run-shell-tests.sh: cannot load scripts/lib/suite-bwrap.sh — refusing" >&2; exit 2; }
 # shellcheck source=../lib/suite-bwrap.sh
 . "$REPO_ROOT/scripts/lib/suite-bwrap.sh"
+type suite_bwrap_decide >/dev/null 2>&1 || { echo "run-shell-tests.sh: scripts/lib/suite-bwrap.sh did not load completely — refusing" >&2; exit 2; }
 
 SUITE_SANDBOX="${SUITE_SANDBOX:-auto}"
 sandbox_active=0 sandbox_why=""
