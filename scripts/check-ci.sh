@@ -617,7 +617,9 @@ CIC_MAX_WAIT="$MAX_WAIT"
 CIC_SLEEP_CMD="${CIC_SLEEP_CMD:-$CHECK_CI_SLEEP_CMD}"
 _cic_get_bounded() {
     CIC_MAX_WAIT=0
-    if [ "$MAX_WAIT" -gt 0 ]; then
+    if [ "$NO_WAIT" -eq 1 ]; then
+        CIC_MAX_WAIT=1
+    elif [ "$MAX_WAIT" -gt 0 ]; then
         CIC_MAX_WAIT=$(_budget_left)
         [ "$CIC_MAX_WAIT" -lt 1 ] && CIC_MAX_WAIT=1
     fi
@@ -849,6 +851,7 @@ required_gate() {
         st=$(_required_status "$reqs" "$rows" "$prows")
         failed=$(_join_by_status fail "$st")
         if [ -n "$failed" ]; then
+            [ "$NO_WAIT" -eq 1 ] && echo "check-ci: no-wait state=red"
             echo "check-ci: checks FAILED — required check(s) failed: $failed" >&2
             _job_log_hint
             local red=()
@@ -1238,6 +1241,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             echo "check-ci: $err" >&2
             exit 2
         fi
+        if [ "$NO_WAIT" -eq 1 ] && printf '%s' "$err" | grep -F 'API budget low' >/dev/null; then _no_wait_pending "GitHub API budget low, so the one-shot read did not wait for the reset"; fi
         if ! printf '%s' "$err" | grep -i 'no checks reported' >/dev/null; then
             if ghb_is_rate_limited "$err"; then
                 _rl_recover && continue

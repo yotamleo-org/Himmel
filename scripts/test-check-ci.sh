@@ -125,6 +125,11 @@ if [ "${GH_STUB_READFAIL:-}" = auth ] && [ "$_tok" = read ]; then
     echo "gh: HTTP 401: Bad credentials" >&2
     exit 1
 fi
+if [ "${1:-}" = api ] && [ "${2:-}" = rate_limit ] && [ -n "${GH_STUB_RL_BUDGET:-}" ]; then echo "$GH_STUB_RL_BUDGET"; exit 0; fi
+if [ "${1:-}" = api ] && [ "${2:-}" = -i ] && [ "${3:-}" = graphql ] && [ -n "${GH_STUB_GQL_REMAINING:-}" ]; then
+    printf 'HTTP/2 200\nx-ratelimit-limit: 5000\nx-ratelimit-remaining: %s\nx-ratelimit-reset: %s\n' "$GH_STUB_GQL_REMAINING" "${GH_STUB_GQL_RESET:-0}"
+    exit 0
+fi
 if [ "${1:-}" = api ] && [ "${2:-}" = rate_limit ]; then echo "${GH_STUB_RL_REMAINING:-5000}"; exit 0; fi
 if [ "${1:-}" = api ] && [ "${2:-}" = -i ] && [ "${3:-}" = user ]; then
     case "${GH_STUB_CORE:-}" in
@@ -3470,7 +3475,20 @@ assert_rc 7 "GB-d a poll that crosses both the --grace and --max-wait cutoffs is
 assert_err_has "merge state" "GB-d the deadline came from the merge-state window"
 check_eq "GB-d the merge-state poll reached the delayed sleeper" 1 "$([ "$(wc -l < "$STUBDIR/slowcount")" -ge 2 ] && echo 1 || echo 0)"
 
+NW_RESET=$(( $(date +%s) + 300 ))
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE=$'pass:unit-tests\npending:shard-1'; RULES_OVERRIDE="none"
+CHECK_CI_CACHE=1 CHECK_CI_CACHE_DIR="$STUBDIR/nw-cache" GH_STUB_RL_BUDGET="100 $NW_RESET 250 $NW_RESET" GH_STUB_GQL_REMAINING=250 GH_STUB_GQL_RESET="$NW_RESET" \
+    run except-ctx --no-wait
+assert_rc 7 "NW-i --no-wait with the cache on and the API budget low is pending (7)"
+check_eq "NW-i zero sleeps while the API budget is low (the reset wait is never taken)" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE="fail:unit-tests"; RULES_OVERRIDE="req:unit-tests"
+run except-ctx --no-wait
+assert_rc 1 "NW-j a failed required check under --no-wait is exit 1"
+assert_out_has "no-wait state=red" "NW-j the structured red state is printed for a failed required check"
+check_eq "NW-j zero sleeps on a failed required check" 0 "$(nw_sleeps)"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 358 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 358"; exit 1; fi
+if [ "$COUNT" -ne 360 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 360"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
