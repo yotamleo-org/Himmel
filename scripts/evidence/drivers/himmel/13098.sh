@@ -2,7 +2,7 @@
 # evidence: jira slice create files a ticket slice as a Subtask under its parent with the slice:<id> label and the parent's fixVersion, refuses a slice id the parent already has and writes nothing for it, and jira slice list and jira get show the slice Sub-tasks with key, slice id and status.
 # verify: feature
 # mutate: scripts/jira/src/commands/slice.ts:96
-# not-shown: a live Jira Cloud write; the Jira API is mocked in the suite (REST shape https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/)
+# not-shown: a live Jira Cloud write; the Jira API is mocked in the suite (https://developer.atlassian.com/cloud/jira/platform/)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
