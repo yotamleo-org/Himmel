@@ -40,11 +40,11 @@ const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 const p = r.profiles["worker-gcp"];
 if (!p) { console.log("missing"); process.exit(0); }
 const text = JSON.stringify(p).replace(/\*_OK/g, "");
-console.log("defined purpose=" + p.purpose + " gateAllow=" + p.gateAllow + " env=" + (p.env === undefined ? "none" : "set") + " bypass=" + /_OK|BYPASS/.test(text));
+console.log("defined purpose=" + (String(p.purpose).startsWith("GCP live microVM") ? "gcp" : "other") + " gateAllow=" + p.gateAllow + " env=" + (p.env === undefined ? "none" : "set") + " bypass=" + /_OK|BYPASS/.test(text));
 console.log("autocompact=" + r.t3ClaudeAutocompact.profiles.includes("worker-gcp"));
 ' "$reg" > "$scratch/profile.out" || fail "cannot read the registry"
 cat "$scratch/profile.out"
-grep -q '^defined purpose=GCP live microVM' "$scratch/profile.out" || fail "worker-gcp is not defined"
+grep -q '^defined purpose=gcp ' "$scratch/profile.out" || fail "worker-gcp is not defined"
 grep -q 'gateAllow=true env=none bypass=false' "$scratch/profile.out" || fail "worker-gcp carries an env or a bypass variable"
 grep -qx 'autocompact=true' "$scratch/profile.out" || fail "worker-gcp is not in t3ClaudeAutocompact.profiles"
 node scripts/lanes/plugin-profiles.mjs --purposes > "$scratch/purposes.json" 2>&1 || fail "plugin-profiles.mjs --purposes failed"
