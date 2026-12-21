@@ -74,7 +74,7 @@ run_suite "$repo"
 check "primary checkout: the pruning suite runs" ran_green
 check "primary checkout: the sibling entry survives" test -d "$admin/sibling-wt"
 
-if bwrap --unshare-pid --ro-bind / / --overlay-src "$repo" --tmp-overlay "$repo" true >/dev/null 2>&1; then
+if [ ! -e /run/.himmel-suite-sandbox ] && bwrap --unshare-pid --ro-bind / / --overlay-src "$repo" --tmp-overlay "$repo" true >/dev/null 2>&1; then
     run_suite "$runner_wt" GUARD_WANT_ADD=1
     check "overlay: a suite can still add a worktree" ran_green
     check "overlay: the added worktree leaves no host entry" test ! -e "$admin/added"

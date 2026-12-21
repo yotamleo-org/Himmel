@@ -2083,10 +2083,12 @@ else
 fi
 
 echo "== Case 35: bwrap sandbox hides the host HOME and keeps suite writes out of it =="
-if command -v bwrap >/dev/null 2>&1 && bwrap --die-with-parent --ro-bind / / --dev /dev true >/dev/null 2>&1; then
+_in_sandbox=0
+[ ! -e /run/.himmel-suite-sandbox ] || _in_sandbox=1
+if [ "$_in_sandbox" -eq 0 ] && command -v bwrap >/dev/null 2>&1 && bwrap --die-with-parent --ro-bind / / --dev /dev true >/dev/null 2>&1; then
   sb35=$(tmpdir) || { fail "35: mktemp failed"; sb35=""; }
 else
-  printf '  SKIP  35-36: bwrap cannot create a namespace here\n'
+  printf '  SKIP  35-39: no bwrap namespace here, or this suite already runs inside the sandbox\n'
   sb35=""
 fi
 if [ -n "$sb35" ]; then
@@ -2434,7 +2436,8 @@ SHEOF
 fi
 
 echo "== Case 37: an unusable bwrap falls back under auto and is refused when forced =="
-sb37=$(tmpdir) || { fail "37: mktemp failed"; sb37=""; }
+sb37=""
+if [ "$_in_sandbox" -eq 1 ]; then printf '  SKIP  37: this suite already runs inside the sandbox\n'; else sb37=$(tmpdir) || fail "37: mktemp failed"; fi
 if [ -n "$sb37" ]; then
   printf '#!/usr/bin/env bash\nexit 1\n' > "$sb37/bwrap"
   chmod +x "$sb37/bwrap"
