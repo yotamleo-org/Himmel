@@ -391,11 +391,15 @@ delete_entry() {
 }
 
 clean_entry() {
-    local i="$1" e id state op usage row path inode count
+    local i="$1" e id state op status usage row path inode count
     e="$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")"
     state="$(jq -r .state <<<"$e")"
     id="$(jq -r '.id // empty' <<<"$e")"
     [ -z "$id" ] || [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" malformed-id; return; }
+    if [ "$state" = held ] && [ "$(jq -r .cause <<<"$e")" = operation-unproven ]; then
+        set_entry "$i" '{"state":"deleting"}'
+        state=deleting
+    fi
     case "$state" in
         intent|awaiting)
             if [ "$(jq -r '.attempts | length' <<<"$e")" = 0 ]; then set_entry "$i" '{"state":"void"}'
@@ -419,12 +423,14 @@ clean_entry() {
                 api GET "/deletion-operations/$op" || return
                 if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.operation | .id == $o and .kind == "sandbox" and .targetId == $id' \
                     <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi
-                case "$(jq -r .operation.status <<<"$API_BODY")" in
+                status="$(jq -r .operation.status <<<"$API_BODY")"
+                case "$status" in
                     completed) set_entry "$i" "$(jq -cn --argjson t "$BOAT_NOW" '{state: "deleted", deleted_at: $t}')"; clean_entry "$i"; return ;;
-                    pending|processing) wait_for 2 ;;
+                    pending|processing|blocked) wait_for 2 ;;
                     *) hold_entry "$i" operation-unproven; return ;;
                 esac
-            done ;;
+            done
+            [ "$status" != blocked ] || hold_entry "$i" operation-unproven ;;
         deleted)
             if [ "$(jq -r '.written_off // false' <<<"$e")" = true ]; then finish_deleted "$i" ""; return; fi
             api GET "/sandboxes/$id/usage" || return
@@ -674,6 +680,8 @@ check_sandbox() {
         api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || break
         [ "$API_STATUS" = 200 ] || break
         state="$(jq -r '.sandbox.state // ""' <<<"$API_BODY" 2>/dev/null)"
+        # a fork stays unhydrated while its snapshot copies in: https://docs.boat.dev/api/reference/sandboxes/get-sandbox.md
+        ! jq -e '.sandbox.hydrated == false' <<<"$API_BODY" >/dev/null 2>&1 || case "$state" in ready|idle) state=hydrating ;; esac
         case "$state" in
             ready|idle)
                 bad="$(jq -r --argjson e "$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")" --argjson o "$OC1" --arg k "$KEY_ID" '
@@ -690,7 +698,7 @@ check_sandbox() {
                     ] | if length == 0 then "none" else join(",") end' <<<"$API_BODY" 2>/dev/null)" || bad=unreadable
                 [ "$bad" != none ] || return 0
                 break ;;
-            init|provisioning|provisioned|cloning|forking) ;;
+            init|provisioning|provisioned|cloning|forking|hydrating) ;;
             *) break ;;
         esac
         [ "$BOAT_NOW" -lt "$deadline" ] || break

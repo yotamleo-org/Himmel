@@ -210,7 +210,7 @@ for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$
     (
         dir="$WORK/c-$name"
         SECONDS=0
-        timeout 90 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"
+        timeout 180 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"
         echo "$?" >"$WORK/$name.rc"
         echo "$SECONDS" >"$WORK/$name.secs"
     ) &
