@@ -22,7 +22,7 @@ echo "1. seed a scratch himmel-state.db with seven tickets, three pull requests,
 node scripts/state/tests/status-fixture.mjs "$w" >"$w/seed.json" || fail "the fixture could not seed the database"
 db="$w/db/himmel-state.db"
 [ -f "$db" ] || fail "the fixture left no database"
-before="$(sha256sum "$db")"
+before="$(sha256sum "$db")" && [ -n "$before" ] || fail "no checksum of the database"
 
 cat >"$w/check.ts" <<'TS'
 import { readFileSync } from "node:fs";
@@ -46,7 +46,7 @@ try {
   const j: any = await (await fetch(url, { headers: { "X-Himmel-Token": token } })).json();
   check("source", j.source.state, "ok");
   check("tickets", j.counts.total, 7);
-  check("stages", Object.fromEntries(j.breakdown.stages.map((x: any) => [x.id, x.count])), { todo: 3, agent: 1, built: 1, review: 1, go: 0, done: 1 });
+  check("stages", Object.fromEntries(j.breakdown.stages.map((x: any) => [x.id, x.count])), { todo: 3, agent: 1, built: 0, review: 2, go: 0, done: 1 });
   check("PROJ-4 step", j.tickets.find((t: any) => t.key === "PROJ-4")?.stepLabel, "Waiting for the chief’s decision");
   check("Needs you", j.needs.items.map((i: any) => i.kind).sort(), ["chief-decision", "expired-hold", "unowned-pr"]);
 } finally {
@@ -63,7 +63,7 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the endpoint did not answer what the database holds"
 
 echo "3. the database file after the reads"
-after="$(sha256sum "$db")"
+after="$(sha256sum "$db")" && [ -n "$after" ] || fail "no checksum of the database after the reads"
 [ "$before" = "$after" ] || fail "the database changed while the page read it"
 echo "   unchanged"
 echo "EVIDENCE-CLAIM holds"

@@ -65,10 +65,10 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
   await page.locator('button[data-st-mode="main"]').click();
   await expect(page.locator('ol.st-chain[data-mode="main"] > li')).toHaveCount(5);
   await expect(page.locator('[data-stage="built"]')).toHaveCount(0);
-  await expect(page.locator('[data-stage="review"] .st-node-n')).toHaveText("1");
+  await expect(page.locator('[data-stage="review"] .st-node-n')).toHaveText("2");
   await page.locator('button[data-st-mode="step"]').click();
   await expect(page.locator('tr[data-step="todo/waits"]')).toContainText("PROJ-6");
-  await expect(page.locator('tr[data-step="built/draft"] .n')).toHaveText("1");
+  await expect(page.locator('tr[data-step="review/draft"] .n')).toHaveText("1");
   await page.locator('button[data-st-mode="chain"]').click();
   await expect(page.locator('ol.st-chain[data-mode="chain"]')).toBeVisible();
   expect(problems).toEqual([]);

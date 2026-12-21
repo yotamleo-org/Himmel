@@ -30,12 +30,12 @@ test("a populated database gives exact stage counts, steps, pull requests, holds
   const m = readStatus(Date.now(), s.dbPath);
   expect(m.source.state).toBe("ok");
   expect(m.counts).toMatchObject({ total: 7, open: 6, openPrs: 3, activeHolds: 2 });
-  expect(Object.fromEntries(m.breakdown.stages.map((x) => [x.id, x.count]))).toEqual({ todo: 3, agent: 1, built: 1, review: 1, go: 0, done: 1 });
+  expect(Object.fromEntries(m.breakdown.stages.map((x) => [x.id, x.count]))).toEqual({ todo: 3, agent: 1, built: 0, review: 2, go: 0, done: 1 });
   const step = (k: string) => m.tickets.find((t) => t.key === k)!.step;
   expect(["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6", "PROJ-7"].map(step))
-    .toEqual(["agent/building", "review/open", "built/draft", "todo/chief", "done/merged", "todo/waits", "todo/notstarted"]);
+    .toEqual(["agent/building", "review/open", "review/draft", "todo/chief", "done/merged", "todo/waits", "todo/notstarted"]);
   expect(m.tickets.find((t) => t.key === "PROJ-2")!.pr).toEqual({ repo: "o/n", number: 12, draft: false, state: "open" });
-  expect(m.breakdown.base.map((b) => [b.label, b.count])).toEqual([["To do", 3], ["In progress, no PR", 2], ["In progress, PR open", 1], ["Done", 1]]);
+  expect(m.breakdown.base.map((b) => [b.label, b.count])).toEqual([["To do", 3], ["In progress, no PR", 1], ["In progress, PR open", 2], ["Done", 1]]);
   expect(m.live.active.map((t) => t.key)).toEqual(["PROJ-1", "PROJ-2", "PROJ-3"]);
   expect(m.live.active[0].role).toBe("assigned agent");
   expect(m.live.prs.map((p) => p.number)).toEqual([12, 13, 14]);
@@ -78,10 +78,61 @@ test("reading changes nothing: the database bytes and its event count are the sa
   expect({ sha: sha(s.dbPath), mtime: statSync(s.dbPath).mtimeMs }).toEqual(before);
 });
 
-test("buildModel survives a database with no optional tables", () => {
-  const rows = { meta: [{ key: "enabled", value: "1" }] } as Record<string, unknown[]>;
-  const db = { prepare: (sql: string) => ({ all: () => { const t = /FROM (\w+)/.exec(sql)?.[1] ?? ""; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; }, get: () => undefined }), close() {} };
-  const m = buildModel(db, Date.now());
+type Rows = Record<string, unknown[]>;
+const fake = (rows: Rows, log: string[] = []) => ({
+  prepare: (sql: string) => ({
+    all: () => { const t = /FROM (\w+)/.exec(sql)?.[1] ?? ""; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t].filter((r: any) => !sql.includes("outcome = 'complete'") || r.outcome === "complete"); },
+    get: () => undefined,
+  }),
+  exec: (sql: string) => { log.push(sql); },
+  close() {},
+});
+const T = (key: string, state: string, extra: Record<string, unknown> = {}) => ({ key, leg: null, doc: "d.md", state, raw_state: null, malformed: 0, record_present: 1, ...extra });
+const PR = (number: number, ticket: string, extra: Record<string, unknown> = {}) => ({ repo: "o/n", number, branch: `${ticket.toLowerCase()}-x`, ticket, author: "a", head: null, gh_state: "open", is_draft: 0, is_fork: 0, created_at: "", slice: null, ...extra });
+const base = { meta: [{ key: "enabled", value: "1" }], tickets: [], prs: [], ticket_holds: [] } as Rows;
+
+test("a draft pull request is an open pull request: it counts under PR open, not under no PR", () => {
+  const m = buildModel(fake({ ...base, tickets: [T("P-1", "live")], prs: [PR(1, "P-1", { is_draft: 1 })] }), Date.now());
+  expect(m.tickets[0].step).toBe("review/draft");
+  expect(m.breakdown.base.map((b) => b.count)).toEqual([0, 0, 1, 0]);
+});
+
+test("a merged subtask does not finish a ticket that still has an open subtask or a partial merge", () => {
+  const merged = [PR(2, "P-2", { gh_state: "merged" })];
+  const open = buildModel(fake({ ...base, tickets: [T("P-2", "live")], prs: merged, slices: [{ ticket: "P-2", state: "open", n: 1 }] }), Date.now());
+  expect(open.tickets[0].stage).toBe("agent");
+  const part = buildModel(fake({ ...base, tickets: [T("P-2", "live")], prs: merged, v_partial_merges: [{ ticket: "P-2", repo: "o/n", number: 2, slice: null, remaining: "proof still owed here" }] }), Date.now());
+  expect(part.tickets[0].stage).toBe("agent");
+  expect(part.needs.items.map((i) => i.kind)).toContain("owed-proof");
+  expect(buildModel(fake({ ...base, tickets: [T("P-2", "live")], prs: merged }), Date.now()).tickets[0].stage).toBe("done");
+});
+
+test("an operator hold needs the chief even when the ticket has an open pull request, and an idle ticket is not working now", () => {
+  const hold = { ticket: "P-3", kind: "operator", reason: "r", owner: "o", set_at: "2026-12-01T00:00:00Z", review_by: "2999-01-01T00:00:00Z", on_key: null, thread: null, until_date: null };
+  const m = buildModel(fake({ ...base, tickets: [T("P-3", "live"), T("P-4", "idle"), T("P-5", "parked")], prs: [PR(3, "P-3")], ticket_holds: [hold] }), Date.now());
+  expect(m.needs.items.map((i) => [i.kind, i.ref])).toEqual([["chief-decision", "P-3"]]);
+  expect(m.live.active.map((t) => t.key)).toEqual(["P-3"]);
+});
+
+test("a core table that cannot be read is an error, not an empty healthy page; a failed ingest does not make the data fresh", () => {
+  const broken = { ...base } as Rows;
+  delete broken.tickets;
+  expect(() => buildModel(fake(broken), Date.now())).toThrow(/no such table/);
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const failed = [{ run: "r2", started: "2026-12-21T11:59:00Z", ended: "2026-12-21T11:59:30Z", kind: "incremental", outcome: "stopped", inputs_complete: 0 }];
+  const m = buildModel(fake({ ...base, ingest_runs: failed }), now);
+  expect(m.source.stale).toBe(true);
+  expect(m.source.lastIngest).toBeNull();
+});
+
+test("the read is one snapshot: a read transaction opens before the first query and is closed after", () => {
+  const log: string[] = [];
+  buildModel(fake(base, log), Date.now());
+  expect(log).toEqual(["BEGIN", "ROLLBACK"]);
+});
+
+test("buildModel survives a database with only the core tables", () => {
+  const m = buildModel(fake(base), Date.now());
   expect(m.source.state).toBe("ok");
   expect(m.tickets).toEqual([]);
 });
@@ -140,13 +191,14 @@ test("GET /api/status serves the database's feed, needs the token, refuses a wri
   expect(names.steps.map((x: { ui: string }) => x.ui)).toContain("Waiting for the chief’s decision");
 });
 
-test("GET /api/status with no database answers an honest empty page, not an error", async () => {
-  const dir = scratch();
-  mkdirSync(join(dir, "home"));
-  Object.assign(process.env, { HOME: join(dir, "home"), HIMMEL_TMP_ROOT: dir });
+test("GET /api/status with no database file answers absent and says so, not an error", async () => {
+  const s = seed({ populated: false });
+  rmSync(s.dbPath, { force: true });
+  Object.assign(process.env, s.env);
   const r = await get(boot({}).port, "/api/status");
   expect(r.status).toBe(200);
   const j = await r.json();
-  expect(["absent", "error"]).toContain(j.source.state);
+  expect(j.source.state).toBe("absent");
+  expect(j.source.reason).toContain("no state database");
   expect(j.tickets).toEqual([]);
 });

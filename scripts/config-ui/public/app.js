@@ -100,7 +100,7 @@ const PAGES = [
   { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
   { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
-  { id: "status", label: "Status", needsFeed: false, render: () => (statusErr ? `<p class="sub">The status could not be read just now${statusModel ? "; this is the last good read" : ""}.</p>` : "") + renderStatus(statusModel, statusUi), onVisit: () => loadStatus(), afterPaint: () => statusBars() },
+  { id: "status", label: "Status", needsFeed: false, render: () => (statusErr ? `<p class="sub">The status could not be read just now${statusModel ? "; this is the last good read" : ""}.</p>` : "") + (statusModel || !statusErr ? renderStatus(statusModel, statusUi) : ""), onVisit: () => loadStatus(), afterPaint: () => statusBars() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
@@ -170,6 +170,7 @@ addEventListener("hashchange", route);
 route();
 loadSources();
 loadLayers(landing ? currentPage.id : null);
+loadStatus();
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };

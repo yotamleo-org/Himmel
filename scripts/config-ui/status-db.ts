@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openReader, resolveRoot } from "../state/db.mjs";
 
-export type Db = { prepare(sql: string): { all(...p: unknown[]): any[]; get(...p: unknown[]): any }; close(): void };
+export type Db = { prepare(sql: string): { all(...p: unknown[]): any[]; get(...p: unknown[]): any }; exec?(sql: string): void; close(): void };
 export type SourceState = "ok" | "absent" | "disabled" | "error";
 
 const UI = JSON.parse(readFileSync(join(import.meta.dir, "public", "ui-names.json"), "utf8")) as {
@@ -20,9 +20,9 @@ const FLOW: FlowRow[] = [
     "The design passed its reviewer (critic) rounds and is signed. The ticket has a place in the version and nothing blocks it."],
   ["agent", "Agent building", [["building", "Agent building"], ["idle", "Idle"], ["parked", "Parked"]], "Tests pass",
     "The change and its tests are written and pass on the agent’s own machine."],
-  ["built", "Built, no PR", [["draft", "Draft pull request"]], "Agent review passed",
+  ["built", "Built, no PR", [["ready", "Cleared to push"]], "Agent review passed",
     "Other agents reviewed it, every finding is answered, the proof is recorded and the pre-push checks pass. Only then can a pull request open."],
-  ["review", "In review", [["open", "Waiting for review"]], "Review approved", "The review is approved and every comment is closed."],
+  ["review", "In review", [["open", "Waiting for review"], ["draft", "Draft pull request"]], "Review approved", "The review is approved and every comment is closed."],
   ["go", "Waiting for go", [["slot", "Waiting for a test slot"], ["queued", "Waiting for go"], ["flight", "Merging now"]], "Go signed",
     "The chief’s checklist passes and the go is signed for this exact change. Nothing merges without it."],
   ["done", "Merged", [["merged", "Merged"]], "Promise shown true", "The proof run is recorded and the version’s sentence is shown true."],
@@ -35,12 +35,12 @@ const STALE_MS = 3_600_000;
 type Row = Record<string, any>;
 const safe = <T>(fn: () => T, d: T): T => { try { return fn(); } catch { return d; } };
 
-export function stepOf(t: Row, pr: Row | undefined, holds: Row[], mq: string | undefined): [string, string] {
-  if (t.state === "wrapped" || pr?.gh_state === "merged") return ["done", "merged"];
+export function stepOf(t: Row, pr: Row | undefined, holds: Row[], mq: string | undefined, partial = false): [string, string] {
+  if (t.state === "wrapped" || (pr?.gh_state === "merged" && !partial)) return ["done", "merged"];
   if (mq === "intent") return ["go", "slot"];
   if (mq === "in_flight") return ["go", "flight"];
   if (mq === "unknown") return ["go", "queued"];
-  if (pr?.gh_state === "open") return pr.is_draft ? ["built", "draft"] : ["review", "open"];
+  if (pr?.gh_state === "open") return pr.is_draft ? ["review", "draft"] : ["review", "open"];
   if (holds.length) return ["todo", holds.some((h) => OPERATOR_HOLDS.has(h.kind)) ? "chief" : "waits"];
   if (t.state === "live") return ["agent", "building"];
   if (t.state === "idle") return ["agent", "idle"];
@@ -69,22 +69,34 @@ function emptyModel(now: number, source: { state: SourceState; reason?: string }
 export type StatusModel = ReturnType<typeof emptyModel>;
 
 export function buildModel(db: Db, now: number): StatusModel {
+  const must = (sql: string): Row[] => db.prepare(sql).all().map((r) => ({ ...r }));
   const all = (sql: string, ...p: unknown[]): Row[] => safe(() => db.prepare(sql).all(...p).map((r) => ({ ...r })), []);
+  db.exec?.("BEGIN");
+  try {
+    return buildIn(db, now, must, all);
+  } finally {
+    safe(() => db.exec?.("ROLLBACK"), undefined);
+  }
+}
+
+function buildIn(db: Db, now: number, must: (sql: string) => Row[], all: (sql: string, ...p: unknown[]) => Row[]): StatusModel {
   const meta = Object.fromEntries(all("SELECT key, value FROM meta").map((r) => [r.key, r.value]));
   const on = meta.enabled === "1";
   const m = emptyModel(now, { state: on ? "ok" : "disabled", reason: on ? undefined : "the state database is switched off, so this is the last recorded data" });
 
-  const run = all("SELECT run, started, ended, kind, outcome, inputs_complete FROM ingest_runs ORDER BY started DESC LIMIT 1")[0];
+  const run = all("SELECT run, started, ended, kind, outcome, inputs_complete FROM ingest_runs WHERE outcome = 'complete' AND ended IS NOT NULL ORDER BY ended DESC LIMIT 1")[0];
   if (run) {
-    const at = Date.parse(run.ended ?? run.started);
+    const at = Date.parse(run.ended);
     m.source.lastIngest = { ...run, ageMs: Number.isFinite(at) ? Math.max(0, now - at) : null };
     m.source.stale = !Number.isFinite(at) || now - at > STALE_MS;
     m.live.ingest = m.source.lastIngest;
+  } else {
+    m.source.stale = true;
   }
 
-  const tickets = all("SELECT key, leg, doc, state, raw_state, malformed, record_present FROM tickets ORDER BY key");
-  const prs = all("SELECT repo, number, branch, ticket, author, head, gh_state, is_draft, is_fork, created_at, slice FROM prs ORDER BY repo, number");
-  const holdsOpen = all("SELECT ticket, kind, on_key, thread, reason, owner, set_at, until_date, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at");
+  const tickets = must("SELECT key, leg, doc, state, raw_state, malformed, record_present FROM tickets ORDER BY key");
+  const prs = must("SELECT repo, number, branch, ticket, author, head, gh_state, is_draft, is_fork, created_at, slice FROM prs ORDER BY repo, number");
+  const holdsOpen = must("SELECT ticket, kind, on_key, thread, reason, owner, set_at, until_date, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at");
   const register = all("SELECT slug, name, kind, ticket, label, doc, source, pr, granted_at, grantor FROM holds ORDER BY slug, name");
   const slices = all("SELECT ticket, state, count(*) n FROM slices GROUP BY ticket, state");
   const mq = all("SELECT repo, base, pr, head, state, domain FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr");
@@ -110,6 +122,7 @@ export function buildModel(db: Db, now: number): StatusModel {
   const sliceOf = new Map<string, Row>();
   for (const s of slices) sliceOf.set(s.ticket, { ...(sliceOf.get(s.ticket) ?? { open: 0, merged: 0, dropped: 0 }), [s.state]: s.n });
 
+  const unfinished = new Set([...partial.map((p) => p.ticket), ...slices.filter((x) => x.state === "open").map((x) => x.ticket)]);
   const seen = new Set(tickets.map((t) => t.key));
   const extra = [...openPr.keys(), ...mergedPr.keys()].filter((k) => !seen.has(k) && seen.add(k))
     .map((key) => ({ key, leg: null, doc: null, state: "none", raw_state: null, malformed: 0, record_present: 0 }));
@@ -117,7 +130,7 @@ export function buildModel(db: Db, now: number): StatusModel {
   const stageOf = new Map(m.breakdown.stages.map((s) => [s.id, s]));
   for (const t of [...tickets, ...extra]) {
     const pr = openPr.get(t.key) ?? mergedPr.get(t.key), holds = holdsOf.get(t.key) ?? [];
-    const [stage, step] = stepOf(t, pr, holds, mqOf.get(t.key));
+    const [stage, step] = stepOf(t, pr, holds, mqOf.get(t.key), unfinished.has(t.key));
     const node = sub.get(`${stage}/${step}`)!;
     node.count++; node.keys.push(t.key); stageOf.get(stage)!.count++;
     m.tickets.push({ key: t.key, leg: t.leg, doc: t.doc, state: t.state, malformed: !!t.malformed, stage, stageLabel: stageOf.get(stage)!.label, step: node.id, stepLabel: node.label,
@@ -135,7 +148,7 @@ export function buildModel(db: Db, now: number): StatusModel {
   }
   m.breakdown.byDoc = [...byDoc.values()];
 
-  m.live.active = m.tickets.filter((t) => ["agent", "built", "review", "go"].includes(t.stage)).map((t) => ({ ...t, role: m.words.agent }));
+  m.live.active = m.tickets.filter((t) => t.step === "agent/building" || ["built", "review", "go"].includes(t.stage)).map((t) => ({ ...t, role: m.words.agent }));
   m.live.prs = prs.filter((p) => p.gh_state === "open").map((p) => ({ ...p, is_draft: !!p.is_draft, is_fork: !!p.is_fork }));
   m.live.holds = [...holdsOf.values()].flat();
 
@@ -152,7 +165,7 @@ export function buildModel(db: Db, now: number): StatusModel {
   const items: Row[] = [
     ...unowned.map((p) => ({ kind: "unowned-pr", label: `Pull request ${p.repo}#${p.number} has no ${m.words.agent}`, ref: `${p.repo}#${p.number}` })),
     ...holdsOpen.filter(expired).map((h) => ({ kind: "expired-hold", label: `${h.ticket}: hold review was due ${h.review_by}`, ref: h.ticket })),
-    ...m.tickets.filter((t) => t.step === "todo/chief").map((t) => ({ kind: "chief-decision", label: `${t.key}: ${uiStep("With the chief")}`, ref: t.key })),
+    ...m.tickets.filter((t) => t.stage !== "done" && t.holds.some((h: Row) => OPERATOR_HOLDS.has(h.kind))).map((t) => ({ kind: "chief-decision", label: `${t.key}: ${uiStep("With the chief")}`, ref: t.key })),
     ...partial.map((p) => ({ kind: "owed-proof", label: `${p.ticket}: merged in part, ${p.remaining ?? "proof owed"}`, ref: p.ticket })),
     ...m.tickets.filter((t) => t.malformed).map((t) => ({ kind: "malformed", label: `${t.key}: its record is malformed`, ref: t.key })),
   ];

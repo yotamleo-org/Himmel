@@ -20,7 +20,7 @@ const holdChips = (holds) => holds.map((h) => pill(h.expired ? "fail" : "off", `
 
 const sourceBanner = (m) => {
   const s = m.source;
-  const ing = s.lastIngest ? `Last read of the state database ${age(s.lastIngest.ageMs)}${s.stale ? " (stale)" : ""}.` : "";
+  const ing = s.lastIngest ? `Last complete ingest ${age(s.lastIngest.ageMs)}${s.stale ? " (stale)" : ""}.` : "No complete ingest is recorded yet (stale).";
   if (s.state === "ok") return `<p class="sub" data-source="ok">${esc(ing)}</p>`;
   return `<p class="sub st-note" data-source="${esc(s.state)}">${esc(s.reason || s.state)} ${esc(ing)}</p>`;
 };
