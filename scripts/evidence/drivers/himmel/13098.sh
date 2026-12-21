@@ -84,7 +84,7 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the harness did not run slice.ts to the end"
 
 has() { grep -qF -- "$1" <<<"$out"; }
-has 'labels=["slice:T1"] issuetype=Subtask parent=ACME-1 versions=[{"name":"v1.1.3"}]' || fail "the slice is not filed as a labelled Subtask of its parent with the parent's fixVersion"
+has 'labels=["slice:T1"] issuetype=Sub-task parent=ACME-1 versions=[{"name":"v1.1.3"}]' || fail "the slice is not filed as a labelled Subtask of its parent with the parent's fixVersion"
 has 'duplicate=jira slice create: ACME-1 already has slice T1' || fail "a repeated slice id is not refused"
 has 'posts=1' || fail "a refused slice id still wrote an issue"
 has '"key":"ACME-101","slice":"T1","status":"To Do"' || fail "the list does not show key, slice id and status"

@@ -103,7 +103,7 @@ describe('createSlice', () => {
       fields: {
         project: { key: 'HIMMEL' },
         parent: { key: 'H-1' },
-        issuetype: { name: 'Subtask' },
+        issuetype: { name: 'Sub-task' },
         summary: 'second slice',
         labels: ['slice:S2'],
         fixVersions: [{ name: 'v1.1.3' }],
@@ -153,7 +153,7 @@ describe('createSlice', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
   it('refuses a parent that is itself a Sub-task', async () => {
-    const { req, calls } = mockJira([['GET', '/issue/H-2', { fields: { project: { key: 'HIMMEL' }, issuetype: { name: 'Subtask', subtask: true } } }]]);
+    const { req, calls } = mockJira([['GET', '/issue/H-2', { fields: { project: { key: 'HIMMEL' }, issuetype: { name: 'Sub-task', subtask: true } } }]]);
     await expect(createSlice({ parent: 'H-2', slice: 'S1', title: 't' }, req)).rejects.toThrow(/itself a Sub-task/);
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });

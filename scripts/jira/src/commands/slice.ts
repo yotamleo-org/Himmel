@@ -98,7 +98,7 @@ export async function createSlice(i: SliceCreateInput, req: Req = request): Prom
   const payload: Record<string, unknown> = {
     project: { key: parent.fields.project.key },
     parent: { key: i.parent },
-    issuetype: { name: 'Subtask' },
+    issuetype: { name: 'Sub-task' },
     summary: title,
     labels: [sliceLabel(id)],
   };
