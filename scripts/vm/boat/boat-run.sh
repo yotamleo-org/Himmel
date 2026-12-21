@@ -923,6 +923,8 @@ cmd_run() {
     [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20 --waves n[,n] --billed --log <file>"
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
+    [ -z "$(tr ',' '\n' <<<"$waves" | sort | uniq -d)" ] || die 2 "a wave width may appear once"
+    [ "$PLAN" != trial ] || [[ ! "$waves" =~ [3-6] ]] || die 2 "a trial wave is at most 2 wide"
     if [ "$billed" = 1 ]; then opt=flag; elif [ "${HIMMEL_BILLED_OK:-}" = 1 ]; then opt="env"; fi
     [ -n "$opt" ] || die 2 "a run needs --billed or HIMMEL_BILLED_OK=1"
     check_inputs

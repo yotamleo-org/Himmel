@@ -242,6 +242,12 @@ run-option-value-and-optin-refused)
     boat run --plan trial --waves 1 --log
     ok "an option with no value: exit 2" rc_is 2
     ok "value named" said "missing option value"
+    boat run --plan trial --waves 2,2 --billed --log "$CASE/run.log"
+    ok "a repeated width: exit 2" rc_is 2
+    ok "repeat named" said "may appear once"
+    boat run --plan trial --waves 3 --billed --log "$CASE/run.log"
+    ok "a trial wave of 3: exit 2" rc_is 2
+    ok "width named" said "at most 2 wide"
     boat run --plan trial --waves 1 --log "$CASE/run.log"
     ok "no billed opt-in: exit 2" rc_is 2
     ok "opt-in named" said "--billed"
