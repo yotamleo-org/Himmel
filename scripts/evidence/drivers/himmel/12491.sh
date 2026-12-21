@@ -93,7 +93,7 @@ chmod +x "$d/ss/update" "$d/ss/usage"
 printf 'docs/x.md\n' > "$d/ss/files"
 ss_run() {
     HOME="$d/home" SS_PRIMARY="$PWD" SS_UPDATE="$d/ss/update" SS_STATE="$d/ss/state" SS_QMD_CLONE="$d/ss/none" \
-        SS_USAGE_COMPUTE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" \
+        SS_USAGE_COMPUTE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" SS_USAGE_DIAG_DIR="$d/ss/store" \
         bash scripts/handover/chief-kit/station-sync.sh --files "$d/ss/files" 2>&1
 }
 first="$(ss_run)"

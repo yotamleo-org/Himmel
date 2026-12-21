@@ -13,6 +13,8 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 . "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/state-health.sh
 . "$HERE/../../lib/state-health.sh"
+# shellcheck source=scripts/lib/redact.sh
+. "$HERE/../../lib/redact.sh" || exit 2
 git_env_scrub
 usage() { echo "usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>" >&2; exit 2; }
 
@@ -294,7 +296,7 @@ usage_alert() {
         n=$((n + 1))
         printf '%s\n' "$n" > "$USAGE_DIAG/sync-failures"
         { printf 'ts=%s rc=%s\n' "$now" "$rc"
-          printf '%s' "$err" | sed -E 's/(gh[pousr]_|sk-|xox[a-z]-)[A-Za-z0-9_-]+/\1REDACTED/g; s/([Bb]earer|[Tt]oken|[Pp]assword|[Ss]ecret)[ =:]+[^ ]+/\1 REDACTED/g' | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
+          redact "$err" | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
         } > "$USAGE_DIAG/last-failure.txt" 2>/dev/null
     fi
     mt="$(_sh_mtime "$USAGE_STORE/records.jsonl")"
