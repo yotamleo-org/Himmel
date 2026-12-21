@@ -29,7 +29,7 @@ echo "With the chief -> $step"
 [ "$step" = "Waiting for the chief’s decision" ] || fail "a step does not resolve"
 
 echo "3. a glossary with a duplicate name is refused"
-bad="$(mktemp "${TMPDIR:-/var/tmp}/ui-names-bad.XXXXXX")" || fail "no scratch file"
+bad="$(mktemp "${TMPDIR:-.}/ui-names-bad.XXXXXX")" || fail "no scratch file"
 trap 'rm -f "$bad"' EXIT
 printf '%s' '{"steps":[],"words":[{"internal":"a","ui":"b"},{"internal":"a","ui":"c"}]}' > "$bad"
 node scripts/lib/ui-names.mjs validate --file "$bad" >/dev/null 2>&1
