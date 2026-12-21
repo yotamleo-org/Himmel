@@ -13,7 +13,7 @@ sut=scripts/machine-setup/setup-statechart.sh
 # shellcheck source=/dev/null
 . scripts/machine-setup/installer-pins.sh
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-13094.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d -t ev-13094.XXXXXX)" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 bin="$w/bin"; tools="$w/tools"; data="$w/data/himmel/statechart"; site="$w/site"
 mkdir -p "$bin" "$tools" "$data/$TLA2TOOLS_VERSION" "$site"

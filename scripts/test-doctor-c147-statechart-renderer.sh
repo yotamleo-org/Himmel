@@ -12,7 +12,7 @@ pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
 
-W="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c147.XXXXXX")" || exit 2
+W="$(mktemp -d -t doctor-c147.XXXXXX)" || exit 2
 trap 'rm -rf "$W"' EXIT
 
 mksite() {
