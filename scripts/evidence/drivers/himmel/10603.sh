@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the operator allowance verb writes a signed row from a clean terminal and anchors the credit ledger at it, an agent ancestor is refused, the reader fails closed on a forged row, and the ledger books proof spend across accounts and refuses the reserve that would pass the allowance (https://github.com/yotamleo-org/Himmel)
-# verify: guard
+# verify: feature
 # mutate: scripts/lib/api-credit-state.mjs:313
 # tools: bun
 # not-shown: the launcher run, the hooks and the station wiring, which are later slices of this ticket, and macOS, where the verb is refused outright (https://github.com/yotamleo-org/Himmel)
