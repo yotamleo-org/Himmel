@@ -4,6 +4,9 @@
 # Usage: repo-harness.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status
 set -uo pipefail
 
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
 SENTINEL=".himmel-test-repo"
 SEED_TAG="himmel-test-seed"
 PROD_SLUGS="yotamleo-org/himmel yotamleo/himmel" # env-literal-ok: the production slugs this guard exists to refuse
@@ -11,7 +14,7 @@ PROD_SLUGS="yotamleo-org/himmel yotamleo/himmel" # env-literal-ok: the productio
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || exit 1
 
-die() { echo "test-repo: $*" >&2; exit "${2:-1}"; }
+die() { local rc="${2:-1}"; echo "test-repo: $1" >&2; exit "$rc"; }
 refuse() { echo "test-repo: REFUSED: $1" >&2; exit 2; }
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
@@ -24,6 +27,7 @@ normalize() {
   case "$s" in
     git@*:*) s="${s#*:}" ;;
     *://*) s="${s#*://}"; s="${s#*@}"; s="${s#*/}" ;;
+    *@*/*) s="${s##*@}"; s="${s#*/}" ;;
     github.com/*) s="${s#github.com/}" ;;
   esac
   while [ "${s%/}" != "$s" ]; do s="${s%/}"; done
@@ -39,6 +43,7 @@ host_ok() {
     file://*) return 1 ;;
     git@*:*) h="${s#git@}"; h="${h%%:*}" ;;
     *://*) h="${s#*://}"; h="${h%%/*}"; h="${h#*@}"; h="${h%%:*}" ;;
+    *@*/*) h="${s##*@}"; h="${h%%/*}" ;;
     *) return 0 ;;
   esac
   [ "$h" = github.com ] || [ "$h" = www.github.com ]
@@ -50,11 +55,27 @@ abs_path() {
   printf '%s%s' "$(cd "$d" && pwd -P)" "$rest"
 }
 
-primary_checkout() {
-  local c
-  c=$(git rev-parse --git-common-dir 2>/dev/null) || return 0
-  c=$(cd "$c/.." 2>/dev/null && pwd -P) || return 0
-  printf '%s' "$c"
+shown() {
+  case "$1" in *[!a-z0-9._/-]*) printf '<redacted>' ;; *) printf '%s' "$1" ;; esac
+}
+
+checkout_roots() {
+  local d c
+  for d in "$HERE" .; do
+    c=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+    (cd "$c/.." 2>/dev/null && pwd -P)
+  done
+}
+
+inside_primary() {
+  local r
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    case "$1/" in "$r"/*) return 0 ;; esac
+  done <<EOF
+$(checkout_roots)
+EOF
+  return 1
 }
 
 json_get() {
@@ -79,7 +100,7 @@ EOF
 }
 
 cmd_validate() {
-  local raw slug owner name p
+  local raw slug owner name
   if [ -n "${1:-}" ]; then raw="$1"
   elif [ -n "${HIMMEL_TEST_GITHUB_REPO:-}" ]; then raw="$HIMMEL_TEST_GITHUB_REPO"
   else raw=$(json_get "$(cfg_file)" github_repo | head -n 1); fi
@@ -87,22 +108,19 @@ cmd_validate() {
   [ -n "${raw//[[:space:]]/}" ] || refuse "no test repository given (arg, HIMMEL_TEST_GITHUB_REPO or $(cfg_file))"
   case "$raw" in
     /*|./*|../*|"~"*)
-      p=$(primary_checkout)
-      if [ -n "$p" ] && [ -d "$raw" ]; then
-        case "$(cd "$raw" && pwd -P)/" in "$p"/*) refuse "local path is inside the primary checkout: $raw" ;; esac
-      fi
+      if [ -d "$raw" ] && inside_primary "$(cd "$raw" && pwd -P)"; then refuse "local path is inside the primary checkout: $raw"; fi
       refuse "a local path is not a GitHub test target: $raw" ;;
   esac
   slug=$(normalize "$raw")
-  case " $PROD_SLUGS " in *" $slug "*) refuse "production repository: $slug" ;; esac
-  host_ok "$raw" || refuse "not a github.com target: $slug"
-  case "$slug" in ""|*[!a-z0-9._/-]*|*/*/*|/*) refuse "malformed slug: $slug" ;; esac
+  case " $PROD_SLUGS " in *" $slug "*) refuse "production repository: $(shown "$slug")" ;; esac
+  host_ok "$raw" || refuse "not a github.com target: $(shown "$slug")"
+  case "$slug" in ""|*[!a-z0-9._/-]*|*/*/*|/*) refuse "malformed slug: $(shown "$slug")" ;; esac
   owner="${slug%%/*}"; name="${slug#*/}"
-  { [ "$owner" != "$slug" ] && [ -n "$owner" ] && [ -n "$name" ]; } || refuse "malformed slug (want owner/repo): $slug"
-  case "$name" in himmel|.*|*.) refuse "production-looking or malformed repo name: $slug" ;; esac
+  { [ "$owner" != "$slug" ] && [ -n "$owner" ] && [ -n "$name" ]; } || refuse "malformed slug (want owner/repo): $(shown "$slug")"
+  case "$name" in himmel|.*|*.) refuse "production-looking or malformed repo name: $(shown "$slug")" ;; esac
   case "$name" in
     *test*|*sandbox*) ;;
-    *) on_allowlist "$slug" || refuse "not a test repo: name must contain 'test' or 'sandbox', or be on the allowlist: $slug" ;;
+    *) on_allowlist "$slug" || refuse "not a test repo: name must contain 'test' or 'sandbox', or be on the allowlist: $(shown "$slug")" ;;
   esac
   printf '%s\n' "$slug"
 }
@@ -120,7 +138,7 @@ seed_bare() {
       && printf 'himmel-test-repo\n' > "$SENTINEL" \
       && git add README.md "$SENTINEL" \
       && GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -c user.name=himmel-test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m "seed" \
-      && git tag "$SEED_TAG" \
+      && git -c tag.gpgsign=false tag "$SEED_TAG" \
       && git push -q "$dir" main "$SEED_TAG"
   ) || { rm -rf "$seed"; return 1; }
   rm -rf "$seed"
@@ -149,13 +167,10 @@ initseed() {
 }
 
 cmd_init() {
-  local dir="${1:-}" p ap
+  local dir="${1:-}" ap
   [ -n "$dir" ] || die "init-local needs <dir>" 2
-  p=$(primary_checkout)
-  if [ -n "$p" ]; then
-    ap=$(abs_path "$dir") || die "refusing: cannot resolve $dir (.. through a missing directory)" 2
-    case "$ap/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
-  fi
+  ap=$(abs_path "$dir") || die "refusing: cannot resolve $dir (.. through a missing directory)" 2
+  if inside_primary "$ap"; then die "refusing: $dir is inside the primary checkout" 2; fi
   mkdir -p "$dir" || die "cannot create $dir"
   dir=$(cd "$dir" && pwd -P)
   with_lock "$dir.reset-lock" initseed "$dir" || exit $?

@@ -111,6 +111,22 @@ HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "allowlisting production does not lift the refusal" || bad "allowlisted production: exit $rc"
 
 echo "== review regressions"
+HK="$WORK/hook-repo"; git init -q "$HK" 2>/dev/null; touch "$HK/f"; git -C "$HK" add f
+HKI="$WORK/hook-out.git"
+(GIT_DIR="$HK/.git" GIT_INDEX_FILE="$HK/.git/index" GIT_WORK_TREE="$HK" bash "$TR" init-local "$HKI" >/dev/null 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ -f "$HKI/.himmel-test-repo" ] && ! git -C "$HK" rev-parse -q --verify refs/tags/himmel-test-seed >/dev/null && ! git -C "$HK" rev-parse -q --verify HEAD >/dev/null && ok "init-local ignores inherited GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE" || bad "inherited git env leaked into the seed: exit $rc"
+for v in "u:SEKRET@github.com/yotamleo/Himmel" "https://u:SEK#RET@github.com/yotamleo/Himmel" "https://u:SEK?RET@github.com/acme/test-repo" "u:SEKRET@example.com/acme/test-repo"; do
+  err=$(bash "$TR" validate-target "$v" 2>&1 >/dev/null); rc=$?
+  case "$err" in *SEK*|*sek*) bad "credential echoed for [$v]" ;; *) [ "$rc" -eq 2 ] && ok "credential shape refused without echo [${v%%@*}@]" || bad "credential shape not refused: exit $rc" ;; esac
+done
+if [ -n "$PRIMARY" ]; then
+  (cd "$WORK" && bash "$TR" init-local "$PRIMARY/.probe-outside" >/dev/null 2>&1); rc=$?
+  [ "$rc" -eq 2 ] && [ ! -e "$PRIMARY/.probe-outside" ] && ok "init-local run from outside the checkout still refuses a path inside it" || bad "outside-cwd init under primary: exit $rc"
+fi
+SG="$WORK/signed.git"
+(GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=tag.gpgsign GIT_CONFIG_VALUE_0=true GIT_CONFIG_KEY_1=commit.gpgsign GIT_CONFIG_VALUE_1=true bash "$TR" init-local "$SG" >/dev/null 2>&1); rc=$?
+[ "$rc" -eq 0 ] && git -C "$SG" rev-parse -q --verify refs/tags/himmel-test-seed >/dev/null && ok "init-local seeds despite tag.gpgsign and commit.gpgsign" || bad "signing config broke seeding: exit $rc"
+out=$(bash "$TR" reset-local "$WORK/plain" 2>&1); case "$out" in *" 2") bad "die printed its exit code in the message" ;; *) ok "die message carries no exit code" ;; esac
 SIB="$WORK/sib"; mkdir -p "$SIB/a"
 (cd "$SIB/a" && bash "$TR" init-local ../scratch.git >/dev/null 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$SIB/scratch.git/.himmel-test-repo" ] && ok "init-local accepts a sibling-relative path outside the checkout" || bad "sibling init: exit $rc"
