@@ -251,7 +251,9 @@ B="$GS" prep 6501 "$H1" --delta-class bogus
 if [ "$rc" = 2 ]; then pass "re-judge: a bad --delta-class is a usage error"; else fail "re-judge: delta-class bogus rc $rc"; fi
 B="$GS" prep 6501 "$H1" --delta-class finding --rejudge-reason "the finding was fixed"
 eq "re-judge: --delta-class finding dispatches a Sonnet delta judge" "$rc,$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r '.model')" "0,sonnet"
-has "re-judge: the delta judge carries the DELTA-JUDGE line" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "DELTA-JUDGE: $H1"
+has "re-judge: the delta judge opens with the ROUTE re-judge finding line" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt | head -n 1)" "ROUTE: judge re-judge finding $H1"
+lacks "re-judge: the delta judge carries no retired DELTA-JUDGE line" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "DELTA-JUDGE:"
+has "re-judge: the prep reports the finding class from the ROUTE line" "$so" "class: finding"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

@@ -4,7 +4,7 @@
 # and of the helper route check: scripts/lanes/route.mjs recommends a model (and
 # an effort where the Agent tool offers one) from the call's ROUTE line or agent
 # type, and a call off that recommendation passes only with a one-line reason
-# (`REASON: <why>`, or a legacy spelling such as `ESCALATION:`; decision 2074).
+# (`REASON: <why>`; the ESCALATION and DELTA-JUDGE lines are retired; decision 2074).
 #
 # WHY NOW: a 24h/4.40e9-token measurement found subagents at 50.06% of raw
 # spend, with subagent_type "general-purpose" alone at 49.85% — the dominant
@@ -131,7 +131,7 @@ unnamed_deny() {
 }
 
 route_check() {
-    local prompt first_line route_line delta effort mark why keep_line json detail
+    local prompt first_line route_line effort mark why keep_line json detail
     local -a args
     route_js="$repo/scripts/lanes/route.mjs"
     session_id=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null)  # swallow-ok: an unreadable id is an empty id; the row only loses a key
@@ -174,10 +174,6 @@ route_check() {
         args+=(--cwd "$cwd")
     fi
     [ -z "$reason_text" ] || args+=(--reason-stdin)
-    if [ -z "$route_line" ]; then
-        delta=$(printf '%s' "$input" | jq -r '.tool_input.prompt | strings | split("\n")[] | capture("^[ \\t]*DELTA-JUDGE:[ \\t]*(?<r>[0-9a-f]{7,40})[ \\t]*$").r' 2>/dev/null | head -n 1)  # swallow-ok: an unreadable marker is no marker, so a judge call is routed as a typed judge
-        [ -z "$delta" ] || args+=(--delta-judge "$delta")
-    fi
 
     run_router "${args[@]}" <<< $'.\n'"$reason_text"
     keep_line=""; json=$route_out
@@ -222,6 +218,9 @@ route_check() {
             "guard-subagent-model: helper route refused (\(.route.refusal), rule \(.route.rule), \($type)/\($model)): \(.route.next). \($why) \($routes) \($over)"
           else
             "guard-subagent-model: off-route helper call DENIED (rule \(.route.rule), kind \(.kind)): the route is model \(.route.alias) at effort \(.route.effort); this call has \([.differences[] | "\(.field) \(.given)"] | join(", ")). Re-dispatch with model: \(.route.alias) and effort: \(.route.effort). \($why) "
+            + (if .kind == "judge"
+               then "A re-judge of a later push whose delta-class.sh prints finding opens the prompt with ROUTE: judge re-judge finding <head sha>; a first judge or a trust delta keeps its own ROUTE: judge line. The DELTA-JUDGE and ESCALATION lines are retired and are not counted. "
+               else "" end)
             + (if .next_rung != null and .kind != "judge" and .kind != "hard-call"
                then "A step up of one rung (to \(.next_rung)) opens the prompt with ROUTE: \(.kind) +1 evidence:<absolute path of a failed check or of this ticket'"'"'s previous leg document>. "
                else "" end)
@@ -264,12 +263,12 @@ subagent_type=$(printf '%s' "$input" | jq -r '.tool_input.subagent_type // empty
 model_trimmed=$(printf '%s' "$model" | tr -d '[:space:]')
 
 repo="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"  # swallow-ok: a missing repo path makes the router missing, which keep_unchecked judges
-reason_text=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(>[ \\t]*)*(```|~~~|REASON:|ESCALATION:|\\*\\*(Reason:|Tier:|Effort exception:)\\*\\*)")) | .[0:1000]] | .[0:200][]' 2>/dev/null)  # swallow-ok: unreadable lines are no reason, which only ever tightens
+reason_text=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(>[ \\t]*)*(```|~~~|REASON:|\\*\\*(Reason:|Tier:|Effort exception:)\\*\\*)")) | .[0:1000]] | .[0:200][]' 2>/dev/null)  # swallow-ok: unreadable lines are no reason, which only ever tightens
 need_reason=0
 if [ -z "$model_trimmed" ] && [ "$subagent_type" != "fork" ] && ! agent_pins_cheap_model "$subagent_type"; then
     if [ "${SUBAGENT_MODEL_OK:-0}" = "1" ]; then
         warn "SUBAGENT_MODEL_OK=1 — the model deny skipped by explicit session override"
-    elif grep -qE 'REASON:|ESCALATION:|\*\*(Reason|Tier|Effort exception):\*\*' <<< "$reason_text"; then
+    elif grep -qE 'REASON:|\*\*(Reason|Tier|Effort exception):\*\*' <<< "$reason_text"; then
         need_reason=1
     else
         unnamed_deny
