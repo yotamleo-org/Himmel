@@ -99,7 +99,7 @@ else
     fail_case "T4c — $out"
 fi
 if [ -n "$seen1" ] && [ "$seen1" = "$seen2" ]; then
-    pass "T4d the queue ticket is not rewritten on every retry"
+    pass "T4d the queue ticket is not rewritten on every fast retry"
 else
     fail_case "T4d — seen '$seen1' then '$seen2'"
 fi
