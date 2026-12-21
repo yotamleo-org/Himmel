@@ -108,7 +108,7 @@ fixture "$d"
 printf 'surprise\tpass\tx' >> "$d/rows.tsv"
 expect "an unknown last row without a newline fails closed" 1 "unknown row surprise" --dry-run --fixture-dir "$d"
 
-expect "an empty --fixture-dir fails closed, never the built-in" 1 "rows.tsv missing" --dry-run --fixture-dir ""
+expect "an empty --fixture-dir fails closed, never the built-in" 2 "needs a directory" --dry-run --fixture-dir ""
 
 d="$ROOT/ansi"
 fixture "$d"

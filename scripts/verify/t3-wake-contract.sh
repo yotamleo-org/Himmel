@@ -26,7 +26,7 @@ while [ "$#" -gt 0 ]; do
         --dry-run) mode=dry ;;
         --live) mode=live ;;
         --json) json=1 ;;
-        --fixture-dir) [ "$#" -ge 2 ] || die "--fixture-dir needs a directory"; dir="$2"; dir_given=1; shift ;;
+        --fixture-dir) [ "$#" -ge 2 ] && [ -n "$2" ] || die "--fixture-dir needs a directory"; dir="$2"; dir_given=1; shift ;;
         --repo) [ "$#" -ge 2 ] || die "--repo needs OWNER/NAME"; repo="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown argument: $1" ;;
