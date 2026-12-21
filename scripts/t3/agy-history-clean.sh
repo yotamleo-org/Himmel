@@ -64,7 +64,7 @@ newest_of() {
             [[ -e $f && ! -L $f ]] || continue
             stat "${stat_time[@]}" "$f" || exit 1
         done
-        if [[ -d $work && ! -L $work ]]; then
+        if [[ -e $work && ! -L $work ]]; then
             find "$work" ! -type l -exec stat "${stat_time[@]}" {} +
         fi
     } | awk 'BEGIN { best = 0 } $1 > best { best = $1 } END { print best }'
@@ -103,17 +103,28 @@ N_KIB=0
 N_FAIL=0
 
 take() {
-    local kind="$1" id="$2" age="$3" db="$4" kib
+    local kind="$1" id="$2" stamp="$3" db="$4" kib current
+    local age=$(((NOW - stamp) / 86400)) work="${db%/conversations/*}/brain/$id"
     shift 4
     kib="$(kib_of "$@")"
     if is_live "$id" "$db"; then
         printf '  skip    live  %s\n' "$id"
         return 1
     fi
+    if [ "$APPLY" -eq 1 ]; then
+        [[ ! -L ${db%/*} && ! -L ${work%/*} && ! -L $work ]] || return 1
+        if [ "$kind" = conv ]; then
+            [[ -f $db && ! -L $db && ! -L $db-wal && ! -L $db-shm ]] || return 1
+            current="$(newest_of "$work" "$@")" || die "cannot inventory $id" 1
+            [[ $current == "$stamp" ]] || return 1
+        else
+            [[ ! -e $db && ! -L $db && ! -e $db-wal && ! -e $db-shm && ! -L $1 ]] || return 1
+            current="$(newest_of "$1")" || die "cannot inventory $1" 1
+            [ "$current" -le "$stamp" ] || return 1
+        fi
+    fi
     if [ "$APPLY" -eq 0 ]; then
         printf '  remove  %s  %s  %s KiB  %sd\n' "$kind" "$id" "$kib" "$age"
-    elif [[ -L ${db%/*} || -L ${db%/conversations/*}/brain || -L ${db%/conversations/*}/brain/$id ]]; then
-        return 1
     elif rm -rf -- "$@"; then
         printf '  removed %s  %s  %s KiB  %sd\n' "$kind" "$id" "$kib" "$age"
     else
@@ -126,23 +137,19 @@ take() {
 }
 
 take_entries() {
-    local dir="$1" id="$2" age="$3" db="$4" p
+    local dir="$1" id="$2" stamp="$3" db="$4" p
     [[ -d $dir && ! -L $dir && ! -L ${dir%/*} ]] || return 0
     for p in "$dir"/*; do
         [[ -L $p || ( -f $p && $p == *.md ) ]] && continue
         [[ ! -e $db && ! -L $db || $APPLY == 0 ]] || break
-        take work "$id" "$age" "$db" "$p" || break
+        take work "$id" "$stamp" "$db" "$p" || break
     done
 }
 
 clean_home() {
-    local acp="$1" cutoff="$2" now="$3" db id m rank=0 age p convs current
+    local acp="$1" cutoff="$2" db id m rank=0 p convs
     local conversations="$acp/conversations" brain="$acp/brain"
     [[ ! -L $conversations && ! -L $brain ]] || return 0
-    for p in "$conversations" "$brain"; do
-        [[ -e $p ]] || continue
-        check_inventory "$p"
-    done
     convs="$(
         for db in "$conversations"/*.db; do
             [[ -f $db && ! -L $db ]] || continue
@@ -165,11 +172,8 @@ clean_home() {
         for p in "$db" "$db-wal" "$db-shm"; do
             [[ ! -L $p && ( ! -e $p || -f $p ) ]] || continue 2
         done
-        current="$(newest_of "$brain/$id" "$db" "$db-wal" "$db-shm")" || die "cannot inventory $id" 1
-        [[ -f $db && $current == "$m" ]] || continue
-        age=$(((now - m) / 86400))
-        take conv "$id" "$age" "$db" "$db" "$db-wal" "$db-shm" || continue
-        take_entries "$brain/$id" "$id" "$age" "$db"
+        take conv "$id" "$m" "$db" "$db" "$db-wal" "$db-shm" || continue
+        take_entries "$brain/$id" "$id" "$m" "$db"
     done <<< "$convs"
     for p in "$brain"/*; do
         [[ -d $p && ! -L $p && ! -L $brain ]] || continue
@@ -179,14 +183,14 @@ clean_home() {
         [[ ! -e $db && ! -L $db && ! -e $db-wal && ! -e $db-shm ]] || continue
         m="$(newest_of "$p")" || die "cannot inventory $p" 1
         [ "$m" -lt "$cutoff" ] || continue
-        take_entries "$p" "$id" "$(((now - m) / 86400))" "$db"
+        take_entries "$p" "$id" "$m" "$db"
     done
 }
 
 cmd_run() {
-    local now cutoff home acp n=0
-    now="$(date +%s)"
-    cutoff=$((now - DAYS * 86400))
+    local cutoff home acp p n=0
+    NOW="$(date +%s)"
+    cutoff=$((NOW - DAYS * 86400))
     ps_args >/dev/null || die "cannot inspect live processes" 1
     if [ "$APPLY" -eq 1 ]; then
         echo "agy-history-clean: REAL RUN, older than $DAYS days, keeping the newest $KEEP conversations per home"
@@ -201,13 +205,20 @@ cmd_run() {
             acp="$home/antigravity-acp"
             [[ -d $acp && ! -L $acp ]] || continue
             check_inventory "$acp"
+            for p in "$acp/conversations" "$acp/brain"; do
+                [[ -e $p && ! -L $p ]] || continue
+                check_inventory "$p"
+            done
+            if [[ -d $acp/brain && ! -L $acp/brain ]]; then
+                find "$acp/brain" -print >/dev/null || die "cannot inventory $acp/brain" 1
+            fi
         done
         for home in "$PROV"/*; do
             acp="$home/antigravity-acp"
             [ -d "$home" ] && [ ! -L "$home" ] && [ -d "$acp" ] && [ ! -L "$acp" ] || continue
             n=$((n + 1))
             echo "home $(basename "$home")"
-            clean_home "$acp" "$cutoff" "$now"
+            clean_home "$acp" "$cutoff"
         done
     fi
     if [ "$APPLY" -eq 1 ]; then

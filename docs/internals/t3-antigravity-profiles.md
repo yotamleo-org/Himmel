@@ -443,7 +443,10 @@ station. `bash scripts/t3/agy-history-clean.sh run` is the opt-in job that does.
   (`--older-than <days>`); the newest 5 conversations per home stay whatever their age (`--keep-recent <n>`).
 - **What goes.** For each conversation older than the age: `<home>/antigravity-acp/conversations/<id>.db` with its
   `-wal` and `-shm` files, and everything in `brain/<id>/` except its top-level `*.md` files (the artifact files
-  the Antigravity docs say a clean keeps). A `brain/<id>/` folder with no database goes by its own newest file.
+  the Antigravity docs say a clean keeps). Age and newest-N ranking use the latest modification time across
+  the database, its sidecars and all files and directories under `brain/<id>/`, including the folder itself.
+  A work folder without a database uses its own tree for the age check. Stop writers before the copy and
+  keep them stopped through cleanup. A write after the last check can still race with removal.
 - **What stays.** A conversation whose id appears in a running process's command line, or whose database a process
   holds open (`lsof`, when installed); anything a symlink points through; every young conversation.
 - **Layout is taken from a station measurement, not from vendor docs.** `conversations/*.db` and `brain/<id>/`

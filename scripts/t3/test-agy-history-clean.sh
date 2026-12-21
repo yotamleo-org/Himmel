@@ -188,16 +188,33 @@ check "resumed database stays" "$(yn "$h/conversations/old-a.db")" yes
 check "resumed work stays" "$(yn "$h/brain/old-a/.system_generated")" yes
 build "$HOMES"
 before="$(listing "$HOMES")"
-for dir in "$HOMES" "$HOMES/h2" "$h" "$h/conversations"; do
+for dir in "$HOMES" "$HOMES/h2" "$h" "$h/conversations" \
+    "$HOMES/h2/antigravity-acp/brain/young-1/.system_generated/logs"; do
     chmod 000 "$dir"
     out="$(bash "$TOOL" run 2>&1)"
     check "incomplete preview fails for $dir" "$?" 1
-    [[ $out == *"cannot inventory $dir"* ]] || fail "missing inventory error for $dir"
+    [[ $out == *"cannot inventory "* && $out == *"$dir"* ]] || fail "missing inventory error for $dir"
     apply_all
     check "incomplete inventory blocks apply for $dir" "$?" 1
     chmod 700 "$dir"
     check "unreadable inventory preserves work" "$(listing "$HOMES")" "$before"
 done
+rm -rf "$HOMES"
+conv "$HOMES/h1" old-a 90
+cat > "$SHIM/writer" <<'EOF'
+#!/usr/bin/env bash
+echo /usr/bin/bash
+if [ -e "$HOME/scanned" ]; then
+    printf 'resumed work\n' >> "$WORK_LOG"
+fi
+touch "$HOME/scanned"
+EOF
+chmod +x "$SHIM/writer"
+AGYCLEAN_PS="$SHIM/writer" WORK_LOG="$log" apply_all || fail "work changed during live check"
+check "database survives a write during process inspection" "$(yn "$h/conversations/old-a.db")" yes
+check "new work survives process inspection" "$(tail -1 "$log" 2>/dev/null)" "resumed work"
+
+build "$HOMES"
 touch "$WORK/precious"
 age_touch 90 "$h/brain/old-a/"$'line\nprecious' "$h/brain/old-a"
 (cd "$WORK" && apply_all) || fail "newline cleanup"
