@@ -18,7 +18,7 @@ for s in scripts/eval/lane-quality/test-disjoint-graders.sh scripts/eval/review-
     echo "1. bash $s"
     out="$(bash "$s" 2>&1)"
     rc=$?
-    printf '%s\n' "$out" | grep -E '^(FAIL|  FAIL|test-disjoint-[a-z]*:)'
+    printf '%s\n' "$out" | grep -E '^test-disjoint-[a-z]*:'
     echo "   exit $rc"
     [ "$rc" -eq 0 ] || fail "$s failed"
     printf '%s\n' "$out" | grep -q ' passed, 0 failed$' || fail "$s did not report a clean pass"
