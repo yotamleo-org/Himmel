@@ -82,6 +82,7 @@ case "$1 $2" in
   "api graphql")
     case "$GH_STUB_MODE" in
       cr-ci-api-error) exit 1 ;;
+      threads-api-error) exit 1 ;;
       cr-hang) sleep 30; exit 1 ;;
       cr-hang-noterm) trap '' TERM; sleep 30; exit 1 ;;
       unresolved) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
@@ -93,6 +94,7 @@ case "$1 $2" in
   "api repos/"*"/commits/abc123/check-runs"*)
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
+      ci-api-error) exit 1 ;;
       ci-hang)  sleep 30; exit 1 ;;
       ci-red)   echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"failure"}]}' ;;
       ci-green) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
@@ -296,6 +298,10 @@ cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-hol
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=ci-api-error t ci-checkruns-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "ci-green-gate: degraded (check-runs page 1 query failed)" "$TMP/err-ci-checkruns-api-error-fails-closed" || { echo "FAIL ci-checkruns-api-error-fails-closed: not the CI check-runs read failure"; fail=$((fail+1)); }
+GH_STUB_MODE=threads-api-error t review-threads-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "reviewThreads query failed\|threads query failed" "$TMP/err-review-threads-api-error-fails-closed" || { echo "FAIL review-threads-api-error-fails-closed: not the review-threads read failure"; fail=$((fail+1)); }
 GH_STUB_MODE=body-api-error t body-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-body-api-error-fails-closed" || { echo "FAIL body-api-error-fails-closed: no diagnostic"; fail=$((fail+1)); }
 GH_STUB_MODE=clean t merge-healthy-negative-control-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
@@ -313,6 +319,12 @@ nojq_t() {
 nojq_t no-jq-merge-denies 2 "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "jq is not on PATH" "$TMP/err-no-jq-merge-denies" || { echo "FAIL no-jq-merge-denies: diagnostic does not name jq"; fail=$((fail+1)); }
 nojq_t no-jq-flag-first-merge-denies 2 "gh -R o/r pr merge 42"
+nojq_t no-jq-quote-split-gh-merge-denies 2 "g\\\"\\\"h pr merge 42"
+nojq_t no-jq-gh-api-merge-field-view-allows 0 "gh pr view 42 --json mergeStateStatus"
+mkdir -p "$TMP/nojq-empty"
+nojq_empty_rc=0
+payload Bash "gh pr merge 42 --squash" | PATH="$TMP/nojq-empty" GH_STUB_MODE=clean "$BASH" "$HOOK" >/dev/null 2>"$TMP/err-no-jq-no-scanner-tools" || nojq_empty_rc=$?
+if [ "$nojq_empty_rc" = 2 ] && grep -q "jq is not on PATH" "$TMP/err-no-jq-no-scanner-tools"; then pass=$((pass+1)); echo "ok   no-jq-no-scanner-tools-merge-denies"; else fail=$((fail+1)); echo "FAIL no-jq-no-scanner-tools-merge-denies (rc=$nojq_empty_rc)"; fi
 nojq_t no-jq-git-status-allows 0 "git status"
 nojq_t no-jq-git-merge-allows 0 "git merge main"
 nojq_t no-jq-ghc-merge-allows 0 "ghc pr merge 42"

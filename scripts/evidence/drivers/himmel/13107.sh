@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with jq missing from PATH the merge guard refuses a gh pr merge instead of allowing it, and still lets a plain git command through
 # verify: guard
-# mutate: scripts/hooks/block-unresolved-cr-merge.sh:65
+# mutate: scripts/hooks/block-unresolved-cr-merge.sh:66
 set -u
 # not-shown: a failed gh API read for CI checks or review threads (covered by the hook suite with a stubbed gh), macOS and a real PR (https://cli.github.com/manual/gh_pr_merge)
 

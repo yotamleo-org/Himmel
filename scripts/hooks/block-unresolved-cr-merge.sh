@@ -52,7 +52,7 @@ gate_anchor() {
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-unresolved-cr-merge.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
-payload=$(cat) || exit 0
+IFS= read -r -d '' payload || true
 
 case "$payload" in
     *merge*|*\\*|*\'*|*\$*|*\`*|*\**|*\?*|*\[*) ;;
@@ -62,8 +62,10 @@ esac
 _deny() { echo "block-unresolved-cr-merge: $1" >&2; exit 2; }
 
 if ! command -v jq >/dev/null 2>&1; then
-    _raw=$(printf '%s' "$payload" | sed -e 's/\\[nrt]/ /g' -e 's/\\//g' | tr '[:upper:]' '[:lower:]')
-    if grep -Eq '(^|[^[:alnum:]_.-])gh([^[:alnum:]_-]|$)' <<<"$_raw" && grep -q 'merge' <<<"$_raw"; then
+    shopt -s nocasematch
+    _raw=${payload//\\[nrt]/ }
+    _raw=${_raw//[\\\"\'\`\$\{\}]/}
+    if [[ $_raw =~ (^|[^[:alnum:]_.-])gh([^[:alnum:]_-]|$) ]] && { [[ $_raw =~ merge([^[:alnum:]_]|$) ]] || [[ $_raw == *mergepullrequest* ]]; }; then
         _deny "jq is not on PATH, so this gh merge command cannot be checked — refusing (GATE INTEGRITY: a missing tool must not read as an allow). Install jq, or use scripts/handover/merge-on-green.sh."
     fi
     exit 0
@@ -166,6 +168,10 @@ if [ -n "$cwd" ] && command -v git >/dev/null 2>&1; then
 fi
 
 [ -z "$sel" ] && sel="$cwd_branch"
+case "$sel" in
+    ''|*[!0-9]*) reanchor=1 ;;
+    *) reanchor=0 ;;
+esac
 [ -z "$sel" ] && _deny "gh pr merge names no PR and the working directory has no branch to read one from — refusing (GATE INTEGRITY: the CR and CI gates cannot be asked). Pass the PR number. (For help run: gh help pr merge)"
 
 _gate4_bounded() {
@@ -295,7 +301,7 @@ _gh_timed_out && _deny "a gh call binding PR #$sel to its repo timed out (10s bo
 _go_view "$sel" "$repo" || go_meta=""
 go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
 go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
-if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
+if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
     _go_view "$cwd_branch" "" || go_meta=""
     go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
     go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
@@ -329,7 +335,7 @@ _strict_degrade() {
 reason=""
 rc=0
 reason=$(cr_merge_gate "$sel" "$repo" 2>"$gate_err") || rc=$?
-if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
+if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         rc=0
         reason=$(cr_merge_gate "$cwd_branch" "" 2>"$gate_err") || rc=$?
@@ -352,7 +358,7 @@ fi
 ci_reason=""
 ci_rc=0
 ci_reason=$(ci_green_gate "$sel" "$repo" 2>"$gate_err") || ci_rc=$?
-if [ "$ci_rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
+if [ "$ci_rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         ci_rc=0
         ci_reason=$(ci_green_gate "$cwd_branch" "" 2>"$gate_err") || ci_rc=$?
