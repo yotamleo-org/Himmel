@@ -104,6 +104,7 @@ function parseArgs(argv) {
     else if (VALUE_FLAGS.includes(a) || LIST_FLAGS.includes(a)) {
       if (!args.length) fail(`${a} needs a value`);
       const v = args.shift();
+      if (v === '--json' || VALUE_FLAGS.includes(v) || LIST_FLAGS.includes(v)) fail(`${a} needs a value, got ${v}`);
       if (LIST_FLAGS.includes(a)) opts[a === '--ticket' ? 'tickets' : 'checks'].push(v);
       else opts[a.slice(2)] = v;
     } else if (a.startsWith('--')) fail(`unknown option ${a}`);
@@ -120,7 +121,8 @@ export function cli(argv, env = process.env) {
   const { opts, rest } = parseArgs(argv);
   const [cmd, ...extra] = rest;
   if (!['create', 'list', 'edit', 'remove'].includes(cmd) || extra.length) fail(USAGE);
-  const path = opts.file || defaultStorePath(env);
+  if (opts.file !== undefined && !nonEmpty(opts.file)) fail('--file needs a non-empty path');
+  const path = opts.file ?? defaultStorePath(env);
   const now = env.HIMMEL_PROMISES_NOW || new Date().toISOString();
   const data = loadStore(path);
   const show = (value, text) => (opts.json ? JSON.stringify(value, null, 2) : text);

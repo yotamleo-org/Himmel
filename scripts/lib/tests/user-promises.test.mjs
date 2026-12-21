@@ -190,3 +190,17 @@ test('a large listing is not truncated on a stdout pipe', () => {
     assert.equal(JSON.parse(r.stdout).length, 400);
   } finally { s.done(); }
 });
+
+test('a flag value that is another flag, or an empty --file, is a usage error, exit 2', () => {
+  const s = scratch();
+  try {
+    const t = run(s.file, NOW, 'create', '--title', '--json');
+    assert.equal(t.status, 2);
+    assert.equal(existsSync(s.file), false);
+    const f = spawnSync(process.execPath, [CLI, 'list', '--file', ''], {
+      encoding: 'utf8', env: { ...process.env, HIMMEL_PROMISES_FILE: s.file },
+    });
+    assert.equal(f.status, 2);
+    assert.match(f.stderr, /--file needs a non-empty path/);
+  } finally { s.done(); }
+});
