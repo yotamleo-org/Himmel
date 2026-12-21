@@ -186,7 +186,7 @@ The pre-brief check: before anything is written, every worker but kind rm and pr
 with nothing to build is withheld with one `NO-BRIEF <label> <KEY> <CLASS> <reason>` line, first match wins: DONE-PENDING (the
 newest contract-bearing merge row is contract=yes), WAITING (the held label; the wake comes from chain-state.mjs --holds,
 GEN_BRIEFS_CHAIN_STATE replaces it), LAST-STEP (phase:last-step, unless the newest remainder is remaining work naming a written
-path, or an owed remainder), WAITING (phase:waiting), DESIGN-FIRST or DESIGN-UNKNOWN (phase:design, or no phase label and a design
+path, or an owed remainder), DESIGN-FIRST or DESIGN-UNKNOWN (phase:design, or no phase label and a design
 Plan step 1, with no SPEC ok from release spec-check; a key with a merged partial PR is never one; the line ends with a design-leg
 workers.json fragment), WRITES-MISS (the Writes share no path with the newest remainder or the next undone task of a Files-block
 plan bound as <bucket>/specs/plans/<KEY>-*.md; a prose plan only adds a `> **Plan check:**` line). Changed files come from the
@@ -198,7 +198,7 @@ lacks stops the run. brief_anyway ({"<KEY>": "<reason>"}, keys of the worker, a 
 backtick) keeps a key against every class with a `> **Brief anyway:**` line in the run and the brief; the core gate still runs.
 Two more classes read scripts/lib/delivered.py: DELIVERED-ELSEWHERE, right after DONE-PENDING (a mirror comment says the ticket
 folds into, or was delivered or superseded by, a key that is Done; HOLDS_MIRROR follows GEN_BRIEFS_MIRROR when that is set), and
-CHANGED-ELSEWHERE, right after WAITING (phase:waiting) (every written path of the newest remaining remainder was changed on main after
+CHANGED-ELSEWHERE, right after LAST-STEP (every written path of the newest remaining remainder was changed on main after
 that PR's squash commit by a commit whose subject does not cite the key and whose `## Ticket coverage` marks it done). For these
 two and LAST-STEP, brief_anyway keeps the key only with checked_main, the 40-hex main sha the chief read: a commit in
 GEN_BRIEFS_GIT_DIR, an ancestor of --base, and a descendant of the evidence (LAST-STEP: the remainder PR's squash commit;
@@ -1833,10 +1833,8 @@ def merge_state(rows):
     return done, partials
 
 
-def _wake(holds_, key, waiting):
+def _wake(holds_, key):
     record = 'record one: ticket-hold.sh %s --reason <why> --owner <who> --kind gate --on <KEY>' % key
-    lift = ('; once the wait is over, clear phase:waiting (worker-jira-status.sh --event phase-label) or set brief_anyway'
-            if waiting else '')
     if holds_ is None or isinstance(holds_, str):
         return 'wake=unknown (chain-state failed%s)' % (': ' + holds_ if holds_ else '')
 
@@ -1847,12 +1845,12 @@ def _wake(holds_, key, waiting):
     if h:
         on = h.get('on') or h.get('until')
         if not on:
-            return 'wake=unnamed (%s%s)' % (record, lift)
+            return 'wake=unnamed (%s)' % record
         return 'wake=%s (%s, %s)%s' % (on, h.get('reason') or '-', h.get('owner') or '-', ' (unknown key)' if h.get('status') == 'unknown' else '')
     h = newest('cleared')
     if h:
-        return 'wake=cleared (%s): release the hold (ticket-hold.sh %s --release)%s' % (h.get('clears'), key, lift)
-    return 'wake=unnamed (%s%s)' % (record, lift) if waiting else 'wake=unnamed'
+        return 'wake=cleared (%s): release the hold (ticket-hold.sh %s --release)' % (h.get('clears'), key)
+    return 'wake=unnamed'
 
 
 PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
@@ -1873,16 +1871,13 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
         return 'comment %s says "%s"; %s is Done' % (fold[1], fold[2], fold[0]) if fold else None
 
     def held_check():
-        return _wake(holds, key, waiting=False) if 'held' in labels else None
+        return _wake(holds, key) if 'held' in labels else None
 
     def last_step_check():
         if kind != 'owed' and not (phase == 'last-step' and not stale):
             return None
         reason = text or owed_line or 'phase:last-step'
         return reason + (PROOF_LEG_NOTE if not files_in(reason, names=False) else '')
-
-    def waiting_check():
-        return _wake(holds, key, waiting=True) if phase == 'waiting' else None
 
     def changed_check():
         if not moved:
@@ -1917,7 +1912,7 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
         return '%s: %s' % (why, ' '.join(step['paths']))
 
     for cls, check in (('done-pending', done_pending_check), ('delivered-elsewhere', delivered_check), ('held', held_check),
-                       ('last-step', last_step_check), ('waiting', waiting_check), ('changed-elsewhere', changed_check),
+                       ('last-step', last_step_check), ('changed-elsewhere', changed_check),
                        ('design', design_check), ('writes-miss', writes_miss_check)):
         got = check()
         if got is None:
@@ -1928,7 +1923,7 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
     return 'build', ''
 
 
-CLASS_WORDS = {'done-pending': 'DONE-PENDING', 'held': 'WAITING', 'last-step': 'LAST-STEP', 'waiting': 'WAITING',
+CLASS_WORDS = {'done-pending': 'DONE-PENDING', 'held': 'WAITING', 'last-step': 'LAST-STEP',
                'design-first': 'DESIGN-FIRST', 'design-unknown': 'DESIGN-UNKNOWN', 'writes-miss': 'WRITES-MISS',
                'delivered-elsewhere': 'DELIVERED-ELSEWHERE', 'changed-elsewhere': 'CHANGED-ELSEWHERE'}
 CHECKED_CLASSES = ('last-step', 'delivered-elsewhere', 'changed-elsewhere')
@@ -1961,9 +1956,9 @@ def _chain_holds(keys):
     return out
 
 
-def _held_or_waiting(key):
+def _held(key):
     mt = _mirror_ticket(key)
-    return bool(mt) and ('held' in mt[0] or phase_of(mt[0]) == 'waiting')
+    return bool(mt) and ('held' in mt[0])
 
 
 def _in_series(l, workers, dropped=()):
@@ -2256,7 +2251,7 @@ def pre_brief_pass(workers, ctx):
         return workers
     rows, err = _merge_rows()
     ctx['merge_state'] = merge_state([] if err == 'missing' else rows)
-    held = sorted({k for l in gated for k in l['keys'] if _held_or_waiting(k)})
+    held = sorted({k for l in gated for k in l['keys'] if _held(k)})
     ctx['holds'] = _chain_holds(held) if held else {}
     dropped = ctx['dropped'] = {}
     for l in sorted(gated, key=lambda w: 'series' not in w):
@@ -2695,7 +2690,7 @@ template_version: 3
 > 2. Do exactly what the ticket asks, smallest correct change. RED first: a failing test row reproducing the defect, shown failing before the fix: run it as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>` with nothing appended (no `>`, `2>&1`, `| tail`, `; echo rc`) and Read the log path its ERR line prints. {extra}{envline}
 > 2a. A new test suite needs no row in scripts/ci/suite-tiers.tsv or scripts/ci/suite-durations.tsv, so add none: with no row it runs in CI as tier pr.
 > 3. Impacted suites: `scripts/cr/impacted-suites.sh` over your diff, a verdict per suite, by the rule in `scripts/cr/pr-check-ref/33-step3-impacted.md`. Run locally the RED rows of the item you build, the suites you changed or added, and every suite `--check` refuses `= CI` for, plus any `Local suites:` line of this brief (copy it into the PR body); a VM-only check goes through the VM queue; write `SUITE <p> = CI` for every other impacted suite you did not change and `--check` accepts (ready-check item 19 reads CI's proof at your head); never run run-shell-tests.sh full or sharded locally.
-> 4. Ship: commit `{commit}`; FIRST-commit trailers `Platforms tested: linux` (shell/script diffs), `Security reviewed: manual — <what you checked>` (non-docs code); `## Ticket coverage` in the PR body (`ready-check.sh --only 7 <pr>`); {shipct}. /pr-check (≤3 rounds; the moment you mark a finding agreed or fixed, write its `SWEEP [<id>@<head>] class=… :: sites=…` line (a one-site finding: `:: single-site search=git grep …`) with `bash scripts/cr/write-verdicts.sh sweep --branch <b> --from-file <f>`, else `clear-review-marker.sh` refuses with exit 14), CI green, `ready-check.sh <pr> <full-head>`, then write the `READY <pr> <full-40-hex-head> GREEN` bullet with `append-results.sh` (a bullet only, never a message, as the preface says: the chief's waiter wakes the chief on it and shows it the bullet's text). {judge} {shipmerge} `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`.
+> 4. Ship: commit `{commit}`; FIRST-commit trailers `Platforms tested: linux` (shell/script diffs), `Security reviewed: manual — <what you checked>` (non-docs code); `## Ticket coverage` in the PR body (`ready-check.sh --only 7 <pr>`); {shipct}. /pr-check (≤3 rounds; the moment you mark a finding agreed or fixed, write its `SWEEP [<id>@<head>] class=… :: sites=…` line (a one-site finding: `:: single-site search=git grep …`) with `bash scripts/cr/write-verdicts.sh sweep --branch <b> --from-file <f>`, else `clear-review-marker.sh` refuses with exit 14), before the push run `bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>` (title and body saved outside the worktree) until it passes: its prepublish certificate is what lets you push and open the PR, and a later commit needs a fresh check; then push, open the PR, CI green, `ready-check.sh <pr> <full-head>`, then write the `READY <pr> <full-40-hex-head> GREEN` bullet with `append-results.sh` (a bullet only, never a message, as the preface says: the chief's waiter wakes the chief on it and shows it the bullet's text). {judge} {shipmerge} `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`.
 > 5. CI: a shell-unit shard dying with exit 124 in apt-get before any suite ran is a known mirror flake; you may `gh run rerun <id> --failed` once per run and report it.
 """, """
 {inhblock}{vmline}{uiline}> **Writes:** {scope_line}{minervaline}

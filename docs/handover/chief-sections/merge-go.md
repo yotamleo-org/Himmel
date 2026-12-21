@@ -10,6 +10,8 @@ your judgement), then `bash scripts/handover/chief-kit/go.sh --contract yes|no <
 refuses (exit 4) unless `ready-check.sh` passes; a head with no ok CR-ledger row
 gets no GO. The worker merges and reports `MERGED #<n> → <sha>`; pull the primary.
 
+With the `auto_go` flag on (the default, `scripts/lib/flags.tsv`), the waiter hands each new READY of a manifest worker to `worker-event.sh`, which runs `auto-go.sh` live: it repeats these checks and, when all pass, signs the GO through `go.sh` (model `auto-go`) and sends it. A refusal prints `ESCALATE auto-go <check#> <reason>` and you act: sign with `go.sh` by hand. A T3 thread worker's READY (`t3`) and an `ask` row are never auto-GOed; you read the READY, then sign and merge. With the flag off, every READY is yours by hand.
+
 The worker closes Jira per the brief's completes-ticket line (`> **Completes ticket:** yes|no`)
 (`--jira-transition` only for `yes`). After `MERGED`, re-read the ticket — the flag closes only the first `[KEY]`
 of the PR title; check a second key by hand. Never merge with open review

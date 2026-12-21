@@ -30,9 +30,13 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check`, opens the PR, and reports to the chief at
-each milestone: live, a question, ready, blocked, wrapped. When the chief gives
-it a GO it merges, closes the ticket and ends.
+tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
+certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+pushes and opens the PR. It reports to the chief at each milestone: live, a
+question, ready, blocked, wrapped. When the chief gives it a GO it merges and
+ends. The merge closes the ticket only when the PR's completion contract is yes
+(`--contract yes`, which adds `--jira-transition`); a contract-no merge leaves
+the ticket open for its remainder or owed proof.
 
 ## Parallel waves
 
@@ -49,7 +53,11 @@ past it is refused. A PR that conflicts with main and has no worker is flagged
 
 A worker never merges on its own say-so. When it reports ready, the chief
 re-checks the PR at that exact commit, and only then writes a GO file for that
-one PR at that one commit. A push after the GO needs a new one. The GO is
+one PR at that one commit. With the `auto_go` flag on (the default), the chief's
+waiter hands each READY of a manifest worker to `auto-go.sh`, which runs those
+checks and signs the GO itself when every one passes; any refusal arrives as
+`ESCALATE auto-go <check>` and the chief decides, signing with `go.sh` by hand.
+A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope
 or stop a worker, and it acts on that. Your rulings reach the chief from you
 directly, in its terminal or from Telegram with `/chief <session> <text>`.

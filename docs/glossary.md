@@ -38,7 +38,7 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **himmel UI** [config UI] | The local web app that `himmelctl ui` serves on `127.0.0.1`, where you configure himmel and watch the fleet. Its Fleet page is the one fleet page: every live Claude session, a run view per session, and the chief's board. With the Telegram bridge, the statusline, the morning report and the metrics it is Jarvis's surface. It shows the fleet but gives it no orders; you steer by messaging the chief. See [ui.md](ui.md). |
 | **Automated review** [CR, code review] | The pre-PR review gate and everything named for it: the review-owed marker (CR marker), the CR ledger, the critic panel, `/pr-check`. A human read of the PR is "human review". CodeRabbit is one best-effort CI reviewer inside that gate and is always spelled out, never abbreviated CR. |
 | **Chief** [supervisor session, console] | The operator's chief of staff: a persistent, operator-facing session that owns the shift. It holds the queue lock on its own document, the GO authority and the token (nonce) mint. It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself. `/chief new` starts one. In prose say "the chief"; never "chief session" and never a bare "supervisor": `scripts/telegram/supervisor.ts` is a process keeper. |
-| **Judge session** / **judge subagent** [judge, judge call] | A clean session, headed or headless, spawned for one question, sometimes on a deliberately thin brief. **Advisory: it rules, the chief acts.** Several may run in parallel on one question with different scopes. A judge session is a worker of the judge kind; a judge subagent is an in-process child. See [Judge: call and session](#judge-call-and-session). A judge verdict stays "judge verdict". |
+| **Judge session** / **judge subagent** [judge, judge call] | A clean session, headed or headless, spawned for one question, sometimes on a deliberately thin brief. **It rules, the chief acts, and the ruling is binding where a path requires one:** a trust-path merge (`go.sh --trust-reviewed`) and `auto-go.sh` need a signed judge GO at the head and act on it, and a standing judge NO-GO refuses the GO. Elsewhere the verdict is advice. Several may run in parallel on one question with different scopes. A judge session is a worker of the judge kind; a judge subagent is an in-process child. See [Judge: call and session](#judge-call-and-session). A judge verdict stays "judge verdict". |
 | **Consolidator** | Combines several judges' outputs into one reconciled answer, so the chief does not absorb N judgments. A lexicon term only: nothing in the repo implements it yet. |
 | **Relay** [communicator] | Transport. Receives and moves messages and owns the machine wakes. Also called the *communicator* in the design spec; the code name is `relay`. It is launched as a worker of the chief (`headed-arm-worker.sh --relay`), never as a chief. |
 | **Worker** [worker session] | A working item: one ticket, one worktree, one brief, one PR. The chief starts workers and each reports back to its chief. A worker has *kinds*: an implementing worker (implements and ships), a relay, and a judge session. `HIMMEL_CONSOLE_LEG` marks every chief-spawned worker of any kind. Fleet sense only: a bare "worker" is this one; a lane worker or a dispatched subagent worker is always qualified (see [Same word, different thing](#same-word-different-thing)). |
@@ -229,8 +229,11 @@ How work is grouped, sized and shipped. The layers, widest first:
 Idea → POC → Usable → Proven (end-to-end or on a VM) → Hardened (monitored
 and wired into the checks that keep it working).
 
-**Ticket lifecycle.** Jira statuses are moving to follow the dev loop: dispatch → live
-worker → PR → review → CI → waiting for GO → merged → wrapped. The
+**Ticket lifecycle.** Jira statuses follow the dev loop: dispatch → live
+worker → review (`/pr-check`) → prepublish certificate → PR → CI → READY → GO → merged →
+wrapped, with a proof-owed step after a partial merge until the owed proof is discharged.
+Review runs before the PR exists, and there is no "waiting for GO" status: a ticket
+awaiting its GO keeps its `In Progress` or `In CI` status, and a wait is a hold (`ticket-hold.sh`). The
 dependency graph is not a status: it is checked before a ticket is pulled or
 dispatched, and feeds its priority and availability.
 
