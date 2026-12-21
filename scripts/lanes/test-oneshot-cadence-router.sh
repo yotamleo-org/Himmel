@@ -23,7 +23,7 @@ PIN='(--model[[:space:]=]+["'"'"']?(claude-|sonnet|haiku|opus|fable))|(MODEL=["'
 
 pinned_lines() { grep -nE -- "$PIN" "$1" | grep -vE '^[0-9]+:[[:space:]]*#'; }
 
-TMPD="$(mktemp -d "${TMPDIR:-/tmp}/oneshot-router.XXXXXX")" || { echo "FAIL - mktemp -d failed" >&2; exit 1; }
+TMPD="$(mktemp -d "${TMPDIR:?}/oneshot-router.XXXXXX")" || { echo "FAIL - mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMPD"' EXIT
 
 printf '%s\n' 'claude -p x --model sonnet --output-format json' > "$TMPD/a.sh"
