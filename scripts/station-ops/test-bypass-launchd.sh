@@ -142,7 +142,7 @@ tier_unrowed() {
                     s = substr(s, RSTART + RLENGTH); sub(/^.*[^A-Za-z0-9_]/, "", p); note(p, ch, i)
                 }
                 s = line[i]
-                while (match(s, "\\[\\[?[^]]*[ \t]-v[ \t]+[\"\047]?(" re ")")) {
+                while (match(s, "(^|[^A-Za-z0-9_])(\\[\\[?|test|&&|\\|\\||!|\\(|-a|-o)[ \t]+-v[ \t]+[\"\047]?(" re ")")) {
                     p = substr(s, RSTART, RLENGTH); ch = substr(s, RSTART + RLENGTH, 1)
                     s = substr(s, RSTART + RLENGTH); sub(/^.*[^A-Za-z0-9_]/, "", p); note(p, ch, i)
                 }
@@ -509,6 +509,9 @@ scan_names() { tier_unrowed "$1" "$1/tiers.tsv" | cut -f1 | tr '\n' ' ' | sed 's
     assert_eq "RED 13074: the first read's path and line are reported" "NEW_OK	scripts/lib/a.sh:2" \
         "$(tier_unrowed "$(scan_fix f14 'echo hi' 'echo "${NEW_OK:-}"')" "$tmp/scan-f14/tiers.tsv")"
     assert_eq "RED 13074: a -v test inside a compound [[ ]] is found" "NEW_OFF" "$(scan_names "$(scan_fix f15 '[[ -n "$t" && -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a second -v test after a longer-named first is found" "NEW_OFF" "$(scan_names "$(scan_fix f17 '[[ -v NEW_OFF && -v CACHE_OK_FILE ]] && echo on')")"
+    assert_eq "RED 13074: a -v test after an array subscript is found" "NEW_OFF" "$(scan_names "$(scan_fix f18 '[[ -n ${config[mode]} && -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a grep -v pattern inside a test is not reported" "" "$(scan_names "$(scan_fix g5 '[[ -n "$(grep -v SKIP_LEGACY "$settings")" ]] && echo on')")"
     assert_eq "RED 13074: a quoted -v name is found" "NEW_OFF" "$(scan_names "$(scan_fix f16 '[ -v "NEW_OFF" ] && echo on')")"
     assert_eq "RED 13074: a checkout path with a space is scanned" "NEW_OK" "$(scan_names "$(scan_fix 'sp ace' 'echo "${NEW_OK:-}"')")"
     assert_eq "RED 13074: a checkout under a tests directory is scanned" "NEW_OK" "$(scan_names "$(scan_fix x/tests/h2 'echo "${NEW_OK:-}"')")"
