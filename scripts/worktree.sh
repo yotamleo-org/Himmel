@@ -2034,8 +2034,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
         if [ "$unlock_pending" -eq 1 ]; then
             now_list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain) || now_list=""
-            now_reason=$(awk -v p="$wt" '$0 == "worktree " p { f = 1; next } f && /^locked/ { sub(/^locked ?/, ""); print; exit } f && /^$/ { exit }' <<<"$now_list")
-            if [ "$now_reason" != "${WT_LOCK_REASONS[$i]}" ] || ! lock_reason_stale "$now_reason"; then
+            now_line=$(awk -v p="$wt" '$0 == "worktree " p { f = 1; next } f && /^locked/ { print "L" substr($0, 7); found = 1; exit } f && /^$/ { exit } END { if (!found) print "none" }' <<<"$now_list")
+            now_reason="${now_line#L}"; now_reason="${now_reason# }"
+            if [ "$now_line" = "none" ] || [ "$now_reason" != "${WT_LOCK_REASONS[$i]}" ] || ! lock_reason_stale "$now_reason"; then
                 keep_class "$wt" live
                 echo "WARN clean-garden: $br lock changed during the prune — kept ($wt)" >&2
                 note_stuck "$wt" "merged, but its lock changed during the prune"
