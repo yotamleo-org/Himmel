@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 CK="$HERE/chief-kit"
 
-if [ -z "${CHAIN_E2E_GITIFIED:-}" ] && ! git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+if [ -z "${CHAIN_E2E_GITIFIED:-}" ] && ! [ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ]; then
     GITIFIED=$(mktemp -d "${TMPDIR:-/tmp}/chain-e2e-repo.XXXXXX") || exit 1
     cp -a "$REPO_ROOT/." "$GITIFIED/" || exit 1
     git -C "$GITIFIED" init -q --initial-branch=main || exit 1
