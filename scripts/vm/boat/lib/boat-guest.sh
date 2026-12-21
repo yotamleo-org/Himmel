@@ -8,9 +8,15 @@ BOAT_CASE_PATH=scripts/vm/boat/model-case.jsonl
 boat_guest_command() {
     case "$1" in
         inventory)
-            printf '# himmel:inventory\n%s\n' 'compgen -e | sed "s/^/env /"
-for f in .config/gh/hosts.yml .codex/auth.json .config/ascii/boat/config.json .git-credentials .npmrc .aws/credentials .config/gcloud/application_default_credentials.json .netrc; do [ ! -e "$HOME/$f" ] || echo "file $f"; done
-[ ! -d "$HOME/.claude" ] || echo "claude-dir present"' ;;
+            printf '# himmel:inventory\n%s\n' '[ ! -d "$HOME/.claude" ] || echo "claude-dir present"
+for f in .config/gh/hosts.yml .codex/auth.json .git-credentials .npmrc .aws/credentials .config/gcloud/application_default_credentials.json .netrc; do [ ! -e "$HOME/$f" ] || echo "file $f"; done
+f=.config/ascii/boat/config.json
+[ ! -e "$HOME/$f" ] || python3 - "$HOME/$f" 2>/dev/null <<"PY" || echo "file $f"
+import json, sys
+pairs = json.load(open(sys.argv[1]), object_pairs_hook=tuple)
+sys.exit(0 if type(pairs) is tuple and sorted(pairs, key=str) == [("api_url", "https://boat.dev"), ("channel", "ascii-prod")] else 1)
+PY
+compgen -e | sed "s/^/env /"' ;;
         recipe)
             printf '# himmel:recipe\nexport BOAT_COMMIT=%q BOAT_REPO_URL=%q\n' "$2" "$3"
             cat "$4" ;; # read-sink-ok: the caller passes the golden-recipe.sh beside the driver
@@ -54,12 +60,13 @@ S(("::",8765),H).serve_forever()' "$2" '&' ;;
 }
 
 boat_inventory_names() {
-    local out="$1" names n
+    local out="$1" names rest n
     ! grep -q '^file ' <<<"$out" || return 1
     grep -qx 'claude-dir present' <<<"$out" || return 1
     names="$(sed -n 's/^env //p' <<<"$out" | sort)"
     for n in PATH HOME BOAT_ID; do grep -qx "$n" <<<"$names" || return 1; done
-    ! grep -v '^ASCII_TOKEN$' <<<"$names" | grep -qE 'TOKEN|KEY|SECRET|PASS|AUTH|CRED' || return 1
+    rest="$(grep -vxE 'ASCII_TOKEN|XAUTHORITY' <<<"$names")" || return 1
+    ! grep -qE 'TOKEN|KEY|SECRET|PASS|AUTH|CRED' <<<"$rest" || return 1
     printf '%s\n' "$names"
 }
 
