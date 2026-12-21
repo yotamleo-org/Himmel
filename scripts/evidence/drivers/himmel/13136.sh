@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: go-step set refuses a missing, empty or blank --source-key value with exit 2 and writes no row, while a real key still records once.
-# verify: feature
+# verify: fix
 # mutate: scripts/state/himmel-state.mjs::if (v === undefined || !v.trim())
 # not-shown: the single-snapshot read of go-step list and get, which the go-pipeline test GO7 proves with a writer racing between the two queries (https://nodejs.org/api/sqlite.html)
 set -uo pipefail
