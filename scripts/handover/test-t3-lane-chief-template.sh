@@ -52,6 +52,7 @@ for needle in \
   if grep -qF "$needle" "$TPL"; then ok "template carries '$needle'"; else bad "template carries '$needle'"; fi
 done
 
+tpl_flat="$(tr '\n' ' ' < "$TPL" | tr -s ' ')"
 for needle in \
   "## Your shard" \
   "its workers, its capacity, its checkpoint" \
@@ -61,7 +62,7 @@ for needle in \
   "main-fleet GO and the merge stay with the main chief" \
   "provider lane authority is retained" \
   "at 3 untransferred approvals pause new approvals"; do
-  if tr '\n' ' ' < "$TPL" | tr -s ' ' | grep -qF "$needle"; then
+  if grep -qF "$needle" <<< "$tpl_flat"; then
     ok "template shard clause '$needle'"
   else
     bad "template shard clause '$needle'"
