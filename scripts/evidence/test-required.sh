@@ -223,6 +223,11 @@ want 0 "$EXEMPT" "(q) docs/CLAUDE-notes.md is exempt"
 [ "$(sha256sum < "$W/decide-capture" | cut -d' ' -f1)" = 7fce8fe09cbbe40becc3c752e0218eeee64dbf8740131490615c56e3e340b19b ] \
     && pass "(I5) decide-bytes: every earlier decide case answers as it did at the base" || bad "(I5) decide-bytes drifted"
 
+decide "$NOPROOF" scripts/evidence/drivers/himmel/11679.sh
+want 0 "$EXEMPT" "driver-exempt: a change to an evidence driver alone is exempt"
+decide "$NOPROOF" scripts/evidence/drivers/himmel/11679.sh scripts/x/y.sh
+want 0 "$REQD" "driver-exempt: a driver with ordinary code is required"
+
 for p in scripts/verify/e2e-proofs.tsv scripts/verify/e2e-active; do
     decide "$NOPROOF" "$p"
     want 0 "$EXEMPT" "policy-exempt: $p alone is exempt"
