@@ -180,3 +180,10 @@ VREPO_OK	none	scripts/handover/chief-kit/write-verdict.sh:284	an internal variab
 WITH_RUN_OK	none	scripts/probes/claude-p/07-settings-overlay-hooks.sh:84	an internal variable or option flag, not an env switch
 WORKER_SESSION_SCRATCH_OK	none	scripts/worktree.sh:540	an internal variable or option flag, not an env switch
 WT_SCAN_OK	none	scripts/worktree.sh:1027	an internal variable or option flag, not an env switch
+BILLED_BYPASS_ADMIT	none	scripts/handover/chief-kit/billed-bypass-req.sh:84	an internal variable or option flag, not an env switch
+BILLED_BYPASS_BRIEF_LINT	none	scripts/handover/chief-kit/billed-bypass-req.sh:29	an internal variable or option flag, not an env switch
+BYPASS	none	scripts/evidence/drivers/himmel/12413.sh:141	an internal variable or option flag, not an env switch
+BYPASS_JQ	none	scripts/t3/provider-instances.sh:271	an internal variable or option flag, not an env switch
+BYPASS_MARK	none	scripts/handover/chief-kit/station-sync.sh:136	an internal variable or option flag, not an env switch
+HIMMEL_DOCTOR_BYPASS_STATUS	none	scripts/himmel-doctor.sh:5159	an internal variable or option flag, not an env switch
+HIMMEL_DOCTOR_BYPASS_TIMEOUT	none	scripts/himmel-doctor.sh:5156	an internal variable or option flag, not an env switch

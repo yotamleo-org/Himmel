@@ -118,7 +118,7 @@ launch_env_after_go() {
     code=$(ask_code r "$@"); reply "$OPERATOR" "$OPERATOR" "go $code"
     wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 }
-TIER_SWITCH_RE='[A-Z][A-Z0-9_]*(BYPASS|_OK|_DISABLE|_NO_FETCH|_OFF)|SKIP_[A-Z0-9_]+'
+TIER_SWITCH_RE='([A-Z][A-Z0-9_]*_)?BYPASS(_[A-Z0-9_]+)?|[A-Z][A-Z0-9_]*(_OK|_DISABLE|_NO_FETCH|_OFF)|SKIP_[A-Z0-9_]+'
 tier_unrowed() {
     local root=$1 tiers=$2 files="" d s out
     for d in scripts marketplace; do
@@ -494,6 +494,9 @@ scan_names() { tier_unrowed "$1" "$1/tiers.tsv" | cut -f1 | tr '\n' ' ' | sed 's
     assert_eq "RED 13074: \${!name} in a file that names a switch is found" "NEW_OFF" \
         "$(scan_names "$(scan_fix f8 'for v in NEW_OFF; do [ -n "${!v:-}" ] && echo on; done')")"
     assert_eq "RED 13074: a BYPASS name is found" "QUIET_NEW_BYPASS" "$(scan_names "$(scan_fix f9 'echo "${QUIET_NEW_BYPASS:-}"')")"
+    assert_eq "RED 13074: a BYPASS_ prefixed name is found" "BYPASS_NEW_GUARD" "$(scan_names "$(scan_fix f21 'echo "${BYPASS_NEW_GUARD:-}"')")"
+    assert_eq "RED 13074: a _BYPASS_ middle name is found" "NEW_BYPASS_GATE" "$(scan_names "$(scan_fix f22 'echo "${NEW_BYPASS_GATE:-}"')")"
+    assert_eq "RED 13074: a bare BYPASS name is found" "BYPASS" "$(scan_names "$(scan_fix f23 'echo "${BYPASS:-}"')")"
     assert_eq "RED 13074: a SKIP_ name is found" "SKIP_NEW_GATE" "$(scan_names "$(scan_fix f10 '[ -z "$SKIP_NEW_GATE" ] || exit 0')")"
     assert_eq "RED 13074: a _DISABLE name is found" "NEW_GUARD_DISABLE" "$(scan_names "$(scan_fix f11 'echo "${NEW_GUARD_DISABLE:-}"')")"
     assert_eq "RED 13074: a _NO_FETCH name is found" "NEW_NO_FETCH" "$(scan_names "$(scan_fix f12 'echo "${NEW_NO_FETCH:-}"')")"
