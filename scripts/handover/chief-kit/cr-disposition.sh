@@ -379,12 +379,20 @@ for(const r of rows){
   const k=key(r.branch,r.head,r.finding_id,r.artifact,r.perspective);
   const o=Object.assign({},r);
   const mine=(amends.get(key("",r.head,r.finding_id,r.artifact,r.perspective))||[]).concat(amends.get(k)||[]);
-  for(const a of mine.sort((x,y)=>rows.indexOf(x)-rows.indexOf(y))) Object.assign(o,a.set);
+  let disputed=String(r.verdict||"").toLowerCase()==="pushback";
+  for(const a of mine.sort((x,y)=>rows.indexOf(x)-rows.indexOf(y))){ Object.assign(o,a.set); if(String(a.set.verdict||"").toLowerCase()==="pushback") disputed=true; }
+  o.disputed=disputed; o.rawSev=SEV[String(r.severity||"").toLowerCase()];
   findings.set(k,o);
 }
 for(const [k,o] of findings){
-  const sev=SEV[String(o.severity||"").toLowerCase()], v=String(o.verdict||"").toLowerCase();
-  if(!sev||v==="fixed"||v==="disproved") continue;
+  let sev=SEV[String(o.severity||"").toLowerCase()]; const v=String(o.verdict||"").toLowerCase();
+  if(o.disputed&&(sev||o.rawSev)) sev=(sev==="crit"||o.rawSev==="crit")?"crit":"imp";
+  if(!sev) continue;
+  if(!o.disputed&&(v==="fixed"||v==="disproved")) continue;
+  if(o.disputed&&v!=="deferred"){
+    console.log([o.finding_id,k.split(SEP)[1],sev,"pushback","-","-","-","-",k.split(SEP)[3],k.split(SEP)[4]].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
+    continue;
+  }
   if(v!=="deferred"&&!o.deferred_to) continue;
   const d=disp.get(k);
   const f=[o.finding_id,k.split(SEP)[1],sev];
@@ -449,7 +457,27 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
     [ "$attest" != "-" ] || attest=""
     n=$((n + 1))
     why="" block=0
-    if [ "$disp" = "-" ]; then
+    if [ "$disp" = pushback ]; then
+        if ! verdict_context; then
+            echo "cr-disposition: $VC_ERR (not a GitHub wait: repair the path or re-persist the record)" >&2
+            exit 2
+        fi
+        hit="" rule=""
+        if [ -n "$VC_VETO" ]; then
+            why="pushback awaits a judge ruling; $VC_VETO"
+        else
+            for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+                for rule in pushback-upheld pushback-fixed; do
+                    if judge_ruled "$q" "$fid@$fhead $rule"; then hit=$q; break 2; fi
+                done
+            done
+            [ -n "$hit" ] || why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
+        fi
+        if [ -z "$why" ]; then
+            OUT="${OUT}[OK] $sev $fid@$fhead: $rule (verdict:$hit)"$'\n'
+            continue
+        fi
+    elif [ "$disp" = "-" ]; then
         why="deferred with no judge or chief disposition at this head (cr-disposition.sh record)"
     elif ! want=$(disp_mac "$fid" "$fhead" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
         why="its disposition row carries no valid mac" block=1
