@@ -12,7 +12,8 @@ const USAGE = [
   'usage: balance-machines.mjs validate [--config <path>]',
   '       balance-machines.mjs pick --capability <c>... (required unless --audit-imbalance) [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
   '       balance-machines.mjs status [--occupancy-json <f|->] [--json] [--audit-imbalance]',
-  'exit: 0 ok, 2 invalid config or usage, 3 nothing to pick, 4 imbalance',
+  'occupancy: {"<id>":{"activeSlots":<int>=0,"offline":<bool>}}; quota: {"<pool>":<number>=0}; a malformed entry exits 2',
+  'exit: 0 ok, 2 invalid config, input or usage, 3 nothing to pick, 4 imbalance',
 ].join('\n');
 
 export const defaultConfigPath = (env = process.env) => env.HIMMEL_MACHINES_CONFIG || join(env.HOME || homedir(), '.himmel', 'machines.json');
@@ -159,4 +160,5 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
   return 0;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
+const isMain = () => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (isMain()) process.exitCode = main(process.argv.slice(2));

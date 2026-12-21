@@ -5,9 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { auditImbalance, pick, validateMachines } from '../balance-machines.mjs';
 
-const CLI = new URL('../balance-machines.mjs', import.meta.url).pathname;
+const CLI = fileURLToPath(new URL('../balance-machines.mjs', import.meta.url));
 const m = (id, over = {}) => ({ id, environmentId: `env-${id}`, os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['node', 'shell'], quotaPool: `pool-${id}`, enabled: true, ...over });
 const fleet = () => [m('linux'), m('mac', { os: 'macos', arch: 'arm64', capabilities: ['node', 'shell', 'macos-tart'] })];
 
@@ -120,4 +121,10 @@ test('running through a symlink still runs main', () => {
   symlinkSync(CLI, link);
   const r = spawnSync('node', [link, 'bogus'], { encoding: 'utf8' });
   assert.equal(r.status, 2);
+});
+
+test('importing the module from stdin does not throw', () => {
+  const r = spawnSync('node', ['--input-type=module', '-'], { input: `import { pick } from ${JSON.stringify(new URL('file://' + CLI).href)}; console.log(typeof pick);`, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'function');
 });
