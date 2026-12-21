@@ -1786,7 +1786,7 @@ want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb
 if [ "$pins20" = "$want20" ] && grepq "$(cat "$W20/out.txt")" 'DRIFT DETECTED'; then ok "token loads: the report for the three pinned remotes is unchanged"; else bad "token loads: report changed: $pins20"; fi
 rm -rf "$W20"
 
-HP="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-harness.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+HP="$(mktemp -d "$PIN_EMPTY/pdrift-harness.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 mkdir -p "$HP/h"
 printf '{"id":"cursor","plugins":{"superpowers":"native @ 7.0.2","pstack":{"mode":"per-skill","native":"0.15.48","himmel_copy":["statechart"]},"qmd":"himmel copy","graphify":"via .claude path","humanizer":"unavailable"}}\n' >"$HP/h/cursor.json"
 printf '{"id":"codex","plugins":{"i-have-adhd":"native @ 1ecea199"}}\n' >"$HP/h/codex.json"
