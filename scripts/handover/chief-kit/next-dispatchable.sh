@@ -3020,27 +3020,32 @@ def key_order(k):
 
 def dispatch_truth():
     overdue, track = [], []
-    closed_proofs, open_proofs = set(), set()
+    sys.path.insert(0, os.path.dirname(os.environ['ND_OWE']))
+    import proof_wake
+    by_key = {}
     for a in owed_actions:
         key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
-        proof = (a.get('kind') == 'proof' and not a.get('action')) or (a.get('kind') == 'step' and a.get('actor') == 'proof')
+        proof = proof_wake.is_proof_row(a)
         if proof:
-            source = a.get('source_pr')
-            if source is None:
-                legacy = re.fullmatch(r'complete the accepted PR #(\d+) remainder', str(a.get('wake', '')))
-                if not legacy:
-                    legacy = re.match(re.escape(key) + r' PR #(\d+): ', str(a.get('text', '')))
-                if legacy:
-                    source = legacy[1]
-            if source is not None:
-                (closed_proofs if a.get('closed') else open_proofs).add((key, str(source)))
+            by_key.setdefault(key, []).append(a)
         if a.get('closed'):
             continue
         if proof:
             overdue.append(('-', key, 'owed:%s' % a.get('id', '?'), tidy(a.get('text', ''), 120)))
         if 'proof-failed-on-done' in (a.get('kind'), a.get('action')):
             track.append(('PROOF-FAILED-ON-DONE', key, tidy(a.get('text', ''), 120)))
-    settled_proofs = closed_proofs - open_proofs
+
+    def settled(key, part):
+        if part['kind'] != 'owed' or part['handed'][0] != 'proof':
+            return False
+        pr = int(part['pr'])
+        prefix = '%s PR #%d: ' % (key, pr)
+        texts = {prefix + line['text'] for line in part.get('owed_lines', []) if line['who'] == 'proof'}
+        rows = [dict(r, source_pr=pr) if r.get('source_pr') is None and r.get('text') in texts else r
+                for r in by_key.get(key, [])]
+        owned = proof_wake.owned(rows, pr)
+        return bool(owned) and all(r['closed'] for r in owned)
+
     if not (pr_unknown or owners_unknown or rate_limited or timed_out):
         wanted = [(pr, k) for k, prs in partials.items() if k in issues and issues[k]['status'] in OPEN_WORK and not done_key(k) for pr in prs
                   if (pr, k) not in remainder_cache and (pr, k) not in git_answers]
@@ -3058,8 +3063,7 @@ def dispatch_truth():
             if i.get('owed_next') or not parts or any(p['kind'] == 'none' for p in parts):
                 continue
             hold = bool(i.get('owed_wait')) or k in disposition_gates or k in readiness_gates()
-            parts = [p for p in parts if not (p['kind'] == 'owed' and p['handed'][0] == 'proof'
-                                               and (k, str(p['pr'])) in settled_proofs)]
+            parts = [p for p in parts if not settled(k, p)]
             if not parts:
                 continue
             proofs = [p for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']

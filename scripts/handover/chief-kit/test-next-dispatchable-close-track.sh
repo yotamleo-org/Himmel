@@ -251,9 +251,17 @@ commit mixed "feat(x): [${KP}-40] handoff (#107)
 Completes ticket: no"
 mixed="$(run --top 20)" || exit 1
 has "a settled proof does not hide a lost handoff" "$mixed" "LOST-DEFERRAL${TAB}${KP}-40${TAB}${KP}-40 -> ${KP}-51"
-printf '{"op":"add","id":"o1","kind":"proof","key":"%s-40","text":"%s-40 PR #101: replay"}\n{"op":"close","ref":"o1","key":"validated:o2"}\n' "$KP" "$KP" > "$OWEB/owed.jsonl" || exit 1
+printf '{"op":"add","id":"o1","kind":"proof","key":"%s-40","text":"%s-40 PR #101: the replay: owed → proof by 2020-02-01"}\n{"op":"close","ref":"o1","key":"validated:o2"}\n' "$KP" "$KP" > "$OWEB/owed.jsonl" || exit 1
 legacy="$(run --top 20)" || exit 1
 has "the legacy proof prefix identifies the settled PR" "$legacy" "LOST-DEFERRAL${TAB}${KP}-40${TAB}${KP}-40 -> ${KP}-51"
+jq -c 'select(.op == "add")' "$OWEB/owed.jsonl" > "$OWEB/legacy" || exit 1
+mv "$OWEB/legacy" "$OWEB/owed.jsonl" || exit 1
+printf '{"op":"add","id":"o2","kind":"proof","key":"%s-40","text":"revised check"}\n{"op":"close","ref":"o1","superseded_by":"o2"}\n' "$KP" >> "$OWEB/owed.jsonl" || exit 1
+successor="$(run --top 20)" || exit 1
+has "a rewritten successor keeps the original proof open" "$successor" "MERGED-PROOF-OWED${TAB}${KP}-40"
+printf '{"op":"add","id":"o1","kind":"proof","key":"%s-40","text":"%s-40 PR #101: unrelated"}\n{"op":"close","ref":"o1","key":"done"}\n' "$KP" "$KP" > "$OWEB/owed.jsonl" || exit 1
+other="$(run --top 20)" || exit 1
+has "a PR prefix alone cannot settle the merged proof" "$other" "MERGED-PROOF-OWED${TAB}${KP}-40"
 rm -f "$OWEB/owed.jsonl"
 case "$FO_PATH" in
     "$HANDOVER_DIR"/tester/*)
