@@ -76,6 +76,7 @@ case "$1 $2" in
     # lookup-only faults (the CR/CI reads stay healthy).
     case "${GH_STUB_PRVIEW:-}" in
       fail) exit 1 ;;
+      numfail) case "${3:-}" in *[!0-9]*) ;; *) exit 1 ;; esac ;;
       hang) sleep 30; exit 1 ;;
     esac
     echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
@@ -328,6 +329,8 @@ if [ "$nojq_empty_rc" = 2 ] && grep -q "jq is not on PATH" "$TMP/err-no-jq-no-sc
 nojq_t no-jq-git-status-allows 0 "git status"
 nojq_t no-jq-git-merge-allows 0 "git merge main"
 nojq_t no-jq-ghc-merge-allows 0 "ghc pr merge 42"
+GH_STUB_MODE=clean GH_STUB_PRVIEW=numfail t explicit-number-failed-lookup-not-reanchored 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+if grep -q "^pr view trunk" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; then fail=$((fail+1)); echo "FAIL explicit-number-failed-lookup-not-reanchored: the hook looked up the current branch's PR"; else pass=$((pass+1)); echo "ok   explicit-number-never-reads-the-cwd-branch-pr"; fi
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t lookup-fail-selector-and-reanchor-denies 2 Bash "gh pr merge 42 --squash"
 grep -q "cannot resolve the PR" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny names no lookup reason"; fail=$((fail+1)); }
 grep -q "merge-on-green.sh" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny does not name merge-on-green.sh"; fail=$((fail+1)); }
