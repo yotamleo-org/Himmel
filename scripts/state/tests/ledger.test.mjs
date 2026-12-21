@@ -86,21 +86,30 @@ test('LG1 a fixture database rebuilds from its export alone with zero difference
   assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('rebuild-')), [], 'the scratch rebuild is removed');
 });
 
-test('rebuild reports a missing registered proof kind even before the first proof event', () => {
-  const f = fixture();
-  f.db.exec("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'");
-  assert.equal(f.cli(['export', f.ledger]).status, 0);
-  const rb = f.cli(['rebuild', f.ledger]);
-  assert.equal(rb.status, 1, rb.stdout + rb.stderr);
-  assert.match(rb.stdout, /event_kinds only_rebuilt: .*ticket.proof_meta.set/);
-});
+function removeProofRegistration(db) {
+  db.exec("DELETE FROM meta WHERE key='proof_kind_registered'");
+  db.exec("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'");
+}
 
 for (const legacy of [false, true]) {
-  test(`proof events verify and rebuild on ${legacy ? 'pre-existing' : 'fresh'} v1 without migration`, () => {
+  const origin = legacy ? 'pre-existing' : 'fresh';
+  test(`rebuild detects a missing proof kind on ${origin} v1 before the first proof event`, () => {
     const f = fixture();
     if (legacy) {
-      f.db.exec("DELETE FROM meta WHERE key='proof_kind_registered'");
-      f.db.exec("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'");
+      removeProofRegistration(f.db);
+      M.write(f.db, [ev('ticket.record', 'PROJ-2', { key: 'PROJ-2', state: 'live', record_present: 1 })], { fence: f.fence });
+    }
+    assert.equal(f.db.prepare("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'").run().changes, 1);
+    assert.equal(f.cli(['export', f.ledger]).status, 0);
+    const rb = f.cli(['rebuild', f.ledger]);
+    assert.equal(rb.status, 1, rb.stdout + rb.stderr);
+    assert.match(rb.stdout, /event_kinds only_rebuilt: .*ticket.proof_meta.set/);
+  });
+
+  test(`proof events verify and rebuild on ${origin} v1 without migration`, () => {
+    const f = fixture();
+    if (legacy) {
+      removeProofRegistration(f.db);
       assert.equal(f.cli(['export', f.ledger]).status, 0);
       const old = f.cli(['rebuild', f.ledger]);
       assert.equal(old.status, 0, old.stdout + old.stderr);

@@ -36,7 +36,8 @@ try {
   db.close();
   console.log('EVIDENCE-CLAIM holds');
 } catch (e) {
-  console.log('EVIDENCE-CLAIM fails: ' + e.message);
+  console.log(e.message);
+  console.log('EVIDENCE-CLAIM fails: the v1 proof CLI or its recorded requirements did not match');
   process.exitCode = 1;
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
