@@ -3,7 +3,7 @@
 # standalone-cli: chief — see which machine a change needs
 usage: live-target.mjs route --key <KEY>... --changed-file <path>... [--recorded <target>] [--pick] [--json] */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,7 @@ function parseArgs(argv) {
   if (o.keys.length === 0) fail(2, `at least one --key is needed\n${USAGE}`);
   for (const k of o.keys) if (!/^[A-Z][A-Z0-9]*-[0-9]+$/.test(k)) fail(2, `not a ticket key: ${k}`);
   for (const p of o.changed) if (p === '' || p.includes('\n')) fail(2, 'a changed path is empty or holds a newline');
+  for (const p of o.changed) if (p.startsWith('/') || p.split('/').some((s) => s === '.' || s === '..' || s === '')) fail(2, `a changed path is not a plain repo-relative path: ${p}`);
   o.keys = [...new Set(o.keys)];
   o.changed = [...new Set(o.changed)];
   return o;
@@ -92,7 +93,10 @@ function darwinPaths(paths) {
   const hit = new Set();
   for (const line of tsv.split('\n')) {
     const [cls, ere, ...extra] = line.replace(/\r$/, '').split('\t');
-    if (cls !== 'darwin') continue;
+    if (cls !== 'darwin') {
+      if (cls.startsWith('darwin')) fail(4, `paths.tsv: a darwin row is not tab separated: ${line}`);
+      continue;
+    }
     if (!ere || extra.length) fail(4, `paths.tsv: a darwin row is not two columns: ${line}`);
     const r = spawnSync('grep', ['-E', '-n', '-e', ere], { input: `${paths.join('\n')}\n`, encoding: 'utf8' });
     if (r.status !== 0 && r.status !== 1) fail(4, `paths.tsv: bad pattern ${ere}`);
@@ -117,7 +121,10 @@ function recordedTarget(key) {
 
 function pickMachine(row, env) {
   const registry = env.HIMMEL_MACHINES_CONFIG || join(env.HOME || homedir(), '.himmel', 'machines.json');
-  if (!existsSync(registry)) return row.capability === 'vbox-vm' ? 'local' : null;
+  try { statSync(registry); } catch (e) {
+    if (e.code !== 'ENOENT') fail(4, `cannot read the machine registry (${e.message})`);
+    return row.capability === 'vbox-vm' ? 'local' : null;
+  }
   const r = spawnSync(process.execPath, [join(HERE, '..', 'lanes', 'balance-machines.mjs'), 'pick', '--capability', row.capability, '--json'], { encoding: 'utf8', env });
   if (r.error) fail(4, `balance-machines.mjs pick failed (${r.error.message})`);
   if (r.status === 3) return null;

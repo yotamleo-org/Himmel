@@ -45,7 +45,7 @@ JS
 
 OUT="" RC=0
 route() {
-    OUT="$(env HOME="$T/home" "$@" 2>"$T/err")"
+    OUT="$(env -u HIMMEL_MACHINES_CONFIG HOME="$T/home" "$@" 2>"$T/err")"
     RC=$?
 }
 run_router() { route node "$T/scripts/verify/live-target.mjs" "$@"; }
@@ -274,6 +274,29 @@ new_tree
 printf '[]\n' >"$T/home/machines.json"
 FAKE_PICK_RC=2 route env HIMMEL_MACHINES_CONFIG="$T/home/machines.json" node "$T/scripts/verify/live-target.mjs" route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --pick --json
 check "pick: a picker that fails on its input exits 4" "$RC [$OUT]" "4 []"
+
+new_tree
+run_router route --key DEMO-1 --recorded sandbox --changed-file ./scripts/vm/launch-guest.sh --json
+check "usage: a ./ path exits 2" "$RC [$OUT]" "2 []"
+run_router route --key DEMO-1 --recorded sandbox --changed-file scripts/foo/../vm/launch-guest.sh --json
+check "usage: a .. path exits 2" "$RC [$OUT]" "2 []"
+run_router route --key DEMO-1 --recorded sandbox --changed-file /scripts/vm/launch-guest.sh --json
+check "usage: an absolute path exits 2" "$RC [$OUT]" "2 []"
+
+new_tree
+sed 's/^darwin	/darwin    /' "$REPO/scripts/verify/paths.tsv" >"$T/scripts/verify/paths.tsv"
+run_router route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --json
+check "paths.tsv: a darwin row without its tab exits 4" "$RC [$OUT]" "4 []"
+
+if [ "$(id -u)" != 0 ]; then
+    new_tree
+    mkdir -p "$T/home/locked"
+    printf '[]\n' >"$T/home/locked/machines.json"
+    chmod 000 "$T/home/locked"
+    route env HIMMEL_MACHINES_CONFIG="$T/home/locked/machines.json" node "$T/scripts/verify/live-target.mjs" route --key DEMO-1 --recorded sandbox --changed-file scripts/vm/launch-guest.sh --pick --json
+    chmod 700 "$T/home/locked"
+    check "pick: an unreadable registry directory exits 4" "$RC [$OUT]" "4 []"
+fi
 
 mkdir -p "$ROOT/real/home"
 chmod 700 "$ROOT/real/home"
