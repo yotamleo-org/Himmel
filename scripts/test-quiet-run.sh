@@ -743,6 +743,63 @@ assert_eq "suite already in a batch scope: no second wrap" "" "$(cat "$SCRATCH/c
 cg_run env STUB_ARMED=1 bash quiet-run.sh other -- bash test-scope.sh
 assert_eq "another label: no wrap" "" "$(cat "$SCRATCH/cg.calls")"
 
+CAPDIR="$SCRATCH/cap"
+mkdir -p "$CAPDIR"
+cat > "$CAPDIR/noisy.sh" <<'NOISY'
+#!/usr/bin/env bash
+i=0
+while [ "$i" -lt 1000 ]; do
+    printf 'noise line %05d padding padding padding padding padding padding padding padding padding\n' "$i"
+    i=$((i + 1))
+    [ "$i" -eq 500 ] && echo "FAIL: widget frobnicate broke at step 500"
+done
+echo "AssertionError: expected 1 got 2" >&2
+exit 7
+NOISY
+cap_run() { OUT=$(cd "$REPO_ROOT" && env HIMMEL_TMP_ROOT="$CAPDIR" TMPDIR="$CAPDIR" "$@" 2>&1); RC=$?; BYTES=$(printf '%s' "$OUT" | wc -c | tr -d ' '); }
+assert_le() {
+    local label="$1" max="$2" actual="$3"
+    if [ "$actual" -le "$max" ]; then
+        echo "PASS $label ($actual <= $max bytes)"
+    else
+        echo "FAIL $label - $actual bytes > $max"
+        FAILED=$((FAILED + 1))
+    fi
+}
+
+cap_run bash "$QUIET_RUN" noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "cap default: exit code preserved" 7 "$RC"
+assert_le "cap default: output within the byte cap" 16384 "$BYTES"
+assert_contains "cap default: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+assert_contains "cap default: stderr diagnostic kept" "AssertionError: expected 1 got 2" "$OUT"
+assert_contains "cap default: log path named" "log: " "$OUT"
+
+cap_run bash "$QUIET_RUN" --max-bytes 2048 noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "cap 2048: exit code preserved" 7 "$RC"
+assert_le "cap 2048: output within the byte cap" 2048 "$BYTES"
+assert_contains "cap 2048: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+
+cap_run env QUIET_RUN_MAX_BYTES=3000 bash "$QUIET_RUN" noisy -- bash "$CAPDIR/noisy.sh"
+assert_le "cap env: output within the byte cap" 3000 "$BYTES"
+assert_contains "cap env: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+
+cap_run bash "$QUIET_RUN" --uncut noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "uncut: exit code preserved" 7 "$RC"
+assert_contains "uncut: first noise line present" "noise line 00000" "$OUT"
+assert_contains "uncut: last noise line present" "noise line 00999" "$OUT"
+if [ "$BYTES" -gt 60000 ]; then echo "PASS uncut: full output ($BYTES bytes)"; else echo "FAIL uncut: only $BYTES bytes"; FAILED=$((FAILED + 1)); fi
+
+cap_run bash "$QUIET_RUN" okrun -- true
+assert_rc "cap: success exit 0" 0 "$RC"
+case "$OUT" in "OK quiet-run okrun "*) echo "PASS cap: success stays one OK line" ;; *) echo "FAIL cap: success line: $OUT"; FAILED=$((FAILED + 1)) ;; esac
+
+for BADCAP in abc 0 -5 12x ""; do
+    cap_run bash "$QUIET_RUN" --max-bytes "$BADCAP" noisy -- true
+    assert_rc "invalid --max-bytes '$BADCAP' fails closed" 2 "$RC"
+done
+cap_run env QUIET_RUN_MAX_BYTES=abc bash "$QUIET_RUN" noisy -- true
+assert_rc "invalid QUIET_RUN_MAX_BYTES fails closed" 2 "$RC"
+
 echo ""
 if [ "$FAILED" -eq 0 ]; then
     echo "All quiet-run.sh guard cases passed."

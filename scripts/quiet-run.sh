@@ -28,7 +28,8 @@ usage() {
         printf '%s\n' "ERR quiet-run-usage: $1; run: $2" >&2
     else
         echo "ERR quiet-run-usage: $1" >&2
-        echo "Usage: $0 <label> -- <command...>" >&2
+        echo "Usage: $0 [--max-bytes N] [--uncut] <label> -- <command...>" >&2
+        echo "  A failure prints failure lines and a head/tail excerpt within N bytes (default 16384, QUIET_RUN_MAX_BYTES); --uncut prints the whole log." >&2
     fi
     exit 2
 }
@@ -77,6 +78,26 @@ run_one_hint() {
     case "$path" in -*) path="./$path" ;; esac
     printf 'bash scripts/cr/impacted-suites.sh --run %q' "$path"
 }
+
+QR_MAX_BYTES=16384
+[ -z "${QUIET_RUN_MAX_BYTES+set}" ] || QR_MAX_BYTES="$QUIET_RUN_MAX_BYTES"
+QR_UNCUT=0
+[ "${QUIET_RUN_UNCUT:-}" != 1 ] || QR_UNCUT=1
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --max-bytes)
+            [ $# -ge 2 ] || usage "--max-bytes needs a value"
+            QR_MAX_BYTES="$2"; shift 2 ;;
+        --max-bytes=*) QR_MAX_BYTES="${1#--max-bytes=}"; shift ;;
+        --uncut) QR_UNCUT=1; shift ;;
+        *) break ;;
+    esac
+done
+case "$QR_MAX_BYTES" in
+    [1-9]|[1-9][0-9]*) [ "${#QR_MAX_BYTES}" -le 9 ] || usage "byte cap too large: $QR_MAX_BYTES" ;;
+    *) usage "byte cap must be a positive integer, got '$QR_MAX_BYTES'" ;;
+esac
+case "$QR_MAX_BYTES" in *[!0-9]*) usage "byte cap must be a positive integer, got '$QR_MAX_BYTES'" ;; esac
 
 [ $# -ge 1 ] || usage "missing <label> -- <command...>"
 
@@ -291,12 +312,31 @@ if [ "$LABEL" = "suite" ]; then
         suite_ledger_append "${SUITE_PATH:-$*}" "$RC" "$(( $(date +%s) - START ))" || true
     fi
 fi
+DUR=$(( $(date +%s) - START ))
 if [ "$RC" -eq 0 ]; then
-    DUR=$(( $(date +%s) - START ))
     echo "OK quiet-run $LABEL (${DUR}s, log: $LOG)"
+    [ "$QR_UNCUT" -eq 0 ] || cat "$LOG"
     exit 0
-else
-    DUR=$(( $(date +%s) - START ))
-    echo "ERR quiet-run $LABEL exit=$RC (${DUR}s, log: $LOG)" >&2
-    exit $RC
 fi
+QR_ERR_LINE="ERR quiet-run $LABEL exit=$RC (${DUR}s, log: $LOG)"
+if [ "$QR_UNCUT" -eq 1 ]; then
+    cat "$LOG" >&2
+    echo "$QR_ERR_LINE" >&2
+    exit "$RC"
+fi
+QR_BUDGET=$(( QR_MAX_BYTES - ${#QR_ERR_LINE} - 2 ))
+if [ "$QR_BUDGET" -gt 0 ]; then
+    QR_EXCERPT="$QR_RUN_TMP/excerpt"
+    {
+        echo "--- failure lines ---"
+        tail -n +4 "$LOG" | LC_ALL=C grep -aE 'FAIL|ERROR|Error:|AssertionError|✖|not ok|fatal:' | LC_ALL=C cut -b1-300 | head -n 40 || true
+        echo "--- tail ---"
+        tail -n 15 "$LOG" | LC_ALL=C cut -b1-300 || true
+        echo "--- head ---"
+        tail -n +4 "$LOG" | head -n 5 | LC_ALL=C cut -b1-300 || true
+    } >"$QR_EXCERPT" 2>/dev/null || true
+    head -c "$QR_BUDGET" "$QR_EXCERPT" >&2
+    echo >&2
+fi
+echo "$QR_ERR_LINE" >&2
+exit "$RC"
