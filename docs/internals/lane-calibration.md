@@ -656,6 +656,50 @@ session that carries `previous_interaction_id`. In Antigravity:
   discount. Keep the fixed part of the brief (rules, tools, reference text) at
   the top and the same every time.
 
+### Grok 4.7 on the T3 Grok lane
+
+The T3 Grok lane (`grok-t3`) offers `grok-4.7` and `grok-4.7-build-fast` (Grok 4.7
+Fast). The tier rows for them are in the table at the top of this page. Their
+prices are in `model-prices.tsv`. No independent benchmark run is recorded for
+either model here, so every tier below is `proposed` until one is.
+
+| Model | Router classes (`class_efforts`) | Benchmark verdict | `reasoningEffort` |
+|---|---|---|---|
+| `grok-4.7` | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) — `proposed` | None recorded yet. Keep it off `top` work | native `grok` option; values are the lane's `class_efforts` |
+| `grok-4.7-build-fast` | `leaf` (`low`, `medium`) — `proposed` | None recorded yet. Keep open-ended `build` work on a ranked model | same option |
+
+**Rules for every Grok 4.7 brief:**
+- Write short numbered imperatives, one action per line.
+- For a review, end with a citation check: re-check every `file:line` against the
+  diff, or a supplied-context line the change breaks, and drop a finding whose
+  cite cannot be confirmed. The critic scaffold in
+  `scripts/cr/critic-first-pass.sh` already does this.
+- Name the output format once and ask for nothing else.
+- Set `reasoningEffort` from the table above. Do not step above the proposed row.
+
+### Grok Build on the T3 Cursor driver
+
+Grok Build (the display name of the `cursor` provider; its live model ids are
+`grok-4.7` and `grok-4.6`) is the same xAI family billed through Cursor. The technical T3 driver id is `cursor`, and it stays
+`cursor`; `cursor-t3` is its lane. It is not a fifth provider family. Its tier row
+is `proposed` until it has a recorded run.
+
+| Model | Router classes | Benchmark verdict | Effort option |
+|---|---|---|---|
+| `grok-4.7` | `leaf` (`low`, `medium`) as `grok-4.7-build-fast` — `proposed` | None recorded yet | `reasoning_effort` |
+| `grok-4.6` | none — `proposed`, unranked | None recorded yet | `effort` |
+| `composer-2.5` | none — `proposed`, unranked | None recorded yet | `fastMode: false` |
+
+**Rules for every Grok Build brief:**
+- Pass `reasoning_effort` for `grok-4.7` and `effort` for `grok-4.6`, the live
+  Cursor Grok model ids. Claude
+  models offered by Cursor also take `effort`.
+  `composer-2.5` takes `fastMode: false`, set explicitly.
+- Refuse the `default` (Auto) model: it picks its own model and cannot be routed.
+- Prompt it as Grok: numbered imperatives and a citation re-check. The full
+  per-family contract and the option matrix are in
+  `docs/internals/prompting-by-family.md`.
+
 ## The hermes `himmel_agent` default and the ox-alpha record
 
 The `hermes-oneshot` lane takes its model from the `himmel_agent` hermes
