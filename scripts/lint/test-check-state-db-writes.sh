@@ -912,6 +912,7 @@ js_spawn_unclassified "spread arguments to node" "const { execFileSync } = requi
 js_spawn_unclassified "a literal cwd moves a relative helper" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: 'lib' });"
 js_spawn_refused "a fixed script with a dynamic trailing argument" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh', process.argv[2]]);" "$CK/lib/child.sh:1"
 js_spawn_refused "cwd undefined keeps the working directory" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: undefined });" "$CK/lib/child.sh:1"
+js_spawn_unclassified "a cwd expression that starts with null" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: null == process.argv[2] ? 'lib' : process.argv[2] });"
 js_spawn_refused "a pre-quoted shell: true argument" "const { spawn } = require('child_process'); spawn('bash', ['-c', \"'bash ./child.sh'\"], { shell: true });" "$CK/lib/child.sh:1"
 js_spawn_ok() {
     gates

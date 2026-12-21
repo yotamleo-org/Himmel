@@ -1751,7 +1751,12 @@ class Closure:
             return None
 
         def cwd_option(toks):
-            return any(a[1] == "cwd" and b[1] == ":" and c[1] not in ("undefined", "null") for a, b, c in zip(toks, toks[1:], toks[2:]))
+            for i in range(len(toks) - 2):
+                if toks[i][1] == "cwd" and toks[i + 1][1] == ":":
+                    inherited = toks[i + 2][0] == "id" and toks[i + 2][1] in ("undefined", "null") and (i + 3 >= len(toks) or toks[i + 3][1] in (",", "}"))
+                    if not inherited:
+                        return True
+            return False
 
         def shell_option(toks):
             return any(a[1] == "shell" and b[1] == ":" and c[1] != "false" for a, b, c in zip(toks, toks[1:], toks[2:]))
