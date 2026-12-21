@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The judge ladder asks the router for a judge: it prints the ROUTE line a judge opens with and the router's rule, model and effort (J0 Opus at high for a trust-path first judge, J2 Sonnet at high for a finding re-judge), and when the router fails it refuses with exit 3 and prints no ROUTE line. A Sonnet judge dispatch is allowed by a first-line `ROUTE: judge re-judge finding <head>` and refused when it carries only a legacy `DELTA-JUDGE:` or `ESCALATION:` line.
+# evidence: The judge ladder asks the router for a judge: it prints the ROUTE line a judge opens with and the router's rule, model and effort (J0 Opus at high for a trust-path first judge, J2 Sonnet at high for a finding re-judge), and when the router fails, or answers with an effort it does not know or one that holds a newline, it refuses with exit 3 and prints no ROUTE line.
 # verify: feature
-# mutate: scripts/hooks/guard-agent-model.sh::capture("^ROUTE: judge re-judge finding
+# mutate: scripts/handover/chief-kit/judge-ladder.sh::if d["effort"] not in ("low", "medium", "high", "xhigh", "max"): sys.exit(1)
 # not-shown: the generator and the sweep asking the router, and the all-accounts-spent API stop, which are proven by their suites; the route id signing is slice 1 (https://github.com/yotamleo-org/Himmel/pull/6666)
 set -u
 
@@ -41,22 +41,15 @@ printf '%s\n' "$out"
 echo "   exit $rc"
 [ "$rc" = 3 ] || fail "a failing router did not refuse with exit 3"
 case "$out" in *"ROUTE:"*) fail "a failing router still printed a ROUTE line" ;; esac
-hook=scripts/hooks/guard-agent-model.sh
-[ -f "$hook" ] || fail "no agent-model guard at this ref"
-judge() { jq -cn --arg p "$1" '{tool_name:"Agent",tool_input:{description:"d",subagent_type:"judge",model:"sonnet",prompt:$p}}' | bash "$hook" 2>&1; }
-
-echo "4. a Sonnet judge whose prompt opens with the ROUTE re-judge line"
-out="$(judge "$(printf 'ROUTE: judge re-judge finding %s\nre-judge the later push' "$head40")")"
-rc=$?
-printf '%s\n' "$out"
-echo "   exit $rc"
-[ "$rc" = 0 ] || fail "a ROUTE re-judge finding line did not rescue the Sonnet judge"
-
-echo "5. a Sonnet judge with only the legacy DELTA-JUDGE or ESCALATION line"
-for legacy in "DELTA-JUDGE: $head40" "ESCALATION: one hard call, needs taste"; do
-    out="$(judge "$(printf 're-judge the later push\n%s' "$legacy")")"
-    rc=$?
-    echo "   [$legacy] exit $rc"
-    [ "$rc" = 2 ] || fail "the legacy line '${legacy%%:*}' still rescues a Sonnet judge"
+for bad in '"ultra"' '"high\nmax"'; do
+  echo "4. the same verb with a router that answers effort $bad"
+  printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: %s }));\n' "$bad" > "$w/scripts/lanes/route.mjs" || fail "no fixture router"
+  out="$(bash "$w/scripts/handover/chief-kit/judge-ladder.sh" route first trust "$head40" 2>&1)"
+  rc=$?
+  printf '%s\n' "$out"
+  echo "   exit $rc"
+  [ "$rc" = 3 ] || fail "an unusable effort did not refuse with exit 3"
+  case "$out" in *"ROUTE:"*) fail "an unusable effort still printed a ROUTE line" ;; esac
+  case "$out" in *"answered a judge ask"*) ;; *) fail "the refusal did not come from the answer check" ;; esac
 done
 echo "EVIDENCE-CLAIM holds"

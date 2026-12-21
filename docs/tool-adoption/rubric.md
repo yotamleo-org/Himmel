@@ -8,6 +8,8 @@
 > isn't re-litigated. Onboarding a model **lane** instead of a tool
 > (a future frontier model)? See the sibling
 > [`lane-adoption-playbook.md`](lane-adoption-playbook.md).
+> Wiring an adopted package into the repo (marketplace pin, profiles, catalogs)?
+> See [`package-onboarding-playbook.md`](package-onboarding-playbook.md).
 
 ## Why
 

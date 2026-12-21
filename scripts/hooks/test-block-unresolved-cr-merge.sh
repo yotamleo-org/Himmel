@@ -76,12 +76,18 @@ case "$1 $2" in
     # lookup-only faults (the CR/CI reads stay healthy).
     case "${GH_STUB_PRVIEW:-}" in
       fail) exit 1 ;;
+      numfail) case "${3:-}" in *[!0-9]*) ;; *) exit 1 ;; esac ;;
       hang) sleep 30; exit 1 ;;
     esac
     echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
+    case "${GH_STUB_THREADS:-}" in
+      fail) exit 1 ;;
+      garbage) echo 'not json'; exit 0 ;;
+    esac
     case "$GH_STUB_MODE" in
       cr-ci-api-error) exit 1 ;;
+      threads-api-error) exit 1 ;;
       cr-hang) sleep 30; exit 1 ;;
       cr-hang-noterm) trap '' TERM; sleep 30; exit 1 ;;
       unresolved) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
@@ -93,6 +99,7 @@ case "$1 $2" in
   "api repos/"*"/commits/abc123/check-runs"*)
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
+      ci-api-error) exit 1 ;;
       ci-hang)  sleep 30; exit 1 ;;
       ci-red)   echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"failure"}]}' ;;
       ci-green) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
@@ -106,6 +113,10 @@ case "$1 $2" in
   # tail — the gates query `/statuses?per_page=100`, and an exact-match arm
   # silently falls through to the `*)` catch-all and degrades the gate open.
   "api repos/"*"/commits/abc123/statuses"*)
+    case "${GH_STUB_CRSTATUS:-}" in
+      skipped) echo '[{"context":"CodeRabbit","state":"success","description":"Review skipped","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]'; exit 0 ;;
+      absent) echo '[]'; exit 0 ;;
+    esac
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
       inflight)   echo '[{"context":"CodeRabbit","state":"pending","created_at":"2026-07-16T19:08:46Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]' ;;
@@ -139,6 +150,11 @@ case "$1 $2" in
   "api repos/o/r/pulls/42/files"*)
     [ "${GH_STUB_TRUST:-}" = files-fail ] && exit 1
     printf '%s\t%s\n' "${GH_STUB_TRUST_FILE:-README.md}" "${GH_STUB_TRUST_PREV:-}" ;;
+  "api repos/o/r/pulls/42/reviews"*)
+    case "$GH_STUB_MODE" in
+      cr-ci-api-error|body-api-error) exit 1 ;;
+    esac
+    echo '[]' ;;
   "api repos/o/r/pulls/42")
     echo 'abc123|1' ;;
   "repo view")
@@ -289,7 +305,48 @@ GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
 cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" | grep -q "BLOCK: codex (hard) cannot be read at head abc123" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
-GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-open 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=ci-api-error t ci-checkruns-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "ci-green-gate: degraded (check-runs page 1 query failed)" "$TMP/err-ci-checkruns-api-error-fails-closed" || { echo "FAIL ci-checkruns-api-error-fails-closed: not the CI check-runs read failure"; fail=$((fail+1)); }
+GH_STUB_MODE=threads-api-error t review-threads-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "reviewThreads query failed\|threads query failed" "$TMP/err-review-threads-api-error-fails-closed" || { echo "FAIL review-threads-api-error-fails-closed: not the review-threads read failure"; fail=$((fail+1)); }
+for _crst in skipped absent; do
+  for _thr in fail garbage; do
+    GH_STUB_MODE=ci-green GH_STUB_CRSTATUS=$_crst GH_STUB_THREADS=$_thr t "review-threads-$_thr-cr-$_crst-fails-closed" 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+    grep -q "could not read what it needs" "$TMP/err-review-threads-$_thr-cr-$_crst-fails-closed" || { echo "FAIL review-threads-$_thr-cr-$_crst-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+  done
+done
+GH_STUB_MODE=body-api-error t body-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "could not read what it needs" "$TMP/err-body-api-error-fails-closed" || { echo "FAIL body-api-error-fails-closed: no diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=clean t merge-healthy-negative-control-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+mkdir -p "$TMP/nojq-bin"
+for _tool in sed tr grep cat dirname mktemp rm head sleep git pgrep kill awk; do
+    _p=$(type -P "$_tool" 2>/dev/null) && ln -sf "$_p" "$TMP/nojq-bin/$_tool"
+done
+nojq_t() {
+  local name="$1" want="$2" cmd="$3" rc=0
+  export GH_STUB_LOG="$TMP/calls-$name.log"; : > "$GH_STUB_LOG"
+  payload Bash "$cmd" | PATH="$TMP/nojq-bin:$TMP/bin" GH_STUB_MODE=clean "$BASH" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name" || rc=$?
+  if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
+  else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  err: /' "$TMP/err-$name"; fi
+}
+nojq_t no-jq-merge-denies 2 "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "jq is not on PATH" "$TMP/err-no-jq-merge-denies" || { echo "FAIL no-jq-merge-denies: diagnostic does not name jq"; fail=$((fail+1)); }
+nojq_t no-jq-flag-first-merge-denies 2 "gh -R o/r pr merge 42"
+nojq_t no-jq-quote-split-gh-merge-denies 2 "g\\\"\\\"h pr merge 42"
+nojq_t no-jq-gh-api-merge-field-view-allows 0 "gh pr view 42 --json mergeStateStatus"
+mkdir -p "$TMP/nojq-empty"
+nojq_empty_rc=0
+payload Bash "gh pr merge 42 --squash" | PATH="$TMP/nojq-empty" GH_STUB_MODE=clean "$BASH" "$HOOK" >/dev/null 2>"$TMP/err-no-jq-no-scanner-tools" || nojq_empty_rc=$?
+if [ "$nojq_empty_rc" = 2 ] && grep -q "jq is not on PATH" "$TMP/err-no-jq-no-scanner-tools"; then pass=$((pass+1)); echo "ok   no-jq-no-scanner-tools-merge-denies"; else fail=$((fail+1)); echo "FAIL no-jq-no-scanner-tools-merge-denies (rc=$nojq_empty_rc)"; fi
+nojq_t no-jq-git-status-allows 0 "git status"
+nojq_t no-jq-git-merge-allows 0 "git merge main"
+nojq_t no-jq-ghc-merge-allows 0 "ghc pr merge 42"
+GH_STUB_MODE=clean GH_STUB_PRVIEW=numfail t explicit-number-failed-lookup-not-reanchored 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "^pr view 42" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; looked_up=$?
+grep -q "^pr view trunk" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; reanchored=$?
+if [ "$looked_up" = 0 ] && [ "$reanchored" = 1 ]; then pass=$((pass+1)); echo "ok   explicit-number-never-reads-the-cwd-branch-pr"; else fail=$((fail+1)); echo "FAIL explicit-number-failed-lookup-not-reanchored: lookup of 42 rc=$looked_up (want 0), lookup of the cwd branch rc=$reanchored (want 1)"; fi
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t lookup-fail-selector-and-reanchor-denies 2 Bash "gh pr merge 42 --squash"
 grep -q "cannot resolve the PR" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny names no lookup reason"; fail=$((fail+1)); }
 grep -q "merge-on-green.sh" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny does not name merge-on-green.sh"; fail=$((fail+1)); }
