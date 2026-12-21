@@ -806,7 +806,7 @@ required_gate() {
         rs_rc=0
         reqs=$(required_set) || rs_rc=$?
     done
-    if [ "$rs_rc" -eq 3 ] && [ $((SECONDS - rt_start)) -lt "$GRACE" ]; then _grace_deadline "required-set read still failing transiently"; fi
+    if [ "$rs_rc" -eq 3 ]; then _grace_deadline "required-set read still failing transiently"; fi
     if [ "$rs_rc" -eq 3 ]; then
         echo "check-ci: BLOCKED — required-set unreadable (transient): the read of the checks GitHub requires on this PR's base branch kept failing with a rate limit, 5xx or network error for ${GRACE}s. Refusing rather than treating it as an empty set; no operator alert, re-run once GitHub answers (exit 5)" >&2
         _transient set
@@ -883,7 +883,7 @@ required_gate() {
             return 0
         fi
         tries=$((tries + 1))
-        if [ "$wait_ok" -eq 1 ] && [ $((SECONDS - req_start)) -lt "$GRACE" ]; then _grace_deadline "required check(s) still missing: ${missing:+$missing }$pending"; fi
+        if [ "$wait_ok" -eq 1 ]; then _grace_deadline "required check(s) still missing: ${missing:+$missing }$pending"; fi
         if [ "$wait_ok" -ne 1 ] || [ $((SECONDS - req_start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then
             missing="${missing:+$missing, }$pending"
             echo "check-ci: BLOCKED — required check(s) never reported within ${GRACE}s: $missing. The base branch requires them, so this PR cannot merge (no merge was tried); is the workflow configured for this branch, or did it not trigger? (exit 5)" >&2
@@ -1247,7 +1247,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             exit 2
         fi
         if [ "$NO_WAIT" -eq 1 ]; then _no_wait_pending "no checks registered yet"; fi
-        if [ $((SECONDS - start)) -lt "$GRACE" ]; then _grace_deadline "no checks registered yet"; fi
+        _grace_deadline "no checks registered yet"
         if [ $((SECONDS - start)) -ge "$GRACE" ]; then
             echo "check-ci: no checks registered within ${GRACE}s — is CI configured for this branch, or did the push land?" >&2
             _no_run_diagnosis
@@ -1859,7 +1859,7 @@ merge_state_gate() {
         case "$state" in CLEAN|HAS_HOOKS|UNSTABLE) return 0 ;; esac
         if [ "$state" = BLOCKED ] && [ -n "$EXCEPT_CTX" ] && _except_ctx_not_green; then return 0; fi
         tries=$((tries + 1))
-        if [ $((SECONDS - start)) -lt "$GRACE" ]; then _grace_deadline "GitHub's merge state is '${state:-unreadable}'"; fi
+        _grace_deadline "GitHub's merge state is '${state:-unreadable}'"
         if [ $((SECONDS - start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then break; fi
         "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
     done

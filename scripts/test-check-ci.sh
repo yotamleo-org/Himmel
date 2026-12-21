@@ -3459,7 +3459,11 @@ SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; MERGE_STATE_OVERRIDE=BLOCKED
 CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 8 --max-wait 2
 assert_rc 7 "GB-c --max-wait spent inside the merge-state --grace window is DEADLINE-PENDING (7), not 6"
 
+SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=2; MERGE_STATE_OVERRIDE=BLOCKED
+CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 1 --max-wait 1
+assert_rc 7 "GB-d a poll that crosses both the --grace and --max-wait cutoffs is DEADLINE-PENDING (7), not 6"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 357 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 357"; exit 1; fi
+if [ "$COUNT" -ne 358 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 358"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
