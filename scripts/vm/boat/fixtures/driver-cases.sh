@@ -300,6 +300,11 @@ gate-malformed-withdrawal-refused)
     gate withdrawn go-live both no 2026-12-20
     boat preflight
     ok "a withdrawal with an unparsable date refuses" rc_is 2 ;;
+gate-mistyped-plan-withdrawal-refused)
+    gate golive go-live both yes 2026-12-19T09:00:00Z
+    gate withdrawn go-live paid-20 no 2026-12-20T09:00:00Z
+    boat preflight
+    ok "a withdrawal naming no known plan refuses" rc_is 2 ;;
 gate-recorder-refused)
     gate golive go-live both yes 2026-12-19T09:00:00Z '{"recorded_by": "chief"}'
     boat preflight

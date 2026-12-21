@@ -407,7 +407,7 @@ clean_entry() {
         deleting)
             op="$(jq -r '.operation // empty' <<<"$e")"
             [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" lost-operation; return; }
-            for _ in 1 2 3; do
+            for _ in {1..30}; do
                 api GET "/deletion-operations/$op" || return
                 if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.operation | .id == $o and .kind == "sandbox" and .targetId == $id' \
                     <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi

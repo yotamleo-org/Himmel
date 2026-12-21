@@ -51,7 +51,10 @@ boat_gate_malformed() {
     for f in "$BOAT_GATES_DIR"/*.json; do
         [ -f "$f" ] || continue
         jq -e 'type == "object"' "$f" >/dev/null 2>&1 || return 0
-        [ "$(jq -r --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '.gate == $gate and .account_id == $acct' "$f")" != true ] || named=$((named + 1))
+        case "$(jq -r --arg acct "$BOAT_ACCOUNT" --arg gate "$1" 'if .gate == $gate and .account_id == $acct then (if $gate == "release" or (.plan | IN("trial", "paid20", "both")) then "named" else "bad-plan" end) else "other" end' "$f")" in
+            named) named=$((named + 1)) ;;
+            bad-plan) return 0 ;;
+        esac
     done
     [ "$(boat_gate_records "$1" | grep -c .)" != "$named" ]
 }
