@@ -111,7 +111,8 @@ Runs Claude Code on OpenRouter's native Anthropic-compatible endpoint with a
    or `Glob` is refused when its search root, or the cwd when no path is given,
    would reach a `.salus` workspace, a vault known by its `.obsidian` marker or a
    denylisted root. An `.obsidian` directory that git tracks under `templates/` or a
-   fixture directory is not a vault marker, in any git repository. The check skips
+   fixture directory is not a vault marker, in any git repository, as long as no
+   untracked or ignored file sits beside it. The check skips
    `.git` and `node_modules`, and refuses a tree it cannot scan in time: search a
    narrower path. The seed lock is held across a
    mirror reseed and the fence injection, so no launch sees a mirror without the

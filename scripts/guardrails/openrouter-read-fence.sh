@@ -113,7 +113,8 @@ function main() {
     const git = (a) => cp.execFileSync("git", ["-C", d, ...a], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH || "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
     try {
       git(["ls-files", "--error-unmatch", "-z", "--", ".obsidian"]);
-      return /^templates\/|(^|\/)(vault-)?fixtures?\/$/.test(git(["rev-parse", "--show-prefix"]).trim());
+      if (!/^templates\/|(^|\/)(vault-)?fixtures?\//.test(git(["rev-parse", "--show-prefix"]).trim())) return false;
+      return !/^(\?\?|!!) /m.test(git(["status", "--porcelain", "--ignored", "--", "."]));
     } catch (_) { return false; }
   }
   function reach(dir, what, rawPath) {

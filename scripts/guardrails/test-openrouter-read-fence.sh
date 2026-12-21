@@ -196,7 +196,7 @@ mkdir -p "$G/templates/vault/.obsidian" "$G/ev/vault-fixture/.obsidian" "$G/src"
 printf 'x\n' > "$G/templates/vault/.obsidian/app.json"
 printf 'x\n' > "$G/ev/vault-fixture/.obsidian/.gitkeep"
 printf 'x\n' > "$G/src/a.sh"
-git -C "$G" init -q && git -C "$G" add templates ev src
+git -C "$G" init -q && git -C "$G" -c core.excludesFile=/dev/null add -f templates ev src
 inrepo() {
   local dir="$1" tool="$2" input="$3"
   printf '%s' "{\"tool_name\":\"$tool\",\"cwd\":\"$dir\",\"tool_input\":$input}" | ( cd "$dir" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>"$W/err.txt" )
@@ -210,7 +210,7 @@ inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh in such a checko
 inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh in such a checkout allowed" 0 $?
 mkdir -p "$G/notes-vault/.obsidian"
 printf 'x\n' > "$G/notes-vault/.obsidian/app.json"
-git -C "$G" add notes-vault
+git -C "$G" -c core.excludesFile=/dev/null add -f notes-vault
 inrepo "$G" Grep '{"pattern":"x"}'; verdict "a tracked .obsidian outside templates and fixtures still denied" 2 $?
 git -C "$G" rm -rq --cached notes-vault
 inrepo "$G" Grep '{"pattern":"x"}'; verdict "an untracked .obsidian dir still denied" 2 $?
@@ -219,8 +219,32 @@ inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh scans on
 G2="$W/vaultrepo"
 mkdir -p "$G2/.obsidian" "$G2/Personal"
 printf 'x\n' > "$G2/.obsidian/app.json"
-git -C "$G2" init -q && git -C "$G2" add .obsidian
+git -C "$G2" init -q && git -C "$G2" -c core.excludesFile=/dev/null add -f .obsidian
 inrepo "$G2" Grep '{"pattern":"x"}'; verdict "a vault that tracks its own .obsidian at the repo root still denied" 2 $?
+
+gadd() { git -C "$1" -c core.excludesFile=/dev/null add -f "${@:2}"; }
+G3="$W/untracked-note"
+mkdir -p "$G3/templates/vault/.obsidian"
+printf 'x\n' > "$G3/templates/vault/.obsidian/app.json"
+git -C "$G3" init -q && gadd "$G3" templates
+inrepo "$G3" Grep '{"pattern":"x"}'; verdict "a tracked templates .obsidian with nothing beside it allowed" 0 $?
+mkdir -p "$G3/templates/vault/Private"
+printf 'secret\n' > "$G3/templates/vault/Private/n.md"
+inrepo "$G3" Grep '{"pattern":"x"}'; verdict "a tracked templates .obsidian beside an untracked note denied" 2 $?
+inrepo "$G3" Glob '{"pattern":"**/*.md"}'; verdict "Glob over a tracked templates .obsidian beside an untracked note denied" 2 $?
+G4="$W/ignored-note"
+mkdir -p "$G4/ev/vault-fixture/.obsidian"
+printf 'x\n' > "$G4/ev/vault-fixture/.obsidian/.gitkeep"
+printf 'secret.md\n' > "$G4/.gitignore"
+git -C "$G4" init -q && gadd "$G4" ev .gitignore
+inrepo "$G4" Grep '{"pattern":"x"}'; verdict "a tracked fixture .obsidian with nothing beside it allowed" 0 $?
+printf 'secret\n' > "$G4/ev/vault-fixture/secret.md"
+inrepo "$G4" Grep '{"pattern":"x"}'; verdict "a tracked fixture .obsidian beside a gitignored note denied" 2 $?
+G5="$W/nested-fixture"
+mkdir -p "$G5/tests/fixtures/example-vault/.obsidian"
+printf 'x\n' > "$G5/tests/fixtures/example-vault/.obsidian/app.json"
+git -C "$G5" init -q && gadd "$G5" tests
+inrepo "$G5" Grep '{"pattern":"x"}'; verdict "a tracked .obsidian under tests/fixtures/<name> allowed" 0 $?
 
 mkdir -p "$V/Personal/loop"
 ln -s b "$V/Personal/loop/a"
