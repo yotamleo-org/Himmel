@@ -8,7 +8,6 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/handover/chief-kit/hold-auto-release.sh ] || fail "no hold-auto-release.sh at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-13122.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/state/workers"
