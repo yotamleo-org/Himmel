@@ -216,8 +216,8 @@ NH=$( _sb_net_host_reason() { echo needs the host; return 0; }; argv "$FAKE/test
 has "resolver-bound-only-for-net-host-allowlist" "$NH" "--ro-bind-try
 /run/systemd/resolve"
 lacks "net-host-allowlist-shares-network" "$NH" "--unshare-net"
-C=$(GH_TOKEN=x GITHUB_TOKEN=x ANTHROPIC_API_KEY=x OPENAI_API_KEY=x JIRA_API_TOKEN=x AWS_SECRET_ACCESS_KEY=x MY_SERVICE_PASSWORD=x SSH_AUTH_SOCK=/s argv "$FAKE/test-plain.sh")
-for _c in GH_TOKEN GITHUB_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY JIRA_API_TOKEN AWS_SECRET_ACCESS_KEY MY_SERVICE_PASSWORD SSH_AUTH_SOCK; do
+C=$(DOCKER_AUTH_CONFIG=x GH_TOKEN=x GITHUB_TOKEN=x ANTHROPIC_API_KEY=x OPENAI_API_KEY=x JIRA_API_TOKEN=x AWS_SECRET_ACCESS_KEY=x MY_SERVICE_PASSWORD=x SSH_AUTH_SOCK=/s argv "$FAKE/test-plain.sh")
+for _c in DOCKER_AUTH_CONFIG GH_TOKEN GITHUB_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY JIRA_API_TOKEN AWS_SECRET_ACCESS_KEY MY_SERVICE_PASSWORD SSH_AUTH_SOCK; do
   has "cred-scrubbed-$_c" "$C" "--unsetenv
 $_c"
 done
@@ -238,6 +238,9 @@ has "linked-worktree-git-pointer-ro" "$W" "--ro-bind
 $WT/.git
 $WT/.git"
 W2=$( REPO_ROOT="$WT"; cd "$WT" && _suite_bwrap_build --bind "$SCRATCH" "$WT/test-plain.sh" >/dev/null 2>&1 && printf '%s\n' "${SUITE_BWRAP_ARGV[@]}" )
+has "ancestor-extra-bind-present" "$W2" "--bind
+$SCRATCH
+$SCRATCH"
 W2_AFTER=${W2#*"--bind
 $SCRATCH
 $SCRATCH"}
