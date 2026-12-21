@@ -386,7 +386,10 @@ sed "s#/__REPO__#$REPO#" "$T/samples.ts" > "$T/samples-run.ts" && mv "$T/samples
 
 mkdir -p "$T/stub" "$T/fx"
 for s in crontab qmd claude graphify; do printf '#!/bin/sh\nexit 0\n' > "$T/stub/$s"; chmod +x "$T/stub/$s"; done
-export LINT_STUB_PATH="$T/stub:/usr/bin:/bin"
+mkdir -p "$T/nodeshim"
+printf '#!/bin/sh\ncase "$*" in *route.mjs*) printf %%s '"'"'{"model":"stub-model","alias":"stub-model"}'"'"' ;; *) cat >/dev/null; printf %%s stub-model ;; esac\n' > "$T/nodeshim/node"
+chmod +x "$T/nodeshim/node"
+export LINT_STUB_PATH="$T/stub:/usr/bin:/bin:$T/nodeshim"
 cat > "$T/emitters" <<'EM'
 bash scripts/luna/qmd-cadence.sh arm --dry-run
 bash scripts/luna/graphmap-cadence.sh arm --with-publish --vault "$LINT_VAULT" --dry-run
