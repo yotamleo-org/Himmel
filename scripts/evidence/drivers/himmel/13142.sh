@@ -24,7 +24,7 @@ echo "claude-opus-5-5 check rc=$rc out=${chk55:-ok}"
 
 echo "2. the router alias and the headed-arm default follow"
 alias="$(jq -r '.alias.opus // "none"' scripts/lanes/routing-table.json)"
-echo "alias.opus=$alias"
+printf 'Router alias for Opus is "%s".\n' "$alias"
 [ "$alias" = "claude-opus-5-6" ] || fail "alias.opus is $alias, not claude-opus-5-6"
 grep -qF "\${6:-claude-opus-5-6}" scripts/handover/headed-arm.sh || fail "headed-arm.sh does not default to claude-opus-5-6"
 echo "headed-arm.sh defaults to claude-opus-5-6"
