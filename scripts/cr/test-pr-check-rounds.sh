@@ -1232,6 +1232,10 @@ before_full4_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
 full4_out="$(cd "$repo" && bash "$SCRIPT" --head "$head3" --branch feature 2>&1)"; full4_rc=$?
 assert_eq "$full4_rc" "8" "a 4th full round at the round-3 head is refused"
 assert_has "$full4_out" "4th full round is refused" "4th-full-round refusal names the reason"
+assert_has "$full4_out" "RETHINK 1. What assumption did the last 2+ fixes share?" "round-3 cap refusal asks which assumption the fixes shared"
+assert_has "$full4_out" "RETHINK 2. What concrete evidence would disprove that assumption?" "round-3 cap refusal asks for disproving evidence"
+assert_has "$full4_out" "RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?" "round-3 cap refusal asks simplify, re-cut or push back"
+assert_lacks "$(cat "$tmp/err1" "$tmp/err2" "$tmp/err3")" "RETHINK" "rounds 1 to 3 never emit the rethink prompt"
 assert_eq "$(cat "$git_dir/cr-review-rounds/feature.round")" "3" "a refused 4th full round leaves the counter at 3"
 assert_eq "$(wc -l < "$PANEL_CALLS" | tr -d ' ')" "$before_full4_calls" "a refused 4th full round never runs the panel"
 
