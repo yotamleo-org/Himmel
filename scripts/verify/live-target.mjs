@@ -31,7 +31,7 @@ function parseArgs(argv) {
     else if (a === '--json') o.json = true;
     else if (a === '--key' || a === '--changed-file' || a === '--recorded') {
       const v = rest[++i];
-      if (v === undefined) fail(2, `${a} needs a value`);
+      if (v === undefined || v.startsWith('--')) fail(2, `${a} needs a value`);
       if (a === '--key') o.keys.push(v);
       else if (a === '--changed-file') o.changed.push(v);
       else o.recorded = v;
@@ -94,7 +94,7 @@ function darwinPaths(paths) {
   for (const line of tsv.split('\n')) {
     const [cls, ere, ...extra] = line.replace(/\r$/, '').split('\t');
     if (cls !== 'darwin') {
-      if (cls.trim().toLowerCase().startsWith('darwin')) fail(4, `paths.tsv: a darwin row is not tab separated: ${line}`);
+      if (cls.trim().toLowerCase().startsWith('darwin')) fail(4, `paths.tsv: the first field of a darwin row must be exactly darwin: ${line}`);
       continue;
     }
     if (!ere || extra.length) fail(4, `paths.tsv: a darwin row is not two columns: ${line}`);
@@ -129,7 +129,10 @@ function pickMachine(row, env) {
   if (r.error) fail(4, `balance-machines.mjs pick failed (${r.error.message})`);
   if (r.status === 3) return null;
   if (r.status !== 0) fail(4, `balance-machines.mjs pick exited ${r.status}`);
-  try { return JSON.parse(r.stdout).id ?? null; } catch { return fail(4, 'balance-machines.mjs pick printed no JSON'); }
+  let id;
+  try { id = JSON.parse(r.stdout).id; } catch { return fail(4, 'balance-machines.mjs pick printed no JSON'); }
+  if (typeof id !== 'string' || id === '') fail(4, 'balance-machines.mjs pick printed no machine id');
+  return id;
 }
 
 function route(o, env) {

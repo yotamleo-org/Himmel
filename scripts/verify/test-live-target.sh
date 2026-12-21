@@ -39,7 +39,7 @@ JS
 import fs from 'node:fs';
 if (process.env.FAKE_PICK_LOG) fs.appendFileSync(process.env.FAKE_PICK_LOG, `${process.argv.slice(2).join(' ')}\n`);
 if (process.env.FAKE_PICK_RC && process.env.FAKE_PICK_RC !== '0') { process.stderr.write('no machine\n'); process.exit(Number(process.env.FAKE_PICK_RC)); }
-process.stdout.write('{"id":"mac-mini-1","os":"macos"}\n');
+process.stdout.write(process.env.FAKE_PICK_EMPTY_ID ? '{"id":""}\n' : '{"id":"mac-mini-1","os":"macos"}\n');
 JS
 }
 
@@ -287,7 +287,21 @@ new_tree
 sed 's/^darwin	/darwin    /' "$REPO/scripts/verify/paths.tsv" >"$T/scripts/verify/paths.tsv"
 run_router route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --json
 check "paths.tsv: a darwin row without its tab exits 4" "$RC [$OUT]" "4 []"
-check "paths.tsv: that refusal names the row" "$(grep -c 'darwin row is not tab separated' "$T/err")" "1"
+check "paths.tsv: that refusal names the field and the row" "$(grep -c 'first field of a darwin row must be exactly darwin: darwin    ' "$T/err")" "1"
+
+new_tree
+sed 's/^darwin	/Darwin	/' "$REPO/scripts/verify/paths.tsv" >"$T/scripts/verify/paths.tsv"
+run_router route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --json
+check "paths.tsv: a Darwin row exits 4" "$RC [$OUT]" "4 []"
+
+new_tree
+run_router route --key DEMO-1 --recorded --json --changed-file docs/x.md
+check "usage: a flag as the value of --recorded exits 2" "$RC [$OUT]" "2 []"
+
+new_tree
+printf '[]\n' >"$T/home/machines.json"
+FAKE_PICK_EMPTY_ID=1 route env HIMMEL_MACHINES_CONFIG="$T/home/machines.json" node "$T/scripts/verify/live-target.mjs" route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --pick --json
+check "pick: an empty machine id exits 4" "$RC [$OUT]" "4 []"
 
 new_tree
 sed 's/^darwin	/ darwin	/' "$REPO/scripts/verify/paths.tsv" >"$T/scripts/verify/paths.tsv"
@@ -325,6 +339,7 @@ real_route --key DEMO-1 --changed-file scripts/foo/bar.sh --json
 check "real state: a recorded container routes container" "$RC $(targets)" "0 container"
 
 real_state proof set DEMO-1 true full_vm
+check "real state: proof set full_vm succeeds" "$?" "0"
 real_route --key DEMO-1 --changed-file docs/x.md --json
 check "real state: a recorded full_vm and a docs-only change needs nothing" "$RC $(js 'j.required.length')" "0 0"
 

@@ -81,8 +81,11 @@ bash scripts/verify/t2.sh --ticket HIMMEL-N [--vm NAME] [--repo DIR] [--base REF
 ## Live target: which machine a change needs
 
 ```bash
-node scripts/verify/live-target.mjs route --key HIMMEL-N... --changed-file <path>... [--recorded <target>] [--pick] [--json]
+node scripts/verify/live-target.mjs route --key <KEY> [--key <KEY>]... [--changed-file <path>]... [--recorded <target>] [--pick] [--json]
 ```
+
+`--key` and `--changed-file` repeat; with no `--changed-file` nothing is required. A path must be plain and
+repo-relative: a leading `/`, `./`, a `..` or an empty segment exits 2.
 
 - `live-targets.json` holds one row for each target (`container`, `full_vm`, `tart`, `microvm`, `boat`), with its
   backend, machine capability, worker profile, `gate`, `loop` and `billed`, and the path floor. Every `gate` is
