@@ -5,7 +5,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-tmp="$(mktemp -d "${TMPDIR:-${HOME:?}/himmel_tmp}/critics-unified.XXXXXX")" || exit 2
+base="${TMPDIR:-${HOME:?}/himmel_tmp}"
+mkdir -p "$base" || exit 2
+tmp="$(mktemp -d "$base/critics-unified.XXXXXX")" || exit 2
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() {

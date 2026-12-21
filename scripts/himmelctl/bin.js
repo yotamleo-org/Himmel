@@ -5943,11 +5943,12 @@ function cmdConfigMigrate(args) {
   const gated = (todo.find((item) => lunaConfigLib.isProtectedPath(item.dotted)) || todo[0]).dotted;
   const migrateLib = require('./lib/overlay-migrate.js');
   const mutator = (doc) => {
-    for (const item of todo) {
-      if (migrateLib.classify(migrateLib.dig(doc, item.keys), item.value) === 'conflict') {
+    for (const item of planned.items) {
+      const state = migrateLib.classify(migrateLib.dig(doc, item.keys), item.value);
+      if (state === 'conflict') {
         throw Object.assign(new Error(`${item.dotted} changed while migrating; keep one, then re-run`), { code: 'EINVALID_CONFIG' });
       }
-      setLeaf(doc, item.keys, item.value);
+      if (state === 'set') setLeaf(doc, item.keys, item.value);
     }
   };
   if (!args.apply) {
