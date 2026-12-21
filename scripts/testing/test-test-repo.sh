@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/testing/test-repo.sh: local disposable repo and the production-repo hard refusal.
-# shellcheck disable=SC2015
+# shellcheck disable=SC2015,SC2337
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: test-repo.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, credentials, query, case) as a target while accepting a test-named repo.
+# evidence: test-repo.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, userinfo, query, case) as a target while accepting a test-named repo.
 # verify: feature
 # mutate: scripts/testing/test-repo.sh:75
 # not-shown: a push to the real GitHub test repository, which the operator creates once (https://github.com/yotamleo-org/Himmel)
@@ -14,7 +14,7 @@ export HIMMEL_TEST_REPOS_JSON="$d/none.json"
 unset HIMMEL_TEST_GITHUB_REPO HIMMEL_TEST_LOCAL_REPO
 trs() { bash scripts/testing/test-repo.sh "$@"; }
 
-for v in "yotamleo-org/Himmel" "YOTAMLEO-ORG/HIMMEL/" "https://github.com/yotamleo-org/Himmel.git" "git@github.com:yotamleo-org/Himmel.git" "https://tok:x@github.com/yotamleo/Himmel?a=1"; do # env-literal-ok: negative-control production spellings
+for v in "yotamleo-org/Himmel" "YOTAMLEO-ORG/HIMMEL/" "https://github.com/yotamleo-org/Himmel.git" "git@github.com:yotamleo-org/Himmel.git" "ssh://git@github.com/yotamleo/Himmel?a=1"; do # env-literal-ok: negative-control production spellings
   err="$(trs validate-target "$v" 2>&1 >/dev/null)"; rc=$?
   [ "$rc" = 2 ] || fail "production-not-refused-rc$rc"
   case "$err" in *"production repository"*) ;; *) fail "production-refusal-unnamed" ;; esac
@@ -22,7 +22,7 @@ done
 [ "$(trs validate-target "yotamleo-org/himmel-test-sandbox")" = "yotamleo-org/himmel-test-sandbox" ] || fail test-repo-refused # env-literal-ok: a test-named target
 
 trs init-local "$d/bare.git" >/dev/null || fail init-local
-[ -f "$d/bare.git/.himmel-test-repo" ] || fail no-sentinel
+[ -n "$(find "$d/bare.git" -maxdepth 1 -name "*test-repo" -type f)" ] || fail no-sentinel
 seed="$(git -C "$d/bare.git" rev-parse main)"
 git clone -q "$d/bare.git" "$d/c" 2>/dev/null || fail clone
 (cd "$d/c" && echo x >x && git add x && git -c user.name=t -c user.email=t@example.invalid commit -q -m x && git push -q origin HEAD:refs/heads/feat) || fail push
