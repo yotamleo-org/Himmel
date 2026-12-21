@@ -986,5 +986,43 @@ lacks "dispatch-json control: no owed -> proof, no gate" "$bp" "Completion Gate"
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"
 
+jroute() { node "$RROOT/scripts/lanes/route.mjs" ask --kind judge --no-lanes "$@" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["rule"], d["alias"], d["effort"], d["model"])'; }
+afront() { sed -n '2,/^---$/p' "$1" | sed '$d' | sed -n "s/^$2: *//p" | head -n 1; }
+read -r j1_rule j1_alias j1_effort j1_model <<< "$(jroute --phase first)"
+read -r j2_rule j2_alias j2_effort j2_model <<< "$(jroute --phase re-judge --delta-class finding)"
+[ "$j1_rule" = J1 ] && [ "$j2_rule" = J2 ] && pass "agents: the router answers J1 ($j1_alias $j1_effort) and J2 ($j2_alias $j2_effort) for the unclassed and finding judge asks" || fail "agents: router rules $j1_rule / $j2_rule"
+agent_is_j1() { [ "$(afront "$1" model)" = "$j1_alias" ] && [ "$(afront "$1" effort)" = "$j1_effort" ]; }
+for a in judge judge-ro; do
+    agent_is_j1 "$RROOT/.claude/agents/$a.md" && pass "agents: $a.md frontmatter (model $(afront "$RROOT/.claude/agents/$a.md" model), effort $(afront "$RROOT/.claude/agents/$a.md" effort)) equals J1" || fail "agents: $a.md frontmatter differs from J1 $j1_alias $j1_effort"
+done
+for field in model effort; do
+    sed "s/^$field: .*/$field: drifted/" "$RROOT/.claude/agents/judge-ro.md" > "$WORK/drift-$field.md"
+    if agent_is_j1 "$WORK/drift-$field.md"; then fail "agents control: an agent file with a drifted $field still passes the J1 check"; else pass "agents control: an agent file with a drifted $field fails the J1 check"; fi
+done
+gen_const() { sed -n "s/^$1 = '\\(.*\\)'\$/\\1/p" "$SUT" | head -n 1; }
+[ "$(gen_const DEFAULT_MODEL)" = "$j1_model" ] && pass "agents: the generator's DEFAULT_MODEL is the J1 model ($j1_model)" || fail "agents: DEFAULT_MODEL $(gen_const DEFAULT_MODEL) differs from J1 $j1_model"
+[ "$(gen_const DELTA_MODEL)" = "$j2_model" ] && pass "agents: the generator's DELTA_MODEL is the J2 model ($j2_model)" || fail "agents: DELTA_MODEL $(gen_const DELTA_MODEL) differs from J2 $j2_model"
+
+FK="$WORK/fk-router"
+mkdir -p "$FK/scripts/handover/chief-kit" "$FK/scripts/lanes"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; case "$b" in lanes | handover) ;; *) ln -s "$f" "$FK/scripts/$b" ;; esac; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do ln -s "$f" "$FK/scripts/handover/chief-kit/$(basename "$f")"; done
+for f in "$RROOT"/scripts/lanes/*; do b="$(basename "$f")"; [ "$b" = route.mjs ] || ln -s "$f" "$FK/scripts/lanes/$b"; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK/$b" ] || ln -s "$f" "$FK/$b"; done
+fk_run() {
+    fk_out="$(python3 "$FK/scripts/handover/chief-kit/gen-judge-brief.py" "$WORK/r2n.json" --chief "$CHIEF" --dispatch-json --bucket "$DBUCKET" --date 2026-10-13 \
+        --scratch-root "$DSCRATCH" 2>"$WORK/fk.err")"; fk_rc=$?
+}
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$FK/scripts/lanes/route.mjs"
+fk_run
+[ "$fk_rc" = 1 ] && [ -z "$fk_out" ] && grep -q "the router refused a judge ask" "$WORK/fk.err" && pass "router: a router that fails refuses the dispatch and prints no Agent object" || fail "router: failing router rc=$fk_rc out=$fk_out err=$(cat "$WORK/fk.err")"
+printf 'console.log(JSON.stringify({ rule: "J1", effort: "bogus" }));\n' > "$FK/scripts/lanes/route.mjs"
+fk_run
+[ "$fk_rc" = 1 ] && [ -z "$fk_out" ] && grep -q "no usable effort" "$WORK/fk.err" && pass "router: an answer with an unusable effort refuses the dispatch" || fail "router: bad effort rc=$fk_rc out=$fk_out err=$(cat "$WORK/fk.err")"
+printf 'console.log(JSON.stringify({ rule: "J1", effort: "xhigh" }));\n' > "$FK/scripts/lanes/route.mjs"
+fk_run
+[ "$fk_rc" = 0 ] && [ "$(printf '%s' "$fk_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["effort"])')" = xhigh ] && pass "router: the dispatch effort is the router's answer, not a table in the generator (stub says xhigh)" || fail "router: stub effort rc=$fk_rc out=$fk_out err=$(cat "$WORK/fk.err")"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
