@@ -492,6 +492,10 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
 grep -q 'bash "$script" < /dev/null 2>&1' "$ROOT/scripts/vm/microvm/image/guest-dispatch.sh" \
     && ok "the guest worker script reads no stdin" || bad "guest-dispatch must redirect the script's stdin from /dev/null"
 
+grep -qx 'ln -snf /proc/self/fd /dev/fd' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
+    && grep -qx 'ln -snf /proc/self/fd/0 /dev/stdin' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
+    && ok "the guest agent creates /dev/fd and the std links (process substitution works)" || bad "guest-agent must create /dev/fd, /dev/stdin"
+
 if command -v shellcheck > /dev/null 2>&1; then
     (cd "$ROOT/scripts/vm/microvm" && shellcheck -x poc.sh image/*.sh) > "$T/sc.out" 2>&1 && ok "shellcheck clean" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
 fi
