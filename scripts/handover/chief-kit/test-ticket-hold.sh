@@ -230,6 +230,25 @@ check "park 19: and the label is written" "$(cat "$FX/labels.$K")" held
 
 reset
 worker $K "" none
+t3thread th-9001 waiting
+hold $K --reason r --owner op --thread th-9001 --park-worker; rc=$?
+check "park 23: --park-worker stops a waiting T3 thread too" "$rc" 0
+check "park 23: the thread is sent the notice" "$(cat "$FX/t3.log")" "th-9001 -"
+check "park 23: the stop notice arrives on its stdin" "$(grep -c "HOLD on $K by op: stop work" "$FX/t3.stdin")" 1
+reset
+worker $K "" none
+t3thread th-9001 waiting
+hold $K --reason r --owner op --thread th-9001; rc=$?
+check "park 23: a plain --thread on a waiting thread still holds" "$rc" 0
+check "park 23: and nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+reset
+worker $K "" none
+t3thread th-9001 settled
+hold $K --reason r --owner op --thread th-9001 --park-worker; rc=$?
+check "park 23: --park-worker on a settled thread sends nothing" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+
+reset
+worker $K "" none
 t3thread th-9001 settled
 hold $K --reason r --owner op --thread th-9001; rc=$?
 check "park 20: a thread that is not running holds as before" "$rc" 0

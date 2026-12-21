@@ -144,7 +144,7 @@ t3_thread_state() {
 }
 
 park_worker() {
-    local rstate leg doc msg parkcmd census session thread target sent running=0
+    local rstate leg doc msg parkcmd census session thread tstate target sent running=0
     ts_record_read "$KEY" || return 0
     rstate=$(jq -r '.state // ""' <<<"$TS_REC")
     leg=$(jq -r '.leg // ""' <<<"$TS_REC")
@@ -161,7 +161,11 @@ park_worker() {
         case "$rstate" in live | idle) running=1 ;; esac
     fi
     if [ "$running" -eq 0 ] && [ -n "$thread" ]; then
-        case "$(t3_thread_state "$thread")" in running | unreadable) running=1 ;; esac
+        tstate=$(t3_thread_state "$thread")
+        case "$tstate:$PARK" in
+            settled:* | absent:*) ;;
+            running:* | unreadable:* | *:1) running=1 ;;
+        esac
     fi
     [ "$running" -eq 1 ] || return 0
     [ "$rstate" != parked ] || return 0
