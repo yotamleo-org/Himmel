@@ -23,7 +23,7 @@ case "$src" in
     *) bad="$bad source-shape" ;;
 esac
 sha="$(jq -r '.plugins[] | select(.name == "archify") | .source.sha' "$mp" 2>/dev/null)"
-printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$' || bad="$bad sha-not-40-hex"
+grep -Eq '^[0-9a-f]{40}$' <<< "$sha" || bad="$bad sha-not-40-hex"
 
 echo "2. profile membership"
 inprof="$(jq -r '[.profiles | to_entries[] | select(.value.enable? // [] | index("archify@himmel")) | .key] | sort | join(",")' "$pp" 2>/dev/null)"
