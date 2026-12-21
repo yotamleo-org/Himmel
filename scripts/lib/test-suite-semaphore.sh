@@ -1431,6 +1431,34 @@ sq9() {
     rq_end
 }
 
+sq15() {
+    rq_new SQ15; rq_mut ''
+    local dead dident live lident old=202001010000
+    mkdir -p "$QD"
+    sleep 120 & dead=$!
+    dident=$(rq_ident "$dead")
+    kill "$dead"; wait "$dead" 2>/dev/null || true
+    rq_sleeper; live=$RQ_SLEEPER
+    lident=$(rq_ident "$live")
+    printf 'pid=%s\nidentity=%s\n' "$dead" "$dident" >"$QD/t.0.0000000001.deadold-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$dead" "$dident" >"$QD/t.0.0000000002.deadnew-1-1"
+    printf 'garbage\n' >"$QD/t.0.0000000003.junkold-1-1"
+    printf 'garbage\n' >"$QD/t.0.0000000004.junknew-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$live" "$lident" >"$QD/t.0.0000000005.liveold-1-1"
+    touch -t "$old" "$QD/t.0.0000000001.deadold-1-1" "$QD/t.0.0000000003.junkold-1-1" "$QD/t.0.0000000005.liveold-1-1"
+    rq_hold
+    rq_start W 9 SQ_POINTS=enqueued
+    rq_wait_visit W enqueued 1
+    rq_check 'dead old ticket reaped' test ! -e "$QD/t.0.0000000001.deadold-1-1"
+    rq_check 'ownerless old ticket reaped' test ! -e "$QD/t.0.0000000003.junkold-1-1"
+    rq_check 'dead fresh ticket kept' test -e "$QD/t.0.0000000002.deadnew-1-1"
+    rq_check 'ownerless fresh ticket kept' test -e "$QD/t.0.0000000004.junknew-1-1"
+    rq_check 'live old ticket kept' test -e "$QD/t.0.0000000005.liveold-1-1"
+    rq_go W enqueued 1
+    rq_open W enqueued 1
+    rq_end
+}
+
 sq10() {
     rq_new SQ10; rq_mut ''
     local n i=1
@@ -1756,6 +1784,7 @@ rq_pass_row "SQ6 malformed tickets are ignored and kept" sq6
 rq_pass_row "SQ7 the deadline gives 75, one busy report, one queue line" sq7
 rq_pass_row "SQ8 outputs and contracts: waited, deadline, slots, subshell" sq8
 rq_pass_row "SQ9 a plain acquire ignores the queue" sq9
+rq_pass_row "SQ15 an old dead or ownerless ticket is reaped on enqueue, live and fresh ones are kept" sq15
 rq_pass_row "SQ10 six ranked drivers are mutually exclusive" sq10
 rq_pass_row "SQ14a two slots: two holders at once, a third queues and enters on a release" sq14a
 rq_pass_row "SQ14b two slots: rank 1 beats rank 5 when one slot frees" sq14b

@@ -91,7 +91,7 @@ for (const tail of SUITE_TAILS) {
   });
 }
 
-const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
+const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp'];
 const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__read'];
 const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
 const expectedAllow = (name) => [...REG.gateAllow, ...busAllow(name)];
@@ -362,7 +362,7 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 });
 
 const LEAN = 'lean-skills@himmel';
-const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
+const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp', 'code', 'code-ui'];
 
 test('a native worker drops lean-skills, an openrouter worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
@@ -1893,7 +1893,7 @@ test('vmLaunch is restricted to worker-vm', () => {
 
 test('worker family keeps the floor, and keeps lean-skills only on worker-docs on native', () => {
   const workers = Object.keys(REG.profiles).filter((n) => n.startsWith('worker-'));
-  assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
+  assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-gcp', 'worker-impl', 'worker-vm']);
   for (const name of workers) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);

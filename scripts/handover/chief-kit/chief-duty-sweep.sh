@@ -353,6 +353,11 @@ while IFS=$'\t' read -r label ldoc lane; do
                 continue ;;
             *)
                 judge_prs="$judge_prs $pr"
+                if ! route_ans=$(bash "$kit/judge-ladder.sh" route re-judge "$cls" "$head" 2>/dev/null); then  # swallow-ok: a refused ask is named in the DUTY text below
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta, and the router refused the judge ask :: next: fix the router (node scripts/lanes/route.mjs ask --kind judge --phase re-judge --delta-class %s), then rerun this sweep; dispatch no judge off the route' "$id" "$jq_q" "$(short "$jh")" "$cls" "$cls")"$'\n'
+                    continue
+                fi
+                route_line=$(printf '%s\n' "$route_ans" | sed -n 1p); route_rule=$(printf '%s\n' "$route_ans" | sed -n 2p)
                 spec_dir="$state/chief-duty-judge"; spec="$spec_dir/$pr-$(short "$head").json"
                 branch=$(pr_field "$pr" 2)
                 tkt=$(printf '%s' "$branch" | sed -nE 's/.*[a-z]+-([0-9]+).*/\1/p' | head -n 1)
@@ -390,9 +395,9 @@ while IFS=$'\t' read -r label ldoc lane; do
                     ) 9> "$state/chief-duty-qids.lock" 2>/dev/null || true
                 fi
                 if [ -s "$spec" ]; then
-                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta :: next: python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$(q "$kit")" "$(q "$spec")")"$'\n'
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (router: %s, %s) :: next: python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$route_rule" "$route_line" "$(q "$kit")" "$(q "$spec")")"$'\n'
                 else
-                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (no spec: the branch names no ticket) :: next: write a judge spec by hand for PR %s' "$id" "$jq_q" "$(short "$jh")" "$cls" "$pr")"$'\n'
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (router: %s, %s; no spec: the branch names no ticket) :: next: write a judge spec by hand for PR %s' "$id" "$jq_q" "$(short "$jh")" "$cls" "$route_rule" "$route_line" "$pr")"$'\n'
                 fi
                 continue ;;
         esac

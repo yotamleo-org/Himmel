@@ -920,8 +920,11 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // String concat, not a template literal: a dollar-brace inside this
           // single-quoted node block trips shellcheck SC2016, and the quotes
           // must stay single so the shell never expands the JS.
-          blocking.push((o.finding_id || "?") + "(" + o.severity + "," +
-              (o.verdict || "no-verdict") + ")");
+          let vlabel = o.verdict || "no-verdict";
+          if (o.verdict === "pushback") {
+              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
+          }
+          blocking.push((o.finding_id || "?") + "(" + o.severity + "," + vlabel + ")");
           blockingFiles.push({ id: o.finding_id || "?",
               file: typeof o.file === "string" ? o.file : "" });
       }
@@ -1528,6 +1531,16 @@ blocking_gap=0
 prereq_gap=0
 if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
+    case "$blocking" in
+        *,pushback-no-evidence\)*)
+            echo "  PUSHBACK without evidence: a pushback verdict needs concrete counter-proof in its reason (a file:line citation or cmd: followed by the command). Amend it with the evidence, or agree the finding and fix it." >&2
+            audit "REFUSED reason=pushback-no-evidence branch=$branch sha=$tip findings=$blocking" ;;
+    esac
+    case "$blocking" in
+        *,pushback\)*)
+            echo "  PUSHBACK on a crit|imp finding awaits a judge: the author's counter-evidence is recorded, and this is not non-compliance. A judge rules on that finding and this head; then amend the verdict to disproved (judge sides with the author) or agreed/fixed (judge sides with the finding). The judge's signed GO at this head is the ruling record (review-round.sh judge-go)." >&2
+            audit "PUSHBACK-AWAITS-JUDGE branch=$branch sha=$tip findings=$blocking" ;;
+    esac
     _difffile="$(mktemp 2>/dev/null || true)"
     _bffile="$(mktemp 2>/dev/null || true)"
     if [ -n "$_difffile" ] && [ -n "$_bffile" ] \

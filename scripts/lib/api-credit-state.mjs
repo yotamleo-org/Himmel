@@ -121,6 +121,14 @@ function identity(a, c) {
 }
 function ledgerCheck(state) {
   if (!object(state) || state.version !== 1 || !object(state.accounts)) refuse('invalid-ledger');
+  if (own(state, 'proof_anchors')) {
+    if (!object(state.proof_anchors)) refuse('invalid-ledger');
+    for (const [version, p] of Object.entries(state.proof_anchors)) {
+      id(version);
+      if (!object(p) || !Number.isSafeInteger(p.rows) || p.rows < 0) refuse('invalid-ledger');
+      id(p.last);
+    }
+  }
   for (const [name, a] of Object.entries(state.accounts)) {
     if (!ACCOUNTS.includes(name) || !object(a) || !object(a.jobs) || typeof a.discrepancy !== 'boolean') refuse('invalid-ledger');
     id(a.organization_id); id(a.cycle_id);
@@ -249,6 +257,97 @@ function save(statePath, state, lock, sentinels) {
   syncDirectory(dirname(statePath));
 }
 
+const PROOF_VERSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const PROOF_KEY = /^[A-Z][A-Z0-9]+-[1-9][0-9]*$/;
+const PROOF_ROWS = /^(0|[1-9][0-9]{0,8})$/;
+const proofPrefix = (version) => `proof:${version}:`;
+function proofVersion(value) {
+  if (typeof value !== 'string' || !PROOF_VERSION.test(value)) refuse('invalid-identity');
+  return value;
+}
+function proofRows(value) {
+  if (typeof value !== 'string' || !PROOF_ROWS.test(value)) refuse('invalid-arguments');
+  return Number(value);
+}
+function proofBook(state, version) {
+  const prefix = proofPrefix(version);
+  const by = {};
+  let booked = 0n;
+  for (const a of Object.values(state.accounts)) {
+    for (const [jobId, j] of Object.entries(a.jobs)) {
+      if (!jobId.startsWith(prefix)) continue;
+      const actual = j.status === 'settled' && !j.released ? money(j.actual_usd) : 0n;
+      const amount = actual > 0n ? actual : money(j.maximum_usd);
+      const key = jobId.slice(prefix.length).split(':')[0];
+      by[key] = (by[key] ?? 0n) + amount;
+      booked += amount;
+    }
+  }
+  return { booked, by };
+}
+const proofSeen = (state, version) => Object.values(state.accounts).some((a) => Object.keys(a.jobs).some((j) => j.startsWith(proofPrefix(version))));
+const proofStored = (state, version) => (own(state.proof_anchors ?? {}, version) ? state.proof_anchors[version] : undefined);
+const proofLeft = (allow, booked) => (allow > booked ? allow - booked : 0n);
+
+function proofGate(options, state) {
+  const given = ['proof', 'allowance_usd', 'allowance_proofs', 'allowance_anchor'].filter((k) => own(options, k));
+  const proofJob = typeof options.id === 'string' && options.id.startsWith('proof:');
+  if (given.length === 0 && !proofJob) return null;
+  if (given.length !== 4 || typeof options.id !== 'string') refuse('invalid-identity');
+  const [version, key, ...rest] = options.proof.split(':');
+  proofVersion(version);
+  if (rest.length > 0 || !PROOF_KEY.test(key ?? '') || !options.id.startsWith(`${proofPrefix(version)}${key}:`)) refuse('invalid-identity');
+  const allow = money(options.allowance_usd);
+  const named = options.allowance_proofs.split(',');
+  if (named.some((k) => !PROOF_KEY.test(k))) refuse('invalid-identity');
+  const at = options.allowance_anchor.indexOf(':');
+  if (at < 0) refuse('invalid-arguments');
+  const anchor = { rows: proofRows(options.allowance_anchor.slice(0, at)), last: id(options.allowance_anchor.slice(at + 1)) };
+  const stored = proofStored(state, version);
+  if (anchor.rows > 0 && !stored && !proofSeen(state, version)) refuse('proof state unseeded');
+  if (stored && (anchor.rows < stored.rows || (anchor.rows === stored.rows && anchor.last !== stored.last))) refuse('chain shrank');
+  const need = money(options.usd);
+  const { booked } = proofBook(state, version);
+  if (anchor.rows === 0) refuse('no-allowance', 'SKIPPED-ALLOWANCE');
+  if (!named.includes(key)) refuse('proof-not-named', 'SKIPPED-ALLOWANCE');
+  if (booked + need > allow) refuse('over-allowance', 'SKIPPED-ALLOWANCE', `${usd(booked)} booked of ${usd(allow)}`);
+  return { version, anchor, allow, booked: booked + need };
+}
+
+function proofCommand(command, options, env, { config, state, statePath, lock, sentinels }) {
+  const version = proofVersion(options.version);
+  if (command === 'proof-status') {
+    const allow = money(options.allowance_usd);
+    const { booked, by } = proofBook(state, version);
+    return { version, usd: usd(allow), booked: usd(booked), left: usd(proofLeft(allow, booked)),
+      by_proof: Object.fromEntries(Object.entries(by).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, v]) => [k, usd(v)])) };
+  }
+  const anchor = { rows: proofRows(options.rows), last: id(options.last) };
+  const stored = proofStored(state, version);
+  const reset = options.reset === true;
+  if (!reset && own(options, 'carry_usd')) refuse('invalid-arguments');
+  if (reset && env.CLAUDECODE) refuse('agent-session');
+  if (!reset && stored && anchor.rows <= stored.rows) {
+    if (anchor.rows < stored.rows || anchor.last !== stored.last) refuse('chain shrank');
+    return { verdict: 'PROCEED', version, anchor: stored, changed: false };
+  }
+  if (reset && own(options, 'carry_usd')) {
+    const carry = money(options.carry_usd);
+    if (carry === 0n) refuse('positive-maximum-required');
+    const named = Object.keys(config.accounts).sort();
+    const name = own(config.accounts, env.HIMMEL_API_ACCOUNT ?? '') ? env.HIMMEL_API_ACCOUNT : named[0];
+    const c = config.accounts[name];
+    const a = state.accounts[name] ?? (state.accounts[name] = { organization_id: c.organization_id, cycle_id: c.cycle_id, discrepancy: false, jobs: {} });
+    const epoch = Math.floor(Date.now() / 1000);
+    const jobId = `${proofPrefix(version)}carry:${epoch}`;
+    if (own(a.jobs, jobId)) refuse('duplicate-job');
+    a.jobs[jobId] = { status: 'settled', maximum_usd: usd(carry), actual_usd: usd(carry), reserved_at: epoch, timeout_s: callTimeout(env) };
+  }
+  state.proof_anchors = { ...(state.proof_anchors ?? {}), [version]: anchor };
+  save(statePath, state, lock, sentinels);
+  return { verdict: 'PROCEED', version, anchor, changed: true };
+}
+
 const stateRoot = () => join(userInfo().homedir, '.himmel/state/api-credit');
 export const configPathFor = (env) => resolve(env.HIMMEL_API_CREDIT_CONFIG || join(stateRoot(), 'config.json'));
 
@@ -270,13 +369,14 @@ export function creditState(command, options = {}, env = process.env) {
   let lock, held = false;
   try {
     const account = env.HIMMEL_API_ACCOUNT;
-    if (!ACCOUNTS.includes(account)) refuse('account-required');
-    if (!['status', 'reserve', 'unknown', 'settle', 'operation', 'rollover', 'exhausted', 'key-rejected', 'key-ok', 'clear-exhausted'].includes(command)) refuse('invalid-command');
+    const proofOnly = command === 'proof-anchor' || command === 'proof-status';
+    if (!proofOnly && !ACCOUNTS.includes(account)) refuse('account-required');
+    if (!proofOnly && !['status', 'reserve', 'unknown', 'settle', 'operation', 'rollover', 'exhausted', 'key-rejected', 'key-ok', 'clear-exhausted'].includes(command)) refuse('invalid-command');
     const optional = env.HIMMEL_API_SNAPSHOT_OPTIONAL === '1';
     const configPath = configPathFor(env);
     const config = read(configPath);
     configs(config);
-    if (!own(config.accounts, account)) refuse('account-not-configured');
+    if (!proofOnly && !own(config.accounts, account)) refuse('account-not-configured');
     const c = config.accounts[account];
     let statePath = resolve(config.ledger_path);
     mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
@@ -308,6 +408,7 @@ export function creditState(command, options = {}, env = process.env) {
       }
       identity(acc, config.accounts[name]);
     }
+    if (proofOnly) return proofCommand(command, options, env, { config, state, statePath, lock, sentinels });
     let a = state.accounts[account];
     if (command === 'rollover') {
       const targetCycle = id(options.cycle);
@@ -333,6 +434,7 @@ export function creditState(command, options = {}, env = process.env) {
     if (command === 'status' || command === 'reserve') {
       const now = Math.floor(Date.now() / 1000);
       if (sweep(a, now, callTimeout(env))) save(statePath, state, lock, sentinels);
+      const proof = command === 'reserve' ? proofGate(options, state) : null;
       const enforce = enforcing(config);
       let snapshot = null;
       try { snapshot = read(env.HIMMEL_API_CREDIT_SNAPSHOT || join(root, 'snapshot.json')); } catch (e) { if (enforce && !optional) throw e; }
@@ -377,8 +479,11 @@ export function creditState(command, options = {}, env = process.env) {
         ...(kind === 'batch' ? { kind: 'batch' } : {}),
         ...(intent ? { intent } : {}),
       };
+      const stored = proof ? proofStored(state, proof.version) : undefined;
+      if (proof && !(stored && stored.rows >= proof.anchor.rows)) state.proof_anchors = { ...(state.proof_anchors ?? {}), [proof.version]: proof.anchor };
       save(statePath, state, lock, sentinels);
       return { ...result, verdict: 'PROCEED', job_id: options.id,
+        ...(proof ? { allowance: { usd: usd(proof.allow), booked: usd(proof.booked), left: usd(proofLeft(proof.allow, proof.booked)) } } : {}),
         ...(overEstimate ? { over_estimate: true } : {}),
         reserved_usd: usd(money(result.reserved_usd) + maximum),
         available_est_usd: usd(overEstimate ? 0n : money(result.available_est_usd) - maximum) };
@@ -690,12 +795,16 @@ function main() {
     return;
   }
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }  const options = {};
-  for (let i = 0; i < args.length; i += 2) {
-    const name = args[i] === '--keep-usd' ? 'keep_usd' : args[i]?.slice(2);
-    if (!['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle', '--keep-usd'].includes(args[i]) || !args[i + 1] || own(options, name)) {
+  const valued = ['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle', '--keep-usd', '--version', '--rows', '--last',
+    '--carry-usd', '--proof', '--allowance-usd', '--allowance-proofs', '--allowance-anchor'];
+  for (let i = 0; i < args.length;) {
+    const name = args[i]?.slice(2).replace(/-/g, '_');
+    if (args[i] === '--reset' && command === 'proof-anchor' && !own(options, 'reset')) { options.reset = true; i += 1; continue; }
+    if (!valued.includes(args[i]) || !args[i + 1] || own(options, name)) {
       console.log(JSON.stringify({ verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' })); return;
     }
     options[name] = args[i + 1];
+    i += 2;
   }
   const result = creditState(command, options);
   if (command === 'key-ok' && result.key) { console.log(result.key); return; }

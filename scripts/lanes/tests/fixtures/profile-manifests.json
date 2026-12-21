@@ -216,6 +216,14 @@
     ],
     "contextBudget": 35000
   },
+  "worker-gcp": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 55000
+  },
   "worker-e2e": {
     "enabled": [
       "handover@himmel",

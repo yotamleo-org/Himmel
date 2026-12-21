@@ -747,6 +747,32 @@ cp "$W/hreg.keep" "$W/hreg.tsv"
 rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 
+rm -rf "$HIMMEL_USAGE_STORE" "$W/health"; mkdir -p "$HIMMEL_USAGE_STORE"
+SS_T_URC=3 SS_T_UERR="boom first failure" run "$W/ver-current" docs/x.md
+lacks "55 a first failed compute alone raises no ALERT" "$out" "ALERT usage_store"
+check "55 and counts one failure" "$(cat "$HIMMEL_USAGE_STORE/sync-failures")" 1
+SS_T_URC=3 SS_T_UERR='boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {"token":"JSONSECRET12345"} final' run "$W/ver-current" docs/x.md
+contains "55 a second consecutive failure raises the structured ALERT" "$out" "ALERT usage_store stale=no consecutive_failures=2 last_rc=3"
+contains "55 the failure stderr tail is preserved" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "boom"
+lacks "55 and carries no token" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "ABCDEF0123456789"
+lacks "55 and carries no fine-grained token" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "ZYXWVU9876543210"
+lacks "55 and carries no JSON token field" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "JSONSECRET12345"
+check "55 the sync still exits 0" "$rc" 0
+run "$W/ver-current" docs/x.md
+lacks "56 a clean run raises no ALERT" "$out" "ALERT usage_store"
+check "56 and clears the failure counter" "$([ -e "$HIMMEL_USAGE_STORE/sync-failures" ] && echo present || echo cleared)" cleared
+rm -rf "$HIMMEL_USAGE_STORE"; mkdir -p "$HIMMEL_USAGE_STORE"
+echo '{}' > "$HIMMEL_USAGE_STORE/records.jsonl"; touch -t "$(stamp_ago 172800)" "$HIMMEL_USAGE_STORE/records.jsonl"
+run "$W/ver-current" docs/x.md
+contains "57 a records file two days old raises ALERT stale" "$out" "ALERT usage_store stale=records_age="
+rm -rf "$HIMMEL_USAGE_STORE"; mkdir -p "$HIMMEL_USAGE_STORE"
+echo '{"last_window":"2000-01-01"}' > "$HIMMEL_USAGE_STORE/build-checkpoint.json"
+run "$W/ver-current" docs/x.md
+contains "58 an old checkpoint last_window raises ALERT stale" "$out" "ALERT usage_store stale=last_window=2000-01-01"
+SS_USAGE_NOW=946771200 run "$W/ver-current" docs/x.md
+lacks "58 control: an injected clock one day after the window is fresh" "$out" "ALERT usage_store"
+rm -rf "$HIMMEL_USAGE_STORE"
+
 REAL_REG="$HERE/../../lib/state-health-registry.tsv"
 check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
 

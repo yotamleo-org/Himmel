@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Tests for scripts/lib/suite-bwrap.sh, the one place a local suite run decides between bwrap and a direct run.
+# Promise: only the library's own constants and a read-only marker file can make a suite run direct; no environment variable or test-file header can.
+# shellcheck disable=SC1090,SC2016,SC2030,SC2031,SC2034,SC2329  # rows redefine the library's probes in subshells and re-source it
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+LIB="$REPO_ROOT/scripts/lib/suite-bwrap.sh"
+
+for _v in SUITE_SANDBOX GITHUB_ACTIONS HIMMEL_TEST_FIXTURE HIMMEL_CANARY_HOME SUITE_DIRECT SUITE_NET_HOST HIMMEL_SUITE_SANDBOXED; do
+  unset "$_v"
+done
+
+PASSED=0
+FAILED=0
+SKIPPED=0
+TMP_ROOT="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}"
+mkdir -p "$TMP_ROOT"
+SCRATCH="$(mktemp -d "$TMP_ROOT/test-suite-bwrap.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+# shellcheck disable=SC2329,SC2317  # invoked via trap
+cleanup() { rm -rf "$SCRATCH"; }
+trap cleanup EXIT
+
+pass() { PASSED=$((PASSED + 1)); echo "  PASS: $1"; }
+fail() { FAILED=$((FAILED + 1)); echo "  FAIL: $1${2:+ — $2}"; }
+skip() { SKIPPED=$((SKIPPED + 1)); echo "  SKIP: $1"; }
+eq() {
+  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "got [$2] want [$3]"; fi
+}
+has() {
+  case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "[$3] not in [$2]" ;; esac
+}
+lacks() {
+  case "$2" in *"$3"*) fail "$1" "[$3] found in [$2]" ;; *) pass "$1" ;; esac
+}
+
+echo "== library loads"
+if [ ! -f "$LIB" ]; then
+  fail "library-present" "scripts/lib/suite-bwrap.sh does not exist"
+  echo "suite-bwrap: $PASSED passed, $FAILED failed, $SKIPPED skipped"
+  exit 1
+fi
+# shellcheck source=suite-bwrap.sh
+# shellcheck disable=SC1091
+. "$LIB"
+pass "library-present"
+
+# shellcheck disable=SC2329  # the library calls these probes
+facts_linux() {
+  _sb_uname() { echo Linux; }
+  _sb_probe() { return 0; }
+  _sb_marker_ok() { return 1; }
+  _sb_home_bad() { return 1; }
+}
+facts_linux
+
+decide() { suite_bwrap_decide "$@"; }
+
+echo "== default decision"
+eq "linux-default-bwrap" "$(decide scripts/x/test-plain.sh)" "bwrap"
+
+echo "== direct-reason-tags"
+eq "tag-env-off" "$(SUITE_SANDBOX=off decide scripts/x/test-plain.sh)" "direct env SUITE_SANDBOX=off"
+eq "tag-env-ci" "$(GITHUB_ACTIONS=true decide scripts/x/test-plain.sh)" "direct env CI runner"
+eq "tag-env-home" "$(_sb_home_bad() { return 0; }; decide scripts/x/test-plain.sh)" "direct env HOME cannot be made private"
+eq "tag-arg-scan" "$(decide --arg "scan root outside this runner's tree" scripts/x/test-plain.sh)" "direct arg scan root outside this runner's tree"
+eq "tag-arg-list" "$(decide --arg "--list" scripts/x/test-plain.sh)" "direct arg --list"
+eq "tag-setup" "$(decide --setup "linked worktree's primary checkout cannot be discovered" scripts/x/test-plain.sh)" "direct setup linked worktree's primary checkout cannot be discovered"
+eq "tag-platform-notlinux" "$(_sb_uname() { echo Darwin; }; decide scripts/x/test-plain.sh)" "direct platform not Linux"
+eq "tag-platform-nobwrap" "$(_sb_probe() { return 1; }; decide scripts/x/test-plain.sh)" "direct platform bwrap missing or cannot create a namespace"
+eq "tag-nested" "$(_sb_marker_ok() { return 0; }; decide scripts/x/test-plain.sh)" "direct nested already sandboxed"
+eq "tag-allowlist-afk" "$(decide scripts/lib/test-afk-sudo.sh)" "direct allowlist checks real root ownership and file groups, which a user namespace does not map"
+for _s in scripts/lib/test-suite-bwrap.sh scripts/evidence/test-record.sh scripts/evidence/test-verify.sh; do
+  eq "tag-allowlist-nested-ns $_s" "$(decide "$_s")" "direct allowlist needs-nested-namespace-or-systemd-run"
+done
+eq "ci-direct" "$(GITHUB_ACTIONS=true decide scripts/x/test-plain.sh | cut -d' ' -f1-2)" "direct env"
+eq "darwin-direct" "$(_sb_uname() { echo Darwin; }; decide scripts/x/test-plain.sh | cut -d' ' -f1-2)" "direct platform"
+eq "deleted-fixture-reason" "$(HIMMEL_TEST_FIXTURE=1 decide scripts/x/test-plain.sh)" "bwrap"
+eq "deleted-home-canary-reason" "$(HIMMEL_CANARY_HOME=$SCRATCH decide scripts/x/test-plain.sh)" "bwrap"
+eq "invalid-mode-rc2" "$(SUITE_SANDBOX=bogus decide scripts/x/test-plain.sh >/dev/null 2>&1; echo $?)" "2"
+eq "forced-bwrap-without-probe-rc2" "$(_sb_probe() { return 1; }; SUITE_SANDBOX=bwrap decide scripts/x/test-plain.sh >/dev/null 2>&1; echo $?)" "2"
+
+echo "== darwin-direct with a uname shim on PATH"
+mkdir -p "$SCRATCH/shim"
+printf '#!/bin/sh\necho Darwin\n' > "$SCRATCH/shim/uname"
+chmod +x "$SCRATCH/shim/uname"
+. "$LIB"
+eq "darwin-uname-shim" "$(PATH="$SCRATCH/shim:$PATH" decide scripts/x/test-plain.sh)" "direct platform not Linux"
+facts_linux
+
+echo "== bwrap-not-from-path"
+mkdir -p "$SCRATCH/pathbin"
+printf '#!/bin/sh\nexit 0\n' > "$SCRATCH/pathbin/bwrap"
+chmod +x "$SCRATCH/pathbin/bwrap"
+got=$(PATH="$SCRATCH/pathbin:$PATH" _sb_bwrap_bin 2>/dev/null || true)
+case "$got" in "$SCRATCH"/*) fail "bwrap-bin-ignores-path" "resolved $got" ;; *) pass "bwrap-bin-ignores-path" ;; esac
+case "$got" in ''|/usr/bin/bwrap|/bin/bwrap) pass "bwrap-bin-fixed-dirs" ;; *) fail "bwrap-bin-fixed-dirs" "got $got" ;; esac
+eq "path-without-bwrap-still-bwrap" "$(PATH=/nonexistent decide scripts/x/test-plain.sh)" "bwrap"
+
+echo "== readonly constants and ignored environment"
+{
+  printf '. "%s"\n' "$LIB"
+  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }\n'
+  printf '"$@"\n'
+} > "$SCRATCH/probe.sh"
+eq "env-suite-direct-ignored" "$(env SUITE_DIRECT='*/test-plain.sh needs the host' bash "$SCRATCH/probe.sh" suite_bwrap_decide scripts/x/test-plain.sh)" "bwrap"
+eq "env-net-host-ignored" "$(env SUITE_NET_HOST='*/test-plain.sh needs the host' bash "$SCRATCH/probe.sh" _sb_net_host_reason scripts/x/test-plain.sh >/dev/null 2>&1; echo $?)" "1"
+eq "env-cannot-fake-nesting" "$(HIMMEL_SUITE_SANDBOXED=1 decide scripts/x/test-plain.sh)" "bwrap"
+eq "env-test-fixture-ignored" "$(HIMMEL_TEST_FIXTURE=1 decide scripts/x/test-plain.sh)" "bwrap"
+eq "suite-direct-readonly" "$( (SUITE_DIRECT=x) 2>&1 >/dev/null | grep -c readonly)" "1"
+eq "suite-net-host-readonly" "$( (SUITE_NET_HOST=x) 2>&1 >/dev/null | grep -c readonly)" "1"
+eq "marker-readonly" "$( (SUITE_SANDBOX_MARKER=x) 2>&1 >/dev/null | grep -c readonly)" "1"
+eq "marker-line" "$SUITE_SANDBOX_MARKER" "himmel-suite-sandbox v1"
+eq "re-source-keeps-constants" "$(before=$SUITE_DIRECT; . "$LIB"; [ "$before" = "$SUITE_DIRECT" ] && echo ok)" "ok"
+printf '#!/usr/bin/env bash\n# suite-sandbox: direct\n# suite-sandbox: net-host\n# suite-sandbox: git-overlay-not\n' > "$SCRATCH/test-hdr.sh"
+eq "direct-header-ignored" "$(decide "$SCRATCH/test-hdr.sh")" "bwrap"
+
+echo "== marker file check, pure"
+. "$LIB"
+# shellcheck disable=SC2329  # the library calls these probes
+_sb_uname() { echo Linux; }
+# shellcheck disable=SC2329
+_sb_probe() { return 0; }
+# shellcheck disable=SC2329
+_sb_home_bad() { return 1; }
+MK="$SCRATCH/marker"
+_sb_marker_path() { printf '%s' "$MK"; }
+printf '%s\n' "$SUITE_SANDBOX_MARKER" > "$MK"
+chmod 444 "$MK"
+if [ "$(id -u)" -eq 0 ]; then
+  skip "nested-marker-direct (root can write every file)"
+else
+  eq "nested-marker-direct" "$(decide scripts/x/test-plain.sh)" "direct nested already sandboxed"
+  chmod 644 "$MK"
+  eq "marker-writable-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
+fi
+chmod 644 "$MK"
+printf 'himmel-suite-sandbox v2\n' > "$MK"; chmod 444 "$MK"
+eq "marker-wrong-content-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
+chmod 644 "$MK"
+printf '%s\nextra\n' "$SUITE_SANDBOX_MARKER" > "$MK"; chmod 444 "$MK"
+eq "marker-extra-content-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
+rm -f "$MK"
+printf '%s\n' "$SUITE_SANDBOX_MARKER" > "$SCRATCH/marker-target"; chmod 444 "$SCRATCH/marker-target"
+ln -s "$SCRATCH/marker-target" "$MK"
+eq "marker-symlink-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
+rm -f "$MK"
+eq "marker-absent-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
+. "$LIB"
+eq "marker-default-path" "$(_sb_marker_path)" "/run/.himmel-suite-sandbox"
+lib_src=$(cat "$LIB")
+lacks "no-device-number-test" "$lib_src" "stat -c %d" # gnu-ok: a string the library must not contain, not a command run here
+lacks "no-device-number-test-bsd" "$lib_src" "stat -f %d"
+facts_linux
+
+echo "== argv rows (pure): git, net, vitest cache, marker"
+FAKE="$SCRATCH/repo"
+mkdir -p "$FAKE/.git" "$FAKE/node_modules/.vite" "$FAKE/node_modules/.vitest" "$FAKE/sub/node_modules"
+printf '#!/usr/bin/env bash\necho plain\n' > "$FAKE/test-plain.sh"
+printf '#!/usr/bin/env bash\n# suite-sandbox: git-overlay\necho plain\n' > "$FAKE/test-overlay.sh"
+printf '#!/usr/bin/env bash\n# suite-sandbox: net-host\necho plain\n' > "$FAKE/test-nethdr.sh"
+# shellcheck disable=SC2329  # the library calls these probes
+_sb_bwrap_bin() { echo /usr/bin/bwrap; }
+# shellcheck disable=SC2329
+_sb_overlay_ok() { return 0; }
+argv() {
+  local s="$1"; shift
+  ( REPO_ROOT="$FAKE"; cd "$FAKE" && _suite_bwrap_build "$@" "$s" >/dev/null 2>&1 && printf '%s\n' "${SUITE_BWRAP_ARGV[@]}" )
+}
+A=$(argv "$FAKE/test-plain.sh")
+has "argv-built" "$A" "--die-with-parent"
+has "git-ro-default" "$A" "--ro-bind
+$FAKE/.git
+$FAKE/.git"
+lacks "git-ro-default-no-overlay" "$A" "--tmp-overlay"
+has "net-unshared-default" "$A" "--unshare-net"
+has "marker-run-tmpfs" "$A" "--tmpfs
+/run"
+has "marker-ro-bind-data" "$A" "--ro-bind-data
+3
+/run/.himmel-suite-sandbox"
+has "vitest-cache-on-tmpfs-vite" "$A" "--tmpfs
+$FAKE/node_modules/.vite"
+has "vitest-cache-on-tmpfs-vitest" "$A" "--tmpfs
+$FAKE/node_modules/.vitest"
+has "node-modules-ro" "$A" "--ro-bind
+$FAKE/node_modules
+$FAKE/node_modules"
+has "node-modules-nested-ro" "$A" "--ro-bind
+$FAKE/sub/node_modules
+$FAKE/sub/node_modules"
+O=$(argv "$FAKE/test-overlay.sh")
+has "git-overlay-header" "$O" "--tmp-overlay
+$FAKE/.git"
+has "git-overlay-header-net-unshared" "$O" "--unshare-net"
+N=$(argv "$FAKE/test-nethdr.sh")
+has "net-host-header-ignored" "$N" "--unshare-net"
+HR=$(argv "$FAKE/test-plain.sh" --home-rw "$SCRATCH/canary")
+has "home-canary-rw-bind" "$HR" "--bind
+$SCRATCH/canary
+$HOME"
+eq "net-host-allowlist-only" "$(_sb_glob_reason $'*/test-hostly.sh  needs the host thing\n' scripts/x/test-hostly.sh)" "needs the host thing"
+eq "net-host-allowlist-miss" "$(_sb_glob_reason $'*/test-hostly.sh  needs the host thing\n' scripts/x/test-other.sh; echo rc=$?)" "rc=1"
+eq "net-host-default-empty" "$(_sb_net_host_reason scripts/x/test-plain.sh >/dev/null 2>&1; echo $?)" "1"
+printf '# a\n' > "$SCRATCH/h1"
+eq "overlay-header-absent" "$(_sb_has_overlay_header "$SCRATCH/h1"; echo $?)" "1"
+eq "overlay-header-found" "$(_sb_has_overlay_header "$FAKE/test-overlay.sh"; echo $?)" "0"
+
+echo "== real namespace rows (Linux with a working /usr/bin/bwrap only)"
+if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind / / true >/dev/null 2>&1; then
+  unset -f _sb_uname _sb_probe _sb_marker_ok _sb_home_bad _sb_bwrap_bin _sb_overlay_ok
+  # shellcheck disable=SC1091
+  . "$LIB"
+  RR="$SCRATCH/realrepo"
+  mkdir -p "$RR"
+  git -C "$RR" init -q . >/dev/null 2>&1
+  printf '#!/usr/bin/env bash\necho hi\n' > "$RR/test-probe.sh"
+  cp "$LIB" "$RR/suite-bwrap.sh"
+  out=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'echo inside; touch "$0/.git/probe" 2>&1; echo rc=$?' "$RR" 2>&1)
+  has "exec-runs-inside-bwrap" "$out" "inside"
+  has "git-ro-default-erofs" "$out" "Read-only file system"
+  nested=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c ". '$RR/suite-bwrap.sh'; suite_bwrap_decide x/test-plain.sh" 2>/dev/null)
+  eq "nested-marker-direct-real" "$nested" "direct nested already sandboxed"
+  net=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'wc -l < /proc/net/dev' 2>/dev/null | tr -d ' ')
+  eq "no-outside-network-lo-only" "$net" "3"
+else
+  skip "bwrap cannot create a namespace here"
+fi
+
+echo "suite-bwrap: $PASSED passed, $FAILED failed, $SKIPPED skipped"
+[ "$FAILED" -eq 0 ]
