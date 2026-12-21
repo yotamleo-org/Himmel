@@ -25,7 +25,8 @@ printf '#!/bin/sh\nprintf '"'"'openjdk version "21.0.12" 2026-08-18\\n'"'"' >&2\
 # shellcheck disable=SC2016  # the stub body is written literally
 printf '#!/bin/sh\nprintf '"'"'%%s  %%s\\n'"'"' "%s" "$1"\n' "$TLA2TOOLS_SHA256" > "$bin/sha256sum"
 chmod +x "$bin/java" "$bin/sha256sum"
-jar="$data/$TLA2TOOLS_VERSION/tla2tools.jar"
+jdir="$data/$TLA2TOOLS_VERSION"
+jar="$jdir/tla2tools.jar"
 printf 'fixture-jar\n' > "$jar"
 printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$bin/java" "$jar" > "$data/env"
 printf '{\n  "devDependencies": {\n    "pele": "1.13.0"\n  }\n}\n' > "$site/package.json"
