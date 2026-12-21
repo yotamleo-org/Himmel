@@ -24,7 +24,7 @@
 # A worker is un-acked when its .page ts is newer than its .ack ts (or no .ack exists), its
 # <key>.<ts>.wack is absent or stores another ts, and the page class is SHIP-STEP or PAUSE-RISK. Every reader
 # FAILS OPEN: a missing dir, a missing or garbled page record or a non-numeric page ts = not
-# un-acked; a missing or garbled ack record counts as no ack.
+# un-acked; a missing or garbled ack record counts as no ack. headed-arm-worker.sh also fails closed on an existing page record (denial_record_problem).
 #
 
 # shellcheck source=../../lib/prim.sh
@@ -93,6 +93,18 @@ denial_unacked() {
         [ "$ats" -ge "$pts" ] && return 1
     fi
     printf '%s %s' "$class" "${count:-?}"
+}
+
+denial_record_problem() {
+    local d pg class pts
+    d="$(denial_ack_dir)"; pg="$d/$1.page"
+    if [ -e "$d" ] && [ ! -x "$d" ]; then printf 'unreadable %s' "$d"; return 0; fi
+    [ -e "$pg" ] || [ -L "$pg" ] || return 1
+    { [ -r "$pg" ] && [ -f "$pg" ]; } || { printf 'unreadable %s' "$pg"; return 0; }
+    class="$(denial_field "$pg" class)"; pts="$(denial_field "$pg" ts)"
+    case "$class" in SHIP-STEP|PAUSE-RISK|REPEAT) ;; *) printf 'corrupt %s' "$pg"; return 0 ;; esac
+    case "$pts" in ''|*[!0-9]*) printf 'corrupt %s' "$pg"; return 0 ;; esac
+    return 1
 }
 
 denial_stuck_claim() {

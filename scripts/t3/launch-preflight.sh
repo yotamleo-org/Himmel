@@ -19,7 +19,7 @@
 #   BANK       a Codex launch (--instance maps to codex-t3) while the Codex weekly bank is at or above the funded threshold (USED percent).
 #              `PREFLIGHT BANK reroute lane=<lane> model=<model> ...` when the route table's own route for the brief is another lane that is
 #              not spent (relaunch with that model on the provider that serves it); otherwise `PREFLIGHT BANK defer until=<reset> ...`.
-#              An unreadable bank prints `PREFLIGHT WARN BANK unknown reason="..."` and does not block. A Codex launch needs --instance.
+#              A missing, stale or windowless bank prints `PREFLIGHT WARN BANK unknown reason="..."` and does not block; an existing unreadable or corrupt cache is `PREFLIGHT BANK unreadable`. A Codex launch needs --instance.
 # The kind defaults to the brief's first `ROUTE: <kind>` line. Prints `PREFLIGHT OK` on a pass.
 # early-exit: reads a JSON array (file or stdin) of {threadId, title, status, itemCount, commitCount, pullRequests, ticket, runId,
 #   triggerSource} and prints `EARLY-EXIT <threadId> items=<n> <title>` for each completed thread with <=6 items, no commit and no
@@ -221,6 +221,11 @@ check_bank() {
     value="$(node "$BANK_VALUE" 2>/dev/null)" || value=""
     if [ "$(printf '%s' "$value" | jq -r '.state // empty' 2>/dev/null)" != measured ]; then
         reason="$(printf '%s' "$value" | jq -r '.reason // empty' 2>/dev/null)"
+        case "$reason" in
+            *"cache unreadable"*|*"cache unparseable"*|*"cache malformed"*)
+                refuse B "BANK unreadable reason=\"$reason\"; the Codex bank cache exists but cannot be used: fix its permissions or delete it so the next probe rewrites it"
+                return 0 ;;
+        esac
         echo "PREFLIGHT WARN BANK unknown reason=\"${reason:-codex bank reader printed no value}\"" >&2
         return 0
     fi

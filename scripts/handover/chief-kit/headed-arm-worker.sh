@@ -55,8 +55,8 @@
 # fix: review why the worker was parked, then ack it). The check keys on the
 # session name and on the worktree slug in the handover doc's resume_cwd, reads
 # only the page/ack records under ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/
-# denial-acks} (never the denial log), and fails open: no record, an acked one,
-# a REPEAT, or an unreadable record launches. Exit 14 joins 2 usage, 10 fleet
+# denial-acks} (never the denial log). It launches on no record, an acked one or a
+# REPEAT, and fails CLOSED (exit 14) on an existing page record that is unreadable or corrupt. Exit 14 joins 2 usage, 10 fleet
 # cap, 11 bank exhausted, 12 macOS whitespace. Exit 18: the session folder (WORKER_SESSION_REPO, else
 # HEADED_ARM_REPO, else this checkout, after the resume_cwd fold) does not load the himmel guard hooks;
 # UNGUARDED_LAUNCH_OK=1 in the launching shell launches it anyway with one WARN.
@@ -1138,13 +1138,18 @@ if [ "$IGNORE_DENIALS" -eq 0 ] && [ -r "$HERE/denial-ack-lib.sh" ]; then
     for _den_label in "$NAME" "$(denial_doc_label "$DOC" 2>/dev/null)"; do
         [ -n "$_den_label" ] || continue
         _den_key="$(denial_key "$_den_label")" || continue
+        if _den_bad="$(denial_record_problem "$_den_key")"; then
+            _launch_refusal_note denial-unacked "the denial record for $_den_key is ${_den_bad%% *}: ${_den_bad#* }"
+            echo "headed-arm-worker: refusing to launch $NAME: the denial record ${_den_bad#* } is ${_den_bad%% *}. Repair it (fix its permissions, or once the denial is reviewed delete a corrupt page record and run: bash $HERE/ack-denial.sh $_den_key), or pass --ignore-denials to launch anyway" >&2
+            exit 14
+        fi
         if _den_hit="$(denial_unacked "$_den_key")"; then
             _launch_refusal_note denial-unacked "an un-acked ${_den_hit%% *} classifier denial (x${_den_hit##* }) is on record for $_den_key"
             echo "headed-arm-worker: refusing to launch $NAME: an un-acked ${_den_hit%% *} classifier denial (x${_den_hit##* }) is on record for $_den_key. Review why the worker was parked, then run: bash $HERE/ack-denial.sh $_den_key   (or pass --ignore-denials to launch anyway)" >&2
             exit 14
         fi
     done
-    unset _den_label _den_key _den_hit
+    unset _den_label _den_key _den_hit _den_bad
 fi
 
 unset -v HEADED_ARM_LAUNCHER_ENV_LINES

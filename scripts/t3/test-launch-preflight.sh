@@ -328,8 +328,20 @@ check "a missing cache prints one BANK line" "$(bank_lines)" 1
 has "an unknown bank still passes" "PREFLIGHT OK" "$out"
 echo '{not json' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
-check "an unparseable cache does not block" "$rc" 0
-has "an unparseable cache warns with its reason" "PREFLIGHT WARN BANK unknown reason=\"codex bank cache unparseable" "$out"
+check "an unparseable cache refuses (fail closed)" "$rc" 1
+has "an unparseable cache is a BANK unreadable refusal naming the repair" "PREFLIGHT BANK unreadable reason=\"codex bank cache unparseable" "$out"
+has "the refusal names the repair" "delete it so the next probe rewrites it" "$out"
+bank_cache 10
+chmod 000 "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+chmod 600 "$T/bank.json"
+if [ "$(id -u)" = 0 ]; then echo "skip - chmod 000 cache (running as root)"; else
+check "an unreadable (chmod 000) cache refuses (fail closed)" "$rc" 1
+has "an unreadable cache is a BANK unreadable refusal" "PREFLIGHT BANK unreadable reason=\"codex bank cache unreadable" "$out"
+fi
+bank_cache 10
+bank_run "${CODEX_FLAGS[@]}"
+check "a valid low-use cache still passes (negative control)" "$rc" 0
 printf '{"capturedAt":"2020-01-01T00:00:00Z","limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
 check "a stale cache does not block" "$rc" 0

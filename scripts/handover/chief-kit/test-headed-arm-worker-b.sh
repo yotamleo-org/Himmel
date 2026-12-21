@@ -761,7 +761,21 @@ check "38g a REPEAT page record is not a refusal" "$rc38" "0"
 rm -rf "$acks38"; mkdir -p "$acks38"
 printf 'garbage without fields\n' > "$acks38/feat+worker-38.page"
 dry38
-check "38h an unreadable/garbled page record fails open (rc 0)" "$rc38" "0"
+check "38h a garbled page record fails closed (rc 14)" "$rc38" "14"
+contains "38h the refusal says corrupt and names the file" "$out38" "feat+worker-38.page is corrupt"
+
+rm -rf "$acks38"; mkdir -p "$acks38"
+printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 30))" > "$acks38/feat+worker-38.page"
+printf 'worker=feat+worker-38\ncount=1\nclass=SHIP-STEP\nts=%s\n' "$((now38 - 10))" > "$acks38/feat+worker-38.ack"
+chmod 000 "$acks38/feat+worker-38.page"
+dry38
+chmod 600 "$acks38/feat+worker-38.page"
+if [ "$(id -u)" = 0 ]; then echo "skip - 38j chmod 000 page (running as root)"; else
+check "38j an unreadable (chmod 000) page record fails closed (rc 14)" "$rc38" "14"
+contains "38j the refusal says unreadable and names the file" "$out38" "feat+worker-38.page is unreadable"
+fi
+dry38
+check "38k the same page readable and acked launches (negative control)" "$rc38" "0"
 
 rm -rf "$acks38"
 page38 PROJ-38-real SHIP-STEP "$((now38 - 30))"
