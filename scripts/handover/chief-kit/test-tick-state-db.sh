@@ -295,7 +295,7 @@ print(stalled)
 fi
 if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
     if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
-        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and (.action | not)) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
+        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
         overdue_summary='?'
     fi
 fi

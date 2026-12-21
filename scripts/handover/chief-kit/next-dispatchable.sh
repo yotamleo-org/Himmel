@@ -3024,8 +3024,16 @@ def dispatch_truth():
     for a in owed_actions:
         key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
         proof = (a.get('kind') == 'proof' and not a.get('action')) or (a.get('kind') == 'step' and a.get('actor') == 'proof')
-        if proof and a.get('source_pr') is not None:
-            (closed_proofs if a.get('closed') else open_proofs).add((key, str(a['source_pr'])))
+        if proof:
+            source = a.get('source_pr')
+            if source is None:
+                legacy = re.fullmatch(r'complete the accepted PR #(\d+) remainder', str(a.get('wake', '')))
+                if not legacy:
+                    legacy = re.match(re.escape(key) + r' PR #(\d+): ', str(a.get('text', '')))
+                if legacy:
+                    source = legacy[1]
+            if source is not None:
+                (closed_proofs if a.get('closed') else open_proofs).add((key, str(source)))
         if a.get('closed'):
             continue
         if proof:
@@ -3050,8 +3058,11 @@ def dispatch_truth():
             if i.get('owed_next') or not parts or any(p['kind'] == 'none' for p in parts):
                 continue
             hold = bool(i.get('owed_wait')) or k in disposition_gates or k in readiness_gates()
-            proofs = [p for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof'
-                      and (k, str(p['pr'])) not in settled_proofs]
+            parts = [p for p in parts if not (p['kind'] == 'owed' and p['handed'][0] == 'proof'
+                                               and (k, str(p['pr'])) in settled_proofs)]
+            if not parts:
+                continue
+            proofs = [p for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']
             if all(p['kind'] == 'handed-off' for p in parts):
                 for t, st in lost_targets([t for p in parts for t in p['handed']]):
                     track.append(('LOST-DEFERRAL', k, '%s -> %s (%s)' % (k, t, tidy(st, 40))))

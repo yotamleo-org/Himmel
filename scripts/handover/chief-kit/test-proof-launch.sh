@@ -175,7 +175,8 @@ check "11532-lock-second-run-exits: runs once the lock is free" "1" "$(arms)"
 
 scenario 3
 o1=$(woken_row now 'run it on a fresh test VM')
-o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof"}')
+o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof"}') || exit 1
+jq -e --arg id "$o2" 'select(.id == $id and .actor == "proof")' "$B/owed.jsonl" >/dev/null || exit 1
 jq -c --arg id "$o2" 'if .id == $id then del(.proof_wake) | .due = "2099-12-31" else . end' "$B/owed.jsonl" > "$B/legacy" || exit 1
 mv "$B/legacy" "$B/owed.jsonl" || exit 1
 launch >/dev/null

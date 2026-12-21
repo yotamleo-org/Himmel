@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 
 
 class ProofService(unittest.TestCase):
-    def test_workflow_wake_uses_independent_read_timeout(self):
+    def test_workflow_wake_sets_per_read_timeout_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             bucket = Path(tmp)
             doc = bucket / 'chief.md'

@@ -242,6 +242,18 @@ printf '{"op":"add","id":"o1","kind":"step","actor":"proof","key":"%s-40","sourc
 settled="$(run --top 20)" || exit 1
 lacks "a settled ledger proof stays out of the PR fallback" "$settled" "pr:#101"
 lacks "a settled ledger proof stays out of close-track" "$settled" "MERGED-PROOF-OWED${TAB}${KP}-40"
+commit mixed "feat(x): [${KP}-40] handoff (#107)
+
+## Ticket coverage
+
+- the rest: deferred → ${KP}-51
+
+Completes ticket: no"
+mixed="$(run --top 20)" || exit 1
+has "a settled proof does not hide a lost handoff" "$mixed" "LOST-DEFERRAL${TAB}${KP}-40${TAB}${KP}-40 -> ${KP}-51"
+printf '{"op":"add","id":"o1","kind":"proof","key":"%s-40","text":"%s-40 PR #101: replay"}\n{"op":"close","ref":"o1","key":"validated:o2"}\n' "$KP" "$KP" > "$OWEB/owed.jsonl" || exit 1
+legacy="$(run --top 20)" || exit 1
+has "the legacy proof prefix identifies the settled PR" "$legacy" "LOST-DEFERRAL${TAB}${KP}-40${TAB}${KP}-40 -> ${KP}-51"
 rm -f "$OWEB/owed.jsonl"
 case "$FO_PATH" in
     "$HANDOVER_DIR"/tester/*)
