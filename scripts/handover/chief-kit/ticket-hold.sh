@@ -147,12 +147,13 @@ park_worker() {
         case "$TS_WORKER_STATE" in
             wrapped | parked) return 0 ;;
             live | idle | IDLE-HELD) running=1 ;;
-            *) case "$rstate" in live | idle) [ "$TS_LOCK_HELD" = no ] || running=1 ;; esac ;;
+            *) [ "$TS_LOCK_HELD" = no ] || case "$rstate" in wrapped | parked) ;; *) running=1 ;; esac ;;
         esac
     else
         case "$rstate" in live | idle) running=1 ;; esac
     fi
     [ "$running" -eq 1 ] || return 0
+    [ "$rstate" != parked ] || return 0
     if [ "$PARK" -eq 0 ]; then
         row result=refused stage=worker
         echo "ticket-hold: $KEY: refused: worker ${leg:-?} is running and would keep changing the branch; re-run with --park-worker to stop it first" >&2

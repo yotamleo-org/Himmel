@@ -176,6 +176,15 @@ hold $K --reason r --owner op --park-worker; rc=$?
 check "park 13: and --park-worker parks it" "$rc" 0
 check "park 13: through its full session name" "$(cut -d'|' -f1 "$FX/park.log")" "$S1"
 
+held_worker LIVE none 2
+hold $K --reason r --owner op; rc=$?
+check "park 17: an unreadable lock under a record whose state is none is refused" "$rc" 3
+
+held_worker LIVE parked 11
+hold $K --reason r --owner op; rc=$?
+check "park 18: a retry after a failed label edit, with the record already parked, is not refused" "$rc" 0
+check "park 18: and the worker is not told twice" "$(cat "$FX/park.log" 2>/dev/null)" ""
+
 held_worker LIVE live 11
 : > "$FX/census"
 hold $K --reason r --owner op --park-worker; rc=$?
