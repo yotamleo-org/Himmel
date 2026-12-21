@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditImbalance, pick, validateMachines } from '../balance-machines.mjs';
@@ -82,4 +82,42 @@ test('CLI exit codes', () => {
   writeFileSync(cfg, '[{"id":1}]');
   assert.equal(run('validate', '--config', cfg).status, 2);
   assert.equal(run('validate', '--config', join(dir, 'nope.json')).status, 2);
+});
+
+test('malformed occupancy and quota are refused with exit 2 naming the key', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  const cfg = join(dir, 'm.json');
+  writeFileSync(cfg, JSON.stringify(fleet()));
+  const run = (flag, doc, ...more) => {
+    const f = join(dir, `${flag.slice(2)}.json`);
+    writeFileSync(f, JSON.stringify(doc));
+    return spawnSync('node', [CLI, ...more, '--config', cfg, flag, f], { encoding: 'utf8' });
+  };
+  const occ = [
+    { linux: { activeSlots: 'lots' } }, { linux: { activeSlots: null } }, { linux: { activeSlots: -3 } },
+    { linux: { activeSlots: 1.5 } }, { linux: { active: 4 } }, { linux: { activeSlots: 0, offline: 'true' } },
+    { linux: null }, { linux: 4 }, { linux: { activeSlots: '4/4' } },
+  ];
+  for (const doc of occ) {
+    for (const more of [['pick', '--capability', 'node'], ['pick', '--audit-imbalance'], ['status', '--audit-imbalance']]) {
+      const r = run('--occupancy-json', doc, ...more);
+      assert.equal(r.status, 2, JSON.stringify([doc, more]));
+      assert.match(r.stderr, /occupancy linux:/);
+    }
+  }
+  for (const doc of [{ pa: null }, { pa: 'high' }, { pa: { pct: 99 } }, { pa: -1 }]) {
+    for (const more of [['pick', '--capability', 'node'], ['pick', '--audit-imbalance']]) {
+      const r = run('--quota-json', doc, ...more);
+      assert.equal(r.status, 2, JSON.stringify([doc, more]));
+      assert.match(r.stderr, /quota pa:/);
+    }
+  }
+});
+
+test('running through a symlink still runs main', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  const link = join(dir, 'link.mjs');
+  symlinkSync(CLI, link);
+  const r = spawnSync('node', [link, 'bogus'], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
 });

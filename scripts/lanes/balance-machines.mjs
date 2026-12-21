@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,22 @@ export function loadMachines(path = defaultConfigPath()) {
 const slotsOf = (occ, id) => Math.max(0, Number(occ?.[id]?.activeSlots) || 0);
 const offlineOf = (occ, id) => occ?.[id]?.offline === true;
 const quotaOf = (quota, pool) => (Number.isFinite(Number(quota?.[pool])) ? Number(quota[pool]) : 0);
+
+export function validateInputs(occupancy, quota) {
+  const errors = [];
+  for (const [id, e] of Object.entries(occupancy)) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) { errors.push(`occupancy ${id}: must be an object`); continue; }
+    for (const [k, v] of Object.entries(e)) {
+      if (k === 'activeSlots') { if (!Number.isInteger(v) || v < 0) errors.push(`occupancy ${id}: activeSlots must be a non-negative integer`); }
+      else if (k === 'offline') { if (typeof v !== 'boolean') errors.push(`occupancy ${id}: offline must be a boolean`); }
+      else errors.push(`occupancy ${id}: unknown field ${JSON.stringify(k)}`);
+    }
+  }
+  for (const [pool, v] of Object.entries(quota)) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errors.push(`quota ${pool}: must be a non-negative number`);
+  }
+  return errors;
+}
 
 export function rows(machines, occ = {}, quota = {}) {
   return machines.map((m) => {
@@ -120,6 +136,8 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
   if (cmd === 'validate') { out(`ok: ${machines.length} machines (${cfg})`); return 0; }
   let occupancy, quota;
   try { occupancy = readJsonArg(o['occupancy-json']); quota = readJsonArg(o['quota-json']); } catch (e) { err(`bad input json: ${e.message}`); return 2; }
+  const bad = validateInputs(occupancy, quota);
+  if (bad.length) { for (const e of bad) err(`bad input json: ${e}`); return 2; }
   for (const c of o.capabilities) if (!CAPABILITIES.includes(c)) { err(`unknown capability ${c}`); return 2; }
   const json = o.flags.has('--json');
   if (o.flags.has('--audit-imbalance')) {
@@ -141,4 +159,4 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
