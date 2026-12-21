@@ -100,8 +100,10 @@ W_LOCK_MISMATCH="$TMP_ROOT/wt-lock-m"; mk_wt "$W_LOCK_MISMATCH" feat/lock-m
 W_LOCK_OPEN="$TMP_ROOT/wt-lock-o";     mk_wt "$W_LOCK_OPEN" feat/lock-o
 W_LOCK_NOPR="$TMP_ROOT/wt-lock-n";     mk_wt "$W_LOCK_NOPR" feat/lock-n
 W_LOCK_REASON="$TMP_ROOT/wt-lock-r";    mk_wt "$W_LOCK_REASON" feat/lock-r
+W_LOCK_DEAD="$TMP_ROOT/wt-lock-d";      mk_wt "$W_LOCK_DEAD" feat/lock-d
+W_LOCK_LIVE="$TMP_ROOT/wt-lock-l";      mk_wt "$W_LOCK_LIVE" feat/lock-l
 
-for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR" "$W_LOCK_REASON"; do
+for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR" "$W_LOCK_REASON" "$W_LOCK_DEAD" "$W_LOCK_LIVE"; do
     printf 'x\n' > "$w/work.txt"; commit_in "$w" "work in $(basename "$w")"
 done
 printf 'edit\n' >> "$W_T3_DIRTY/README"
@@ -113,6 +115,9 @@ printf 'real source\n' > "$W_T3_SRC/new-module.js"
 ln -s "$TMP_ROOT/nm-target" "$W_TMPDIR/node_modules"
 for w in "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do git -C "$REPO" worktree lock "$w"; done
 git -C "$REPO" worktree lock --reason "must keep it until publish" "$W_LOCK_REASON"
+dead_pid=$(sh -c 'echo $$')
+git -C "$REPO" worktree lock --reason "claude agent x (pid $dead_pid)" "$W_LOCK_DEAD"
+git -C "$REPO" worktree lock --reason "claude agent x (pid $$)" "$W_LOCK_LIVE"
 
 mkdir -p "$TMP_ROOT/handover"
 doc="$TMP_ROOT/handover/doc-fresh.md"
@@ -134,6 +139,8 @@ feat/lock-a merged
 feat/lock-m merged stale
 feat/lock-o open
 feat/lock-r merged
+feat/lock-d merged
+feat/lock-l merged
 EOF
 
 snapshot() { { git -C "$REPO" worktree list --porcelain; git -C "$REPO" for-each-ref; } | cksum; }
@@ -173,6 +180,8 @@ expect "3: lock with a different PR head kept" "$out" is_dir "$W_LOCK_MISMATCH"
 expect "3: lock with an open PR kept" "$out" is_dir "$W_LOCK_OPEN"
 expect "3: lock without a PR kept" "$out" is_dir "$W_LOCK_NOPR"
 expect "3: lock carrying a reason kept despite an exact merged head" "$out" is_dir "$W_LOCK_REASON"
+expect "3: lock naming a dead agent pid released and pruned" "$out" is_gone "$W_LOCK_DEAD"
+expect "3: lock naming a live agent pid kept" "$out" is_dir "$W_LOCK_LIVE"
 expect "3: mismatch lock is still locked" "$out" locked_in_list "$W_LOCK_MISMATCH"
 expect "3: no remote-orphan dump" "$out" hasnt "$out" "full accounting — remote orphans"
 

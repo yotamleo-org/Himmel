@@ -248,6 +248,14 @@ if [ "$RESUME_CHECK" -eq 1 ] && [ "$SUBCMD" != "resume" ]; then
     exit 2
 fi
 
+if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [ "$REPORT" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ]; }; then
+    echo "ERR worktree: --health and --orphans are read-only monitors and take no prune flag" >&2
+    exit 1
+fi
+if [ -n "$ONLY_TARGET" ] && [ -n "$MAX_REMOVALS" ]; then
+    echo "ERR worktree: --max cannot be combined with --only" >&2
+    exit 2
+fi
 if [ "$HEALTH" -eq 1 ] && { [ -n "$BRANCH" ] || [ -n "$ONLY_TARGET" ] || [ "$PRUNE_ONLY" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ "$DRY_RUN" -eq 1 ] || [ "$NO_INSTALL" -eq 1 ]; }; then
     echo "ERR clean-garden: --health is a read-only monitor and takes no other flag or branch-name" >&2
     exit 1
@@ -1937,7 +1945,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
         if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
             keep_class "$wt" live
-            echo "KEEP clean-garden: $br ($wt): landed, but a RESUME brief or a live worker doc names it" >&2
+            echo "KEEP clean-garden: $br ($wt): landed, but it had git activity within WORKTREE_ORPHAN_HOURS or a RESUME brief or live worker doc names it" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
@@ -2025,7 +2033,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
 
         if [ "$unlock_pending" -eq 1 ]; then
-            now_reason=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain | awk -v p="$wt" '$0 == "worktree " p { f = 1; next } f && /^locked/ { sub(/^locked ?/, ""); print; exit } f && /^$/ { exit }')
+            now_list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain) || now_list=""
+            now_reason=$(awk -v p="$wt" '$0 == "worktree " p { f = 1; next } f && /^locked/ { sub(/^locked ?/, ""); print; exit } f && /^$/ { exit }' <<<"$now_list")
             if [ "$now_reason" != "${WT_LOCK_REASONS[$i]}" ] || ! lock_reason_stale "$now_reason"; then
                 keep_class "$wt" live
                 echo "WARN clean-garden: $br lock changed during the prune — kept ($wt)" >&2

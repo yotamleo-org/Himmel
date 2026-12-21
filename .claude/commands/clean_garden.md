@@ -20,7 +20,7 @@ bash scripts/worktree.sh prune --plan
 bash scripts/worktree.sh prune --apply
 ```
 
-`--plan` prints every removal, unlock and backup ref and changes nothing. A tree is removed only with a merged PR at its exact head, clean tracked files, no live process inside and no FRESH queue lock; T3 and `himmel_tmp/` trees follow the same rules. A stale lock is released only on that same proof. `--include-landed` also removes a tree with no open PR and at least 95% of its added lines already on main, after writing `refs/himmel-prune-backup/<timestamp>/<branch>`. `--max <n>` caps removals per run. `--report` adds the remote-orphan accounting dump, which is off by default so the nightly run stays fast.
+`--plan` prints every removal, unlock and backup ref and changes nothing. A merged tree, T3 and `himmel_tmp/` ones included, is removed only with a merged PR at its exact head, clean tracked files, no live process inside and no FRESH queue lock; the older parked, superseded and detached reclaim paths under `.claude/worktrees/` are unchanged. A stale lock is released only on that same proof, and only when it carries no reason (or names a dead claude agent pid); never on macOS. `--include-landed` also removes a tree with no open PR and at least 95% of its added lines already on main, after writing `refs/himmel-prune-backup/<timestamp>/<branch>`. `--max <n>` caps removals per run. `--report` adds the remote-orphan accounting dump, which is off by default so the nightly run stays fast.
 
 Common invocations:
 - `/clean_garden` — prune only (no create).
