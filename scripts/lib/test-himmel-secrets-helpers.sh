@@ -55,6 +55,16 @@ assert_eq "H3 run-helper (agent session) runs the approved helper" "rc=0" "$(pri
 assert_eq "H3 run-helper prints no secret value" "0" "$(printf '%s' "$got" | grep -c 'fake-value')"
 assert_eq "H3 the helper got A and B, not C, and the forwarded args" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=one two" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
+mkdir -p "$TMP/stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"%s/env-argv"\nexec /usr/bin/env "$@"\n' "$TMP" >"$TMP/stub/env"
+chmod 755 "$TMP/stub/env"
+rm -f "$OUT" "$TMP/env-argv"
+got=$(PATH="$TMP/stub:$PATH" agent run-helper h1 -- "$OUT" 2>&1; echo "rc=$?")
+assert_eq "H3b run-helper still runs with the stub env in front" "rc=0" "$(printf '%s' "$got" | grep rc=)"
+assert_eq "H3b the stub env was used" "1" "$([ -s "$TMP/env-argv" ] && echo 1 || echo 0)"
+assert_eq "H3b no secret value is ever in the env command line" "0" "$(grep -c 'fake-value' "$TMP/env-argv")"
+assert_eq "H3b the helper still got its approved values" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
+
 printf '# tampered\n' >>"$HP"
 rm -f "$OUT"
 assert_eq "H4 a modified script is refused" "rc=nonzero" "$(rc agent run-helper h1 -- "$OUT")"
