@@ -194,6 +194,13 @@ describe('the ledger anchor', () => {
     expect(anchors().proof_anchors?.[VERSION]?.digest).toBe(two.anchor.chain[1]);
   });
 
+  it('a verb that would write past the row limit is refused before it signs a row', () => {
+    const c = { ...declared(), ...tree() };
+    setL(c);
+    expect(() => allowance(c, { version: VERSION, usd: '1', proofs: ['ACME-1'], words: 'again', decision: 'allowance' } as Parameters<typeof allowance>[1], { ...linux, maxRows: 1 })).toThrow(/already has 1 allowance rows/);
+    expect(rows(c, 'allowance')).toHaveLength(1);
+  });
+
   it('a row written after the anchor was raised keeps the larger anchor and raises it again', () => {
     const c = { ...declared(), ...tree() };
     setL(c);

@@ -31,6 +31,8 @@ export interface AllowanceInput {
 
 const LEDGER = fileURLToPath(new URL('../../../lib/api-credit-state.mjs', import.meta.url));
 
+const MAX_ALLOWANCE_ROWS = 2000;
+
 export class AnchorError extends Error {
   readonly exitCode = 3;
 }
@@ -43,9 +45,11 @@ function operatorOnly(ctx: Ctx, platform: NodeJS.Platform): void {
   if (w.stop !== 'allow') throw new Error(`${AGENT_REFUSAL}: ${w.why}`);
 }
 
+const ledgerEnv = (ctx: Ctx): NodeJS.ProcessEnv => ({ ...process.env, CLAUDECODE: ctx.env.CLAUDECODE, HIMMEL_RELEASE_STATE_DIR: dirname(ctx.dir), HIMMEL_RELEASE_KEY_DIR: dirname(ctx.keyPath) });
+
 function anchorLedger(ctx: Ctx, version: string, reset: { carryUsd?: string } | null, written: string): void {
   const remedy = `run: release operator allowance ${ctx.release} --version ${version} --anchor-only`;
-  const env = { ...process.env, CLAUDECODE: ctx.env.CLAUDECODE, HIMMEL_RELEASE_STATE_DIR: dirname(ctx.dir), HIMMEL_RELEASE_KEY_DIR: dirname(ctx.keyPath) };
+  const env = ledgerEnv(ctx);
   const read = readAllowance(version, env);
   if (read.state !== 'valid') {
     const why = read.state === 'unreadable' ? read.why : 'no allowance row for this version';
@@ -74,7 +78,7 @@ export function anchorOnly(ctx: Ctx, o: { version: string; carryUsd?: string }, 
   anchorLedger(ctx, o.version, { carryUsd: o.carryUsd }, '');
 }
 
-export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform } = {}): OperatorRow {
+export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform; maxRows?: number } = {}): OperatorRow {
   operatorOnly(ctx, opts.platform ?? process.platform);
   const micros = toMicros(o.usd);
   if (micros === null || micros === 0n) throw new Error('release operator allowance: --usd must be a positive amount of at most 6 decimals');
@@ -83,6 +87,9 @@ export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS
   if (!o.words.trim()) throw new Error('release operator allowance: --words carries the operator\'s words');
   const row = locked(ctx, (l) => {
     if (!l.decl.versions.includes(o.version)) throw new Error(`release operator allowance: ${o.version} is not a version of ${ctx.release}`);
+    const held = readAllowance(o.version, ledgerEnv(ctx));
+    const cap = opts.maxRows ?? MAX_ALLOWANCE_ROWS;
+    if (held.state === 'valid' && held.anchor.rows >= cap) throw new Error(`release operator allowance: ${o.version} already has ${held.anchor.rows} allowance rows, the most the proof anchor can carry (${cap})`);
     return appendOperator(ctx, l.k, {
       kind: 'allowance', decision: o.decision, version: o.version, usd: fromMicros(micros), proofs: [...new Set(o.proofs)], verbatim: o.words.trim(),
     });
