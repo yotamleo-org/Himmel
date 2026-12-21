@@ -593,6 +593,7 @@ EOF
 
 NON_GITHUB_PRUNE_DEGRADED_WARNED=0
 WORKER_SESSION_SCRATCH_OK=1
+MERGED_SCRATCH_OK=0
 is_branch_mergeable_for_prune() {
     local branch="$1" tip
     WORKER_SESSION_SCRATCH_OK=1
@@ -694,7 +695,8 @@ ignorable_artifact() {
         .done|.new)                            return 4 ;;
         .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
         .commit-msg-*.tmp)                     return 4 ;;
-        base-suites.sh|*.log)                  return 4 ;;
+        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
+        base-suites.sh|*.log)                  return 7 ;;
         .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
     esac
     return 1
@@ -706,6 +708,7 @@ is_ignorable_stray() {
     case "$rc" in
         0|5) return 0 ;;
         4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        7) [ "$MERGED_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }
@@ -1833,6 +1836,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
+        MERGED_SCRATCH_OK=0
 
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
             break
@@ -1887,7 +1891,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
         br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null || true)
         tier_b=0
+        mergeable=1
         if ! is_branch_mergeable_for_prune "$br"; then
+            mergeable=0
             if [ "$INCLUDE_LANDED" -eq 1 ] && [ "$locked" -eq 0 ] && [ -n "$br_tip" ] \
                 && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] \
                 && case "$PR_STATE" in none|closed|merged) true ;; *) false ;; esac \
@@ -1895,7 +1901,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 tier_b=1
             fi
         fi
-        if [ "$tier_b" -eq 0 ] && ! is_branch_mergeable_for_prune "$br"; then
+        if [ "$tier_b" -eq 0 ] && [ "$mergeable" -eq 0 ]; then
             log "  keep (PR not merged): $br @ $wt"
             if t3_tree "$wt"; then
                 keep_class "$wt" t3
@@ -1911,6 +1917,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             continue
         fi
 
+        MERGED_SCRATCH_OK=0
+        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ]; then MERGED_SCRATCH_OK=1; fi
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2073,6 +2081,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
     done
     WORKER_SESSION_SCRATCH_OK=1
+    MERGED_SCRATCH_OK=0
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
     dedupe_scratch=0
     dedupe_tmp="${TMPDIR:-}"

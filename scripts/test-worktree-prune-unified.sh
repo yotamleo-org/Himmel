@@ -199,6 +199,10 @@ seq 1 20 | sed 's/^/line /' > "$W_LANDED/app.txt"; commit_in "$W_LANDED" "same l
 W_UNLANDED="$TMP_ROOT/wt-unlanded"; mk_wt "$W_UNLANDED" feat/unlanded
 git -C "$W_UNLANDED" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
 seq 1 20 | sed 's/^/other /' > "$W_UNLANDED/other.txt"; commit_in "$W_UNLANDED" "unlanded work"
+W_LANDLOG="$TMP_ROOT/wt-landlog"; mk_wt "$W_LANDLOG" feat/landlog
+git -C "$W_LANDLOG" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
+seq 1 20 | sed 's/^/line /' > "$W_LANDLOG/app.txt"; commit_in "$W_LANDLOG" "landed lines"
+printf 'my notes\n' > "$W_LANDLOG/investigation.log"
 W_EMPTY="$TMP_ROOT/wt-empty"; mk_wt "$W_EMPTY" feat/just-created
 W_NONL="$TMP_ROOT/wt-nonl"; mk_wt "$W_NONL" feat/nonl
 git -C "$W_NONL" reset -q --hard "$(git -C "$REPO" rev-parse main~1)"
@@ -219,6 +223,7 @@ out=$(PRUNE_IDLE_HOURS=0 run_prune --apply --include-landed)
 expect "5: landed tree removed" "$out" is_gone "$W_LANDED"
 expect "5: backup ref holds the old tip" "$out" test "$(git -C "$REPO" for-each-ref --format='%(objectname)' 'refs/himmel-prune-backup/*/feat/landed')" = "$landed_tip"
 expect "5: unlanded tree kept" "$out" is_dir "$W_UNLANDED"
+expect "5: a landed tree holding an untracked log is kept" "$out" is_dir "$W_LANDLOG"
 expect "5: a just-created empty branch is not taken as landed" "$out" is_dir "$W_EMPTY"
 expect "5: a landed file missing its trailing newline does not hide unlanded lines" "$out" is_dir "$W_NONL"
 
