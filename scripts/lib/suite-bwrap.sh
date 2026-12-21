@@ -102,7 +102,7 @@ _sb_net_host_reason() { _sb_glob_reason "$SUITE_NET_HOST" "$1"; }
 
 _sb_has_overlay_header() {
   [ -f "$1" ] || return 1
-  head -n 30 -- "$1" 2>/dev/null | grep -Eq '^# suite-sandbox: git-overlay[[:space:]]*$'
+  head -n 30 -- "$1" 2>/dev/null | grep -Eq '^# suite-sandbox: git-overlay[[:space:]]*$'  # read-sink-ok: the suite file the caller runs, matched for one header line and never echoed
 }
 
 suite_bwrap_decide() {
