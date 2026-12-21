@@ -1,10 +1,35 @@
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { createRequire } from "node:module";
+
+const unifiedOverlay = createRequire(import.meta.url)("../lib/unified-overlay.cjs");
+
+export function resolveWhisperModel(
+  env: Record<string, string | undefined>,
+  dir: string,
+  warn: (message: string) => void = (m) => console.error(m),
+): string {
+  const legacy = env.WHISPER_MODEL;
+  let unified: unknown;
+  try {
+    unified = unifiedOverlay.unifiedLeaf("bridge.whisper.modelPath", env);
+  } catch (e) {
+    warn(`transcribe: WARN: ${(e as Error).message}; using WHISPER_MODEL`);
+  }
+  if (typeof unified === "string" && unified !== "") {
+    if (legacy && legacy !== unified) {
+      warn("transcribe: WARN: conflict: bridge.whisper.modelPath in config.json and WHISPER_MODEL differ; using bridge.whisper.modelPath");
+    }
+    return unified;
+  }
+  return legacy ?? join(dir, "ggml-small.bin");
+}
 
 const WHISPER_DIR = process.env.WHISPER_DIR ?? join(homedir(), ".himmel", "whisper");
 const WHISPER_CLI = process.env.WHISPER_CLI ?? Bun.which("whisper-cli") ?? join(WHISPER_DIR, "whisper-cli");
-const WHISPER_MODEL = process.env.WHISPER_MODEL ?? join(WHISPER_DIR, "ggml-small.bin");
+const LEGACY_WHISPER_MODEL = process.env.WHISPER_MODEL;
+const WHISPER_MODEL = resolveWhisperModel({ ...process.env, WHISPER_MODEL: LEGACY_WHISPER_MODEL }, WHISPER_DIR);
 const FFMPEG = process.env.FFMPEG_BIN ?? "ffmpeg";
 const RAW_TIMEOUT_MS = Number(process.env.TRANSCRIBE_TIMEOUT_MS ?? 120_000);
 const STEP_TIMEOUT_MS = Number.isFinite(RAW_TIMEOUT_MS) && RAW_TIMEOUT_MS > 0 ? RAW_TIMEOUT_MS : 120_000;

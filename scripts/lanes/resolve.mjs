@@ -24,6 +24,7 @@ const LOCAL_REGISTRY = [CACHE_LOCAL_REGISTRY, PRIMARY_LOCAL_REGISTRY, IN_TREE_LO
 const die = (code, msg) => { process.stderr.write(msg + '\n'); process.exit(code); };
 
 export const { isProfileManaged } = createRequire(import.meta.url)('./profile-managed.cjs');
+const { unifiedOverlay, pick } = createRequire(import.meta.url)('../lib/unified-overlay.cjs');
 
 export function resolveLaneInventory(registry, ctx) {
   const allowlist = Array.isArray(registry.profileAllowlist)
@@ -214,23 +215,36 @@ export function loadRegistry() {
   if (base.defaultImplLane !== undefined && typeof base.defaultImplLane !== 'string') {
     die(2, `lanes: cannot evaluate — registry ${REGISTRY} defaultImplLane must be a lane id`);
   }
-  if (process.env.LANES_REGISTRY || !existsSync(LOCAL_REGISTRY)) return base;
+  if (process.env.LANES_REGISTRY) return base;
+  let unified;
+  try { unified = unifiedOverlay('lanes'); }
+  catch (e) { die(2, `lanes: cannot evaluate — ${e.message}`); }
+  let legacy;
+  if (existsSync(LOCAL_REGISTRY)) {
+    try { legacy = JSON.parse(readFileSync(LOCAL_REGISTRY, 'utf8')); }
+    catch (e) { die(2, `lanes: cannot evaluate — lanes.local.json is not valid JSON: ${e.message}`); }
+  }
   let local;
-  try { local = JSON.parse(readFileSync(LOCAL_REGISTRY, 'utf8')); }
-  catch (e) { die(2, `lanes: cannot evaluate — lanes.local.json is not valid JSON: ${e.message}`); }
+  let LOCAL_SOURCE = LOCAL_REGISTRY;
+  try {
+    const picked = pick({ unified, legacy, label: `overlays.lanes in config.json and ${LOCAL_REGISTRY}` });
+    if (picked.value === undefined) return base;
+    local = picked.value;
+    if (picked.from === 'unified') LOCAL_SOURCE = 'overlays.lanes in config.json';
+  } catch (e) { die(2, `lanes: cannot evaluate — ${e.message}`); }
   if (!local || typeof local !== 'object' || !Array.isArray(local.lanes)) {
-    die(2, `lanes: cannot evaluate — ${LOCAL_REGISTRY} must be an object with a 'lanes' array`);
+    die(2, `lanes: cannot evaluate — ${LOCAL_SOURCE} must be an object with a 'lanes' array`);
   }
   if (local.profileAllowlist !== undefined
       && (!Array.isArray(local.profileAllowlist) || !local.profileAllowlist.every((id) => typeof id === 'string'))) {
-    die(2, `lanes: cannot evaluate — ${LOCAL_REGISTRY} profileAllowlist must be an array of lane ids`);
+    die(2, `lanes: cannot evaluate — ${LOCAL_SOURCE} profileAllowlist must be an array of lane ids`);
   }
   if (local.profileAllowlistScope !== undefined
       && (!Array.isArray(local.profileAllowlistScope) || !local.profileAllowlistScope.every((id) => typeof id === 'string'))) {
-    die(2, `lanes: cannot evaluate — ${LOCAL_REGISTRY} profileAllowlistScope must be an array of lane ids`);
+    die(2, `lanes: cannot evaluate — ${LOCAL_SOURCE} profileAllowlistScope must be an array of lane ids`);
   }
   if (local.defaultImplLane !== undefined && typeof local.defaultImplLane !== 'string') {
-    die(2, `lanes: cannot evaluate — ${LOCAL_REGISTRY} defaultImplLane must be a lane id`);
+    die(2, `lanes: cannot evaluate — ${LOCAL_SOURCE} defaultImplLane must be a lane id`);
   }
   for (const { id, keys } of unknownOverlayKeys(base, local)) {
     for (const key of keys) {

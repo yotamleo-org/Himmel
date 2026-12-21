@@ -80,10 +80,11 @@ _ccfg_local_path() {
 critics_config_resolve() {
     local node
     node=$(_ccfg_node) || { echo "node not found" >&2; return 3; }
-    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common base_text="" from_main=0
+    local crdir="${1:-$_ccfg_dir/../cr}" base local_path common base_text="" from_main=0 unified=0
     if [ -n "${CRITICS_JSON:-}" ]; then
         base="$CRITICS_JSON"; local_path=""
     else
+        [ -n "${CRITICS_LOCAL_JSON:-}" ] || unified=1
         base="${CRITICS_BASE_JSON:-}"
         if [ -z "$base" ]; then
             base="$crdir/critics.json"
@@ -96,7 +97,7 @@ critics_config_resolve() {
         [ -f "$local_path" ] || local_path=""
     fi
     CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
-    CCFG_LOCAL="$local_path" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
+    CCFG_LOCAL="$local_path" CCFG_PROFILE="${CR_PROFILE:-}" CCFG_UNIFIED="$unified" CCFG_UNIFIED_LIB="$_ccfg_dir/unified-overlay.cjs" "$node" -e '
 const fs = require("fs"), e = process.env;
 const fail = (file, why) => { process.stderr.write(file + ": " + why + "\n"); process.exit(2); };
 const read = (p) => {
@@ -106,7 +107,16 @@ const read = (p) => {
     try { return JSON.parse(txt); } catch (_) { fail(p, "does not parse"); }
 };
 const base = read(e.CCFG_BASE);
-const local = e.CCFG_LOCAL ? read(e.CCFG_LOCAL) : null;
+let local = e.CCFG_LOCAL ? read(e.CCFG_LOCAL) : null;
+let localFile = e.CCFG_LOCAL;
+if (e.CCFG_UNIFIED === "1") {
+    const overlay = require(e.CCFG_UNIFIED_LIB);
+    try {
+        const picked = overlay.pick({ unified: overlay.unifiedOverlay("critics"), legacy: local === null ? undefined : local,
+            label: "overlays.critics in config.json and " + e.CCFG_LOCAL });
+        if (picked.from === "unified") { local = picked.value; localFile = overlay.configFile() + " overlays.critics"; }
+    } catch (x) { fail(x.code === "ECONFLICT" ? "overlays.critics" : "config.json", x.message); }
+}
 const rows = (j, p, field) => {
     if (j === null || typeof j !== "object" || Array.isArray(j)) fail(p, "is not a JSON object");
     if (j[field] === undefined) return [];
@@ -121,14 +131,14 @@ const fraction = (v, p, key) => {
 const topPrecision = (key, fallback) => {
     const src = local && Object.prototype.hasOwnProperty.call(local, key) ? local : base;
     if (!Object.prototype.hasOwnProperty.call(src, key)) return fallback;
-    return fraction(src[key], src === local ? e.CCFG_LOCAL : e.CCFG_BASE, key);
+    return fraction(src[key], src === local ? localFile : e.CCFG_BASE, key);
 };
 rows(base, e.CCFG_BASE, "panel");
-if (local) rows(local, e.CCFG_LOCAL, "panel");
+if (local) rows(local, localFile, "panel");
 const advisory_precision_floor = topPrecision("advisory_precision_floor", 0.60);
 const coderabbit_outside_precision = topPrecision("coderabbit_outside_precision", undefined);
 function mergeRows(field) {
-const bp = rows(base, e.CCFG_BASE, field), lp = local ? rows(local, e.CCFG_LOCAL, field) : [];
+const bp = rows(base, e.CCFG_BASE, field), lp = local ? rows(local, localFile, field) : [];
 const setBy = new Map();   // slug -> field -> file that set it
 const note = (slug, r, file) => {
     const m = setBy.get(slug) || {};
@@ -144,13 +154,13 @@ for (const r of lp) {
     if (!r || typeof r !== "object" || typeof r.slug !== "string") continue;
     if (r.drop === true) {
         if (bp.some((b) => b && b.slug === r.slug && b.required === true))
-            fail(e.CCFG_LOCAL, "row " + r.slug + " is required and cannot be dropped");
+            fail(localFile, "row " + r.slug + " is required and cannot be dropped");
         if (idx.has(r.slug)) { out[idx.get(r.slug)] = null; idx.delete(r.slug); }
         continue;
     }
     if (idx.has(r.slug)) Object.assign(out[idx.get(r.slug)], r);
     else { idx.set(r.slug, out.length); out.push(Object.assign({}, r)); }
-    note(r.slug, r, e.CCFG_LOCAL);
+    note(r.slug, r, localFile);
 }
 return out.filter(Boolean).map((r) => {
     const from = (k) => (setBy.get(r.slug) || {})[k] || e.CCFG_BASE;
@@ -170,7 +180,7 @@ return out.filter(Boolean).map((r) => {
 const panel = mergeRows("panel");
 const standby = mergeRows("standby");
 let review = null, reviewFile = e.CCFG_BASE;
-if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = e.CCFG_LOCAL; }
+if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = localFile; }
 else if (Object.prototype.hasOwnProperty.call(base, "review")) review = base.review;
 if (review !== null && review !== "no_code_review")
     fail(reviewFile, "review is " + JSON.stringify(review) + " (the only value is \"no_code_review\")");

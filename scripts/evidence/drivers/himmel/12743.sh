@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: An agent session cannot relax a guard through himmelctl config (the command hook denies it and the writer refuses it), while an unprotected setting still writes.
-# not-shown: The operator's own terminal, where the guard change is accepted; the config UI, the env migrator and a live harness dispatching the hook.
-# mutate: scripts/hooks/block-himmel-config-writes.sh:640
+# evidence: An agent session cannot relax a guard through himmelctl config while an unprotected setting still writes, and the lane resolver accepts overlays.lanes equal to lanes.local.json, refuses a differing lanes.local.json with rc 2, and himmelctl config migrate moves the legacy lanes file in only on --apply.
+# not-shown: The operator's own terminal, where the guard change is accepted; the config UI, the critics, transcriber and Firecrawl overlay readers, and a live harness dispatching the hook. Source: https://github.com/yotamleo-org/Himmel
+# mutate: scripts/lib/unified-overlay.cjs:53
 set -uo pipefail
 umask 077
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -35,4 +35,34 @@ echo "writer: set reports.report_day -> exit $rc"
 got=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(`${d.reports?.report_day} ${d.policy === undefined}`)' "$cfg") || exit 2
 echo "config.json: report_day and no policy block -> $got"
 [ "$got" = "utc true" ] || fail "config.json holds '$got'"
+mkdir -p "$work/cache" || exit 2
+export HIMMELCTL_CACHE_DIR="$work/cache"
+unset LANES_REGISTRY WHISPER_MODEL FIRECRAWL_BASE_URL
+lane='{"lanes":[{"id":"zz-evidence-lane","class":"impl","bestFor":"x","effort":"low","probe":{"kind":"always"}}]}'
+printf '%s\n' "$lane" > "$work/cache/lanes.local.json"
+before=$(sha256sum "$cfg" | cut -d' ' -f1)
+
+out=$(node scripts/himmelctl/bin.js config migrate 2>&1)
+rc=$?
+echo "migrate dry run -> exit $rc"
+[ "$rc" = 0 ] || fail "the migrate dry run exited $rc"
+case "$out" in *"overlays.lanes"*) ;; *) fail "the dry run did not name overlays.lanes" ;; esac
+[ "$(sha256sum "$cfg" | cut -d' ' -f1)" = "$before" ] || fail "the dry run wrote config.json"
+
+out=$(node scripts/himmelctl/bin.js config migrate --apply 2>&1)
+rc=$?
+echo "migrate --apply -> exit $rc"
+[ "$rc" = 0 ] || echo "$out"
+[ "$rc" = 0 ] || fail "migrate --apply exited $rc"
+
+ids=$(node scripts/lanes/resolve.mjs --json 2>&1 | jq -r '.[].id' 2>/dev/null | grep -c '^zz-evidence-lane$')
+echo "resolver with the migrated overlay and the equal legacy file -> $ids"
+[ "$ids" = 1 ] || fail "the resolver refused or lost the lane when overlays.lanes equals lanes.local.json"
+
+printf '%s\n' '{"lanes":[{"id":"zz-other","class":"impl","bestFor":"x","effort":"low","probe":{"kind":"always"}}]}' > "$work/cache/lanes.local.json"
+err=$(node scripts/lanes/resolve.mjs --json 2>&1 >/dev/null)
+rc=$?
+echo "resolver with a differing lanes.local.json -> exit $rc"
+[ "$rc" = 2 ] || fail "the resolver did not refuse differing overlays (exit $rc)"
+case "$err" in *conflict*) ;; *) fail "the refusal does not say conflict" ;; esac
 echo 'EVIDENCE-CLAIM holds'
