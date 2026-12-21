@@ -10,7 +10,7 @@ HOLD="$HERE/ticket-hold.sh"
 AUTO="$HERE/hold-auto-release.sh"
 KP=HIMMEL
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/ticket-hold-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:?}/ticket-hold-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; } # prim-ok: the suite's own private temp root, removed by the EXIT trap below
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails + 1)); }; }
