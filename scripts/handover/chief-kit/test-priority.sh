@@ -323,12 +323,15 @@ for edit in 's/"cost","title"/"a","title"/' 's/"parallel"/"other"/' 's/"rank":1,
     apply bad ignored 1932; check "tracks: apply refuses $edit" 1 "$?"
 done
 check "tracks: invalid edits never append" 4 "$(nlines "$HIMMEL_FILL_ORDER")"
-for snap in '[{"key":"ACME-2"},{"key":"ACME-2"}]' '{"key":"ACME-2"}' '[{"key":"nope"}]' \
-            '[{"key":"ACME-2","labels":"ui"}]' '[{"key":"ACME-2","epic":7}]' '[{"key":"ACME-2","sector":["core"]}]'; do
-    printf '%s' "$snap" > "$WORK/bad-tickets.json"
-    out="$(bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/bad-tickets.json" 2>/dev/null)"
+for row in 'duplicate ticket ACME-2@@[{"key":"ACME-2"},{"key":"ACME-2"}]' 'must be an array@@{"key":"ACME-2"}' \
+            'valid key@@[{"key":"nope"}]' 'labels array@@[{"key":"ACME-2","labels":"ui"}]' \
+            'epic and sector@@[{"key":"ACME-2","epic":7}]' 'epic and sector@@[{"key":"ACME-2","sector":["core"]}]'; do
+    snap="${row#*@@}"
+    printf '%s' "$snap" > "$WORK/bad-tickets.json" || fail "tracks: could not write the $snap fixture"
+    out="$(bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/bad-tickets.json" 2>"$WORK/bad-err")"
     check "tracks: malformed snapshot $snap exits 1" 1 "$?"
     check "tracks: malformed snapshot $snap prints no placements" "" "$out"
+    has "tracks: malformed snapshot $snap is refused by the validator" "$(cat "$WORK/bad-err")" "${row%%@@*}"
 done
 
 allowed="scripts/handover/chief-kit/priority.sh
