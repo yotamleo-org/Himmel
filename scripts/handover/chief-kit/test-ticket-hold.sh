@@ -268,6 +268,52 @@ hold $K --reason r --owner op --thread th-9001 --park-worker; rc=$?
 check "park 22: a T3 send that fails is exit 1" "$rc" 1
 check "park 22: and no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
 
+reset
+printf '{"leg":"N9","state":"live","doc":"","t3_thread":"th-9001"}\n' > "$tmp/state/workers/$K.json"
+t3thread th-9001 running
+hold $K --reason r --owner op --park-worker; rc=$?
+check "park 24: a recorded t3_thread is found with no --thread" "$rc" 0
+check "park 24: the recorded thread is sent the notice" "$(cat "$FX/t3.log")" "th-9001 -"
+check "park 24: and the label is written" "$(cat "$FX/labels.$K")" held
+
+reset
+worker $K "" none
+t3thread th-9001 running
+hold $K --reason r --owner op --park-worker --thread th-90O1; rc=$?
+check "park 25: --park-worker with a mistyped --thread is exit 1" "$rc" 1
+check "park 25: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+check "park 25: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+check "park 25: the refusal is a miss row at the thread stage" "$(rows 'select(.event == "hold") | .result + ":" + .stage')" "miss:thread"
+check "park 25: the message names the thread" "$(grep -c 'th-90O1' "$tmp/out")" 1
+
+reset
+worker $K "" none
+hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
+check "park 26: an empty thread list is no proof the thread is settled" "$rc" 1
+check "park 26: and no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+
+reset
+worker $K "" none
+t3thread th-9001 settled
+hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
+check "park 27: a thread the list marks settled still places the hold" "$rc" 0
+check "park 27: with the label" "$(cat "$FX/labels.$K")" held
+check "park 27: and nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+
+reset
+worker $K "" none
+t3thread th-9001 running
+hold $K --reason r --owner op --thread th-90O1; rc=$?
+check "park 28: without --park-worker an absent --thread holds as before" "$rc" 0
+
+reset
+printf 'not json\n' > "$tmp/state/workers/$K.json"
+t3thread th-9001 running
+hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
+check "park 29: a running --thread with an unreadable worker record is exit 1" "$rc" 1
+check "park 29: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+check "park 29: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
+
 if command -v flock >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
     REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
     held_worker LIVE live 11

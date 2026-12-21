@@ -41,7 +41,8 @@ usage() {
     echo "       --park-worker: a hold on a ticket with a running worker (live, idle, idle-held, an unreadable lock) is refused (exit 3, no label) unless it is given;" >&2
     echo "       with it the worker is told to stop and its record is set to parked before the label, and a park that fails is exit 1 with no hold" >&2
     echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh), called as <cmd> <session name> <text>; a T3 thread is sent the text on stdin by t3-send.sh <thread> -" >&2
-    echo "       a --thread (or the record's t3_thread) that thread-list.sh shows running, or cannot read, counts as a running worker; a T3 worker with no thread in the record or on the command line is not found" >&2
+    echo "       a --thread (or the record's t3_thread) that thread-list.sh shows running, or cannot read, counts as a running worker; a T3 worker with no thread in the record or on the command line is not found;" >&2
+    echo "       with --park-worker a --thread the list lacks is refused (exit 1, no hold); only a thread the list shows settled holds without a send" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
     echo "       ticket-hold.sh <KEY> --release [--owner <who>]" >&2
     echo "       ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <text> --owner <who>" >&2
@@ -145,7 +146,21 @@ t3_thread_state() {
 
 park_worker() {
     local rstate leg doc msg parkcmd census session thread tstate target sent running=0
-    ts_record_read "$KEY" || return 0
+    local given=""
+    [ "$PARK" -eq 1 ] && [ -n "$THREAD" ] && given=$(t3_thread_state "$THREAD")
+    if [ "$given" = absent ]; then
+        row result=miss stage=thread
+        echo "ticket-hold: $KEY: --thread $THREAD is not in the thread list (mistyped, or a thread that is gone); no hold was placed. Check the id with scripts/t3/thread-list.sh" >&2
+        exit 1
+    fi
+    if ! ts_record_read "$KEY"; then
+        [ -z "$given" ] || [ "$given" = settled ] || {
+            row result=miss stage=record
+            echo "ticket-hold: $KEY: --thread $THREAD is not shown settled and the ticket has no readable worker record to park; no hold was placed" >&2
+            exit 1
+        }
+        return 0
+    fi
     rstate=$(jq -r '.state // ""' <<<"$TS_REC")
     leg=$(jq -r '.leg // ""' <<<"$TS_REC")
     doc=$(jq -r '.doc // ""' <<<"$TS_REC")
