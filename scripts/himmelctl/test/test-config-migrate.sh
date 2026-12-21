@@ -17,6 +17,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got [$2] want [$3])"; 
 has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (missing '$2' in: $3)" ;; esac; }
 lacks() { case "$3" in *"$2"*) fail "$1 (found '$2' in: $3)" ;; *) pass "$1" ;; esac; }
 
+unset WHISPER_MODEL FIRECRAWL_BASE_URL
 mkdir -p "$tmp/home" "$tmp/repo/scripts/lanes" "$tmp/repo/scripts/cr" "$tmp/cache" "$tmp/state"
 for d in guardrails lib; do ln -s "$HERE/../../$d" "$tmp/repo/scripts/$d"; done
 cfg="$tmp/config.json"
