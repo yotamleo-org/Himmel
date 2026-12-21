@@ -641,11 +641,13 @@ check "lease: a failed take powers the clone off" has 'vbox controlvm himmel-bvl
 check "lease: a failed take releases the slot and leaves no state" test -z "$(slot_session himmel-bvl-1)" -a -z "$(state_files)"
 
 : > "$BVL_LOG"
+STAGED_BEFORE="$(find "$GUEST/himmel-bvl" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
 out=$(BVL_PLANT=1 loop start --worktree "$WT" 2>&1); rc=$?
 check "start: the guest scan runs after the copy and a hit refuses" rc_is 3
 check "start: a scan hit names the planted file" grep -q '\.env' <<< "$out"
 check "start: a scan hit tears the clone down" test "$(cat "$FAKE_VBOX_STATE/himmel-bvl-1.state")" = poweroff -a -z "$(slot_session himmel-bvl-1)"
 check "start: a scan hit drops the lease" count_is 'drop himmel-bvl-1' 1
+check "start: a scan hit removes the staged copy from the guest" test "$(find "$GUEST/himmel-bvl" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)" = "$STAGED_BEFORE"
 
 sess=$(loop start --worktree "$WT" --max-minutes 7); rc=$?
 check "limit: --max-minutes is recorded" test "$(state_of "$sess" max_minutes)" = 7

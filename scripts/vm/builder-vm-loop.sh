@@ -250,7 +250,7 @@ manifest() {
         [ -n "$p" ] || continue
         printf '120000\t%s\t%s\n' "$(readlink "$wt/$p" | git hash-object --stdin)" "$p" >> "$out.rows"
     done < "$out.lnk"
-    LC_ALL=C sort "$out.rows" > "$out"
+    LC_ALL=C sort "$out.rows" > "$out" || { rm -f "$out" "$out".*; return 1; }
     rm -f "$out".*
     return 0
 }
@@ -429,7 +429,8 @@ cmd_start() {
     push_changes full >&2; rc=$?
     [ "$rc" -eq 0 ] || die "staging failed" "$rc"
     # shellcheck disable=SC2088  # the guest shell, not this one, expands the tilde
-    vm_guest_assert_clean bvl_guest_sh "~/himmel-bvl/$session" loop >&2 || die "the guest scan found a secret file; refusing" 3
+    vm_guest_assert_clean bvl_guest_sh "~/himmel-bvl/$session" loop >&2 \
+        || { g_ssh "rm -rf $G_DIR" >/dev/null 2>&1; die "the guest scan found a secret file; refusing" 3; }
     g_ssh "cd $G_DIR && { git init -q . && git add -A && git -c user.name=bvl -c user.email=bvl@localhost commit -qm baseline; } >/dev/null 2>&1 || true" || true
     START_PENDING=0
     printf '%s\n' "$session"
@@ -480,6 +481,13 @@ end_own_verb() {
     return 0
 }
 
+leave_if_taken() {
+    [ "$(slot_session "$G_VM")" != "$G_SESSION" ] || return 0
+    say "the slot of $G_VM is no longer this session's; clearing only this session's state"
+    rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
+    exit 0
+}
+
 cmd_stop() {
     local s="" rc=0 wait_s deadline
     while [ $# -gt 0 ]; do
@@ -489,11 +497,7 @@ cmd_stop() {
     load_session "$s"
     trap bvl_exit EXIT
     end_own_verb
-    if [ "$(slot_session "$G_VM")" != "$G_SESSION" ]; then
-        say "the slot of $G_VM is no longer this session's; clearing only this session's state"
-        rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
-        exit 0
-    fi
+    leave_if_taken
     wait_s="${HIMMEL_BVL_STOP_WAIT:-30}"; isnum "$wait_s" || wait_s=30
     deadline=$((SECONDS + wait_s))
     until lock_try "$G_VM" "$G_SESSION"; do
@@ -503,6 +507,7 @@ cmd_stop() {
         fi
         sleep 1
     done
+    leave_if_taken
     gone="w=0; while kill -0 -- -\$p 2>/dev/null && [ \$w -lt 20 ]; do w=\$((w+1)); sleep 0.25; done"
     g_ssh "p=\$(cat $G_PIDF 2>/dev/null); case \"\$p\" in '' | *[!0-9]*) ;; *) kill -TERM -- -\$p 2>/dev/null; $gone; kill -KILL -- -\$p 2>/dev/null ;; esac; rm -f $G_PIDF; rm -rf $G_DIR" >/dev/null 2>&1 \
         || say "could not clean the guest scratch checkout (continuing)"
