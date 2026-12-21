@@ -913,6 +913,7 @@ run-waits-through-init)
     fake '.create_overrides = {state: ("boat_" + "abcdefghijklmnopqrstuv")}'
     boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
     ok "a key-shaped state is not printed" said "state unreadable"
+    ok "nor written anywhere" test "$(cat "$CASE/out" "$CASE/err" "$CASE/run2.log" | grep -c abcdefghijklmnopqrstuv)" = 0
     ok "deleted" all_deleted ;;
 run-waits-for-hydrated-fork)
     run_setup
