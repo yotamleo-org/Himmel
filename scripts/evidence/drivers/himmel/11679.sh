@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-briefs.py:1408
+# mutate: scripts/handover/chief-kit/gen-briefs.py:2912
 # tools: bun
 # evidence: a design row whose key is at next=closure is refused by writer_round_gate and a build row over the same key is not, and gen-briefs.py --writer-keys names the keys and specs root the gate asks the real round-status about (https://github.com/yotamleo-org/Himmel).
 # not-shown: the arm-resume.sh exit 27 refusal and the other legs gen-briefs.py refuses, which scripts/handover/test-arm-resume-closure.sh and scripts/handover/chief-kit/test-gen-briefs.sh cover (https://github.com/yotamleo-org/Himmel)
@@ -34,7 +34,7 @@ exec bun "$PWD/$route" "\$@"
 EOF
 chmod +x "$w/route.sh"
 cat > "$w/probe.py" <<'EOF'
-import importlib.util, json, sys
+import importlib.util, sys
 spec = importlib.util.spec_from_file_location('gb', sys.argv[1])
 gb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gb)
@@ -46,7 +46,6 @@ try:
 except SystemExit:
     print('GATE refused')
 open(doc, 'w').write('# %s \u2014 t \u2014 worker N1\n\n> **Leg kind:** %s\n\n> **Writes:** %s\n' % (key, kind, writes))
-print('KEYS ' + json.dumps(gb.writer_keys_of_doc(doc)))
 EOF
 
 export GEN_BRIEFS_ROUTE_CMD="$w/route.sh"
@@ -62,7 +61,9 @@ echo "${out//"$w"/<scratch>}"
 case "$out" in *'GATE accepted'*) ;; *) bad="$bad build-row-refused" ;; esac
 echo "== --writer-keys against the key and root the gate asked round-status for"
 want="{\"keys\": [\"$key\"], \"specs_root\": \"$specs\", \"leg_kind\": \"build\"}"
-case "$out" in *"KEYS $want"*) ;; *) bad="$bad writer-keys-differs" ;; esac
+keys="$(python3 -I "$PWD/$gb" --writer-keys "$w/b.md" 2>&1)"
+echo "${keys//"$w"/<scratch>}"
+[ "$keys" = "$want" ] || bad="$bad writer-keys-differs"
 grep -qxF "round-status $key --specs $specs --json" "$w/route.log" || bad="$bad gate-asked-another-key-or-root"
 
 if [ -n "$bad" ]; then
