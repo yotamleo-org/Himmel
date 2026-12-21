@@ -48,7 +48,7 @@
       "min_scoped_ratio": 0.95,
       "batch_max_bytes": 12884901888,
       "cap_headroom_bytes": 3221225472,
-      "slots": 6,
+      "slots": 3,
       "psi_full_avg10": 10,
       "psi_samples": 3,
       "ui_window_s": 86400,
