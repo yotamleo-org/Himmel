@@ -142,6 +142,24 @@ api() {
     done
 }
 
+api_read() {
+    local tries=0 max=3 pause=2 rc
+    if [ "$TEST" = 1 ]; then
+        [[ "${HIMMEL_BOAT_5XX_RETRIES:-}" =~ ^[0-9]$ ]] && max="$HIMMEL_BOAT_5XX_RETRIES"
+        [[ "${HIMMEL_BOAT_5XX_BACKOFF:-}" =~ ^[0-9]+$ ]] && pause="$HIMMEL_BOAT_5XX_BACKOFF"
+    fi
+    while :; do
+        api GET "$1"
+        rc=$?
+        [ "$rc" = 0 ] || return "$rc"
+        case "$API_STATUS" in 5[0-9][0-9]) ;; *) return 0 ;; esac
+        tries=$((tries + 1))
+        [ "$tries" -le "$max" ] || return 0
+        log "HTTP $API_STATUS on a teardown read; retry $tries of $max"
+        wait_for "$pause"
+    done
+}
+
 wait_for() {
     local s="${1:-1}"
     [[ "$s" =~ ^[0-9]+$ ]] && [ "$s" -le 60 ] || s=1
@@ -410,7 +428,7 @@ clean_entry() {
         live|archived|live-after-write-off)
             [ -z "$SUCC" ] || { hold_entry "$i" no-authority; return; }
             [ "$(jq -r '.delete_intent // false' <<<"$e")" = false ] || { hold_entry "$i" lost-operation; return; }
-            api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || return
+            api_read "/sandboxes/$id?include=environmentId,createdByApiKey" || return
             [ "$API_STATUS" = 200 ] || { hold_entry "$i" unreadable-sandbox; return; }
             jq -e --arg id "$id" --arg k "$(jq -r .key_id <<<"$RUN")" --arg run "$(jq -r .run_id <<<"$RUN")" --arg role "$(jq -r .role <<<"$e")" \
                 '.sandbox | .id == $id and .createdByApiKey.id == $k and .labels["himmel-run"] == $run and .labels["himmel-role"] == $role' \
@@ -420,7 +438,7 @@ clean_entry() {
             op="$(jq -r '.operation // empty' <<<"$e")"
             [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" lost-operation; return; }
             for _ in {1..30}; do
-                api GET "/deletion-operations/$op" || return
+                api_read "/deletion-operations/$op" || return
                 if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.operation | .id == $o and .kind == "sandbox" and .targetId == $id' \
                     <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi
                 status="$(jq -r .operation.status <<<"$API_BODY")"
@@ -474,10 +492,22 @@ final_inventory() {
     save_run
 }
 
+BOUND=""
+rebind_run_key() {
+    local rk rid
+    rk="$(jq -r .key_id <<<"$RUN")" rid="$(jq -r .run_id <<<"$RUN")"
+    PLAN="$(jq -r .plan <<<"$RUN")"
+    bind_key "$rk" || { log "no key for run $rid"; return 1; }
+    [ "$KEY_NAME:$KEY_ID" != "$BOUND" ] || return 0
+    identity || { log "run $rid cannot be read with its own key; it stays open"; return 1; }
+    BOUND="$KEY_NAME:$KEY_ID"
+}
+
 cmd_cleanup() {
-    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd
+    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd run_plan first_bound
     LOCKED=" "
     load_config
+    run_plan="$PLAN"
     boat_lock || die 2 "account lock"
     boat_check_state || die 2 "state does not match the journal; run restore"
     for f in "$BOAT_STATE"/runs/*.json; do
@@ -515,8 +545,11 @@ cmd_cleanup() {
         die 6 "account identity check failed ($rc); entries stay open"
     fi
     remain=0
+    first_bound="$KEY_NAME:$KEY_ID"
+    BOUND="$first_bound"
     for id in "${work[@]}"; do
         RUN="$(cat "$BOAT_STATE/runs/$id.json")"
+        rebind_run_key || { remain=1; continue; }
         for i in $(open_entries); do
             now
             boat_cleanup_authority "$(jq -r .plan <<<"$RUN")" "$(jq -c .grant <<<"$RUN")" || continue
@@ -533,11 +566,17 @@ cmd_cleanup() {
         if [ -n "$(open_entries)" ]; then remain=1; continue; fi
         [ "$(jq -r '.inventory // empty' <<<"$RUN")" != clear ] || continue
         case " ${work[*]} " in
-            *" $id "*) AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN="" ;;
+            *" $id "*)
+                if rebind_run_key; then AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN=""; else remain=1; fi ;;
             *) remain=1 ;;
         esac
     done
-    [ "$mode" != run ] || return 0
+    if [ "$mode" = run ]; then
+        PLAN="$run_plan"
+        bind_oc1 || die 2 "oc1 names no key digest and id"
+        [ "$KEY_NAME:$KEY_ID" = "$first_bound" ] || identity || die 6 "account identity check failed after recovery"
+        return 0
+    fi
     [ "$remain" = 0 ] || die 6 "teardown incomplete or held"
     echo "clean"
 }
@@ -909,6 +948,10 @@ resolve_intents() {
         RUN="$(cat "$f")"
         RUN_ID="$(jq -r .run_id <<<"$RUN")"
         for i in $(jq -r '.entries | to_entries[] | select(.value.state == "awaiting" and .value.op == "create") | .key' <<<"$RUN"); do
+            if [ "$(jq -r '.plan // empty' <<<"$RUN")" != "$PLAN" ]; then
+                log "an awaiting create in run $RUN_ID belongs to plan $(jq -r '.plan // "none"' <<<"$RUN"), not $PLAN; it is not replayed"
+                continue
+            fi
             exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
             [[ "$LOCKED" == *" $RUN_ID "* ]] || flock -n "$fd" || continue # prim-ok: a held lock means a live owner
             dispatch "$i" || die 6 "an awaiting create intent is unresolved"
@@ -947,6 +990,7 @@ cmd_run() {
         esac
     done
     [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20 --waves n[,n] --billed [--model-check] [--guard-proof] --log <file>"
+    [ "$guard" = 0 ] || [ "$plan" = paid20 ] || die 2 "--guard-proof requires --plan paid20; nothing was started"
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
     [ -z "$(tr ',' '\n' <<<"$waves" | sort | uniq -d)" ] || die 2 "a wave width may appear once"

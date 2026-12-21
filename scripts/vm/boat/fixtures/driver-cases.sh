@@ -131,20 +131,21 @@ successor() {
     fake ".key_sha256 = \"$sha\" | .key_id = \"key_2\""
 }
 starts() { grep -c . "$CASE/state/starts.jsonl"; }
+paid20_config() {
+    jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+    gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
+    gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
+    fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+        | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
+        | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
+}
 run_setup() {
     local plan="${1:-trial}" s
     for s in a b c d e f; do printf 'scripts/%s/test-%s.sh\n' "$s" "$s"; done >"$CASE/inputs/poc-suites.txt"
     jq -c --arg p "$(sha256sum "$CASE/inputs/poc-suites.txt" | cut -d' ' -f1)" '.poc_suites_sha256 = $p' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
     boat enroll
     [ "$rc" = 0 ] || { echo "bad $NAME: enroll rc=$rc $(cat "$CASE/err")"; exit 1; }
-    if [ "$plan" = paid20 ]; then
-        jq -c '.plan = "paid20"' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
-        gate oc1p oc1 paid20 yes 2026-12-19T09:00:00Z "$(oc1_extra)"
-        gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
-        fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_20" | .sandboxPlanDollars = 20 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
-            | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
-            | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
-    fi
+    if [ "$plan" = paid20 ]; then paid20_config; fi
     : >"$CASE/requests.jsonl"
 }
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
@@ -1407,6 +1408,74 @@ evidence-isolation-fault-live)
     ck "$CASE/head.t" "$CASE/good-mutant.t"; ok "checker rejects the faulted head" rc_is 1
     ck "$CASE/good-head.t" "$CASE/mutant.t"; ok "checker rejects the faulted mutant" rc_is 1
     ck "$CASE/good-head.t" "$CASE/good-mutant.t"; ok "control: the good three pass" rc_is 0 ;;
+run-trial-guard-proof-refused-upfront)
+    run_setup
+    boat run --plan trial --waves 2 --billed --guard-proof --log "$CASE/run.log"
+    ok "exit 2" rc_is 2
+    ok "names the paid20 requirement" said "--guard-proof requires --plan paid20"
+    ok "no request of any kind" no_requests
+    ok "no start recorded" test ! -s "$CASE/state/starts.jsonl"
+    ok "no run journalled" test -z "$(ls "$CASE"/state/runs/*.json 2>/dev/null)" ;;
+teardown-5xx-pre-delete-get-retried)
+    seed_live true
+    fake '.faults = [{method: "GET", path: "^/sandboxes/sbx_000001[?]include", status: 503, times: 2}]'
+    boat recover
+    ok "exit 0" rc_is 0
+    ok "settled" test "$(entry state)" = settled
+    ok "three reads of the sandbox" test "$(requests | grep -c '^GET /sandboxes/sbx_000001?include')" = 3
+    ok "one DELETE" test "$(count_req DELETE)" = 1 ;;
+teardown-5xx-pre-delete-get-persistent)
+    seed_live true
+    fake '.faults = [{method: "GET", path: "^/sandboxes/sbx_000001[?]include", status: 502, times: -1}]'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "held unreadable-sandbox" test "$(entry state):$(entry cause)" = held:unreadable-sandbox
+    ok "the retry is bounded" test "$(requests | grep -c '^GET /sandboxes/sbx_000001?include')" -le 5
+    ok "no DELETE" test "$(count_req DELETE)" = 0 ;;
+teardown-5xx-operation-poll-retried)
+    seed_live true
+    fake '.faults = [{method: "GET", path: "^/deletion-operations/", status: 502, times: 2}]'
+    boat recover
+    ok "exit 0" rc_is 0
+    ok "settled" test "$(entry state)" = settled
+    ok "three polls" test "$(count_req 'GET /deletion-operations/')" = 3
+    ok "one DELETE" test "$(count_req DELETE)" = 1 ;;
+teardown-5xx-operation-poll-persistent)
+    seed_live true
+    fake '.faults = [{method: "GET", path: "^/deletion-operations/", status: 503, times: -1}]'
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "held operation-unproven" test "$(entry state):$(entry cause)" = held:operation-unproven
+    ok "the retry is bounded" test "$(count_req 'GET /deletion-operations/')" -le 5
+    ok "one DELETE" test "$(count_req DELETE)" = 1 ;;
+run-awaiting-create-not-replayed-under-another-plan)
+    run_setup
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 3}]'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "lost three times: exit 6" rc_is 6
+    ok "awaiting under trial" jq -e '.plan == "trial" and .entries[0].state == "awaiting"' "$CASE"/state/runs/*.json
+    first="$(ls "$CASE"/state/runs/*.json)"
+    paid20_config
+    echo $((T0 + 1200)) >"$CASE/clock"
+    : >"$CASE/requests.jsonl"
+    boat run --plan paid20 --waves 2 --billed --log "$CASE/run2.log"
+    ok "fails closed: exit 6" rc_is 6
+    ok "the old create is not replayed" test "$(count_req 'POST /sandboxes$')" = 0
+    ok "no start of any kind" test "$(count_req POST)" = 0
+    ok "still awaiting under its own plan" jq -e '.plan == "trial" and .entries[0].state == "awaiting" and (.entries[0].resolved_by_replay // false) == false' "$first"
+    ok "said why" said "belongs to plan trial" ;;
+recover-uses-each-runs-own-key)
+    seed_live true
+    lib
+    boat_append run "$(jq -c '.run_id = "run2" | .key_id = "key_9" | .entries[0].id = "sbx_000002"' "$CASE/state/runs/run1.json")"
+    fake '.sandboxes += [{id: "sbx_000002", labels: {"himmel-run": "run2", "himmel-role": "golden"}, createdByApiKey: {id: "key_9"}}]'
+    successor
+    : >"$CASE/requests.jsonl"
+    boat recover
+    ok "exit 6" rc_is 6
+    ok "run1 reads with the successor and is held read-only" jq -e '.entries[0].state == "held" and .entries[0].cause == "no-authority"' "$CASE/state/runs/run1.json"
+    ok "run2 is not bound to run1's successor key" jq -es 'any(.[]; .bearer_ok == false)' "$CASE/requests.jsonl"
+    ok "run2 is not held read-only" jq -e '.entries[0].cause != "no-authority"' "$CASE/state/runs/run2.json" ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"
