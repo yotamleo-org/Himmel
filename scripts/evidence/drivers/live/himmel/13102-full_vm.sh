@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # runs-on: station
+# standalone-cli: operator — run by hand as LIVE_VM=<guest> LIVE_PORT=<port> bash <this file> to check a live full VM
 # Platform guard (posix-bash): POSIX bash 3.2+; drives the clone named in LIVE_VM on LIVE_PORT through ssh and guest-exec.sh.
 set -uo pipefail
 

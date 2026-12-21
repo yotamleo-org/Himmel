@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # runs-on: station
+# standalone-cli: operator — run by hand as LIVE_VM=<guest> LIVE_PORT=<port> bash <this file> to check a live Tart guest
 # Platform guard (posix-bash): POSIX bash 3.2+; drives the Tart guest that prove made, named in LIVE_VM, through plain ssh.
 set -uo pipefail
 
