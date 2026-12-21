@@ -35,6 +35,13 @@ echo "rc=$rc price=$price"
 [ "$rc" = 0 ] || fail "model-price.mjs exited $rc"
 [ "$price" = "24.00" ] || fail "claude-opus-5-6 priced $price, not 24.00"
 
+for rate in "1000000 0 4.00" "0 1000000 20.00"; do
+    read -r input output expected <<< "$rate"
+    actual="$(node scripts/lanes/model-price.mjs call --model claude-opus-5-6 --input "$input" --output "$output")" || fail "price lookup failed"
+    echo "input=$input output=$output price=$actual"
+    [ "$actual" = "$expected" ] || fail "expected $expected USD, got $actual"
+done
+
 echo "4. the router table lint passes with the new default"
 lint="$(node scripts/lanes/route.mjs table --lint 2>&1)"; rc=$?
 printf '%s\n' "$lint" | tail -1

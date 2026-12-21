@@ -121,7 +121,7 @@ KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evide
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
                          'rejudge_reason', 'ruling', 'branch', 'trust'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
-AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
+AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
 CLAUDE_ID = re.compile(r'claude-(opus|sonnet|haiku|fable)-[0-9][0-9a-z.-]*\Z')
 TABLE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes',
@@ -496,6 +496,8 @@ def classify_delta(s):
 
 def agent_alias(s):
     model = model_of(s)
+    if model == 'claude-opus-5-5':
+        die('The opus Agent alias targets Opus 5.6. Launch a T3 judge thread to pin Opus 5.5.')
     alias = AGENT_ALIASES.get(model)
     if alias is None:
         m = CLAUDE_ID.match(model)

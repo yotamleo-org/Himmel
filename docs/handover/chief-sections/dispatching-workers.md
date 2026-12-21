@@ -488,9 +488,11 @@ pasted into the brief. Detail:
   (`worker-impl` and `worker-eval`: `850000`) and the profile's
   `sonnetContextGuard` as its default context guard (both: compaction). A
   standard-context launch of an Opus 5.6 model on the
-  native lane takes `opusAutocompact` (every `worker-*` profile: `850000`),
+  native lane takes `opusAutocompact` (every `worker-*` profile: `400000`),
   `opusContextGuard` (compaction) and `opusContextShare`
-  (`87`, a deny at 740000 tokens), so launch Opus workers **without**
+  (`70`, a deny at 280000 tokens). If the handover root cannot resolve or
+  `.context-defaults-off` exists there, the fallback is 850000 with share 87.
+  Launch Opus workers **without**
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
   `contextMode` `1m` runs at `1m`; no committed profile

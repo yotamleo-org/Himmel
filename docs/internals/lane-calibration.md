@@ -47,7 +47,7 @@ must exactly match the launcher's offline synchronous Claude catalog snapshot, v
 against the public OpenRouter model list on **2026-10-02** (`opus-5.6` added on 2026-12-21); unknown or malformed
 slugs (including asynchronous `:batch` variants) refuse with exit 2 before
 key resolution or any network access. Newly
-listed slugs require refreshing both launcher twins' allowlists; launch does
+listed slugs require refreshing the launcher allowlist; launch does
 not fetch the model list. A session uses a family alias only when that alias
 resolves to its exact pin, otherwise it retains the explicit session slug.
 

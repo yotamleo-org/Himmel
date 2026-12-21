@@ -380,6 +380,8 @@ dj fold
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && grep -q "unregistered-model" "$WORK/dj.err" && pass "dispatch: G11 an unlisted Claude id maps to its line's alias with a warning" || fail "unlisted id rc=$dj_rc: $(cat "$WORK/dj.err")"
 mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
+mutate fopus55 'd["model"]="claude-opus-5-5"'
+djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "T3 judge thread"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
 mutate fsonnet 'd["model"]="claude-sonnet-5-5"'
