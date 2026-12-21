@@ -141,7 +141,7 @@ mkdir -p "$H2/.config/claude-glm"
 printf '/\n' > "$H2/.config/claude-glm/phi-roots"
 printf '%s' "$(call Read "{\"file_path\":\"$R/src/a.txt\"}")" | ( cd "$R" && HOME="$H2" env -u LUNA_VAULT_PATH -u LUNA_VAULT bash "$FENCE" 2>"$W/err.txt" >/dev/null )
 rc=$?
-if [ "$rc" -eq 2 ] && grep -q "phi-roots" "$W/err.txt"; then PASSES=$((PASSES + 1)); echo "ok: a / phi-roots entry denies every path"; else FAILS=$((FAILS + 1)); echo "FAIL: a / phi-roots entry was discarded (exit $rc)"; fi
+if [ "$rc" -eq 2 ] && grep -q "path is under a phi-roots entry" "$W/err.txt"; then PASSES=$((PASSES + 1)); echo "ok: a / phi-roots entry denies every path"; else FAILS=$((FAILS + 1)); echo "FAIL: a / phi-roots entry was discarded (exit $rc)"; fi
 
 expect "the deny reason names the fence on stderr" 2 "$(call Read "{\"file_path\":\"$V/Personal/diary/e.md\"}")"
 grep -q "openrouter-read-fence: DENIED" "$W/err.txt" || { FAILS=$((FAILS + 1)); echo "FAIL: deny reason missing from stderr"; }
