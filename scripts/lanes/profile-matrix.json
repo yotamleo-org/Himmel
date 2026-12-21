@@ -340,6 +340,17 @@
       "mcp": [],
       "source": "installed cf2bed8d6654"
     },
+    "archify@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "archify"
+      ],
+      "mcp": [],
+      "source": "installed fdca69ddb124"
+    },
     "anthropic-design-skills@himmel": {
       "portable": [
         "skills"
