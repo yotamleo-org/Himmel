@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: log-append.sh appends to a size-capped log and rotates it to a single .1 generation without losing a line; all three writers (shell, node, python) refuse a symlinked, FIFO or directory target with exit 2, keep the old log and its archive when a rotating append fails, and reap a dead owner's lock, under a 161-row parity suite that also swaps a symlink or FIFO in after the checks and races writers over a stale lock; and the ledger registry renders from its four registry.d fragments and fails its drift check once a fragment changes without a re-render.
-# mutate: scripts/lib/log-append.sh::mv -f -- "$file" "$rot"
+# evidence: log-append.sh appends to a size-capped log and rotates it to a single .1 generation without losing a line; all three writers (shell, node, python) refuse a symlinked, FIFO or directory target with exit 2, keep the old log and its archive when a rotating append fails, and reap a dead owner's lock, under a 262-row parity suite that also swaps a symlink or FIFO in after the checks and races writers over a stale lock; and the ledger registry renders from its four registry.d fragments and fails its drift check once a fragment changes without a re-render.
+# mutate: scripts/lib/log-append.sh::append_through_one_fd "$tmp"
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
