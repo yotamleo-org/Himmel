@@ -179,7 +179,7 @@ host_spike() {
         --serial "file=$dir/serial.log" --console off --seccomp true > "$dir/vmm.log" 2>&1 &
     VMM=$!
     while :; do
-        reply="$({ printf 'CONNECT 1024\n'; sleep 0.2; printf 'ping\n'; } 2> /dev/null | timeout 3 socat -t2 - "UNIX-CONNECT:$dir/vsock.sock" 2> /dev/null)"
+        reply="$({ printf 'CONNECT 1024\n'; sleep 0.2; printf 'ping\n'; } 2> /dev/null | timeout 3 socat -t2 - "UNIX-CONNECT:$dir/vsock.sock,shut-none" 2> /dev/null)"
         ms=$(($(date +%s%3N) - start)) # gnu-ok: host side, runs on the Ubuntu VM
         ! grep -qx 'PONG rootfs=ok' <<< "$reply" || break
         ! grep -q '^PONG ' <<< "$reply" || spike_fail "the guest answered: $(grep -m1 '^PONG ' <<< "$reply")"
@@ -582,7 +582,7 @@ gsend() {
     local job=$1
     # read-sink-ok: gsend callers pass only files this run made under SCRATCH
     { printf 'CONNECT 1024\n'; sleep 0.2; printf '%s\n' "$2"; [ -z "${3:-}" ] || cat "$3"; } \
-        | socat -t"${GSEND_WAIT:-900}" - "UNIX-CONNECT:$(jobdir "$job")/vsock.sock" | tail -n +2
+        | socat -t"${GSEND_WAIT:-900}" - "UNIX-CONNECT:$(jobdir "$job")/vsock.sock,shut-none" | tail -n +2
 }
 
 g_script() {
@@ -708,7 +708,7 @@ SCRIPT
         || fail "guest $job: push failed"
     [ ! -e "$dir/in.bundle" ] || g_push "$job" "$dir/in.bundle" .himmel-run/in.bundle || fail "guest $job: bundle push failed"
     g_run "$job" <<SCRIPT || { tail -n 40 "$dir/serial.log" "$dir/vmm.log"; fail "guest $job: clone failed"; }
-set -ex
+set -e
 git config --global user.name poc && git config --global user.email poc@example.invalid
 git config --global --add safe.directory '*'
 git clone -q --template= /opt/himmel '$wt'

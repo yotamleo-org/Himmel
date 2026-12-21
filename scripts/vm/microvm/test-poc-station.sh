@@ -35,7 +35,7 @@ fake curl 'echo "CURL $*" >> "$S/host.log"; cp "$T_DIR/vmm" "$3"; [ -z "${CURL_T
 fake socat '[ -e "$S/booted" ] || exit 1
 read -r cmd port; [ "$cmd $port" = "CONNECT 1024" ] || exit 1
 echo "OK 1073741824"
-sock="${3#UNIX-CONNECT:}"; SPIKE_MNT="${sock%/vsock.sock}/rootfs-tree" sh "$DISPATCH"'
+sock="${3#UNIX-CONNECT:}"; sock="${sock%%,*}"; SPIKE_MNT="${sock%/vsock.sock}/rootfs-tree" sh "$DISPATCH"'
 }
 : > "$T/lib/libfake.so"
 : > "$T/mod/vsock.ko.zst"
@@ -485,6 +485,12 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
         nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
     fi
 ) && ok "the nginx config sizes the map hash bucket past a real token key" || bad "nginx map_hash_bucket_size"
+
+{ grep -q 'vsock.sock,shut-none" | tail' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && grep -q 'socat -t2 - "UNIX-CONNECT:$dir/vsock.sock,shut-none"' "$ROOT/scripts/vm/microvm/poc.sh"; } \
+    && ok "gsend and the spike ping keep the vsock open past stdin EOF (shut-none)" || bad "socat must use shut-none"
+grep -q 'bash "$script" < /dev/null 2>&1' "$ROOT/scripts/vm/microvm/image/guest-dispatch.sh" \
+    && ok "the guest worker script reads no stdin" || bad "guest-dispatch must redirect the script's stdin from /dev/null"
 
 if command -v shellcheck > /dev/null 2>&1; then
     (cd "$ROOT/scripts/vm/microvm" && shellcheck -x poc.sh image/*.sh) > "$T/sc.out" 2>&1 && ok "shellcheck clean" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
