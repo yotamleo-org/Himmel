@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/verify/t3-wake-contract.sh:41
-# evidence: the T3 wake-contract verifier passes only when all five wake rows (green checks, red checks, payload safety, delegate completion, top-level control) and the untrusted-comment boundary hold; a missing row or boundary fails it, and --live refuses the production repo by name (https://github.com/yotamleo-org/Himmel).
+# mutate: scripts/verify/t3-wake-contract.sh:47
+# evidence: the T3 wake-contract verifier passes only when all five wake rows (green checks, red checks, payload safety, delegate completion, top-level control) hold and the recorded wake payload is well formed (known fields only, no T3 boundary marker); a missing row or an unexpected payload field fails it, and --live refuses the production repo by name (https://github.com/yotamleo-org/Himmel).
 # not-shown: a live T3 session producing the wake observations, which need the operator's T3 install (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -34,7 +34,7 @@ fx="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$fx"' EXIT
 tab="$(printf '\t')"
 printf 'green_checks%spass%sn\nred_checks%spass%sn\npayload_safety%spass%sn\ndelegate_completion%spass%sn\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/rows.tsv"
-printf 'pr_number%s1\npr_url%su\ncheck_name%sc\ncheck_url%su\ncomment_excerpt%sx\nauthor%sa\ncomment_boundary%suntrusted\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/payload.tsv"
+printf 'pr_number%s1\npr_url%su\ncomment_author%sa\ncomment_snippet%sx\nt3_boundary_marker%snone\n' "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/payload.tsv"
 echo "3. bash $sut --dry-run --fixture-dir <fixture missing toplevel_control>"
 out="$(bash "$sut" --dry-run --fixture-dir "$fx" 2>&1)"
 rc=$?
@@ -42,12 +42,12 @@ echo "   exit $rc"
 [ "$rc" -eq 1 ] || fail "a missing wake row was not rejected by the verifier"
 printf "%s\n" "$out" | grep -q "contract row toplevel_control is missing" || fail "a missing wake row was not rejected by the verifier"
 printf 'toplevel_control%spass%sn\n' "$tab" "$tab" >> "$fx/rows.tsv"
-sed 's/untrusted$/trusted/' "$fx/payload.tsv" > "$fx/p2" && mv "$fx/p2" "$fx/payload.tsv"
-echo "4. bash $sut --dry-run --fixture-dir <fixture without the untrusted boundary>"
+printf 'comment_body%sfull untrusted text\n' "$tab" >> "$fx/payload.tsv"
+echo "4. bash $sut --dry-run --fixture-dir <fixture with an unexpected payload field>"
 out="$(bash "$sut" --dry-run --fixture-dir "$fx" 2>&1)"
 rc=$?
 echo "   exit $rc"
-[ "$rc" -eq 1 ] || fail "a payload without the untrusted boundary was not rejected by the verifier"
-printf "%s\n" "$out" | grep -q "lacks the untrusted-comment boundary" || fail "a payload without the untrusted boundary was not rejected by the verifier"
+[ "$rc" -eq 1 ] || fail "a payload with an unexpected field was not rejected by the verifier"
+printf "%s\n" "$out" | grep -q "unknown field comment_body" || fail "a payload with an unexpected field was not rejected by the verifier"
 
 echo "EVIDENCE-CLAIM holds"
