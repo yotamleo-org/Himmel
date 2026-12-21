@@ -4478,7 +4478,7 @@ check_lane_gate() {
                             return 0
                         fi
                         echo "[FAIL] 22. lane gate: branch $b has no producer lineage — no worker launch record names it and no signed author lineage row covers it, so its builder is unknown$rnote"
-                        echo "       stamp it (a headed-arm-worker launch record naming this branch, or a signed lineage row) or give it a signed cross-family lane verdict"
+                        echo "       stamp it (a headed-arm-worker launch record naming this branch, or a signed lineage row), then re-run"
                         mark_fail
                         return 0 ;;
                 esac ;;
