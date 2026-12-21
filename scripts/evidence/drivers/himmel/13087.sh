@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The worktree in-use probe puts the worktree back at its own path when a SIGTERM, SIGINT or SIGHUP lands between its two renames: the path exists, no probe path is left behind, the signal still ends the caller, and the caller's own traps are the same after a normal return.
 # verify: fix
-# mutate: scripts/lib/worktree-inuse.sh:164
+# mutate: scripts/lib/worktree-inuse.sh:165
 # not-shown: the lsof answer for a real held directory on the Mac Mini, which needs the operator's station (lsof is documented at https://man.freebsd.org/cgi/man.cgi?query=lsof)
 set -u
 

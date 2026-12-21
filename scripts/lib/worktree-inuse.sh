@@ -50,6 +50,7 @@ _worktree_inuse_lsof_scan() {
     out=$(mktemp -t worktree-inuse-lsof.XXXXXX) || return 1
     "$lsof_bin" -w -Fp +D "$path" >"$out" 2>/dev/null &
     lsof_pid=$!
+    disown "$lsof_pid" 2>/dev/null
     while kill -0 "$lsof_pid" 2>/dev/null && [ "$ticks" -lt "$max_ticks" ]; do
         sleep 0.1
         ticks=$((ticks + 1))

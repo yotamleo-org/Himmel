@@ -471,7 +471,7 @@ case "$(uname -s)" in
         fi
 
         t14_hang="$TMPDIR_ROOT/t14-lsof-hang"
-        printf '#!%s\nexec sleep 30\n' "$BASH" > "$t14_hang"
+        printf '#!%s\ntrap "" TERM\nexec sleep 30\n' "$BASH" > "$t14_hang"
         chmod +x "$t14_hang"
         t14_start=$SECONDS
         WORKTREE_INUSE_LSOF="$t14_hang" WORKTREE_INUSE_LSOF_TIMEOUT=1 worktree_in_use "$t14_dir" 2>/dev/null
