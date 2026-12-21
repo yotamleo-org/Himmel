@@ -223,5 +223,6 @@ test("GET /api/status with no database file answers absent and says so, not an e
 
 test("the browser test drives every view the page offers", () => {
   const e2e = readFileSync(join(import.meta.dir, "e2e/status.e2e.ts"), "utf8");
-  for (const [id] of STATUS_VIEWS) expect(e2e).toContain(`"${id}"`);
+  for (const [id] of STATUS_VIEWS) expect(e2e).toMatch(new RegExp(`view\\(page, ["']${id}["']\\)`));
+  expect(e2e).not.toMatch(/\b(test|describe)\.(skip|fixme|only)\b/);
 });
