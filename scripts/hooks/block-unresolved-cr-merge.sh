@@ -328,7 +328,7 @@ trap 'rm -f "$go_tmp" "$gh_to_flag" "${trust_tmp:-}" "$gate_err"' EXIT
 _strict_degrade() {
     local line
     cat "$gate_err" >&2 2>/dev/null
-    line=$(grep -E 'degraded \(.*\) - failing open|degraded\((status|threads) (query|parse) failed' "$gate_err" | grep -vE 'checkless PR|critics config unreadable|a reviewer read failed' | head -n 1)
+    line=$(grep -E 'degraded \(.*\) - failing open|degraded\((status|threads) (query|parse) failed|cr-reviewer-gate: degraded \((CodeRabbit status query failed|reviewThreads (query|parse) failed)' "$gate_err" | grep -vE 'checkless PR|critics config unreadable|a reviewer read failed' | head -n 1)
     [ -z "$line" ] || _deny "the $1 gate could not read what it needs ($line) — refusing (GATE INTEGRITY: a failed read must not read as an allow). Retry, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
 }
 

@@ -81,6 +81,10 @@ case "$1 $2" in
     esac
     echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
+    case "${GH_STUB_THREADS:-}" in
+      fail) exit 1 ;;
+      garbage) echo 'not json'; exit 0 ;;
+    esac
     case "$GH_STUB_MODE" in
       cr-ci-api-error) exit 1 ;;
       threads-api-error) exit 1 ;;
@@ -109,6 +113,10 @@ case "$1 $2" in
   # tail — the gates query `/statuses?per_page=100`, and an exact-match arm
   # silently falls through to the `*)` catch-all and degrades the gate open.
   "api repos/"*"/commits/abc123/statuses"*)
+    case "${GH_STUB_CRSTATUS:-}" in
+      skipped) echo '[{"context":"CodeRabbit","state":"success","description":"Review skipped","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]'; exit 0 ;;
+      absent) echo '[]'; exit 0 ;;
+    esac
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
       inflight)   echo '[{"context":"CodeRabbit","state":"pending","created_at":"2026-07-16T19:08:46Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]' ;;
@@ -303,6 +311,12 @@ GH_STUB_MODE=ci-api-error t ci-checkruns-api-error-fails-closed 2 Bash "gh pr me
 grep -q "ci-green-gate: degraded (check-runs page 1 query failed)" "$TMP/err-ci-checkruns-api-error-fails-closed" || { echo "FAIL ci-checkruns-api-error-fails-closed: not the CI check-runs read failure"; fail=$((fail+1)); }
 GH_STUB_MODE=threads-api-error t review-threads-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "reviewThreads query failed\|threads query failed" "$TMP/err-review-threads-api-error-fails-closed" || { echo "FAIL review-threads-api-error-fails-closed: not the review-threads read failure"; fail=$((fail+1)); }
+for _crst in skipped absent; do
+  for _thr in fail garbage; do
+    GH_STUB_MODE=ci-green GH_STUB_CRSTATUS=$_crst GH_STUB_THREADS=$_thr t "review-threads-$_thr-cr-$_crst-fails-closed" 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+    grep -q "could not read what it needs" "$TMP/err-review-threads-$_thr-cr-$_crst-fails-closed" || { echo "FAIL review-threads-$_thr-cr-$_crst-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+  done
+done
 GH_STUB_MODE=body-api-error t body-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-body-api-error-fails-closed" || { echo "FAIL body-api-error-fails-closed: no diagnostic"; fail=$((fail+1)); }
 GH_STUB_MODE=clean t merge-healthy-negative-control-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
