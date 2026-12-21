@@ -162,7 +162,7 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   A delegated child (`T3_DELEGATED_CHILD=1` or `T3_PARENT_THREAD_ID` set) wakes its parent
   through T3 completion. Any other worker sends the chief `READY pr= url= head=` to the thread
   named by `--chief-thread` or `HIMMEL_CHIEF_THREAD_ID`. With neither,
-  `scripts/t3/ready-wake.sh` refuses (rc 2, `READY WAKE REFUSED`) before the PR is
+  `scripts/t3/ready-wake.sh` refuses (rc 2, `READY-WAKE REFUSED`) before the PR is
   published; a failed send exits 1 and names the thread and rc.
 - **An offline GitHub stop is named.** When `review-round.sh start --base-sha` cannot reach
   GitHub it still exits 8 and prints one stderr line:
