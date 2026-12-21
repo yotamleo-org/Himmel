@@ -175,7 +175,7 @@ host_spike() {
     trap 'exit 143' TERM
     start="$(date +%s%3N)" # gnu-ok: host side, runs on the Ubuntu VM
     "$dir/cloud-hypervisor" --kernel "$dir/vmlinuz" --initramfs "$dir/initramfs.cpio.gz" --cmdline "console=ttyS0 panic=1" \
-        --disk "path=$dir/rootfs.img,readonly=on" --cpus boot=1 --memory size=512M --vsock "cid=3,socket=$dir/vsock.sock" \
+        --disk "path=$dir/rootfs.img,readonly=on,image_type=raw" --cpus boot=1 --memory size=512M --vsock "cid=3,socket=$dir/vsock.sock" \
         --serial "file=$dir/serial.log" --console off --seccomp true > "$dir/vmm.log" 2>&1 &
     VMM=$!
     while :; do
@@ -634,7 +634,7 @@ boot_guest() {
     start="$(date +%s%3N)" # gnu-ok: host side, runs on the Ubuntu VM
     nohup "$GEN/cloud-hypervisor" --kernel "$GEN/vmlinuz" --initramfs "$GEN/initramfs.cpio.gz" \
         --cmdline "console=ttyS0 panic=1 poc.ip=$(slot_guest "$slot")/30 poc.gw=$(slot_host "$slot")" \
-        --disk "path=$GEN/rootfs.img,readonly=on" "path=$dir/scratch.img" --cpus boot=1 --memory size=3G \
+        --disk "path=$GEN/rootfs.img,readonly=on,image_type=raw" "path=$dir/scratch.img,image_type=raw" --cpus boot=1 --memory size=3G \
         --net "tap=$tap" --vsock "cid=$((10 + slot)),socket=$dir/vsock.sock" --serial "file=$dir/serial.log" --console off --seccomp true \
         > "$dir/vmm.log" 2>&1 < /dev/null &
     echo $! > "$dir/vmm.pid"
