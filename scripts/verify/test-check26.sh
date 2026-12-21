@@ -2,7 +2,7 @@
 # Promise: check26.sh judges a runtime PR by handing its driver to the anchor's verify.py, never decides from a worker file, spot-checks a signed pass receipt instead of trusting it, and logs a would-fail and an unreadable control as separate ledger verdicts.
 # Layer: shell CLI over a fixture git repo and a stub anchor whose record.sh replays scripted side results; the real verify.py, required.sh, secret-scan.mjs, go-gate.sh and record.sh --print-header run.
 # Nearest test: scripts/evidence/test-verify.sh covers the verifier itself, scripts/verify/test-paths.sh covers only the gate-mode and paths.tsv data.
-# shellcheck disable=SC2015,SC2034,SC2012,SC2016
+# shellcheck disable=SC2015,SC2034,SC2012,SC2016,SC2030,SC2031
 set -uo pipefail
 [ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (check26.sh refuses other platforms)" >&2; exit 2; }
 
