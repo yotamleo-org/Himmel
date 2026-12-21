@@ -191,6 +191,43 @@ expect "a literal \$HOME dir symlinked to Personal denied" 2 "$(call Read "{\"fi
 expect "a relative literal \$HOME dir symlinked to Personal denied" 2 "$(call Read "{\"file_path\":\"\$HOME/pers/diary/e.md\"}")"
 expect "a relative \$HOME path is still expanded into a phi root" 2 "$(call Read "{\"file_path\":\"\$HOME/../phi/chart/p.txt\"}")"
 expect 'another shell variable in a literal field still denied' 2 "$(call Read "{\"file_path\":\"\$OTHER/x\"}")"
+G="$W/gitrepo"
+mkdir -p "$G/templates/vault/.obsidian" "$G/ev/vault-fixture/.obsidian" "$G/src"
+printf 'x\n' > "$G/templates/vault/.obsidian/app.json"
+printf 'x\n' > "$G/ev/vault-fixture/.obsidian/.gitkeep"
+printf 'x\n' > "$G/src/a.sh"
+git -C "$G" init -q && git -C "$G" add templates ev src
+inrepo() {
+  local dir="$1" tool="$2" input="$3"
+  printf '%s' "{\"tool_name\":\"$tool\",\"cwd\":\"$dir\",\"tool_input\":$input}" | ( cd "$dir" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>"$W/err.txt" )
+}
+verdict() {
+  local name="$1" want="$2" got="$3"
+  if [ "$got" -eq "$want" ]; then PASSES=$((PASSES + 1)); echo "ok: $name"; else FAILS=$((FAILS + 1)); echo "FAIL: $name (exit $got, want $want)"; fi
+}
+inrepo "$G" Grep '{"pattern":"x"}'; verdict "pathless Grep in a checkout whose only .obsidian dirs are tracked template and fixture dirs allowed" 0 $?
+inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh in such a checkout allowed" 0 $?
+inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh in such a checkout allowed" 0 $?
+mkdir -p "$G/notes-vault/.obsidian"
+printf 'x\n' > "$G/notes-vault/.obsidian/app.json"
+git -C "$G" add notes-vault
+inrepo "$G" Grep '{"pattern":"x"}'; verdict "a tracked .obsidian outside templates and fixtures still denied" 2 $?
+git -C "$G" rm -rq --cached notes-vault
+inrepo "$G" Grep '{"pattern":"x"}'; verdict "an untracked .obsidian dir still denied" 2 $?
+inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh over an untracked .obsidian dir still denied" 2 $?
+inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh scans only src, so an .obsidian dir elsewhere is not reached" 0 $?
+G2="$W/vaultrepo"
+mkdir -p "$G2/.obsidian" "$G2/Personal"
+printf 'x\n' > "$G2/.obsidian/app.json"
+git -C "$G2" init -q && git -C "$G2" add .obsidian
+inrepo "$G2" Grep '{"pattern":"x"}'; verdict "a vault that tracks its own .obsidian at the repo root still denied" 2 $?
+
+mkdir -p "$V/Personal/loop"
+ln -s b "$V/Personal/loop/a"
+ln -s a "$V/Personal/loop/b"
+printf '%s' "$(call Read "{\"file_path\":\"$V/Personal/loop/a/x\"}")" | fence >/dev/null
+rc=$?
+if [ "$rc" -eq 2 ] && grep -q "symlink loop" "$W/err.txt" && ! grep -q "Personal" "$W/err.txt"; then PASSES=$((PASSES + 1)); echo "ok: a symlink loop denial does not name the resolved path"; else FAILS=$((FAILS + 1)); echo "FAIL: symlink loop denial (exit $rc): $(cat "$W/err.txt")"; fi
 echo
 echo "openrouter-read-fence: $PASSES passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

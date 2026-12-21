@@ -7,7 +7,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 read -r -d '' FENCE_JS <<'EOF' || true
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), path = require("path"), cp = require("child_process");
 const SEP = path.sep;
 function deny(why) {
   process.stderr.write("openrouter-read-fence: DENIED - " + why + " (the OpenRouter lane never reads PHI, private vault or egress-denylisted paths)\n");
@@ -43,7 +43,7 @@ function main() {
       let st;
       try { st = fs.lstatSync(n); } catch (_) { cur = n; continue; }
       if (st.isSymbolicLink()) {
-        if (++hops > 40) deny("symlink loop at " + n);
+        if (++hops > 40) deny("symlink loop");
         const t = fs.readlinkSync(n);
         const tp = path.isAbsolute(t) ? t : cur + SEP + t;
         cur = path.parse(tp).root;
@@ -109,6 +109,13 @@ function main() {
     return false;
   }
   const SCAN_ENTRIES = 100000, SCAN_MS = 6000;
+  function trackedFixture(d) {
+    const git = (a) => cp.execFileSync("git", ["-C", d, ...a], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH || "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+    try {
+      git(["ls-files", "--error-unmatch", "-z", "--", ".obsidian"]);
+      return /^templates\/|(^|\/)(vault-)?fixtures?\/$/.test(git(["rev-parse", "--show-prefix"]).trim());
+    } catch (_) { return false; }
+  }
   function reach(dir, what, rawPath) {
     const t0 = Date.now(), seen = new Set([dir]), queue = [dir];
     let n = 0;
@@ -129,7 +136,7 @@ function main() {
           if (reason(real) || (isDir && containsDenied(real))) hit("a protected path through a symlink");
         }
         if (!isDir) continue;
-        if (e.name === ".obsidian") hit("a vault known by its .obsidian marker");
+        if (e.name === ".obsidian" && !trackedFixture(d)) hit("a vault known by its .obsidian marker");
         if (e.name === ".git" || e.name === "node_modules") continue;
         if (!seen.has(real)) { seen.add(real); queue.push(real); }
       }
@@ -179,7 +186,7 @@ function main() {
   if ((tool === "Grep" || tool === "Glob") && typeof input.path !== "string" && containsDenied(cwd)) {
     deny(tool + ": a search from the cwd would reach a PHI, private-vault or denylisted root");
   }
-  if (deep && typeof input.path !== "string" && !(tool === "Glob" && typeof input.pattern === "string" && path.isAbsolute(tilde(input.pattern)))) reach(cwd, tool, cwdRaw);
+  if (deep && typeof input.path !== "string" && !(tool === "Glob" && typeof input.pattern === "string")) reach(cwd, tool, cwdRaw);
   if (tool === "Glob" && typeof input.pattern === "string") {
     const base = typeof input.path === "string" ? abs(expand(input.path), cwd) : cwd;
     check(input.pattern, base, tool, true, true, false, deep);

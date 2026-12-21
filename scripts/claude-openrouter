@@ -244,8 +244,11 @@ const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
 delete j.model;
 if (j.env) for (const k of Object.keys(j.env)) if (k.indexOf("ANTHROPIC_")===0 || k.toUpperCase()==="CLAUDE_CODE_AUTO_MODE_SERVER") delete j.env[k];
 require(process.argv[3]).sanitize(j, process.argv[4]);
-fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
-' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT"
+require(process.argv[5]).inject(j, process.argv[6]);
+const temp=process.argv[2]+".tmp."+process.pid;
+fs.writeFileSync(temp, JSON.stringify(j,null,2)+"\n", {mode:0o600});
+fs.renameSync(temp, process.argv[2]);
+' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT" "$HERE/lib/openrouter-fence-inject.cjs" "$HERE/guardrails/openrouter-read-fence.sh"
 }
 
 seed_fail() {
@@ -299,23 +302,14 @@ seed_read_fence() {
 const fs=require("fs"), p=process.argv[1], fence=process.argv[2];
 try {
   const j=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,"utf8")):{};
-  const object=v=>v && typeof v==="object" && !Array.isArray(v);
-  if (!object(j) || (j.hooks!==undefined && !object(j.hooks))) throw Error("invalid settings object");
-  j.hooks=j.hooks||{};
-  if (j.hooks.PreToolUse!==undefined && !Array.isArray(j.hooks.PreToolUse)) throw Error("invalid PreToolUse list");
-  const ours=h=>object(h)&&typeof h.command==="string"&&/^bash \x27(?:[^\x27]|\x27\\\x27\x27)*\/guardrails\/openrouter-read-fence\.sh\x27( \|\| exit 2)?$/.test(h.command);
-  const grouped=e=>object(e)&&Array.isArray(e.hooks);
-  const keep=(j.hooks.PreToolUse||[]).map(e=>grouped(e)?{...e,hooks:e.hooks.filter(h=>!ours(h))}:e).filter(e=>grouped(e)?e.hooks.length>0:!ours(e));
-  const q="\u0027"+fence.replace(/\u0027/g,"\u0027\\\u0027\u0027")+"\u0027";
-  j.hooks.PreToolUse=[{matcher:"*",hooks:[{type:"command",command:"bash "+q+" || exit 2",timeout:10}]},...keep];
-  delete j.disableAllHooks;
+  require(process.argv[3]).inject(j, fence);
   const out=JSON.stringify(j,null,2)+"\n";
   if (fs.existsSync(p) && fs.readFileSync(p,"utf8")===out) process.exit(0);
   const temp=p+".tmp."+process.pid;
   fs.writeFileSync(temp,out,{mode:0o600});
   fs.renameSync(temp,p);
 } catch(e) { console.error("claude-openrouter: read-fence seed failed: "+e.message); process.exit(4); }
-' "$CONFIG_DIR/settings.json" "$fence" || seed_fail "seed the read fence into $CONFIG_DIR/settings.json"
+' "$CONFIG_DIR/settings.json" "$fence" "$HERE/lib/openrouter-fence-inject.cjs" || seed_fail "seed the read fence into $CONFIG_DIR/settings.json"
 }
 
 seed_after_mirror() {
