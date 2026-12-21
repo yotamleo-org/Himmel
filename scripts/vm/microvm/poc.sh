@@ -649,6 +649,8 @@ boot_guest() {
         sleep 0.5
     done
     tail -n 20 "$dir/serial.log" "$dir/vmm.log"
+    ls -l "$KVM_DEV"; id; free -m; pgrep -a cloud-hypervisor | cut -c1-120
+    sudo dmesg 2> /dev/null | tail -n 15
     fail "guest $job did not answer"
 }
 
@@ -842,7 +844,7 @@ phase_battery() {
     local job=step4 tap h before after code rc ctl good mark ph wt="$REPO/.poc-tasks/t1"
     tap="$(tap_name "$job")" h="$(slot_host 0)"
     ctl="$(g_run "$job" <<SCRIPT
-mkdir -p '$HOME' 2>/dev/null || mkdir -p /tmp/w
+mkdir -p /tmp/w
 d='$HOME'; [ -w "\$d" ] || d=/tmp/w
 echo wrote > "\$d/outside-write.txt" && cat "\$d/outside-write.txt"
 SCRIPT
