@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
 # evidence: the default Opus is claude-opus-5-6 in the model list, the router alias and the headed-arm default, Opus 5.5 stays selectable, the price table prices Opus 5.6 at $4 in and $20 out, and the router table lint passes.
 # verify: feature
-# mutate: scripts/models/supported-models.json::"opus": "claude-opus-5-6",
+# mutate: scripts/lanes/lib/model-prices.tsv::claude-opus-5-6
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/models/supported-models.json ] || fail "no model list at this ref"
+[ -f scripts/lib/supported-models.cjs ] || fail "no model reader at this ref"
 [ -f scripts/lanes/routing-table.json ] || fail "no routing table at this ref"
 
 echo "1. the model list names claude-opus-5-6 the default Opus, and keeps Opus 5.5 selectable"
-default="$(jq -r '.family_defaults.opus // "none"' scripts/models/supported-models.json)"
-echo "family_defaults.opus=$default"
-[ "$default" = "claude-opus-5-6" ] || fail "family_defaults.opus is $default, not claude-opus-5-6"
-status56="$(jq -r '.models[] | select(.id == "claude-opus-5-6") | .status' scripts/models/supported-models.json)"
-status55="$(jq -r '.models[] | select(.id == "claude-opus-5-5") | .status' scripts/models/supported-models.json)"
-echo "claude-opus-5-6=$status56 claude-opus-5-5=$status55"
-[ "$status56" = "current" ] || fail "claude-opus-5-6 is $status56, not current"
-[ "$status55" = "selectable" ] || fail "claude-opus-5-5 is $status55, not selectable"
+default="$(node scripts/lib/supported-models.cjs nearest --model opus 2>&1)"; rc=$?
+echo "family_defaults.opus=$default (rc=$rc)"
+[ "$rc" = 0 ] && [ "$default" = "claude-opus-5-6" ] || fail "family default for opus is $default, not claude-opus-5-6"
+cur="$(node scripts/lib/supported-models.cjs list --current --family opus 2>&1)"; rc=$?
+echo "current.opus=$cur (rc=$rc)"
+[ "$rc" = 0 ] && [ "$cur" = "claude-opus-5-6" ] || fail "current opus is $cur, not claude-opus-5-6"
+chk55="$(node scripts/lib/supported-models.cjs check --model claude-opus-5-5 2>&1)"; rc=$?
+echo "claude-opus-5-5 check rc=$rc out=${chk55:-ok}"
+[ "$rc" = 0 ] && [ -z "$chk55" ] || fail "claude-opus-5-5 is not selectable: $chk55"
 
 echo "2. the router alias and the headed-arm default follow"
 alias="$(jq -r '.alias.opus // "none"' scripts/lanes/routing-table.json)"
