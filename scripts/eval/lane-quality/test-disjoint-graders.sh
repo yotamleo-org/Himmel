@@ -6,7 +6,8 @@ export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
 . "$HERE/../lib/disjoint-graders.sh" || { echo "test-disjoint-graders: cannot load the library" >&2; exit 1; }
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/lq-disjoint-test.XXXXXX")" || { echo "test-disjoint-graders: mktemp -d failed" >&2; exit 1; }
+. "$HERE/../../lib/prim.sh" || { echo "test-disjoint-graders: cannot load prim.sh" >&2; exit 1; }
+TMP="$(tmpdir)" || { echo "test-disjoint-graders: no scratch directory" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"
 PASS=0; FAIL=0
