@@ -21,7 +21,7 @@ conf="$(
     . "$p" || exit 1
     kc="$w/key.conf"
     export SCRATCH="$w" NGX_TOKENS="$w/tokens.conf" NGX_KEY="$kc"
-    printf '"%s|%s|Bearer hmv-step4-0123456789abcdef0123456789abcdef" 1;\n' "$(slot_host 0)" "$(slot_guest 0)"
+    printf '"%s|%s|Bearer hmv-step4-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 1;\n' "$(slot_host 0)" "$(slot_guest 0)"
     nginx_conf https://api.example.invalid api.example.invalid
 )" || fail "poc.sh would not source or render"
 key="${conf%%$'\n'*}"
