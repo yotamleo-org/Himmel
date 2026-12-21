@@ -35,7 +35,9 @@ browser or phones home is `source-read-mandatory`.
 Clone into a scratch directory, never into the repo or a live config path.
 
 1. Record the exact 40-hex commit SHA (`git rev-parse HEAD`). Never pin a
-   floating branch or a tag as the only identity.
+   floating branch or a tag as the only identity. Check the commit is older
+   than the 72-hour release-age buffer before pinning it; a younger pin needs a
+   recorded operator waiver.
 2. Read the license files and the package's own `NOTICE`. A dual or changed
    licence is recorded verbatim in step 4. An unlicensed or non-redistributable
    package is a REJECT.
