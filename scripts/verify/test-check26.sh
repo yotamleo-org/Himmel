@@ -492,6 +492,9 @@ fix_sides
 ui_verdict "$HEAD" judge "playwright-e2e: pass"
 run
 has "26p5: a signed GO without ui-visual-verified stays ui-not-judged" "$OUT" "unread ui-not-judged"
+ui_verdict "$HEAD" judge "ui-visual-verified: yes"
+run
+has "26p5: a signed GO without playwright-e2e stays ui-not-judged" "$OUT" "unread ui-not-judged"
 ui_verdict "$HEAD" judge "$UI_OK"
 for vf in "$HANDOVER_DIR"/*/*/verdicts/ui1/judge.md; do sed 's/screenshots read/forged/' "$vf" > "$vf.new" && mv "$vf.new" "$vf"; done
 run
