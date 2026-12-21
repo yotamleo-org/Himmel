@@ -22,8 +22,7 @@ scripts/handover/chief-kit/adopted-primary.sh
 scripts/handover/chief-kit/headed-arm-worker.sh
 scripts/config-ui/projects.ts'
 
-OTHER_STATE_JSON='scripts/t3/pr-transition-poll.mjs
-scripts/codex/companion-liveness.sh
+OTHER_STATE_JSON='scripts/codex/companion-liveness.sh
 scripts/config-ui/shift.ts
 scripts/handover/chief-kit/focus-refresh.sh
 scripts/handover/chief-kit/tick.sh

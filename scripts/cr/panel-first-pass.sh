@@ -75,10 +75,10 @@
 #       outside-contributors.sh cannot be loaded, or (--pr) this copy is not the one in the
 #       anchor's primary checkout that HIMMEL_REPO names (a branch copy, a linked worktree, or
 #       HIMMEL_REPO unset), refused before any other file is sourced.
-#   5 - (--pr only) review-round.sh check or start --pr refused: the PR's author is not
-#       authorized for a no-checkout review, or the round state could not be written. The
-#       check runs before the known-findings preflight, so a refused author leaves no
-#       preflight row. Nothing was reviewed or recorded. Also: the increment diff or its whole-PR context cannot be read (the round is given back).
+#   5 - (--pr only) review-round.sh check or start --pr refused (unauthorized author, or
+#       round state unwritable; checked before the preflight, so nothing is recorded). Or the
+#       increment diff or context is unreadable (round given back). Or critic-panel.sh exit 5:
+#       findings stay on stdout, no availability row, a branch round is settled (counted).
 #   3 -the branch has no preflight row (--pr: none at --head) and the step 2.8 known-findings pass
 #       it ran first has open hits: no round was started. Close the hits and
 #       record the pass (the message names both commands), then re-run.
@@ -361,24 +361,7 @@ ceilings_header() {
     return 0
 }
 
-if [ "${CR_PROFILE:-}" = "none" ]; then
-    echo "claude-only review (CR_PROFILE=none)"
-    ceilings_header
-elif [ "$diff_rc" -ne 0 ]; then
-    echo "critic panel unavailable - claude-only review (git diff failed rc=$diff_rc: $diff_out)" >&2
-    ceilings_header
-elif [ -z "$diff_out" ]; then
-    echo "empty diff - critic panel skipped"
-    ceilings_header
-else
-    if [ -n "$PR" ]; then
-        pr_auth_rc=0
-        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
-        if [ "$pr_auth_rc" -ne 0 ]; then
-            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
-            exit 5
-        fi
-    fi
+known_findings_preflight() {
     pf_ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl" # swallow-ok: a failed rev-parse names no ledger, so the preflight runs and ledger-append refuses (exit 9)
     pf_found=0
     if [ -n "$PR" ]; then
@@ -406,6 +389,50 @@ else
             exit 9
         fi
     fi
+}
+
+sf_line="mode=none family=none"
+if [ -f "$HIMMEL_ROOT/scripts/cr/single-family.sh" ]; then
+    sf_line=$(bash "$HIMMEL_ROOT/scripts/cr/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+
+if [ "${CR_PROFILE:-}" = "none" ]; then
+    echo "claude-only review (CR_PROFILE=none)"
+    ceilings_header
+elif [ "$diff_rc" -ne 0 ]; then
+    echo "critic panel unavailable - claude-only review (git diff failed rc=$diff_rc: $diff_out)" >&2
+    ceilings_header
+elif [ -z "$diff_out" ]; then
+    echo "empty diff - critic panel skipped"
+    ceilings_header
+elif [ "$sf_mode" = declared ] && [ "$sf_family" = claude ]; then
+    if [ -n "$PR" ]; then
+        pr_auth_rc=0
+        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
+        if [ "$pr_auth_rc" -ne 0 ]; then
+            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
+            exit 5
+        fi
+    fi
+    known_findings_preflight
+    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then   # swallow-ok: an unset key means CodeRabbit is not armed
+        cr_rec_rc=0
+        cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
+        [ "$cr_rec_rc" -eq 0 ] || echo "NOTE: CodeRabbit threads not recorded (recorder exit $cr_rec_rc: $(printf '%s' "$cr_rec_out" | tail -n 1))" >&2
+    fi
+    echo "panel-first-pass: single-family mode=declared family=$sf_family panel=skipped - the cross-family critic panel is not run; review is the ${sf_family}-floor (scripts/cr/single-family.sh)"
+    ceilings_header
+else
+    if [ -n "$PR" ]; then
+        pr_auth_rc=0
+        bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
+        if [ "$pr_auth_rc" -ne 0 ]; then
+            echo "panel-first-pass ABORT - PR #$PR at $HEAD_SHA is not authorized for a no-checkout review, or its round state could not be read (reason above). Nothing was reviewed and nothing was recorded." >&2
+            exit 5
+        fi
+    fi
+    known_findings_preflight
     if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then
         cr_rec_rc=0
         cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
@@ -577,6 +604,15 @@ PINABORTRETRY
                     give_back 7
                 fi
             fi
+        fi
+        if [ "$panel_rc" -eq 5 ]; then
+            [ -z "$panel_findings" ] || printf '%s\n' "$panel_findings"
+            printf '%s\n' "$panel_avail_lines" | grep -v '^panel-availability: ' >&2
+            echo "/pr-check ABORT - critic-panel.sh exit 5: the panel could not record its result (CR-ledger append failed, or git metadata or diff computation failed). Nothing is certified; any findings above are NOT saved. Fix the cause and re-run /pr-check from step 1." >&2
+            if [ -z "$PR" ] && ! bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" settle --branch "$BRANCH" --head "$HEAD_SHA"; then
+                echo "panel-first-pass: review-round.sh settle failed (reason above); a start at another head may wait two hours for this round" >&2
+            fi
+            exit 5
         fi
         if [ "$panel_rc" -ne 0 ]; then
             if [ "$panel_rc" -eq 6 ]; then

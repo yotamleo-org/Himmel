@@ -9,7 +9,7 @@ import { guardOf, toolName } from "../eval/worker-digest/t3-tool-health.mjs";
 type Env = Record<string, string | undefined>;
 export type T3ToolRow = { thread: string; session: string | null; day: string; tool: string; status: string; head: string | null; missing: boolean; n: number; instance: string | null; model: string | null; current?: number; lifetime?: number };
 
-const t3File = (env: Env) => {
+export const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };

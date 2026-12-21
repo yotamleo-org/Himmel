@@ -55,6 +55,7 @@ SUITE_LOCK_SANDBOX=$(tmpdir) || {
   exit 1
 }
 export SUITE_LOCK_DIR="$SUITE_LOCK_SANDBOX/suite.lock"
+export SUITE_HOST_LOCK="$SUITE_LOCK_SANDBOX/host"
 export SUITE_ROTATE_STATE="$SUITE_LOCK_SANDBOX/rotate.cursor"
 export HIMMEL_CGROUP_EVENTS_LEDGER="$SUITE_LOCK_SANDBOX/cgroup-events.jsonl"
 export HIMMEL_BATCH_SCOPE=1

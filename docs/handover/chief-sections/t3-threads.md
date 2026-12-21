@@ -59,6 +59,11 @@ A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` o
 on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
+`guard-t3-route.sh` enforces this for Claude launches: `claude_instances` in
+`scripts/lanes/routing-table.json` lists the instances each `ROUTE:` kind may run on. A launch of
+one of those kinds names its instance; the bare or unnamed `claudeAgent` is refused, and a `REASON:`
+line does not lift that. Another named profile off the list passes with a `REASON:` line.
+
 A UI thread is woken for compaction at its harness's ordinary limit: 400000 on Claude
 (`claude_standard`), 258400 on Codex and 500000 on Antigravity. There is no separate `design` role.
 

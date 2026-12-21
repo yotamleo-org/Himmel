@@ -314,7 +314,7 @@ test('a symlinked state directory is never reaped through', () => {
   assert.equal(hasBranch(f.repo, dead.branch), true);
 });
 
-test('an unregistered husk is removed but a same-named branch of this repository is kept', () => {
+test('an unregistered husk is removed and its orphaned dead-PID branch is reaped by the branch sweep', () => {
   const f = fixture();
   const tag = `0123456789ab-${deadPid()}-1`;
   const branch = `coderabbit-local/${tag}`;
@@ -323,7 +323,42 @@ test('an unregistered husk is removed but a same-named branch of this repository
   mkdirSync(husk, { recursive: true });
   assert.equal(run(f.opts).outcome, 'completed');
   assert.equal(existsSync(husk), false);
+  assert.equal(hasBranch(f.repo, branch), false);
+});
+
+test('an orphaned dead-PID coderabbit-local branch with no snapshot directory is reaped', () => {
+  const f = fixture();
+  const orphan = `coderabbit-local/0123456789ab-${deadPid()}-1`;
+  sh(f.repo, 'branch', orphan);
+  assert.equal(existsSync(join(f.opts.stateDir, `snapshot-${orphan.slice('coderabbit-local/'.length)}`)), false);
+  assert.equal(run(f.opts).outcome, 'completed');
+  assert.equal(hasBranch(f.repo, orphan), false);
+});
+
+test('a live-PID coderabbit-local branch and unrelated branches are never reaped', () => {
+  const f = fixture();
+  const dead = deadPid();
+  const kept = [
+    `coderabbit-local/0123456789ab-${process.pid}-1`,
+    'coderabbit-local/unrelated',
+    `coderabbit-local/${dead}`,
+    `coderabbit-local/0123456789ab-${dead}-1.bak`,
+    `other/0123456789ab-${dead}-1`,
+    `feature-0123456789ab-${dead}-1`,
+  ];
+  kept.forEach((branch) => sh(f.repo, 'branch', branch));
+  assert.equal(run(f.opts).outcome, 'completed');
+  for (const branch of [...kept, 'main', 'feat']) assert.equal(hasBranch(f.repo, branch), true, branch);
+});
+
+test('a dead-PID coderabbit-local branch checked out in a registered worktree is never reaped', () => {
+  const f = fixture();
+  const branch = `coderabbit-local/0123456789ab-${deadPid()}-1`;
+  const elsewhere = join(f.top, 'elsewhere');
+  sh(f.repo, 'worktree', 'add', '-q', '-b', branch, elsewhere);
+  assert.equal(run(f.opts).outcome, 'completed');
   assert.equal(hasBranch(f.repo, branch), true);
+  assert.equal(existsSync(join(elsewhere, 'a.txt')), true);
 });
 
 test('a snapshot that cannot be removed is kept and does not mask the review', () => {

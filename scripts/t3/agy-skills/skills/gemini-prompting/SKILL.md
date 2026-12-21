@@ -1,11 +1,11 @@
 ---
 name: gemini-prompting
-description: "Use when writing Gemini 4 prompts, briefing Carbon, Neon or Hydrogen, handling multimodal files, or choosing between Antigravity image generation and Higgsfield."
+description: "Use when writing Gemini prompts, briefing Carbon, Neon or Helium, handling multimodal files, or choosing between Antigravity image generation and Higgsfield."
 ---
 
 # Gemini and Antigravity prompting
 
-Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydrogen).
+Applies to every `antigravity_*` thread on Gemini 4 Carbon, Gemini 4 Neon or Gemini Helium.
 
 ## Writing a prompt
 
@@ -29,10 +29,10 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
 - For a task with more than three steps, write the plan as a numbered list first, then do it,
   then check the result against the plan. For a small edit, just do it.
 - Match thinking effort to the task: raise effort before switching to a bigger model.
-  Use low, medium or high on Carbon. Neon and Hydrogen also support xhigh.
+  Use low, medium or high on Carbon. Neon and Helium also support xhigh.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
 
-For per-model prompting styles (Carbon, Neon, Hydrogen), effort defaults, multimodal files,
+For per-model prompting styles (Carbon, Neon, Helium), effort defaults, multimodal files,
 sampling parameters, repeated prompt prefixes, and worked briefs, read
 [Gemini 4 prompt design](references/gemini-4.md).
 

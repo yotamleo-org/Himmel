@@ -4,10 +4,34 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
+import { fetchAllComments, formatComments, selectComments } from './comments.js';
+import type { JiraCommentEntry } from './comments.js';
 
 type IssueWithLabels = JiraIssue & {
-  fields: JiraIssue['fields'] & { labels?: string[]; fixVersions?: Array<{ name: string }>; priority?: { name: string } | null };
+  fields: JiraIssue['fields'] & {
+    labels?: string[];
+    fixVersions?: Array<{ name: string }>;
+    priority?: { name: string } | null;
+    comment?: { comments?: JiraCommentEntry[]; total?: number; unavailable?: string };
+  };
 };
+
+const RECENT_COMMENTS = 10;
+
+type CommentMode = { comments: boolean; allComments: boolean };
+
+const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+
+function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
+  const all = issue.fields.comment?.comments ?? [];
+  const unavailable = issue.fields.comment?.unavailable;
+  if (mode.comments && unavailable !== undefined) return [`Comments: unavailable (${unavailable.split(LINE_BREAK).join(' ')})`];
+  if (!mode.comments || all.length === 0) return [];
+  const total = Math.max(issue.fields.comment?.total ?? 0, all.length);
+  const shown = selectComments(all, mode.allComments ? undefined : String(RECENT_COMMENTS));
+  const head = shown.length < total ? `Comments: last ${shown.length} of ${total}, oldest first (--all-comments for all)` : `Comments: ${total}, oldest first`;
+  return [head, ...formatComments(shown).split(LINE_BREAK).map((l) => `  ${l}`)];
+}
 
 function labelsLine(issue: IssueWithLabels): string | undefined {
   const labels = issue.fields.labels;
@@ -27,14 +51,32 @@ const MAX_IN_FLIGHT = 4;
 
 type Fetched = { issue: IssueWithLabels } | { error: string };
 
-async function fetchIssue(key: string): Promise<Fetched> {
+/** The issue's embedded comment page holds the OLDEST comments; when it is cut short, fetch the ones the output needs. */
+async function completeComments(issue: IssueWithLabels, key: string, mode: CommentMode): Promise<void> {
+  const embedded = issue.fields.comment;
+  const have = embedded?.comments ?? [];
+  if (!embedded || typeof embedded.total !== 'number' || embedded.total <= have.length) return;
   try {
-    return {
-      issue: await request<IssueWithLabels>(
-        'GET',
-        `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${sectorField() ? `,${sectorField()}` : ''}`,
-      ),
-    };
+    embedded.comments = mode.allComments
+      ? await fetchAllComments(key, request)
+      : (await request<{ comments?: JiraCommentEntry[] }>(
+          'GET',
+          `/issue/${key}/comment?orderBy=-created&maxResults=${RECENT_COMMENTS}`,
+        )).comments ?? [];
+  } catch (err) {
+    embedded.comments = [];
+    embedded.unavailable = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {
+  try {
+    const issue = await request<IssueWithLabels>(
+      'GET',
+      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
+    );
+    if (mode.comments) await completeComments(issue, key, mode);
+    return { issue };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
@@ -44,7 +86,7 @@ function failLine(key: string, error: string): string {
   return `jira: get ${key} failed: ${error}\n`;
 }
 
-function fetchPool(keys: string[]): { results: Array<Promise<Fetched>>; stop: () => void } {
+function fetchPool(keys: string[], mode: CommentMode): { results: Array<Promise<Fetched>>; stop: () => void } {
   let next = 0;
   let stopped = false;
   const resolvers: Array<(f: Fetched) => void> = [];
@@ -53,14 +95,14 @@ function fetchPool(keys: string[]): { results: Array<Promise<Fetched>>; stop: ()
     for (;;) {
       if (stopped || next >= keys.length) return;
       const i = next++;
-      resolvers[i](await fetchIssue(keys[i]));
+      resolvers[i](await fetchIssue(keys[i], mode));
     }
   };
   for (let w = 0; w < Math.min(MAX_IN_FLIGHT, keys.length); w++) void worker();
   return { results, stop: () => { stopped = true; } };
 }
 
-function renderIssue(issue: IssueWithLabels, key: string): string[] {
+function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): string[] {
   if (issue.fields.description === undefined) {
     process.stderr.write(
       `jira: get ${key} returned no description field (field perms? try --json to confirm)\n`,
@@ -76,6 +118,7 @@ function renderIssue(issue: IssueWithLabels, key: string): string[] {
   if (sector) lines.push(`Sector: ${sector}`);
   const browse = browseLine(issue.key ?? key);
   if (browse) lines.push(browse);
+  lines.push(...commentLines(issue, mode));
   return lines;
 }
 
@@ -90,14 +133,20 @@ export function registerGet(program: Command): void {
       '--short',
       'Suppress the description body (one-line header only — backward-compatible with the old header-only output)',
     )
-    .action(async (keys: string[], options: { json?: boolean; short?: boolean }) => {
+    .option('--no-comments', 'Omit the recent comments (printed by default, last 10)')
+    .option('--all-comments', 'Print every comment, not just the last 10')
+    .action(async (keys: string[], options: { json?: boolean; short?: boolean; comments: boolean; allComments?: boolean }) => {
+      const mode: CommentMode = {
+        comments: options.comments && !options.json && !options.short,
+        allComments: options.allComments === true,
+      };
       if (keys.length > 1) {
         if (options.json || options.short) {
           process.stderr.write('jira: get with several keys does not take --json or --short\n');
           process.exit(1);
         }
         process.stdout.write(BATCH_MARKER);
-        const pool = fetchPool(keys);
+        const pool = fetchPool(keys, mode);
         for (const [i, k] of keys.entries()) {
           const fetched = await pool.results[i];
           if ('error' in fetched) {
@@ -107,7 +156,7 @@ export function registerGet(program: Command): void {
             return;
           }
           try {
-            const block = renderIssue(fetched.issue, k).map((l) => `${l}\n`).join('');
+            const block = renderIssue(fetched.issue, k, mode).map((l) => `${l}\n`).join('');
             process.stdout.write(`\x1E${k} ${Buffer.byteLength(block)}\n`);
             process.stdout.write(block);
           } catch (err) {
@@ -120,7 +169,7 @@ export function registerGet(program: Command): void {
         return;
       }
       const key = keys[0];
-      const fetched = await fetchIssue(key);
+      const fetched = await fetchIssue(key, mode);
       if ('error' in fetched) {
         process.stderr.write(failLine(key, fetched.error));
         process.exit(1);
@@ -131,7 +180,7 @@ export function registerGet(program: Command): void {
       } else if (options.short) {
         console.log(formatIssue(issue));
       } else {
-        for (const l of renderIssue(issue, key)) console.log(l);
+        for (const l of renderIssue(issue, key, mode)) console.log(l);
       }
     });
 }

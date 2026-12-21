@@ -1719,6 +1719,12 @@ A vault install wires this hook for you: `adopt.sh --profile all` or `luna` (a v
 ]
 ```
 
+If you re-run `adopt.sh` on a machine that uses the opt-ins, pass them again:
+`--with-qmd` (qmd search), `--with-jira` (the Jira CLI) and, with
+`--scope project` and `--profile core` or `all`, `--with-guard-plugin` (the
+`himmel-guard` plugin). A run without them leaves what is installed in place
+but does not re-run those steps.
+
 For per-repo opt-out, env-var disable, dry-run mode, and full operational reference, see [`docs/luna/end-session-wiki.md`](../luna/end-session-wiki.md).
 
 ---

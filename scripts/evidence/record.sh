@@ -215,13 +215,14 @@ fi
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$ROOT/scripts/lib/himmel-tmp.sh"
-run="" out_dirty=0 trace_pid=""
+run="" out_dirty=0 trace_pid="" shot_pids=()
 drop_out() {
     rm -rf -- "$out/frames" "$out/final.txt" "$out/transcript.txt" "$out/screenshot.png" "$out/recording.mp4" "$out/side.json" "$out/opened.txt"
 }
 cleanup() {
     local rc=$?
     [ -z "$trace_pid" ] || kill -KILL "$trace_pid" 2>/dev/null
+    for sp in ${shot_pids[@]+"${shot_pids[@]}"}; do pkill -KILL -P "$sp" 2>/dev/null; kill -KILL "$sp" 2>/dev/null; done
     if [ -n "${run:-}" ] && [ -d "$run" ] && [ ! -L "$run" ] && [ -O "$run" ]; then
         find "$run" -type d -exec chmod u+rwx -- {} \; 2>/dev/null || true
         find "$run" ! -type l -exec chmod u+rwX -- {} + 2>/dev/null || true
@@ -558,21 +559,49 @@ if [ "$no_media" -eq 0 ]; then
     fi
     [ -n "$BROWSER" ] || refuse "tool-missing chromium"
     (umask 077 && mkdir "$run/chrome" "$run/chrome-home") || refuse "scratch-unavailable"
-    shot() {
-        env -i PATH=/usr/bin:/bin HOME="$run/chrome-home" "$BROWSER" --headless --incognito --disable-extensions \
-            --disable-background-networking --no-first-run --disable-gpu --hide-scrollbars --user-data-dir="$run/chrome" \
+    shot_slot() {
+        env -i PATH=/usr/bin:/bin HOME="$3-home" "$BROWSER" --headless --incognito --disable-extensions \
+            --disable-background-networking --no-first-run --disable-gpu --hide-scrollbars --user-data-dir="$3" \
             "--host-resolver-rules=MAP * ~NOTFOUND" --window-size=1920,1080 --screenshot="$1" "file://$2" </dev/null >/dev/null 2>&1
-        [ -s "$1" ] || refuse "media-failed"
+        [ -s "$1" ]
     }
+    shot() {
+        shot_slot "$1" "$2" "$run/chrome" || refuse "media-failed"
+    }
+    shot_wait() {
+        local sp shot_bad=0
+        for sp in ${shot_pids[@]+"${shot_pids[@]}"}; do wait "$sp" || shot_bad=1; done
+        shot_pids=()
+        [ "$shot_bad" -eq 0 ] || refuse "media-failed"
+    }
+    chrome_jobs="${EVIDENCE_CHROMIUM_JOBS:-4}"
+    case "$chrome_jobs" in ""|*[!0-9]*|0) chrome_jobs=1 ;; esac
     shot "$run/cap1.png" "$run/render/final.html"
     sleep 0.5
     shot "$run/cap2.png" "$run/render/final.html"
     cmp -s "$run/cap1.png" "$run/cap2.png" || refuse "unstable-still" 1
     stable=1
     last_html="$(find "$run/render/frames" -name '*.html' | sort | tail -n 1)"
+    slot=0
     for h in "$run"/render/frames/*.html; do
-        if [ "$h" = "$last_html" ]; then cp "$run/cap1.png" "${h%.html}.png"; else shot "${h%.html}.png" "$h"; fi
+        if [ "$h" = "$last_html" ]; then
+            cp "$run/cap1.png" "${h%.html}.png"
+            continue
+        fi
+        prof="$run/chrome"
+        if [ "$slot" -gt 0 ]; then
+            prof="$run/chrome-s$slot"
+            [ -d "$prof" ] || (umask 077 && mkdir "$prof" "$prof-home") || refuse "scratch-unavailable"
+        fi
+        shot_slot "${h%.html}.png" "$h" "$prof" &
+        shot_pids+=("$!")
+        slot=$((slot + 1))
+        if [ "$slot" -ge "$chrome_jobs" ]; then
+            shot_wait
+            slot=0
+        fi
     done
+    shot_wait
     "$FFMPEG" -y -v error -nostdin -f concat -safe 0 -i "$run/render/frames.ffconcat" -c:v libx264 -pix_fmt yuv420p -r 8 \
         -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 \
         -movflags +faststart "$run/raw.mp4" </dev/null >/dev/null 2>&1 || refuse "media-failed"

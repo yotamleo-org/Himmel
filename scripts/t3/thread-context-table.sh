@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Exit: 0 ok, 2 invalid arguments, missing Python or unreadable inputs/cache, 3 no SQLite or database,
-# 4 chief document outside the T3 project bucket.
+# Exit: 0 ok, 2 invalid arguments, missing Python, unreadable inputs/cache or failed --thread query,
+# 3 no SQLite or database, 4 chief document outside the T3 project bucket, 5 --thread names no visible thread.
 # --counts prints {"total","byProvider","byRole","byProviderRole"} over the live (unsettled) threads of the
 # project as one JSON line; with no T3 database it prints zero counts and exits 0.
 # --failed --doc prints one row per failed run of an unsettled fleet thread:
@@ -115,6 +115,46 @@ LEFT JOIN totals ON totals.provider_thread_id = t.active_provider_thread_id
 LEFT JOIN {TURNS} last ON last.provider_thread_id = totals.provider_thread_id AND last.ordinal = totals.last_ordinal
 ORDER BY t.updated_at DESC, t.thread_id
 """)
+
+
+def thread_row(thread, gen_start):
+    found = details(f"t.thread_id = {literal(thread)}")
+    if not found:
+        return None
+    row = found[0]
+    known, first = 0, None
+    if row["provider_thread_id"]:
+        pid = literal(row["provider_thread_id"])
+        known = 1 if query(f"SELECT {known_col(pid)} AS known")[0]["known"] else 0
+        if gen_start is None:
+            first = query(f"""SELECT payload_json ->> '$.tokenUsage.usedTokens' AS used FROM {TURNS}
+                              WHERE provider_thread_id = {pid} AND payload_json ->> '$.tokenUsage.usedTokens' IS NOT NULL
+                              ORDER BY ordinal LIMIT 1""")
+            first = first[0]["used"] if first else None
+        else:
+            scope = query(f"""
+WITH turns AS (
+  SELECT ordinal, unixepoch(payload_json ->> '$.startedAt') AS started,
+         payload_json ->> '$.tokenUsage.usedTokens' AS used
+  FROM {TURNS} WHERE provider_thread_id = {pid}
+), generation AS (
+  SELECT * FROM turns WHERE ordinal >= (SELECT MIN(ordinal) FROM turns WHERE started >= {gen_start})
+)
+SELECT COUNT(*) AS turns, (SELECT COUNT(*) FROM turns) AS total,
+       (SELECT used FROM generation WHERE used IS NOT NULL ORDER BY ordinal LIMIT 1) AS first_used,
+       (SELECT started FROM turns ORDER BY ordinal DESC LIMIT 1) AS last_started
+FROM generation""")[0]
+            row["provider_turns"] = scope["total"]
+            row["turns"], first = scope["turns"], scope["first_used"]
+            if not row["turns"]:
+                if scope["total"] and scope["last_started"] is None:
+                    row["turns"] = 1
+                else:
+                    known = 0
+    row.pop("title")
+    row.update(used_tokens=row["used_tokens"] if known else None, first_used_tokens=first,
+               context_known=known, settled=bool(row["settled"]))
+    return row
 
 
 def fleet_ids(doc, manifest):
@@ -364,13 +404,17 @@ RATIOS = ("coverage", "cached_share", "cached_per_call_est", "max_thread_share",
 UNTIMED = "NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
 
 
+def known_col(pid):
+    return f"""COALESCE((SELECT l.payload_json ->> '$.tokenUsage.usedTokens' FROM {TURNS} l
+                 WHERE l.provider_thread_id = {pid} ORDER BY l.ordinal DESC LIMIT 1),
+                (SELECT p2.payload_json ->> '$.contextUsage.usedTokens' FROM {PROVIDERS} p2
+                 WHERE p2.provider_thread_id = {pid})) IS NOT NULL"""
+
+
 def extras_cols(pid):
     return f"""(SELECT COALESCE(p2.provider_instance_id, p2.provider) FROM {PROVIDERS} p2
         WHERE p2.provider_thread_id = {pid}) AS x_instance,
-       COALESCE((SELECT l.payload_json ->> '$.tokenUsage.usedTokens' FROM {TURNS} l
-                 WHERE l.provider_thread_id = {pid} ORDER BY l.ordinal DESC LIMIT 1),
-                (SELECT p2.payload_json ->> '$.contextUsage.usedTokens' FROM {PROVIDERS} p2
-                 WHERE p2.provider_thread_id = {pid})) IS NOT NULL AS x_known,
+       {known_col(pid)} AS x_known,
        (SELECT COUNT(*) FROM {ITEMS} i LEFT JOIN {RUNS} r ON r.run_id = i.run_id
         WHERE i.provider_thread_id = {pid} AND i.type = 'compaction' AND i.status = 'completed'
           AND COALESCE(r.status, '') <> 'rolled_back') AS x_compactions,
@@ -1018,7 +1062,27 @@ def main():
     parser.add_argument("--key-parity", choices=("even", "odd"))
     parser.add_argument("--proof-strata", action="store_true")
     parser.add_argument("--per-thread", action="store_true")
+    parser.add_argument("--thread")
+    parser.add_argument("--gen-start", type=int, metavar="EPOCH")
     args = parser.parse_args(sys.argv[3:])
+    if args.gen_start is not None and (args.thread is None or args.gen_start < 0):
+        parser.error("--gen-start requires --thread and a nonnegative epoch")
+    if args.thread is not None:
+        others = [a for a in sys.argv[3:] if a.startswith("--")
+                  and a.partition("=")[0] not in ("--thread", "--json", "--gen-start")]
+        if not args.json or others or not ID.fullmatch(args.thread):
+            parser.error("--thread takes an id, --json and optional --gen-start")
+        if not shutil.which(sqlite) or not db.is_file():
+            return 3
+        try:
+            row = thread_row(args.thread, args.gen_start)
+        except (subprocess.CalledProcessError, ValueError):
+            print("thread-context-table: SQLite query failed for --thread", file=sys.stderr)
+            return 2
+        if row is None:
+            return 5
+        print(json.dumps(row))
+        return 0
     mode = new_mode(args)
     if mode == "roster":
         return run_roster(args)

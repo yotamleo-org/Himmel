@@ -131,7 +131,7 @@ a document fallback reads the assigned worker's title, not sibling mentions. Led
 
 ## Shift page (`#/shift`)
 
-First in the rail, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
+First in the rail's Chief group, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
 chief's run: every bucket (the voice chief too) counts. `GET /api/shift` (token-gated, GET only; `?id=<opened>` picks a
 closed shift) polls `shift.ts`, which is the one writer of `shifts.jsonl` (`$HANDOVER_DIR/shifts.jsonl`, or `SHIFTS_FILE`),
 under a lock and idempotent on the shift id. The page shows Chiefs (span and PR credit), Waiting on you (links out; nothing
@@ -157,7 +157,7 @@ redactor would otherwise read its 32+ letters and digits as a secret.
 
 ## Morning report page (`#/report`)
 
-Second in the rail. `GET /api/reports` lists the `morning-report-YYYY-MM-DD.md` files under `$HANDOVER_DIR` (newest first, the
+Second in the rail's Chief group. `GET /api/reports` lists the `morning-report-YYYY-MM-DD.md` files under `$HANDOVER_DIR` (newest first, the
 newest file's age, today's date, and the "so far" shifts closed today read from `shifts.jsonl`); `GET /api/report?day=` parses
 one into blocks (`reports.ts`; the day is validated as a date and joined to a fixed file name, never a path). The generator
 (`scripts/handover/generate-morning-briefing.sh`) is the one writer of the files. It first runs `shift-cli.ts` (one `tick`, so
@@ -464,9 +464,24 @@ A finished row links its PR to this checkout's GitHub origin
 (`CONFIG_UI_GITHUB_REPO=<owner>/<name>` overrides it).
 
 **One app.** The console and the AG-UI pages share one rail and one
-theme (`public/nav.js`, `public/theme.css`): Config, Health and Fleet, plus Run
-on a run page. Plain `himmelctl ui` prints ONE URL and lands on the fleet when
-`agui-web/dist` is built, on the console when it is not; `LANDING` in
+theme (`public/nav.js`, `public/theme.css`). The rail groups its pages:
+**Project** (Configure, Board), **Chief** (Shift, Morning report, Fleet, plus Run
+on a run page), **Maintainer** (Tool health, Workflow, Cost) and **System**
+(Health, Agent setup, Docs). `GET /api/layers` (`layers.ts`) answers, for each
+Chief and Maintainer page, whether the files that page reads exist (it never
+reads them, so every page load gets an answer at once): Chief pages need
+`HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
+usage store, Workflow status events or CR round markers; with
+`HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
+An entry shows only when present and a group only when one entry is, so an
+adopter machine sees Project and System only; the page you are on stays on the
+rail while the answer is pending or failed. A `page=` landing on a hidden page
+opens Configure, unless you moved to another page before the answer came. Soaks & Rollouts is off the
+rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
+default; the rail's "Light theme" toggle is kept per browser in `localStorage`
+(`himmel-theme`) and applied at load by both documents.
+Plain `himmelctl ui` prints ONE URL and lands on the fleet when
+`agui-web/dist` is built and `HANDOVER_DIR` is set, on the console otherwise; `LANDING` in
 `server.ts` is the one-line switch (`"config"` lands on the console). The token
 only ever travels in the URL fragment: the console reads `#t=<token>[&page=<id>]`
 and clears it from the address bar, the AG-UI page keeps `#t=<token>`, and
@@ -601,7 +616,7 @@ imports, so its suite runs in CI without an install.
   source names, Tool map (grid on a desktop, one card per source on a phone) and guard This week cards,
   read at 1280 and 390 px over the same stubbed responses, with a screenshot pair attached per view.
 - Chief board naming e2e (`chief-board-naming.e2e.ts`, same opt-in suite): with an orphan row on screen the
-  Fleet page text holds no "console", and its heading and the rail label read "Chief board".
+  Fleet page text holds no "console" and no "Chief board", and its heading and the rail label read "Fleet".
 - Tracker sources e2e (`tracker-sources.e2e.ts`, same opt-in suite): `boot()`
   takes a `tracker` option (`jira` seeds a one-ticket mirror and is the
   default, `github` a stub `gh` answering fake issues, `local` and `none` neither).
@@ -662,7 +677,7 @@ imports, so its suite runs in CI without an install.
   policy would otherwise report as a `script-src` eval violation.
 - Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Shift, Morning report,
   Fleet, a Fleet chief page and Health draw the same rail entries and position and the same identity header (version
-  line, Build details, host and scope line); a chief page has a "Back to Chief board" link and browser Back does the same. A
+  line, Build details, host and scope line); a chief page has a "Back to Fleet" link and browser Back does the same. A
   failed report or one with no himmel identity still draws the rail and an unknown-version header, and the console and
   the AG-UI page opened together share one report probe. `E2E_SHOTS=<dir>` saves `shell-<page>.png`.
 

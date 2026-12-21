@@ -34,6 +34,26 @@ These fields describe validation provenance, not authority over future source
 code or a claim that every working file is committed. Existing records without
 the fields retain their normal interpretation.
 
+**Live-proof allowance** (`scripts/jira/src/release/allowance.ts`): a version's
+paid-proof spend allowance is a signed `allowance` row in a release's
+`operator.jsonl`, with `allowance-top-up` rows adding to it.
+
+- `release operator allowance <release> --version <v> --usd <n> --proof <KEY>...
+  --decision <n> --words <text>` appends the row. It refuses, exit 2, on macOS, in
+  any process with a Claude Code ancestor or `CLAUDECODE=1` in its env (run it from a
+  terminal no Claude session started), and for a version the release does not
+  declare. `--usd` is positive, with at most 6 decimals. Each `--proof` is a ticket key.
+- `release allowance-status --version <v> --json` is read-only. It reads every
+  declared release's chain and prints `{state, usd, proofs, base_id, topups,
+  anchor, root, bucket, seam_moved}`. `state` is `absent`, `valid` or
+  `unreadable`: a key that does not load or a row that does not verify gives
+  `unreadable` with a `why`. The last `allowance` row is the base; top-ups after it
+  add to `usd` and their `proof` joins `proofs`. `anchor` counts every allowance row of
+  the version and names the last. `seam_moved` is true when
+  `HIMMEL_RELEASE_STATE_DIR` or `HIMMEL_RELEASE_KEY_DIR` is set, when `HOME` is not the
+  passwd home, or when the release root differs from the one the passwd home's config
+  resolves.
+
 **Why:**
 - The CLI is one shell call with the schema in `--help` — fewer
   input/output tokens than MCP, which fetches a verbose JSON schema

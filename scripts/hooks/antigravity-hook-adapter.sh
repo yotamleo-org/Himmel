@@ -1083,6 +1083,7 @@ run_mcp_gate() {
                 ;;
         esac
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
+        [ "$tool" != tool_call ] || chain+=(guard-t3-route.sh block-t3code-unwatch-open-pr.sh)
     fi
     run_chain_with_payload gate "$payload" "${chain[@]}" peer-taint-gate.sh
 }

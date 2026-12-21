@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-12",
+  "updated": "2026-12-20",
   "family_defaults": {
     "haiku": "claude-haiku-5-5",
     "sonnet": "claude-sonnet-5-5",
@@ -27,6 +27,7 @@
     "gpt:terra":     { "rank": 40 },
     "gpt:sol":       { "rank": 65 },
     "gpt:astra":     { "rank": 90 },
+    "gemini:helium":   { "rank": 20 },
     "gemini:hydrogen": { "rank": 20 },
     "gemini:neon":     { "rank": 40 },
     "gemini:carbon":   { "rank": 65 },
@@ -97,7 +98,8 @@
     { "id": "gpt-6-luna",    "family": "gpt", "line": "gpt:luna",  "version": "6",   "status": "current" },
     { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current" },
     { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current" },
-    { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "current" },
+    { "id": "gemini-helium",     "family": "gemini", "line": "gemini:helium",   "version": null,  "status": "current" },
+    { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "selectable" },
     { "id": "gemini-3.8-flash",  "family": "gemini", "line": "gemini:flash",    "version": "3.8", "status": "current" },
     { "id": "gemini-pro-orchestrator-neon",  "family": "gemini", "line": "gemini:orchestrator-neon",   "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
     { "id": "gemini-pro-orchestrator",       "family": "gemini", "line": "gemini:orchestrator-carbon", "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },

@@ -133,21 +133,21 @@ bash <himmel>/scripts/memory/audit-memory-capture.sh --structure
 bash <himmel>/scripts/memory/check-memory-truth.sh
 ```
 
-The audit lists over-cap topic files, unreachable files, dead `[title](file.md)` links
-and dead `[[wikilinks]]`, and the load-limit and staleness warnings. The truth
+The audit lists over-cap and unreachable topic files, dead links and wikilinks, and
+the load-limit and staleness warnings. The truth
 check lists each note line naming a repo path missing on main (`dead-path`) and
-each "wait on" / "sync with" ticket the Jira mirror shows Done (`closed-wait`);
+each "wait on" / "sync with" ticket the Jira mirror shows Done (`closed-wait`),
+and each returned corrected line (`known-wrong`, [format](references/known-wrong-ledger.md));
 it only reports. Hand each listed note to its reader batch: the synthesis
 corrects it against main, keeps the old fact as a line starting
-`Incident YYYY-MM-DD:` (the check skips its paragraph; the date is the event's),
+`Incident YYYY-MM-DD:` (the check skips its paragraph),
 and sets `verified:` in its
 front matter (docs/operator-conventions.md). The doctor shows the same count as
 `C105-memory-truth`. Then read
-`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md`, excluding
-`MEMORY.md`). Each topic file is one fact with frontmatter (`type:` =
+`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`). Each topic file is one fact with frontmatter (`type:` =
 `user|feedback|project|reference`). Group the files by theme — environment
 traps, harness gotchas, operator conventions, project status, … — so each
-reader gets a coherent batch.
+batch is coherent.
 
 ### 2. Mine (READ-ONLY fan-out)
 Dispatch one **read-only** reader subagent per theme group (`general-purpose`,

@@ -52,6 +52,7 @@ fi
 # shellcheck source=../lib/prim.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/prim.sh" || { echo "headed-arm: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 SUBAGENT_CAPS_ENV=()
+[ "$DRY_RUN" != 1 ] || export SUBAGENT_CAPS_LAZY=1
 _caps_lib="$(cd "$(dirname "$0")" && pwd)/../lib/subagent-caps.sh"
 # shellcheck source=../lib/subagent-caps.sh
 if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then

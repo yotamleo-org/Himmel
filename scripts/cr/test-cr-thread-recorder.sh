@@ -58,13 +58,16 @@ thread() {
         elif $reply == "appbot" then [{author:{__typename:"Bot",login:"some-app"},body:"Follow-up: ACME-1."}]
         elif $reply == "refollow" then [{author:{login:"dev"},body:"Follow-up: ACME-9."},{author:{login:"dev"},body:"Follow-up: ACME-10."}]
         elif $reply == "followreject" then [{author:{login:"dev"},body:"Follow-up: ACME-9."},{author:{login:"dev"},body:"Rejected: after all, not needed."}]
+        elif $reply == "chatwin" then [{author:{login:"dev"},body:"thanks, looking"}]
+        elif $reply == "followchat" then [{author:{login:"dev"},body:"Follow-up: ACME-9."},{author:{login:"dev"},body:"thanks all"}]
+        elif $reply == "followfixed" then [{author:{login:"dev"},body:"Follow-up: ACME-9."},{author:{login:"dev"},body:"Fixed at abc1234."}]
         elif $reply == "window" then [{author:{login:"github-actions[bot]"},body:"ok"}]
         elif $reply == "botchat" then [{author:{login:"coderabbitai"},body:"Noted."},{author:{login:"github-actions[bot]"},body:"ok"}]
         else [{author:{login:"dev"},body:"Rejected: not needed."}] end) as $rep
      | {id:$id,isResolved:$res,isOutdated:false,path:"a.sh",line:$line,originalLine:$line,
       resolvedBy:(if $res then {login:"dev"} else null end),
       comments:{nodes:[$root]},
-      lastComments:{totalCount:(if $reply == "window" then 40 else (1 + ($rep | length)) end),nodes:([$root | {author,body}] + $rep)}}'
+      lastComments:{totalCount:(if ($reply == "window" or $reply == "chatwin") then 40 else (1 + ($rep | length)) end),nodes:([$root | {author,body}] + $rep)}}'
 }
 mkpr() {
   local num="$1" br="$2" st="$3" rem="$4" rst="$5"; shift 5
@@ -138,7 +141,10 @@ S_APP="$(thread S7 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222
 S_REFOLLOW="$(thread S8 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 80 coderabbitai 'Corrected follow-up' '' refollow)"
 S_FOLLREJ="$(thread S9 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 90 coderabbitai 'Follow-up then rejected' '' followreject)"
 S_WINDOW="$(thread S10 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 100 coderabbitai 'Reply outside the window' '' window)"
-mkpr 90 feat/x90 MERGED 4000 "$FAR" "$S_NONE" "$S_BOT" "$S_FOLLOW" "$S_REJECT" "$S_LATE" "$S_GHOST" "$S_APP" "$S_REFOLLOW" "$S_FOLLREJ" "$S_WINDOW"
+S_CHATWIN="$(thread S11 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 110 coderabbitai 'Chatter in a cut window' '' chatwin)"
+S_FOLLCHAT="$(thread S12 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 120 coderabbitai 'Follow-up then chatter' '' followchat)"
+S_FOLLFIX="$(thread S13 true  2026-10-20T09:30:00Z 2222222222222222222222222222222222222222 130 coderabbitai 'Follow-up then fixed claim' '' followfixed)"
+mkpr 90 feat/x90 MERGED 4000 "$FAR" "$S_NONE" "$S_BOT" "$S_FOLLOW" "$S_REJECT" "$S_LATE" "$S_GHOST" "$S_APP" "$S_REFOLLOW" "$S_FOLLREJ" "$S_WINDOW" "$S_CHATWIN" "$S_FOLLCHAT" "$S_FOLLFIX"
 rc90=0; bash "$SUT" 90 >/dev/null 2>&1 || rc90=$?
 check "90: the recorder exits 0" "$rc90" 0
 check "90: a silent resolve with no later commit is unaddressed, never disproved" "$(verdict_of 90 S1)" "unaddressed"
@@ -151,6 +157,10 @@ check "90: a typed-Bot reply is not a reply" "$(verdict_of 90 S7)" "unaddressed"
 check "90: a later rejection overrides an earlier follow-up" "$(grep '"thread_id":"90:S9"' "$LEDGER" | jq -r '[.verdict,(.deferred_to // "none")]|join(" ")')" "disproved none"
 check "90: a window that cannot prove silence records no unaddressed verdict" "$(grep '"thread_id":"90:S10"' "$LEDGER" | jq -r '[.verdict,(.reason | test("incomplete"))]|join(" ")')" " true"
 check "90: a corrected follow-up records the newest ticket" "$(grep '"thread_id":"90:S8"' "$LEDGER" | jq -r '[.verdict,.deferred_to]|join(" ")')" "deferred ACME-10"
+check "90: ordinary human chatter in a cut window proves no disposition" "$(grep '"thread_id":"90:S11"' "$LEDGER" | jq -r '[.verdict,(.reason | test("incomplete"))]|join(" ")')" " true"
+check "90: chatter after a follow-up keeps the follow-up" "$(grep '"thread_id":"90:S12"' "$LEDGER" | jq -r '[.verdict,.deferred_to]|join(" ")')" "deferred ACME-9"
+check "90: a fixed claim after a follow-up stays disproved" "$(grep '"thread_id":"90:S13"' "$LEDGER" | jq -r '[.verdict,.reason_code]|join(" ")')" "disproved dismissed-unverified"
+check "90: the fixed-claim row says no later commit backs the claim" "$(grep '"thread_id":"90:S13"' "$LEDGER" | jq -r '.reason | test("claims a fix")')" "true"
 check "90 control: a rejected reply keeps disproved" "$(grep '"thread_id":"90:S4"' "$LEDGER" | jq -r '[.verdict,.reason_code]|join(" ")')" "disproved dismissed-unverified"
 check "90 control: a silent resolve after a later commit stays fixed" "$(verdict_of 90 S5)" "fixed"
 
@@ -289,7 +299,7 @@ mkdir -p "$CRM/scripts/cr" "$CRM/scripts/lib" "$CRM/scripts/lint" "$CRM/home/.co
 for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh set-impl-family.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
   cp "$HERE/$f" "$CRM/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
   cp "$HERE/../lib/$f" "$CRM/scripts/lib/$f"
 done
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$CRM/scripts/lint/"

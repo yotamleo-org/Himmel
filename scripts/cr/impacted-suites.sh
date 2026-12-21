@@ -562,6 +562,9 @@ while [ "$#" -gt 0 ]; do
             runner_path="$2"; shift 2 ;;
         --runner-check) runner_check_mode=1; shift ;;
         --selector-miss) selector_miss=1; shift ;;
+        --pkg-dir)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --pkg-dir requires a path" >&2; exit 2; }
+            pkg_dir_for "$2"; exit $? ;;
         --paths-file)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --paths-file requires a path" >&2; exit 2; }
             paths_file="$2"; shift 2 ;;
@@ -2730,6 +2733,18 @@ fl_p3_rows() {
     done < "$fl_run_dir/P3/rows"
 }
 
+fl_base_refusal() {
+    local text first n=0
+    if ! text=$(git show "$mb:scripts/ci/run-shell-tests.sh" 2>/dev/null); then  # swallow-ok: an unreadable base runner is refused as protocol unknown
+        echo base-runner-protocol-unknown; return 0
+    fi
+    n=$(grep -cxE 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=[0-9]*' <<< "$text") || :  # swallow-ok: grep -c exits 1 on a zero count, which refuses as legacy
+    first=$(grep -m1 -vE '^[[:space:]]*(#|$)' <<< "$text") || :  # swallow-ok: no code line leaves first empty, which refuses as protocol unknown
+    if [ "$n" = 0 ]; then echo base-runner-legacy
+    elif [ "$n" != 1 ] || [ "$first" != 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2' ]; then echo base-runner-protocol-unknown
+    fi
+}
+
 fl_remove_base() {
     if git worktree list --porcelain | grep -Fx "worktree $fl_base_wt" >/dev/null; then
         git worktree remove --force "$fl_base_wt" 2>/dev/null || :
@@ -2996,13 +3011,15 @@ fl_fast_local() {
                         fi
                     done < <(awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P2/rows")
                     if [ -s "$work/fl.p3" ]; then
-                        if git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
+                        local refusal
+                        refusal=$(fl_base_refusal)
+                        if [ -z "$refusal" ] && git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
                             fl_run_phase P3 "$work/fl.p3" 1 "$FL_P3_BUDGET" "$fl_base_wt" "$fl_base_wt/scripts/ci/run-shell-tests.sh" || return 2
                             fl_p3_rows > "$work/fl.p3.rows"
                             fl_replace_rows "$fl_row_file" "$work/fl.p3.rows" || return 2
                             fl_remove_base
                         else
-                            awk -F '\t' -v OFS='\t' '$2=="fail" && $3!="new-suite-fail" {$3="base-check-invalid"} {print}' "$fl_row_file" > "$work/fl.no-base"
+                            awk -F '\t' -v OFS='\t' -v reason="${refusal:-base-check-invalid}" '$2=="fail" && $3!="new-suite-fail" {$3=reason} {print}' "$fl_row_file" > "$work/fl.no-base"
                             mv "$work/fl.no-base" "$fl_row_file"
                         fi
                     fi

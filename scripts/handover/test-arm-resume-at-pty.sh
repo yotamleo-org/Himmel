@@ -92,7 +92,14 @@ at_body() {
       | awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}'
 }
 run_body() {
+    local planned made="" rc
+    planned=$(printf '%s\n' "$2" | grep -o 'TMPDIR=[^ ]*' | head -n 1)
+    planned=${planned#TMPDIR=}
+    if [ -n "$planned" ] && [ ! -d "$planned" ]; then mkdir -p "$planned" && made="$planned"; fi
     env PATH="$STUB_BIN:$PATH" CLAUDE_REC="$3" "$1" -c "$2" </dev/null >"$TMP/job.out" 2>&1
+    rc=$?
+    [ -z "$made" ] || rmdir "$made" 2>/dev/null
+    return "$rc"
 }
 
 HAVE_SCRIPT=0; command -v script >/dev/null 2>&1 && HAVE_SCRIPT=1; HAVE_PTY=$HAVE_SCRIPT

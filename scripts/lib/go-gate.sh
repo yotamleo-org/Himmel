@@ -723,7 +723,7 @@ go_check_verdict_route() {
     fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
     delta_why=""
-    if [ -n "${6:-}" ]; then
+    if [ -n "${6:-}" ] && [ "${7:-}" != full-floor ]; then
         if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}"); then
             vargs+=(--delta-verified "$delta_j")
         else

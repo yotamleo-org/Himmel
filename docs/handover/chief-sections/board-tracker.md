@@ -37,7 +37,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
       lists at most 50 tickets no worker or open PR holds, each `{n, key, priority, title}`
       in queue order, with its Jira priority (`no priority` when Jira has none). `state` is `ok`;
       `unknown` when a worker or open-PR read failed (no row is listed); or `unavailable` with a
-      `reason` (`paused`, `snapshot-stale`, `no-snapshot`, `no-queue`, `no-doc`, `no-mirror`,
+      `reason` (`paused`, `timeout`, `snapshot-stale`, `no-snapshot`, `no-queue`, `no-doc`, `no-mirror`,
       `incomplete`, `tick`). `doc` names the chief doc whose `priority:` line ordered it. A
       change to a number, a key, a priority or an incoming state moves `board-fp`
       (`board=` STALE). The Fleet page does not render the section yet.

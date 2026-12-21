@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a PR head whose only red checks are macos-cadence runs certifies and lists them as not gating, while a red Linux check beside them is still refused
 # not-shown: a live GitHub PR, branch protection, the legacy CHECK_CI_CACHE=0 watch path and the ready-check rows
-# mutate: scripts/check-ci.sh:1906
+# mutate: scripts/check-ci.sh:1917
 set -uo pipefail
 umask 077
 

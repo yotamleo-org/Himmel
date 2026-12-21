@@ -211,7 +211,7 @@
       "default_path": "<repo>/.claude/logs/hook-chain-skips.jsonl",
       "override_env": "RUN_HOOK_CHAIN_SKIP_LOG",
       "writer": "scripts/hooks/run-hook-with-bash.js",
-      "readers": ["scripts/observability/flow-exporter.ts", "scripts/himmel-doctor.sh"],
+      "readers": ["scripts/observability/flow-exporter.ts"],
       "format": "jsonl",
       "rotation": "none",
       "retention": "unbounded",

@@ -135,6 +135,33 @@ set_driver "$BOTH"
 
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
 
+mkdir -p "$SUITE/e4bin"
+printf '#!/usr/bin/env bash\n: > %q\nexit 1\n' "$FIX/bwrap.called" > "$SUITE/e4bin/bwrap"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$SUITE/e4bin/systemd-run"
+chmod +x "$SUITE/e4bin/bwrap" "$SUITE/e4bin/systemd-run"
+e4_variant() {
+    build_fixture
+    sed -i.bak "s|^    for d in /usr/bin /bin; do\$|    case \"\$1\" in bwrap\|systemd-run) printf '%s\\\\n' \"$SUITE/e4bin/\$1\"; return 0 ;; esac\n&|$1" "$FIX/scripts/evidence/record.sh"
+    rm -f "$FIX/scripts/evidence/record.sh.bak"
+    set_driver "$BOTH"
+    rm -f "$FIX/bwrap.called"
+    outd e4; rec after --no-media
+}
+e4_variant ""
+if [ -e "$FIX/bwrap.called" ] && [ "$RC" -eq 2 ] && no_out && ! printf '%s\n' "$ROUT" | grep -q 'E4-PAST-PROBE'; then
+    refused "(E4) an unusable bwrap refuses before any side is recorded" no-sandbox-available
+else
+    bad "(E4) rc=$RC called=$([ -e "$FIX/bwrap.called" ] && echo yes || echo no) out=$ROUT"
+fi
+e4_variant ";s|^    need_sandbox\$|    echo E4-PAST-PROBE >\&2; exit 97|"
+if [ "$RC" -eq 97 ] && [ ! -e "$FIX/bwrap.called" ] && printf '%s\n' "$ROUT" | grep -q 'E4-PAST-PROBE'; then
+    pass "(E4) control: the same run reaches the probe point"
+else
+    bad "(E4) control rc=$RC out=$ROUT"
+fi
+build_fixture
+set_driver "$BOTH"
+
 if [ "$sb_ok" -eq 1 ]; then
     set_driver 'echo "ENVNAMES: $(env | cut -d= -f1 | LC_ALL=C sort | tr "\n" " ")"
 '"$BOTH"

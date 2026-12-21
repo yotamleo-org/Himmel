@@ -29,6 +29,7 @@ import {
   ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
+import { allowance, allowanceStatus } from '../release/allowance.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
@@ -395,7 +396,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
   return out;
 }
 
-const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
+const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check', 'allowance-status']);
 
 /** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
@@ -593,6 +594,19 @@ export function registerRelease(program: Command): void {
       const policy = specSignerPolicy();
       console.error(`signer policy: ${policy.value} (${policy.layer})${policy.value === 'invalid' ? ': ' + policy.reason : ''}`);
       for (const l of signerCheck(process.env, keys, mirror, { specText, policy })) console.log(l);
+    });
+
+  rel.command('allowance-status')
+    .description('A version\'s live-proof spend allowance, read fail-closed from every declared release\'s signed operator chain, with the release root, its bucket and seam_moved. Read-only')
+    .requiredOption('--version <v>', 'The version whose allowance to read')
+    .requiredOption('--json', 'Print the result as JSON')
+    .action((o: { version: string }) => {
+      try {
+        console.log(JSON.stringify(allowanceStatus(o.version)));
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 2;
+      }
     });
 
   rel.command('sign-check')
@@ -1120,6 +1134,22 @@ export function registerRelease(program: Command): void {
       const keys = readFileSync(o.keysFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
       const r = coreSnapshot(ctxFor(release), { keys });
       console.log(`${r.id} core-snapshot of ${(r.keys ?? []).length} keys`);
+    });
+  operator.command('allowance <release>')
+    .description('Set a version\'s live-proof spend allowance: the operator at a terminal no Claude session started (refused in any agent session and on macOS)')
+    .requiredOption('--version <v>', 'A version of this release')
+    .requiredOption('--usd <n>', 'The allowance in USD, at most 6 decimals')
+    .requiredOption('--proof <keys...>', 'The proof tickets that may draw on it')
+    .requiredOption('--decision <n>', 'Operator decision number')
+    .requiredOption('--words <text>', 'The operator\'s words')
+    .action((release: string, o: { version: string; usd: string; proof: string[]; decision: string; words: string }) => {
+      try {
+        const r = allowance(ctxFor(release), { version: o.version, usd: o.usd, proofs: o.proof, decision: o.decision, words: o.words });
+        console.log(`${r.id} allowance $${r.usd} for ${r.version}: ${(r.proofs ?? []).join(', ')}`);
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 2;
+      }
     });
   operator.command('takeover <release>')
     .requiredOption('--epoch <n>', 'The epoch being taken over')

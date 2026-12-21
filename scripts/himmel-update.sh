@@ -1177,18 +1177,6 @@ reconcile_plugins() {
     return 0
 }
 
-enable_adhd_always() {
-    local mode="$1"
-    local script="$ROOT/scripts/machine-setup/enable-i-have-adhd-always.sh"
-    [ -f "$script" ] || return 0
-    if [ "$mode" = apply ]; then
-        bash "$script" || true
-    else
-        bash "$script" --check || true
-    fi
-    return 0
-}
-
 offer_retired_plugin_removal() {
     local mode="$1"
     local script="$ROOT/scripts/machine-setup/remove-retired-plugin.sh"
@@ -4133,7 +4121,6 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     esac
     report_plugin_gap
     reconcile_plugins check
-    enable_adhd_always check
     offer_retired_plugin_removal check
     update_marketplace check || true
     update_jira_cli check || true
@@ -4285,7 +4272,6 @@ update_installed_plugins apply
 refresh_drifted_plugin_caches apply
 report_plugin_gap
 reconcile_plugins apply
-enable_adhd_always apply
 offer_retired_plugin_removal apply
 report_cadence_stale apply
 report_qmd_bun_missing

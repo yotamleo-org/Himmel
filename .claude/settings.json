@@ -372,7 +372,7 @@
         ]
       },
       {
-        "matcher": "mcp__t3-code__unwatch_pull_request",
+        "matcher": "mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call",
         "hooks": [
           {
             "type": "command",
@@ -392,7 +392,7 @@
         ]
       },
       {
-        "matcher": "Agent|mcp__t3-code__t3_thread_launch|mcp__t3-code__create_threads|mcp__t3-code__delegate_task",
+        "matcher": "Agent|mcp__t3-code__t3_thread_launch|mcp__t3-code__create_threads|mcp__t3-code__delegate_task|mcp__t3-code__tool_call",
         "hooks": [
           {
             "type": "command",

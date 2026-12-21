@@ -38,7 +38,6 @@ ledger=.git/cr-critic-scores.jsonl
 clear_marker() { bash "$repo/scripts/cr/clear-review-marker.sh" "$@"; }
 review() {
     printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$1" > "$ledger"
-    printf '{"kind":"comments","branch":"topic","head":"%s","status":"ok","count":0}\n' "$1" >> "$ledger"
 }
 blocking() {
     printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"r1","severity":"imp","verdict":"agreed"}\n' "$tip" >> "$ledger"
@@ -136,7 +135,6 @@ printf '2026-12-01 | %s | full\n' "$tip" > "$marker" || exit 1
 review "$reviewed" || exit 1
 printf '{"kind":"blast","branch":"topic","head":"%s","status":"ran"}\n' "$reviewed" >> "$ledger"
 blast || exit 1
-printf '{"kind":"comments","branch":"topic","head":"%s","status":"ok","count":0}\n' "$tip" >> "$ledger"
 status=0
 clear_marker --pre-push > jg-out 2>&1 || status=$?
 [ "$status" -eq 14 ] || { cat jg-out; echo "expected refusal without judge-go, got $status" >&2; exit 1; }

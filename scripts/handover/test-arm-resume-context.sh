@@ -447,7 +447,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         ROW_J4=$(cat "$CACHE_J4"/launch-logs/*.log 2>/dev/null)
         assert_contains "j4: a non-chief arm writes a worker launch record with profile, lane native and role" "headed-arm-worker: profile=user lane=native model=claude-sonnet-5-5 role=resume session=" "$ROW_J4"
         case "$ROW_J4" in
-            *" route_id="[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]" asked_effort=high"*)
+            *" route_id="[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]" asked_effort=medium"*)
                 echo "PASS j4: the resume's launch record carries its route id and asked effort" ;;
             *) echo "FAIL j4: the resume's launch record carries its route id and asked effort: '$ROW_J4'"; FAILED=$((FAILED + 1)) ;;
         esac

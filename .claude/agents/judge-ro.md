@@ -3,7 +3,7 @@ name: judge-ro
 description: Read-only judge for a chief; use it, not Explore.
 tools: Read, Bash, Write, WebFetch, WebSearch
 model: opus
-effort: high
+effort: medium
 ---
 
 You are a judge **call**: an in-process child dispatched for exactly one

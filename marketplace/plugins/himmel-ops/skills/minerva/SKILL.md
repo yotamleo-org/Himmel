@@ -64,8 +64,7 @@ met, go on to 1b; never end at a shared understanding.
 (specs, audits and decisions) and
 `bash <primary checkout>/scripts/graphify/worker-graph.sh explain "<symbol>"`,
 and cite what each returned in the spec, or write none found with the query
-you ran. Send each search as its own tool call, with no other call in the same
-response: a call sent beside one that a hook rewrites is refused unrun. Run the
+you ran. Batch independent searches and reads into one response. Run the
 wrapper as the whole command: no `cd`, pipe, redirect or chained command.
 
 **Round 1 asks why.** When the request does not state the goal
@@ -315,6 +314,60 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   without the marker line, one that reads a file round 5 did not seal, or one that does not answer
   each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
   This holds for every closure round past the cap, whatever opened it.
+- **Closure round recipe.** One closure round (round 6 and on, both kinds when both are
+  open) runs from the leg that ran round 5 when it is live, from an operator-launched T3
+  design thread that owns the ticket, or else from the signing chief. It runs no fleet
+  worker. The running session writes no line of the spec or plan: its own writes are the
+  page, the scope record, the seals and the ledger rows. Aim for at most 10 runner calls
+  for one kind and at most 15 for both kinds with a page. `<specs>` is `<bucket>/specs`;
+  every `chief-route.ts` call below is `bun <himmel>/scripts/telegram/chief-route.ts`
+  with `--specs <specs>`.
+  1. Refuse the key, before anything is written, when `round-status <KEY>` reports
+     `next=signed`, when `node <himmel>/scripts/jira/dist/index.js get <KEY>`
+     reads the ticket as Done or Won't Do, or when
+     `python3 -I <himmel>/scripts/lib/fleet_runtime.py key-held <KEY> --bucket <bucket>`
+     exits 0 for another live worker (it prints every holder; a live round-5 leg proceeds only
+     when every printed line is its own doc, any other session stops). Exit 1 means free; any
+     other non-zero exit (10 refusal or error, 2 usage error) means stop and do not run the closure.
+  2. `closure-pack <KEY> <kind> --writer` once; it records the pre-image and the scope
+     record and prints the block for the writer. It covers both kinds that are at the
+     same round.
+  3. Dispatch `closure-writer` (`subagent_type: closure-writer`, `model: sonnet`, medium
+     effort, the same as its frontmatter) with that block verbatim and the line budget.
+     Open its prompt with `ROUTE: closure-round` and `REASON: the helper's model and
+     effort are pinned by its agent file (decision 1606)`.
+  4. `spec-page-gen.py` on each edited spec or plan that has a page, as Stage 2 does.
+  5. One call builds both kinds' packs: `closure-pack <KEY> spec` and
+     `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any
+     other file of the key changed) or a `NEEDS-DESIGN` return from the writer runs
+     `closure-pack <KEY> <kind> --restore`, which puts the sealed bytes back, then the
+     critic-only fold route below.
+  6. Dispatch both `closure-critic` helpers in one message (`subagent_type:
+     closure-critic`, `model: sonnet`, high effort, the same as its frontmatter), each
+     with its pack, the charter's Closure mode (`panel-charter.md` in this skill's
+     folder) and its verdict path. Open each prompt with `ROUTE: closure-round` and the
+     same `REASON:` line.
+  7. `closure-pack <KEY> <kind> --after-check` for each kind; on a refusal, `--restore`
+     and stop.
+  8. Seal every return in one call: one `critic-seal.sh` line per file each critic read,
+     joined with `&&`, as Stage 2 does.
+  9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
+     chief runs `sign-check` (Stage 2's Sign check) and signs.
+
+  Round 8 and on are the chief's call under standing decision 1656, recorded in a
+  decision file that quotes it.
+
+  A round that does not fit the budget never turns into a full round by itself: only
+  the operator's `round-reset` rethinks.
+- **Critic-only fold route.** After a restore the files are the bytes round r-1 sealed,
+  and the sealed return on them still holds the blocking findings. Run `closure-pack
+  <KEY> <kind> --writer` with no writer dispatched, `closure-pack` for each kind that
+  holds an open finding, `closure-critic` for that kind, `--after-check`, then the seals.
+  The pack shows no change, so the critic reopens each open finding, and that sealed
+  return is the closure round. `round-override <KEY> --findings <ids> --why <line>
+  --chief <session> --decision <d> --quote "<operator words>"` then folds the reopened
+  findings into the build brief; it is allowed once per ticket and only from writer round
+  6. Once it is spent the only route left is the operator's `round-reset`.
 - **Minors and mediums never buy a round.** The ledger keeps every finding, and
   the build brief gets the ones no later round answered, through `fold-list`, as
   `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
@@ -535,7 +588,7 @@ critic is under the cap. send-file lists the findings in a `FINDINGS` return and
 every open operator-critical finding. Whatever else wants an edit it cannot have,
 an agreed panel finding or a Terminal lint gap, goes to the operator in a plain
 message with the page, and a lint gap also stops the hand-off. If the edit was
-made, put the sealed bytes back. A round past round 6 needs a
+made, put the sealed bytes back with `closure-pack <KEY> <kind> --restore`. A round past round 6 needs a
 `round-critical` record carrying the operator's quoted
 words (under decision 1418 the chief's own decision file). A spec edit voids the plan critic's seal too; a blocking finding of
 either kind opens round 6 for both, so the plan gets its own closure check.

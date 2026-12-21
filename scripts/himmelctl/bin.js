@@ -7,7 +7,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { withProfileLock } = require('./lib/profile-lock.js');
-const { himmelIdentity, cacheDir, profileForVault, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
+const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
 const launcherLib = require('./lib/launcher.js');
 const uninstallWrapperLib = require('./lib/uninstall-wrapper.js');
 const standaloneBundleLib = require('./lib/standalone-bundle.js');
@@ -1689,9 +1689,12 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
     const statuses = await collectSecrets(ask, answers);
     if (statuses) answers.secrets = statuses; else answers.secretsWalk = 'skip';
   }
+  const guardPlugin = scope === 'project'
+    && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
   if (commitRules) answers.commitRules = commitRules;
+  if (guardPlugin) answers.guardPlugin = true;
   answers.behaviourConfig = behaviourConfig;
   return { answers: answers, graph: graph };
 }
@@ -1768,6 +1771,9 @@ function loadProfile(p, persist = false) {
     profileError(p, "field 'handover.path' is required when handover.mode=external");
   }
   if (obj.handover.register !== undefined) checkEnum('handover.register', obj.handover.register, ['yes', 'no']);
+  if (obj.guardPlugin !== undefined && typeof obj.guardPlugin !== 'boolean') {
+    profileError(p, `field 'guardPlugin' must be a boolean (got ${JSON.stringify(obj.guardPlugin)})`);
+  }
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;
     if (!cr || typeof cr !== 'object' || Array.isArray(cr)) profileError(p, "field 'commitRules' must be an object");
@@ -2185,6 +2191,7 @@ function deriveCommand(answers) {
     argv.push('--luna-target', expandHome(answers.vault.path));
     argv.push('--handover-mode', (answers.handover && answers.handover.mode) || 'inline');
   }
+  argv.push(...optInFlags(answers));
   return { argv };
 }
 
@@ -2292,6 +2299,33 @@ function writeHandoverDir(p) {
   }
   recorded();
   console.log(`HANDOVER_DIR -> ${target} (written to ${confFile})`);
+  return true;
+}
+
+function applyAnchorStep(answers, dryRun) {
+  if ((answers.scope || 'project') !== 'project' || behaviourConfigLib.readConfigVar('HIMMEL_REPO').value) return true;
+  const here = repoRoot();
+  const primary = fs.existsSync(path.join(here, '.git')) ? primaryCheckoutRoot(here) : here;
+  const root = behaviourConfigLib.confPathNormalize(fs.existsSync(path.join(primary, '.git')) ? primary : here);
+  if (!behaviourConfigLib.confPathOk(root)) {
+    console.error(`himmelctl: WARN: HIMMEL_REPO not recorded: ${root} is not a path himmel.conf can hold; set it with: himmelctl config set himmel.repo <dir>`);
+    return true;
+  }
+  if (dryRun) {
+    console.log(`DRY: HIMMEL_REPO -> ${root} (would write to ${behaviourConfigLib.writeTarget('HIMMEL_REPO')})`);
+    return true;
+  }
+  let confFile;
+  try {
+    confFile = behaviourConfigLib.writeTarget('HIMMEL_REPO');
+    const recorded = provBefore(confFile, { scope: 'user', cls: 'keep' });
+    behaviourConfigLib.upsertConfEntries(confFile, [['HIMMEL_REPO', root]]);
+    recorded();
+  } catch (e) {
+    console.error(`himmelctl: failed to write HIMMEL_REPO to ${confFile || behaviourConfigLib.confPath()}: ${e.message}`);
+    return false;
+  }
+  console.log(`HIMMEL_REPO -> ${root} (written to ${confFile})`);
   return true;
 }
 
@@ -3098,7 +3132,7 @@ function commitOnMainState(answers, dryRun) {
   const branch = b.status === 0 ? b.stdout.trim() : '';
   if (branch !== 'main' && branch !== 'master') return null;
   const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
-  const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} --commit-install`;
+  const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} ${optInFlags(answers, { repoRoot: repoRoot(), scope: 'project' }).map((f) => `${f} `).join('')}--commit-install`;
   if (dryRun) return { branch, command, committed: false };
   const st = spawnSync('git', ['status', '--porcelain', '--', '.claude/settings.json', '.gitignore', 'scripts'], { cwd: target, encoding: 'utf8' });
   return { branch, command, committed: st.status === 0 && st.stdout.trim() === '' };
@@ -3340,6 +3374,7 @@ async function runPlan(answers, args, graph) {
     try { adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath(), dryRun: true }); }
     catch (e) { if (!e.recoverable) throw e; console.error(`himmelctl: ${e.message}`); return 1; }
     previewHandoverAndPlugins(answers);
+    applyAnchorStep(answers, true);
     const lunaPreview = previewLunaSections(answers);
     previewCommitRules(answers);
     applyGraphChoicesStep(graph, { dryRun: true });
@@ -3368,6 +3403,8 @@ async function runPlan(answers, args, graph) {
   catch (e) { if (!e.recoverable) throw e; console.error(`himmelctl: ${e.message}`); return 1; }
   provStep = 'handover';
   if (!applyHandoverStep(answers)) return 1;
+  provStep = 'anchor';
+  if (!applyAnchorStep(answers, false)) return 1;
 
   if (answers.vault && answers.vault.mode === 'default-template' && answers.vault.path) {
     const dest = expandHome(answers.vault.path);
@@ -4744,7 +4781,7 @@ async function cmdEnsure(args) {
   if (towardEnabled.length > 0 && !disableAborted) {
     const plan = installEngineLib.planInstall(towardEnabled, {
       repoRoot: repoRoot(), scope, profile: target.profile, targetPath: baseTargetPath, env: process.env,
-      vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path),
+      vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path), answers: cachedAnswers,
     });
     if (args.dryRun) {
       for (const p of plan) {
@@ -4984,7 +5021,7 @@ async function cmdScopeSet(args) {
   const wirePlan = wireItems.length > 0
     ? installEngineLib.planInstall(wireItems, {
         repoRoot: repoRoot(), scope: newScope, profile: targetProfile, targetPath: newBaseTargetPath, env: process.env,
-        vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path),
+        vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path), answers: cachedAnswers,
       })
     : [];
 

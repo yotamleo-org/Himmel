@@ -81,6 +81,7 @@ parser.add_argument('--diagnose', action='store_true')
 args = parser.parse_args(sys.argv[3:])
 scanner = anchor / 'evidence/secret-scan.mjs'
 recorder = anchor / 'evidence/record.sh'
+verifier = anchor / 'evidence/verify.py'
 started = time.monotonic()
 report = dict(rehearsal=True, status='failed', tickets={})
 remedy = {
@@ -109,68 +110,39 @@ def git(*argv):
     return sp.check_output(['git', *argv], cwd=anchor.parent, stderr=sp.DEVNULL).decode().rstrip('\n')
 
 
-def scan(files, driver=False):
-    result = sp.run(['node', scanner, *(['--driver'] if driver else []), '--', *files], capture_output=True)
-    if result.returncode == 1:
-        hit = re.match(rb'([a-z0-9-]+) .*?:(\d+)\n', result.stdout)
-        detail = f'{hit[1].decode()} line {hit[2].decode()}' if hit else ''
-        fail('static' if driver else 'secret-output', detail)
-    if result.returncode:
-        fail('tool', 'scanner-error')
+def verify_all(scratch, keys, names, proof_dir):
+    runs = scratch / 'runs'
+    runs.mkdir(mode=0o700)
+    detail = scratch / 'verify.json'
+    cmd = ['python3', '-I', verifier, '--head', report['head'], '--base', report['merge_base'], '--keys', ' '.join(keys),
+           '--title-file', args.title_file, '--names', names, '--profile', 'rehearsal', '--anchor', anchor.parent,
+           '--proof-dir', proof_dir, '--report', detail]
+    result = sp.run(cmd, cwd=anchor.parent, capture_output=True, env=dict(os.environ, EVIDENCE_RUN_DIR=str(runs)))
+    sys.stderr.buffer.write(result.stderr)
+    if result.returncode not in (0, 1, 3, 4) or not detail.is_file():
+        fail('tool', 'verify.py')
+    return json.loads(detail.read_bytes())
 
 
-def record(key, ticket, work, side, mutation=None):
-    diagnostic = side == 'diag'
-    label = 'after' if diagnostic else side
-    ref = report['base'] if side == 'before' else report['head']
-    expect = 'holds' if side == 'after' else 'fails'
-    out = work / side
-    out.mkdir(mode=0o700)
-    cmd = ['bash', recorder, '--mode', 'verify', '--ticket', key, '--side', label, '--ref', ref,
-           '--driver-ref', report['head'], '--expect', expect, '--out', out]
-    if mutation:
-        cmd += ['--base', report['merge_base'], '--mutate', mutation]
-    result = sp.run(cmd, cwd=anchor.parent, capture_output=True,
-                    env=dict(os.environ, EVIDENCE_RUN_DIR=str(work), EVIDENCE_TIMEOUT='300'))
-    mismatch = 'control' if side == 'mutant' else 'claim'
-    if result.returncode:
-        refusal = re.search(rb'^EVIDENCE-REFUSED ([a-z0-9-]+)', result.stderr, re.M)
-        code = refusal[1].decode() if refusal else 'recorder-error'
-        ticket[side] = dict(refusal=code, recorder_exit=result.returncode)
-        if side == 'after' and code == 'claim-mismatch' and args.diagnose:
-            report.update(category='claim', first_failure_ms=elapsed())
-            print('claim after claim-mismatch: running diagnostic', file=sys.stderr)
-            record(key, ticket, work, 'diag')
-        if code == 'secret-in-raw-output':
-            fail('secret-output', side)
-        if code in ('mutate-invalid', 'header-invalid'):
-            fail('control', side)
-        if code in ('claim-mismatch', 'no-claim', 'exit-mismatch'):
-            fail(mismatch, f'{side} {code}')
-        fail('tool', f'{side} {code}')
-    data = json.loads((out / 'side.json').read_bytes())
-    if (data['mode'] != 'verify' or data['sandbox'] != 'bwrap' or data['test'] is not False
-            or data['side'] != label or data['ref'] != ref or data['driver_blob'] != ticket['driver']):
-        fail('tool', side)
-    frames = sorted((out / 'frames').glob('*.txt'))
-    if not frames:
-        fail('tool', 'missing frames')
-    scan([out / 'transcript.txt', out / 'final.txt', *frames])
-    claim = data['claim']
-    if (type(data['exit']) is not int or data['exit'] != int(expect == 'fails')
-            or not (claim == expect or (expect == 'fails' and re.fullmatch(r'fails: .+', claim)))):
-        fail(mismatch, side)
-    ticket[side] = dict(exit=data['exit'], claim=expect)
-    if side == 'after':
-        opened = (out / 'opened.txt').read_bytes()
-        if not opened.strip() or digest(opened) != data['opened_sha256']:
-            fail('tool', 'empty or inconsistent opened trace')
-        ticket['opened_hash'] = digest(opened)
-    if diagnostic:
-        # Keep only scanned diagnostic text in private storage. Never echo guest bytes.
-        with tempfile.NamedTemporaryFile(dir=output, prefix='diagnostic-', delete=False) as f:
-            f.write((out / 'transcript.txt').read_bytes())
-            print('diagnostic transcript', f.name, file=sys.stderr)
+def fold(key, ticket, entry):
+    verdict = entry['verdict']
+    reason = '; '.join(entry.get('reasons') or [])
+    sides = entry.get('sides') or {}
+    ticket['driver'] = entry.get('driver')
+    ticket['class'] = entry.get('cls')
+    for name, label in (('before', 'before'), ('after1', 'after'), ('mutant', 'mutant')):
+        side = sides.get(name)
+        if side and side.get('exit') is not None:
+            ticket[label] = dict(exit=side['exit'], claim=side['expect'])
+    if verdict == 'skip':
+        fail('tool', f'{key} no-sandbox')
+    if verdict != 'pass':
+        category = entry.get('category') or 'tool'
+        if verdict == 'unread':
+            category = 'tool'
+        fail(category if category in remedy else 'tool', f'{key} {reason}')
+    ticket['opened_hash'] = entry.get('opened_hash')
+    ticket['control'] = 'passed' if 'mutant' in sides else 'not-required'
 
 
 def rehearse(scratch):
@@ -186,48 +158,23 @@ def rehearse(scratch):
         keys = sorted(set(re.findall(r'\b[A-Z][A-Z0-9]+-[1-9][0-9]*\b', args.title_file.read_text())))
         if not keys or (args.ticket and keys != [args.ticket]):
             fail('policy')
-        tickets = evidence_decisions(anchor, keys, paths, args.proof_dir or mirror_dir(anchor))
+        proof_dir = args.proof_dir or mirror_dir(anchor)
+        tickets = evidence_decisions(anchor, keys, paths, proof_dir)
         report['tickets'] = tickets
+        names = scratch / 'names'
+        names.write_bytes(sp.check_output(['git', 'diff', '--name-status', '-M', '-z', merge, head], cwd=anchor.parent))
     except (OSError, ValueError, TypeError, KeyError, sp.SubprocessError):
         fail('policy')
     report['tools'] = {p.name: git('hash-object', '--no-filters', '--', p)
-                       for p in (scanner, recorder, anchor / 'evidence/required.sh')}
-    drivers = {}
+                       for p in (scanner, recorder, verifier, anchor / 'evidence/required.sh')}
+    if args.diagnose:
+        print('rehearsal: --diagnose is retired, run record.sh by hand against the failing side', file=sys.stderr)
+    if not any(t['decision'] == 'required' for t in tickets.values()):
+        return
+    entries = verify_all(scratch, keys, names, proof_dir)
     for key, ticket in tickets.items():
-        if ticket['decision'] != 'required':
-            continue
-        project, number = key.lower().split('-')
-        path = f'scripts/evidence/drivers/{project}/{number}.sh'
-        entry = git('ls-tree', head, '--', path)
-        if not entry.startswith(('100644 blob ', '100755 blob ')):
-            fail('missing-evidence', key)
-        blob = ticket['driver'] = entry.split()[2]
-        if blob in drivers:
-            continue
-        driver = scratch / blob
-        driver.write_bytes(sp.check_output(['git', 'cat-file', 'blob', blob], cwd=anchor.parent))
-        scan([driver], True)
-        headers = re.findall(r'^# mutate:([^\n]*)', driver.read_text(), re.M)
-        if headers and (len(headers) != 1 or not re.fullmatch(r'.+:[1-9][0-9]*', headers[0].strip())):
-            fail('control', key)
-        drivers[blob] = headers[0].strip() if headers else None
-
-    for key, ticket in tickets.items():
-        if ticket['decision'] != 'required':
-            continue
-        work = scratch / key
-        work.mkdir(mode=0o700)
-        record(key, ticket, work, 'before')
-        record(key, ticket, work, 'after')
-        mutation = drivers[ticket['driver']]
-        if mutation:
-            record(key, ticket, work, 'mutant', mutation)
-            ticket['control'] = 'passed'
-        else:
-            ticket['control'] = 'absent'
-    if any(t.get('control') == 'absent' for t in tickets.values()):
-        report['status'] = 'pending'
-        fail('control', 'absent')
+        if ticket['decision'] == 'required':
+            fold(key, ticket, entries[key])
 
 
 try:

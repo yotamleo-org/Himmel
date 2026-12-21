@@ -41,6 +41,8 @@ scratch="/tmp/claude-$(id -u)"
 evd="$(mktemp -d "$scratch/grant-round-test.XXXXXX")" || { echo "FAIL: mktemp -d in $scratch failed" >&2; rm -rf "$tmp"; exit 1; }
 trap 'rm -rf "$tmp" "$evd"' EXIT
 tmp="$(cd "$tmp" && pwd -P)"
+. "$REPO/scripts/lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$REPO" "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
+SCRIPT="$tmp/np/scripts/handover/chief-kit/grant-round.sh"
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
 root="$tmp/root"

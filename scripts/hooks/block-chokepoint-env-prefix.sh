@@ -1462,6 +1462,8 @@ def pos_ok($vr):
        elif .prog | isin(["python3", "python"]) then $pyi == "" and inline and code_ok(pyspawn)
        elif .prog == "node" then inline and code_ok(jsspawn)
        elif .prog | isin(["sed", "awk", "gawk", "perl", "ruby"]) then code_ok($vr)
+       elif .prog == "read" then $hard == "0" and ((.redirs // []) | length == 0)
+         and (.argv[1:] | all(.[]; lit and (.g | not) and (wv | test("^(-[a-zA-Z]+|[a-z_][a-z0-9_]*)$"))))
        elif .prog | isin(data) then runs_none
        elif (.prog | isin(shells)) or (.prog | endswith(".sh")) then (.argv[1:] | all(.[]; (lit | not) or ((wv | isin(verbs)) | not)))
        else false end);

@@ -163,6 +163,10 @@ block, the concurrency discipline, and the attestation-trailer requirement.
 
 Lean-invoke skill: `scripts/ticket-standard-check.sh --type <T> --draft <file>` refuses a Task, Story or Bug missing Impact, What, Why, Plan, DoD, Proof or Agent detail and parks the draft in an intake queue (never discarded); Epic, Subtask and a missing Sector only warn. It offers optional deterministic dash/quote normalization through `humanizer-facts.py --normalize <original> <candidate>` with advisory banned-word flags, never a model rewrite; `--rewrite <file>` checks literal facts before selecting a candidate. Skipped, unsafe or unavailable candidates keep the original; style never blocks filing. Tests: `bash marketplace/plugins/himmel-ops/scripts/test-ticket-standard-check.sh`.
 
+## add-model — onboard or retire a model (`himmel-ops:add-model`)
+
+Lean-invoke skill: the file-by-file procedure for adding, re-pinning or retiring a model across the model list, price table, lane list, routing table, launchers and prompting guidance, ending in the suites to run. Tests: `bash marketplace/plugins/himmel-ops/scripts/test-add-model-skill.sh`.
+
 ## release-manager — every placement into a release is a reasoned ruling (`himmel-ops:release-manager`)
 
 For the release-manager session only, armed from [`docs/handover/rm-brief-template.md`](../../../docs/handover/rm-brief-template.md). Thin procedures over `jira release`: claim the chief's requests, rule each with a sector, a ground and a reason, apply the ruling to Jira with a readback and a receipt comment, and report STATUS, BURN-DOWN and READY. No count gates (decision 104). Tests: `cd scripts/jira && node_modules/.bin/vitest run src/release/ src/commands/release.test.ts`.

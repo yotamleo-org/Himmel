@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ const TOOLCHAIN_SET = [
     'scripts/handover/chief-kit/redact.mjs', 'scripts/handover/chief-kit/bucket-gitleaks.sh', 'scripts/guardrails/leak-classes.sh',
     'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml',
 ];
-const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh'];
+const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'before-after.mp4'];
 const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 
 const HELP = `usage:
@@ -198,6 +198,41 @@ function resolveBundle(out, defaultRel, before, after, root, ident) {
     return realBundle;
 }
 
+function runTool(cmd, args, what) {
+    const r = spawnSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    if (r.error && r.error.code === 'ENOENT') refuse(`tool-missing ${cmd}`, 2);
+    if (r.status !== 0) refuse(`media-failed ${what}`);
+    return r.stdout;
+}
+
+function sideBySide(beforeMp4, afterMp4, dest) {
+    const dur = (p) => {
+        const d = Number(runTool('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', p], 'probe').trim());
+        if (!Number.isFinite(d) || d <= 0) refuse('media-failed probe');
+        return d;
+    };
+    const db = dur(beforeMp4);
+    const da = dur(afterMp4);
+    const longest = Math.max(db, da);
+    const half = (i, own, label, tag) => `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=black,`
+        + `tpad=stop_mode=clone:stop_duration=${(longest - own).toFixed(3)},pad=1280:768:0:48:color=0x202020,`
+        + `drawtext=text=${label}:font=Sans:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=8[${tag}]`;
+    const graph = [
+        half(0, db, 'BEFORE', 'l'),
+        half(1, da, 'AFTER', 'r'),
+        '[l][r]hstack=inputs=2,format=yuv420p',
+    ].join(';');
+    const enc = `${dest}.enc.mp4`;
+    try {
+        runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', beforeMp4, '-i', afterMp4, '-filter_complex', graph, '-c:v', 'libx264', '-r', '8',
+            '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-bsf:v', 'filter_units=remove_types=6', enc], 'side-by-side');
+        runTool('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-i', enc, '-c', 'copy', '-map_metadata', '-1', '-map_metadata:s:v', '-1',
+            '-fflags', '+bitexact', '-movflags', '+faststart', dest], 'side-by-side');
+    } finally {
+        rmSync(enc, { force: true });
+    }
+}
+
 function hostFor(slug) {
     const owner = slug.split('/')[0];
     return owner.startsWith('fixture-') ? `${owner}/fixture-evidence` : `${owner}/himmel-evidence`;
@@ -214,6 +249,7 @@ function evidenceBody(m, claim, size, digest) {
     return [
         '## Evidence', '',
         `${c}. One driver ran on both commits in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
+        'Before (left) and After (right), side by side:', '', a('before-after.mp4'), '',
         '| Before | After |', '| --- | --- |',
         `| [${b12}](https://github.com/${m.slug}/commit/${m.base}) | [${h12}](https://github.com/${m.slug}/commit/${m.head}) |`,
         `| ![Before: ${c} does not hold](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
@@ -278,6 +314,17 @@ function build(argv) {
     const bundle = resolveBundle(opt['--out'], `${ticket}/${head.slice(0, 12)}`, realBefore, realAfter, root, { ticket, slug, pr, base, head });
     const bytes = { before: readSideBytes(realBefore, before, 'before'), after: readSideBytes(realAfter, after, 'after') };
 
+    const scratch = mkdtempSync(join(stateDir(), '.compose-'));
+    let sideBySideBytes;
+    try {
+        writeFileSync(join(scratch, 'before.mp4'), bytes.before['recording.mp4']);
+        writeFileSync(join(scratch, 'after.mp4'), bytes.after['recording.mp4']);
+        sideBySide(join(scratch, 'before.mp4'), join(scratch, 'after.mp4'), join(scratch, 'before-after.mp4'));
+        sideBySideBytes = readFileSync(join(scratch, 'before-after.mp4'));
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+
     mkdirSync(bundle, { recursive: true });
     for (const e of readdirSync(bundle)) rmSync(join(bundle, e), { recursive: true, force: true });
     const assets = {};
@@ -286,6 +333,8 @@ function build(argv) {
         for (const [rel, b] of Object.entries(bytes[name])) writeFileSync(join(bundle, name, rel), b);
         for (const f of SIDE_FILES) assets[`${name}-${f}`] = side.files[f];
     }
+    writeFileSync(join(bundle, 'before-after.mp4'), sideBySideBytes);
+    assets['before-after.mp4'] = sha256(sideBySideBytes);
     writeFileSync(join(bundle, 'driver.sh'), driver);
     assets['driver.sh'] = sha256(driver);
     assets['manifest.json'] = null;
@@ -327,7 +376,7 @@ function manifestShape(m) {
         && isObj(m.driver) && typeof m.driver.path === 'string' && HEX40.test(m.driver.blob ?? '')
         && Array.isArray(m.not_shown) && m.not_shown.length > 0 && m.not_shown.every((x) => typeof x === 'string')
         && side(m.sides.before) && side(m.sides.after)
-        && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '')) && m.assets['manifest.json'] === null
+        && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;
 }
 
@@ -382,6 +431,8 @@ function verify(argv) {
             if (b === null || sha256(b) !== s.files[f] || m.assets[`${name}-${f}`] !== s.files[f]) refuse(`hash-mismatch ${name}/${f}`);
         }
     }
+    const ba = fileSha('before-after.mp4');
+    if ((ba === null ? null : sha256(ba)) !== (m.assets['before-after.mp4'] ?? null)) refuse('hash-mismatch before-after.mp4');
     const drv = fileSha('driver.sh');
     if (drv === null || sha256(drv) !== m.assets['driver.sh'] || blobId(drv) !== m.driver.blob) refuse('hash-mismatch driver.sh');
 
@@ -421,4 +472,6 @@ function main() {
     return 2;
 }
 
-process.exitCode = main();
+export { sideBySide };
+
+if (process.env.EVIDENCE_COMPOSE_AS_LIBRARY !== '1' || process.argv.length > 2) process.exitCode = main();

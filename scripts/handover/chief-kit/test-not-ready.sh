@@ -383,7 +383,8 @@ r_banner() {
     newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; touch_at "$((NOW - 2400))" "$SNAP.fp"; run_case
     expect $KP-8020 ready; has ' pass_age_s=2400 '
     local first
-    for first in '# gh-stall GH-STALL graphql 400s' '# quota-pause QUOTA-PAUSE core until 12:00'; do
+    for first in '# gh-stall GH-STALL graphql 400s' '# quota-pause QUOTA-PAUSE core until 12:00' \
+        '# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged 2026-11-28T04:18:00Z'; do
         newcase; echo "$first" > "$C/one.rows"; install_snap "$C/one.rows"; keys $KP-8020; run_script
         banner "$first"
     done
@@ -484,7 +485,7 @@ needs-chief-note blocker partial-merge resume-brief proof-missing label type pla
 classification-blocked owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
 lane-series lane-design hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line
-quota-pause gh-stall pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed
+quota-pause gh-stall pool-timeout pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed
 bucket-none bucket-approved bucket-done bucket-in bucket-outside rounds-keys rounds-next rounds-error'''.split()
 bad = ['no entry for %s' % k for k in WANT if k not in table]
 cache = {}

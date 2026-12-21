@@ -261,15 +261,17 @@ for (const t of pr.threads) {
   else {
     const replies = Array.isArray(t.replies) ? t.replies : null;
     const humanReplies = (replies || []).filter(r => !r.bot && r.login && !/^coderabbitai/.test(r.login) && !/\[bot\]$/.test(r.login));
-    let followup = null;
+    let followup = null, fixedClaim = false, disposed = false;
     for (const r of humanReplies) {
       const b = String(r.body || "").trim(), m = /^Follow-up: ([A-Z][A-Z0-9]*-[0-9]+)\.?$/.exec(b);
-      if (m) followup = m; else if (/^(Rejected:|Fixed at )/.test(b)) followup = null;
+      if (m) { followup = m; fixedClaim = false; }
+      else if (/^(Rejected:|Fixed at )/.test(b)) { followup = null; disposed = true; fixedClaim = /^Fixed at /.test(b); }
     }
-    if (!humanReplies.length && (replies === null || t.replyTotal == null || t.replyTotal > replies.length)) { verdict = ""; reason = "thread resolved with no later commit; the reply read was incomplete, so silence is not proven"; }
+    const incomplete = replies === null || t.replyTotal == null || t.replyTotal > replies.length;
+    if (incomplete && !followup && !disposed) { verdict = ""; reason = "thread resolved with no later commit; the reply read was incomplete, so silence is not proven"; }
     else if (!humanReplies.length) { verdict = "unaddressed"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no reply and no later commit (silent resolve)"; }
     else if (followup) { verdict = "deferred"; deferredTo = followup[1]; reason = "thread resolved with a follow-up reply naming " + deferredTo; reasonCode = "scope-creep"; }
-    else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; reasonCode = "dismissed-unverified"; }
+    else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit" + (fixedClaim ? "; a reply claims a fix that no later commit corroborates" : ""); reasonCode = "dismissed-unverified"; }
   }
   const row = { kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
     id, severity: sev, file: t.path, line: t.line || 0, verdict, artifact: "diff", perspective: "off",
