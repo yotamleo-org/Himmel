@@ -92,8 +92,28 @@ else
         || die "cannot diff $base $head in $repo"
 fi
 
-awk '/^\+\+\+ / { p = substr($0, 5); if (p == "/dev/null") next; sub(/\t.*$/, "", p); if (substr(p, 1, 2) == "b/") p = substr(p, 3); print p }' \
-    "$tmp/diff" | sort -u > "$tmp/touched"
+awk '
+function unq(s,   out, c, d) {
+    s = substr(s, 2, length(s) - 2); out = ""
+    while (s != "") {
+        c = substr(s, 1, 1)
+        if (c == "\\" && match(s, /^\\[0-7][0-7][0-7]/)) {
+            d = substr(s, 2, 3)
+            out = out sprintf("%c", substr(d, 1, 1) * 64 + substr(d, 2, 1) * 8 + substr(d, 3, 1)); s = substr(s, 5)
+        } else if (c == "\\") {
+            d = substr(s, 2, 1); out = out (d == "t" ? "\t" : d == "n" ? "\n" : d); s = substr(s, 3)
+        } else { out = out c; s = substr(s, 2) }
+    }
+    return out
+}
+/^\+\+\+ / {
+    p = substr($0, 5)
+    if (p == "/dev/null") next
+    if (substr(p, 1, 1) == "\"" && substr(p, length(p), 1) == "\"") p = unq(p)
+    else sub(/\t.*$/, "", p)
+    if (substr(p, 1, 2) == "b/") p = substr(p, 3)
+    print p
+}' "$tmp/diff" | sort -u > "$tmp/touched"
 awk '
 function sym(s,   t, n) {
     n = ""

@@ -167,13 +167,23 @@ printf 'sp_fn() { echo 2; }\nsp_fn\n' > "$r2/sp ace.sh"
 git -C "$r2" commit -q -am feat
 git -C "$r2" checkout -q main
 printf 'main_fn() { echo 2; }\n' > "$r2/mn.sh"
-git -C "$r2" commit -q -am "main advances"
+git -C "$r2" commit -q -am "main advances" || bad "fixture: the main-advances commit failed"
+if [ "$(git -C "$r2" rev-parse main)" != "$(git -C "$r2" merge-base main feat)" ]; then ok "fixture: main advanced past the branch point"; else bad "fixture: main and the merge base are the same commit"; fi
 
 out="$(bash "$SCRIPT" --repo "$r2" --base main --head feat 2>"$tmp/err")"
 has "$out" "### \`branch_fn\`" "merge-base diff: the branch's own function is a symbol after main advanced"
 lacks "$out" 'main_fn' "merge-base diff: a change only main made is not in the pack"
 lacks "$out" '\303' "non-ASCII path: the changed file is not its own external caller"
+lacks "$out" '- é.sh:' "non-ASCII path: the changed file is not listed under its unquoted name either"
 lacks "$out" '- sp ace.sh:' "space path: the changed file is not its own external caller"
 has "$out" 'caller.sh:2: uni_fn' "non-ASCII path: the real caller is still cited"
+
+git -C "$r2" checkout -q feat
+git -C "$r2" -c core.quotepath=true diff -U0 main...feat > "$tmp/quoted.patch"
+has "$(cat "$tmp/quoted.patch")" '+++ "b/\303\251.sh"' "quoted patch: the fixture patch really C-quotes the non-ASCII path"
+out="$(bash "$SCRIPT" --repo "$r2" --diff-files "$tmp/quoted.patch" 2>"$tmp/err")"
+lacks "$out" '- é.sh:' "diff-files quoted patch: the non-ASCII changed file is not its own caller"
+lacks "$out" '- sp ace.sh:' "diff-files quoted patch: the spaced changed file is not its own caller"
+has "$out" 'caller.sh:2: uni_fn' "diff-files quoted patch: the real caller is still cited"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
