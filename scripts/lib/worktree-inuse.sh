@@ -47,7 +47,7 @@ _worktree_inuse_lsof_scan() {
     case "$limit" in ''|*[!0-9]*) limit=5 ;; esac
     max_ticks=$((limit * 10))
     command -v "$lsof_bin" >/dev/null 2>&1 || return 1
-    out=$(mktemp "${TMPDIR:-/tmp}/worktree-inuse-lsof.XXXXXX") || return 1
+    out=$(mktemp -t worktree-inuse-lsof.XXXXXX) || return 1
     "$lsof_bin" -w -Fp +D "$path" >"$out" 2>/dev/null &
     lsof_pid=$!
     while kill -0 "$lsof_pid" 2>/dev/null && [ "$ticks" -lt "$max_ticks" ]; do
