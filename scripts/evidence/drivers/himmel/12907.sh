@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: agy-history-clean.sh dry-runs by default and lists old Antigravity items with their size, and a real run needs two flags and removes only old items, keeping the newest ones and a live one.
-# not-shown: a real provider home, real conversation sizes, the systemd timer, and macOS
+# verify: feature
 # mutate: scripts/t3/agy-history-clean.sh:48
+# not-shown: a real provider home, real conversation sizes, the systemd timer (https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html), and macOS
 set -u
 
 repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
