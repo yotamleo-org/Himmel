@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Promise: rerun-drivers.sh classifies each driver deterministically and never mutates the checkout.
+# Layer: runs the real runner over synthetic driver dirs against the current HEAD.
+# Nearest test: test-mutate-targets.sh replays the same # mutate: targets statically.
+set -uo pipefail
+
+cd "$(dirname "$0")/../.." || exit 1
+. scripts/lib/prim.sh || exit 1
+scratch=$(tmpdir) || exit 1
+trap 'rm -rf "$scratch"' EXIT
+RUN=scripts/evidence/rerun-drivers.sh
+
+pass=0
+fail=0
+ok() { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want '$3', got '$2')"; fi; }
+
+mk() {
+    local f="$scratch/d/$1.sh"
+    mkdir -p "$scratch/d"
+    shift
+    printf '#!/usr/bin/env bash\n# evidence: synthetic\n%s\n' "$*" > "$f"
+}
+mk 01-holds 'echo "EVIDENCE-CLAIM holds"'
+mk 02-broken 'echo "EVIDENCE-CLAIM fails: nope"; exit 1'
+mk 03-timeout 'sleep 30; echo "EVIDENCE-CLAIM holds"'
+mk 04-obsolete '# mutate: scripts/evidence/no-such-file.sh:3
+echo "EVIDENCE-CLAIM holds"'
+mk 05-live-target '# mutate: scripts/evidence/gate.sh:6
+echo "EVIDENCE-CLAIM holds"'
+mk 06-no-claim 'exit 0'
+mk 07-writes-repo "echo x > \"\$EVIDENCE_REPO/rerun-probe.txt\"; echo \"EVIDENCE-CLAIM holds\""
+printf '#!/usr/bin/env bash\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/d/08-no-header.sh"
+
+before=$(git status --porcelain --untracked-files=all; git rev-parse HEAD)
+
+out=$(bash "$RUN" --dir "$scratch/d" --timeout 1 --report-only 2>&1); rc=$?
+check "report-only exits 0 on a mixed dir" "$rc" 0
+row() { printf '%s\n' "$out" | awk -F'\t' -v d="$1" '$1 ~ d { print $2 }'; }
+check "passing driver holds" "$(row 01-holds)" holds
+check "failing driver is broken" "$(row 02-broken)" broken
+check "slow driver times out" "$(row 03-timeout)" timeout
+check "missing mutate target is obsolete-target" "$(row 04-obsolete)" obsolete-target
+check "resolving mutate target holds" "$(row 05-live-target)" holds
+check "driver without a claim line is broken" "$(row 06-no-claim)" broken
+check "driver without an evidence header is skipped" "$(row 08-no-header)" skipped
+case "$out" in *"RERUN-SUMMARY drivers=8 holds=3 broken=2 timeout=1 obsolete-target=1 skipped=1"*) ok "summary counts" ;; *) bad "summary counts: $out" ;; esac
+
+bash "$RUN" --dir "$scratch/d" --timeout 1 > /dev/null 2>&1; check "strict mode exits 1 on a failure class" "$?" 1
+
+bash "$RUN" --driver "$scratch/d/01-holds.sh" > /dev/null 2>&1; check "strict mode exits 0 when every driver holds" "$?" 0
+
+out=$(bash "$RUN" --dir "$scratch/d" --limit 2 --report-only 2>&1)
+case "$out" in *"drivers=2 "*) ok "--limit bounds the sweep" ;; *) bad "--limit: $out" ;; esac
+
+bash "$RUN" --dir "$scratch/d" --timeout 1 --report-only --report "$scratch/r.tsv" > /dev/null 2>&1
+check "--report writes one row per driver" "$(wc -l < "$scratch/r.tsv" | tr -d ' ')" 8
+
+bash "$RUN" --bogus > /dev/null 2>&1; check "unknown flag exits 2" "$?" 2
+bash "$RUN" --limit abc > /dev/null 2>&1; check "bad --limit exits 2" "$?" 2
+bash "$RUN" --timeout 0 > /dev/null 2>&1; check "bad --timeout exits 2" "$?" 2
+bash "$RUN" --dir "$scratch/missing" > /dev/null 2>&1; check "missing dir exits 2" "$?" 2
+bash "$RUN" --driver "$scratch/missing.sh" > /dev/null 2>&1; check "missing driver exits 2" "$?" 2
+
+after=$(git status --porcelain --untracked-files=all; git rev-parse HEAD)
+check "the checkout is unchanged" "$after" "$before"
+if [ -e rerun-probe.txt ]; then bad "driver wrote into the checkout"; else ok "driver write stayed out of the checkout"; fi
+
+echo "rerun-drivers: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
