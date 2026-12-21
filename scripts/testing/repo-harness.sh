@@ -8,6 +8,9 @@ SENTINEL=".himmel-test-repo"
 SEED_TAG="himmel-test-seed"
 PROD_SLUGS="yotamleo-org/himmel yotamleo/himmel" # env-literal-ok: the production slugs this guard exists to refuse
 
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || exit 1
+
 die() { echo "test-repo: $*" >&2; exit "${2:-1}"; }
 refuse() { echo "test-repo: REFUSED: $1" >&2; exit 2; }
 
@@ -27,6 +30,24 @@ normalize() {
   s="${s%.git}"
   while [ "${s%/}" != "$s" ]; do s="${s%/}"; done
   printf '%s' "$s"
+}
+
+host_ok() {
+  local s h
+  s=$(lower "$1")
+  case "$s" in
+    file://*) return 1 ;;
+    git@*:*) h="${s#git@}"; h="${h%%:*}" ;;
+    *://*) h="${s#*://}"; h="${h%%/*}"; h="${h#*@}"; h="${h%%:*}" ;;
+    *) return 0 ;;
+  esac
+  [ "$h" = github.com ] || [ "$h" = www.github.com ]
+}
+
+abs_path() {
+  local d="$1" rest="" b
+  while [ ! -d "$d" ]; do b=$(basename "$d"); rest="/$b$rest"; d=$(dirname "$d"); done
+  printf '%s%s' "$(cd "$d" && pwd -P)" "$rest"
 }
 
 primary_checkout() {
@@ -72,14 +93,15 @@ cmd_validate() {
       refuse "a local path is not a GitHub test target: $raw" ;;
   esac
   slug=$(normalize "$raw")
-  case " $PROD_SLUGS " in *" $slug "*) refuse "production repository: $raw" ;; esac
-  case "$slug" in ""|*[!a-z0-9._/-]*|*/*/*|/*) refuse "malformed slug: $raw" ;; esac
+  case " $PROD_SLUGS " in *" $slug "*) refuse "production repository: $slug" ;; esac
+  host_ok "$raw" || refuse "not a github.com target: $slug"
+  case "$slug" in ""|*[!a-z0-9._/-]*|*/*/*|/*) refuse "malformed slug: $slug" ;; esac
   owner="${slug%%/*}"; name="${slug#*/}"
-  { [ "$owner" != "$slug" ] && [ -n "$owner" ] && [ -n "$name" ]; } || refuse "malformed slug (want owner/repo): $raw"
-  case "$name" in himmel|.*|*.) refuse "production-looking or malformed repo name: $raw" ;; esac
+  { [ "$owner" != "$slug" ] && [ -n "$owner" ] && [ -n "$name" ]; } || refuse "malformed slug (want owner/repo): $slug"
+  case "$name" in himmel|.*|*.) refuse "production-looking or malformed repo name: $slug" ;; esac
   case "$name" in
     *test*|*sandbox*) ;;
-    *) on_allowlist "$slug" || refuse "not a test repo: name must contain 'test' or 'sandbox', or be on the allowlist: $raw" ;;
+    *) on_allowlist "$slug" || refuse "not a test repo: name must contain 'test' or 'sandbox', or be on the allowlist: $slug" ;;
   esac
   printf '%s\n' "$slug"
 }
@@ -89,27 +111,32 @@ is_marked() { [ -f "$1/$SENTINEL" ]; }
 seed_bare() {
   local dir="$1" seed
   seed=$(mktemp -d "$(dirname "$dir")/.test-repo-seed.XXXXXX") || return 1 # prim-ok: the seed must sit beside the target so the move stays on one filesystem
+  printf 'himmel-test-repo\n' > "$dir/$SENTINEL" || { rm -rf "$seed"; return 1; }
   git init -q --bare -b main "$dir" || { rm -rf "$seed"; return 1; }
   (
     cd "$seed" && git init -q -b main . \
       && printf 'himmel disposable test repository\n' > README.md \
       && printf 'himmel-test-repo\n' > "$SENTINEL" \
       && git add README.md "$SENTINEL" \
-      && GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -c user.name=himmel-test -c user.email=test@example.invalid commit -q -m "seed" \
+      && GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -c user.name=himmel-test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m "seed" \
       && git tag "$SEED_TAG" \
       && git push -q "$dir" main "$SEED_TAG"
   ) || { rm -rf "$seed"; return 1; }
   rm -rf "$seed"
-  printf 'himmel-test-repo\n' > "$dir/$SENTINEL"
 }
 
 wipe_marked() {
   local dir="$1" e
   is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
+  [ "$(git -C "$dir" rev-parse --is-bare-repository 2>/dev/null)" = true ] || die "refusing: $dir is not a bare repo" 2
   for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
-    rm -rf "$e"
+    rm -rf "$e" || die "cannot remove $e" 2
   done
+}
+
+reseed() {
+  wipe_marked "$1" && { seed_bare "$1" || die "reseeding $1 failed"; }
 }
 
 cmd_init() {
@@ -117,7 +144,7 @@ cmd_init() {
   [ -n "$dir" ] || die "init-local needs <dir>" 2
   p=$(primary_checkout)
   if [ -n "$p" ]; then
-    case "$(cd "$(dirname "$dir")" 2>/dev/null && pwd -P)/$(basename "$dir")/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
+    case "$(abs_path "$dir")/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
   fi
   mkdir -p "$dir" || die "cannot create $dir"
   dir=$(cd "$dir" && pwd -P)
@@ -134,9 +161,7 @@ cmd_reset() {
   [ -n "$dir" ] && [ -d "$dir" ] || die "reset-local needs an existing <dir>" 2
   is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
   dir=$(cd "$dir" && pwd -P)
-  git -C "$dir" rev-parse --is-bare-repository >/dev/null 2>&1 || die "refusing: $dir is not a bare repo" 2
-  wipe_marked "$dir"
-  seed_bare "$dir" || die "reset of $dir failed"
+  with_lock "$dir.reset-lock" reseed "$dir" || exit $?
   printf '%s\n' "$dir"
 }
 

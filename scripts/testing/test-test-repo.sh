@@ -110,6 +110,29 @@ printf '{"github_repo":"yotamleo-org/Himmel","allowlist":["yotamleo-org/Himmel"]
 HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "allowlisting production does not lift the refusal" || bad "allowlisted production: exit $rc"
 
+echo "== review regressions"
+CL="$WORK/wc"; git clone -q "$BARE" "$CL" 2>/dev/null; echo mine > "$CL/work.txt"
+bash "$TR" reset-local "$CL" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ -f "$CL/work.txt" ] && [ -d "$CL/.git" ] && ok "reset-local refuses a working clone that carries the sentinel" || bad "reset on a clone: exit $rc"
+bash "$TR" init-local "$CL" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ -f "$CL/work.txt" ] && ok "init-local refuses a working clone that carries the sentinel" || bad "init on a clone: exit $rc"
+if [ -n "$PRIMARY" ]; then
+  (cd "$HERE" && bash "$TR" init-local "$PRIMARY/.probe-a/.probe-b" >/dev/null 2>&1); rc=$?
+  [ "$rc" -eq 2 ] && [ ! -e "$PRIMARY/.probe-a" ] && ok "init-local refuses a nested new dir inside the primary checkout" || bad "nested init under primary: exit $rc"
+fi
+err=$(bash "$TR" validate-target "https://tok:s3cretpass@github.com/yotamleo-org/Himmel" 2>&1 >/dev/null)
+case "$err" in *s3cretpass*|*tok:*) bad "refusal echoed the credential" ;; *) ok "refusal does not echo URL credentials" ;; esac
+for v in "file:///fixtures/test-repo" "https://example.com/acme/test-repo" "git@example.com:acme/test-repo.git"; do
+  bash "$TR" validate-target "$v" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 2 ] && ok "refused non-github target [$v]" || bad "non-github target accepted: [$v] exit $rc"
+done
+[ "$(bash "$TR" validate-target "https://github.com/acme/test-repo.git" 2>/dev/null)" = "acme/test-repo" ] && ok "github test URL accepted" || bad "github test URL refused"
+LK="$WORK/locked.git"; bash "$TR" init-local "$LK" >/dev/null 2>&1
+bash "$TR" reset-local "$LK" >/dev/null 2>&1 & p1=$!
+bash "$TR" reset-local "$LK" >/dev/null 2>&1 & p2=$!
+wait "$p1"; r1=$?; wait "$p2"; r2=$?
+[ "$r1" -eq 0 ] && [ "$r2" -eq 0 ] && [ "$(git -C "$LK" rev-parse main 2>/dev/null)" = "$SEED" ] && ok "two concurrent resets both finish at the seed" || bad "concurrent resets: exit $r1 $r2"
+
 bash "$TR" bogus >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "unknown subcommand is a usage error" || bad "bogus: exit $rc"
 

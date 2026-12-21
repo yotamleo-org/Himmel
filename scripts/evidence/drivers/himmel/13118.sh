@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # evidence: repo-harness.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, userinfo, query, case) as a target while accepting a test-named repo.
 # verify: feature
-# mutate: scripts/testing/repo-harness.sh:75
-# not-shown: a push to the real GitHub test repository, which the operator creates once (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/testing/repo-harness.sh:96
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -27,7 +26,7 @@ seed="$(git -C "$d/bare.git" rev-parse main)"
 git clone -q "$d/bare.git" "$d/c" 2>/dev/null || fail clone
 (cd "$d/c" && echo x >x && git add x && git -c user.name=t -c user.email=t@example.invalid commit -q -m x && git push -q origin HEAD:refs/heads/feat) || fail push
 trs reset-local "$d/bare.git" >/dev/null || fail reset
-[ "$(git -C "$d/bare.git" rev-parse main)" = "$seed" ] || fail main-not-at-seed
+[ -n "$seed" ] && [ "$(git -C "$d/bare.git" rev-parse main)" = "$seed" ] || fail main-not-at-seed
 git -C "$d/bare.git" rev-parse -q --verify refs/heads/feat >/dev/null && fail branch-survived-reset
 mkdir "$d/plain"
 trs reset-local "$d/plain" >/dev/null 2>&1
