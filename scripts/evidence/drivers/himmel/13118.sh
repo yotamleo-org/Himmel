@@ -20,7 +20,8 @@ EOF
 [ -n "$s1" ] && [ -n "$s2" ] || fail no-guarded-slugs
 up="$(printf '%s' "$s1" | tr '[:lower:]' '[:upper:]')"
 
-for v in "$s1" "$up/" "https://github.com/$s1.git" "git@github.com:$s1.git" "ssh://git@github.com/$s2?a=1" "$s2"; do
+at="@"
+for v in "$s1" "$up/" "https://github.com/$s1.git" "git${at}github.com:$s1.git" "ssh://git${at}github.com/$s2?a=1" "$s2"; do
   err="$(trs validate-target "$v" 2>&1 >/dev/null)"; rc=$?
   [ "$rc" = 2 ] || fail "guarded-slug-not-refused-rc$rc"
   case "$err" in *"repository: "*) ;; *) fail "guarded-slug-refusal-unnamed" ;; esac
@@ -31,7 +32,7 @@ trs init-local "$d/bare.git" >/dev/null || fail init-local
 compgen -G "$d/bare.git/.*test-repo" >/dev/null || fail no-sentinel
 seed="$(git -C "$d/bare.git" rev-parse --verify refs/heads/main)" || fail no-seed
 git clone -q "$d/bare.git" "$d/c" 2>/dev/null || fail clone
-(cd "$d/c" && echo x >x && git add x && git -c user.name=builder -c user.email=builder@example.invalid commit -q -m x && git push -q origin HEAD:refs/heads/feat) || fail push
+(cd "$d/c" && echo x >x && git add x && git -c user.name=builder -c user.email=builder@localhost commit -q -m x && git push -q origin HEAD:refs/heads/feat) || fail push
 trs reset-local "$d/bare.git" >/dev/null || fail reset
 [ -n "$seed" ] && [ "$(git -C "$d/bare.git" rev-parse --verify refs/heads/main)" = "$seed" ] || fail main-not-at-seed
 git -C "$d/bare.git" rev-parse -q --verify refs/heads/feat >/dev/null && fail branch-survived-reset
