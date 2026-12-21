@@ -291,7 +291,8 @@ elif command -v node >/dev/null 2>&1; then
       exit 0
     fi
   fi
-  probe_err_file=$(mktemp "${TMPDIR:-/tmp}/usage-probe-err.XXXXXX" 2>/dev/null) || probe_err_file=""
+  probe_err_file=""
+  [ -n "${TMPDIR:-}" ] && { probe_err_file=$(mktemp "${TMPDIR%/}/usage-probe-err.XXXXXX" 2>/dev/null) || probe_err_file=""; }
   if [ -n "$probe_err_file" ]; then
     fetched=$(probe_usage 2>"$probe_err_file")
     probe_reason=$(grep -m1 '^claude-usage-probe: ' "$probe_err_file" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
