@@ -183,7 +183,7 @@ def replay_status(args, row):
     if not found or any(k not in keys_seen for k in wanted):
         return 'unread'
     states = [s for _, s in found]
-    if 'unread' in states:
+    if res.returncode == 4 or 'unread' in states or 'skip' in states:
         return 'unread'
     return 'fail' if 'fail' in states else 'pass'
 

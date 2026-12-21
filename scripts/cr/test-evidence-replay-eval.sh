@@ -42,6 +42,7 @@ st="$(cat "$SHIM/$head.verify" 2>/dev/null || echo pass)"
 echo "evidence TEST-1 $st - shim"
 [ "$st" = pass ] && exit 0
 [ "$st" = unread ] && exit 3
+[ "$st" = skip ] && exit 4
 exit 1
 SH
 cat > "$SHIM/rubric" <<'SH'
@@ -223,6 +224,18 @@ reset_shims
 setshim f1 judge '{"flagged":true,"paid":0,"findings":null}'
 run_arm "$SUITE/outL" "$SUITE/corpus.tsv" 1/1 judge-only >/dev/null 2>&1
 check "judge-adapter-null-findings-accepted" "$?" "0"
+
+reset_shims
+setverify "$H1" skip
+out="$(full_eval "$SUITE/outM" "$SUITE/corpus.tsv")"
+check "verify-skip-counts-as-unread" "$(field "$SUITE/outM/report.json" unread_ids)" '["r1"]'
+reset_shims
+setverify "$HF1" fail; setverify "$HU" skip
+setshim f2 rubric '{"findings":[{"sev":"crit","class":"E1","path":"p"}],"paid":0}'
+setshim f3 rubric '{"findings":[{"sev":"crit","class":"E3","path":"p"}],"paid":0}'
+out="$(full_eval "$SUITE/outN" "$SUITE/corpus13.tsv")"
+check "verify-skip-13-counted-unread" "$(field "$SUITE/outN/report.json" unread)" "13"
+lacks "verify-skip-refuses-acceptance-pass" "$out" "acceptance: pass"
 
 check "zero-live-calls" "$(cat "$SUITE/tripwire.log" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
