@@ -18,7 +18,8 @@ trap 'rm -rf "$scratch"' EXIT
 echo "1. the shipped cursor descriptor pins superpowers at the native version 7.0.2"
 pin="$(jq -r '.plugins.superpowers' scripts/harnesses/cursor.json)" || fail "cannot read cursor.json"
 echo "superpowers: ${pin/ @ / pin }"
-[ "$pin" = "native @ 7.0.2" ] || fail "cursor superpowers pin is not the native version 7.0.2"
+want=7.0.2
+[ "$pin" = "native @ $want" ] || fail "cursor superpowers pin is not the native version 7.0.2"
 
 drift() {
     printf '{"cursor":{"superpowers":"%s"}}\n' "$1" > "$scratch/installed.json"
