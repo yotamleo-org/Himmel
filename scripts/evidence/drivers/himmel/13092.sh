@@ -31,7 +31,7 @@ SH
 chmod 755 "$helper"
 
 echo "1. the operator approves the helper for DRV_A only"
-env "${clear_markers[@]}" bash "$HS" approve-helper drv "$helper" --keys DRV_A || fail "the operator could not approve the helper"
+env "${clear_markers[@]}" bash "$HS" approve-helper drv "$helper" --keys DRV_A >/dev/null || fail "the operator could not approve the helper"
 
 echo "2. an agent session runs the approved helper"
 CLAUDECODE=1 bash "$HS" run-helper drv -- "$out" || fail "the approved helper did not run"
@@ -42,7 +42,7 @@ echo "   helper saw: $got"
 echo "3. a line is appended to the approved script"
 printf '# extra\n' >> "$helper"
 rm -f "$out"
-CLAUDECODE=1 bash "$HS" run-helper drv -- "$out"
+CLAUDECODE=1 bash "$HS" run-helper drv -- "$out" 2>/dev/null
 rc=$?
 echo "   run-helper exit $rc"
 [ "$rc" -ne 0 ] || fail "run-helper started a script that changed after approval"
