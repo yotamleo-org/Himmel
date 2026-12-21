@@ -28,10 +28,10 @@ grep -q '"status": "met"' <<< "$listed" || fail "edit did not change the status"
 p remove --id up-1 >/dev/null || fail "remove refused a known id"
 [ "$(p list --json)" = "[]" ] || fail "remove left the promise behind"
 
-echo "2. a store holding an empty title is refused"
+echo "2. an empty title in the store is refused "
 printf '%s\n' '{"version":1,"promises":[{"id":"a","title":"","owner":"user","status":"active","createdAt":"x","updatedAt":"x"}]}' > "$store"
 p list >/dev/null 2>&1
 rc=$?
-echo "exit=$rc"
+echo "rc=$rc "
 [ "$rc" -eq 2 ] || fail "an empty title was accepted (exit $rc)"
 echo "EVIDENCE-CLAIM holds"
