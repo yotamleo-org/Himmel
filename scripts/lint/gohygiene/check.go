@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Finding is one refused comment.
@@ -112,17 +113,25 @@ func collectDocs(file *ast.File) map[*ast.CommentGroup]bool {
 	return docs
 }
 
+func isExample(fn *ast.FuncDecl) bool {
+	rest, ok := strings.CutPrefix(fn.Name.Name, "Example")
+	if !ok || fn.Body == nil || fn.Recv != nil || fn.Type.Params.NumFields() > 0 || fn.Type.Results.NumFields() > 0 {
+		return false
+	}
+	return rest == "" || !unicode.IsLower(rune(rest[0]))
+}
+
 // exampleOutputs returns the output comment of each Example function: the last comment group in its body when it opens with an Output marker.
 func exampleOutputs(file *ast.File) map[*ast.CommentGroup]bool {
 	set := map[*ast.CommentGroup]bool{}
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Example") {
+		if !ok || !isExample(fn) {
 			continue
 		}
 		var last *ast.CommentGroup
 		for _, g := range file.Comments {
-			if g.Pos() > fn.Body.Lbrace && g.End() < fn.Body.Rbrace {
+			if g.Pos() > fn.Body.Lbrace && g.End() <= fn.Body.Rbrace {
 				last = g
 			}
 		}
@@ -155,9 +164,6 @@ func Check(filename string, src []byte) ([]Finding, error) {
 	var out []Finding
 	for _, g := range file.Comments {
 		beforePackage := g.End() < file.Package
-		if outputs[g] {
-			continue
-		}
 		if beforePackage && !docs[g] && commentedDecl(g) {
 			out = append(out, Finding{filename, fset.PositionFor(g.Pos(), false).Line, "commented-out code"})
 			continue
@@ -171,7 +177,7 @@ func Check(filename string, src []byte) ([]Finding, error) {
 				}
 				continue
 			}
-			if isDirective(c) || docs[g] || (beforePackage && !looksLikeCode(text)) {
+			if isDirective(c) || docs[g] || outputs[g] || (beforePackage && !looksLikeCode(text)) {
 				continue
 			}
 			if rationaleRe.MatchString(commentText(g.List[0])) {

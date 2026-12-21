@@ -43,6 +43,12 @@ func TestCheck(t *testing.T) {
 		{"documented function-local type", "package p\n\nfunc F() {\n\t// T is local.\n\ttype T struct {\n\t\t// A is a.\n\t\tA int\n\t}\n\t_ = T{}\n}\n", nil, ""},
 		{"output marker in an ordinary function is narration", "package p\n\nfunc F() {\n\t// Output: nothing\n\tx()\n}\n\nfunc x() {}\n", []int{4}, "stray comment"},
 		{"example output after a blank comment line", "package p\n\nfunc ExampleH() {\n\tprintln(1)\n\t//\n\t// Output:\n\t// 1\n}\n", nil, ""},
+		{"plural Examples function is not an example", "package p\n\nfunc Examples() {\n\t// Output:\n\t// 1\n}\n", []int{4, 5}, "stray comment"},
+		{"method named Example is not an example", "package p\n\ntype T struct{}\n\nfunc (T) ExampleM() {\n\t// Output:\n\t// 1\n}\n", []int{6, 7}, "stray comment"},
+		{"example with a parameter is not an example", "package p\n\nfunc ExampleP(a int) {\n\t// Output:\n\t// 1\n}\n", []int{4, 5}, "stray comment"},
+		{"suffixed example output", "package p\n\nfunc ExampleT_method() {\n\t// Output:\n\t// 1\n}\n", nil, ""},
+		{"bare nolint in an example output group", "package p\n\nfunc ExampleN() {\n\t// Output:\n\t//nolint\n}\n", []int{5}, "nolint"},
+		{"block output comment touching the brace", "package p\n\nfunc ExampleB() {\n\t/* Output:\n\t1 */}\n", nil, ""},
 		{"commented-out function before package", "// func F() {\n// }\n\npackage p\n", []int{1}, "commented-out code"},
 		{"several findings sorted", "package p\n\nfunc F() {\n\t// a\n\t// b\n}\n", []int{4, 5}, "stray comment"},
 	}
