@@ -1,7 +1,7 @@
 // Promise: a user can create, list, edit and remove their own promises through a CLI that stores them as deterministic JSON and refuses a malformed store, a bad record or a missing id.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -202,5 +202,41 @@ test('a flag value that is another flag, or an empty --file, is a usage error, e
     });
     assert.equal(f.status, 2);
     assert.match(f.stderr, /--file needs a non-empty path/);
+  } finally { s.done(); }
+});
+
+test('a store with invalid UTF-8 is refused by list and create and its bytes stay intact', () => {
+  const s = scratch();
+  try {
+    const bytes = Buffer.concat([
+      Buffer.from('{"version":1,"promises":[{"id":"a","title":"caf'),
+      Buffer.from([0xe9]),
+      Buffer.from('","owner":"user","status":"active","createdAt":"x","updatedAt":"x"}]}'),
+    ]);
+    writeFileSync(s.file, bytes);
+    for (const args of [['list'], ['create', '--title', 'next']]) {
+      const r = run(s.file, NOW, ...args);
+      assert.equal(r.status, 2, args[0]);
+      assert.deepEqual(readFileSync(s.file), bytes, args[0]);
+    }
+  } finally { s.done(); }
+});
+
+test('twelve parallel creates against one store all succeed and all survive', async () => {
+  const s = scratch();
+  try {
+    const runs = Array.from({ length: 12 }, (_, i) => new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI, 'create', '--title', `p${i}`, '--file', s.file], {
+        env: { ...process.env, HIMMEL_PROMISES_NOW: NOW, HIMMEL_PROMISES_FILE: '' },
+      });
+      let err = '';
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('close', (code) => resolve({ code, err }));
+    }));
+    const results = await Promise.all(runs);
+    assert.deepEqual(results.map((r) => r.code), Array(12).fill(0), results.map((r) => r.err).join());
+    const titles = store(s.file).promises.map((p) => p.title).sort();
+    assert.deepEqual(titles, Array.from({ length: 12 }, (_, i) => `p${i}`).sort());
+    assert.equal(existsSync(`${s.file}.lock`), false);
   } finally { s.done(); }
 });

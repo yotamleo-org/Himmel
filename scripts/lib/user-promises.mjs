@@ -2,7 +2,7 @@
 /*
 # standalone-cli: operator — run by hand to create, list, edit and remove the user's own promises
 */
-import { lstatSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
+import { lstatSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, openSync, closeSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { isMain } from './is-main.mjs';
@@ -66,7 +66,7 @@ export function loadStore(path) {
   if (st.isSymbolicLink() || !st.isFile()) fail(`store ${path} must be a regular file, not a symlink`);
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)));
   } catch (e) {
     fail(`store ${path} unreadable: ${e.message}`);
   }
@@ -83,6 +83,36 @@ export function saveStore(path, data) {
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
+  }
+}
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+};
+
+function withLock(path, fn) {
+  mkdirSync(dirname(path), { recursive: true });
+  const lock = `${path}.lock`;
+  let fd;
+  for (let tries = 0; fd === undefined; tries++) {
+    try {
+      fd = openSync(lock, 'wx', 0o600);
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let owner = NaN;
+      try { owner = Number(readFileSync(lock, 'utf8')); } catch { owner = NaN; }
+      if (Number.isInteger(owner) && owner > 0 && !alive(owner)) rmSync(lock, { force: true });
+      else if (tries >= 800) fail(`store ${path} is locked by another process (${lock})`);
+      else sleep(25);
+    }
+  }
+  try {
+    writeSync(fd, String(process.pid));
+    return fn();
+  } finally {
+    closeSync(fd);
+    rmSync(lock, { force: true });
   }
 }
 
@@ -124,9 +154,9 @@ export function cli(argv, env = process.env) {
   if (opts.file !== undefined && !nonEmpty(opts.file)) fail('--file needs a non-empty path');
   const path = opts.file ?? defaultStorePath(env);
   const now = env.HIMMEL_PROMISES_NOW || new Date().toISOString();
-  const data = loadStore(path);
   const show = (value, text) => (opts.json ? JSON.stringify(value, null, 2) : text);
-
+  const exec = () => {
+  const data = loadStore(path);
   if (cmd === 'list') {
     if (opts.status !== undefined && !STATUSES.includes(opts.status)) fail(`status must be one of ${STATUSES.join(', ')}`);
     const rows = data.promises.filter((p) => opts.status === undefined || p.status === opts.status);
@@ -159,6 +189,8 @@ export function cli(argv, env = process.env) {
   });
   saveStore(path, { version: 1, promises: data.promises.map((p, i) => (i === at ? next : p)) });
   return show(next, `edited ${render(next)}`);
+  };
+  return cmd === 'list' ? exec() : withLock(path, exec);
 }
 
 if (isMain(import.meta.url)) {
