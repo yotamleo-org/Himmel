@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# test-boat-run.sh — offline self-test for the boat.dev backend.
+# Promise: bytes returned from a boat sandbox are released only after the real scanner, the boat key shapes and the needle count all pass.
+# shellcheck disable=SC2016
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+SCAN="$HERE/scan-stream.mjs"
+# shellcheck source=../../lib/prim.sh
+. "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+WORK="$(himmel_tmp_mkdir boat-test)" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_BOAT_TEST=1
+
+FAILED=0
+CASES=0
+check() {
+  local label="$1"; shift
+  CASES=$((CASES + 1))
+  if "$@"; then echo "PASS $label"; else echo "FAIL $label"; FAILED=$((FAILED + 1)); fi
+}
+rc_is() { [ "$rc" -eq "$1" ]; }
+said() { grep -qF -- "$1" "$WORK/err"; }
+empty_out() { [ ! -s "$WORK/out" ]; }
+OR_KEY="sk-""or-v1-0123456789abcdefghijklmnopqrstuvwxyz"
+BOAT_KEY="boat""_0123456789abcdefghijklmnop"
+TOKEN="job-token-4f2c9a7e1b"
+
+scan() {
+  local mode="$1" input="$2"; shift 2
+  printf '%s' "$input" | env BOAT_SCAN_NEEDLES="$TOKEN" "$@" node "$SCAN" "$mode" >"$WORK/out" 2>"$WORK/err"
+  rc=$?
+}
+reply() { node -e 'process.stdout.write(JSON.stringify({exitCode:0,stdout:process.argv[1],stderr:process.argv[2]}))' -- "$1" "$2"; }
+withheld() {
+  check "$1: exit 3" rc_is 3
+  check "$1: reason" said "$2"
+  check "$1: nothing released" empty_out
+  check "$1: no returned secret on stderr" bash -c '! grep -qF -e "$0" -e "$1" -e "$2" "$3"' "$OR_KEY" "$BOAT_KEY" "$TOKEN" "$WORK/err"
+}
+
+echo "== scan helper =="
+scan response "$(reply 'all tests passed' 'warning: none')"
+check "scan-clean-released: exit 0" rc_is 0
+check "scan-clean-released: output" grep -qF '"stdout":"all tests passed"' "$WORK/out"
+scan response "$(reply "key $OR_KEY" '')";  withheld scan-stdout-key-withheld "scanner=1"
+scan response "$(reply 'ok' "$OR_KEY")";    withheld scan-stderr-only-key-withheld "scanner=1"
+scan response "$(reply "$BOAT_KEY" '')";    withheld scan-boat-key-shape-withheld "boat-shape=1"
+scan response "$(reply "x $TOKEN y" '')";   withheld scan-token-returned-withheld "needle=1"
+scan text "{\"error\":\"$OR_KEY\"}";        withheld scan-error-body-text-withheld "scanner=1"
+scan text '{"model":"m","usd":0}';          check "a clean receipt is released" rc_is 0
+scan events "$(printf '{"type":"stdout","data":"%s"}\n{"type":"stdout","data":"%s"}\n{"type":"exit","exitCode":0}\n' "${BOAT_KEY:0:9}" "${BOAT_KEY:9}")"
+withheld scan-split-across-events "boat-shape=1"
+scan events '{"type":"stdout","data":"hi"}'; withheld scan-missing-exit-event "missing-exit-code"
+node -e 'process.stdout.write(JSON.stringify({exitCode:0,stdout:"a ".repeat(2200000),stderr:""}))' > "$WORK/big.json"
+env BOAT_SCAN_NEEDLES="$TOKEN" node "$SCAN" response <"$WORK/big.json" >"$WORK/out" 2>"$WORK/err"; rc=$?
+withheld scan-over-cap-withheld "over-cap"
+scan response '{"exitCode":0,"stdout":"x"}'; withheld scan-missing-stream-withheld "missing-stream"
+scan response '{"exitCode":0,"stdout":"x","stderr":"","truncated":true}'; withheld scan-vendor-truncation-withheld "vendor-truncation"
+printf 'process.exit(2);\n' > "$WORK/broken.mjs"
+scan response "$(reply ok '')" HIMMEL_BOAT_SCAN_SCANNER="$WORK/broken.mjs"; withheld scan-scanner-error-withheld "scanner-failure"
+scan response "$(reply ok '')" HIMMEL_BOAT_SCAN_PRODUCER=false; withheld scan-producer-fails-withheld "scanner-failure"
+printf '#!/bin/sh\nprintf clean\nexit 1\n' > "$WORK/partial"; chmod +x "$WORK/partial"
+scan response "$(reply ok '')" HIMMEL_BOAT_SCAN_PRODUCER="$WORK/partial"; withheld scan-partial-producer-withheld "scanner-failure"
+mkdir -p "$WORK/nobash"; printf '#!/bin/sh\nexit 0\n' > "$WORK/nobash/bash"; chmod +x "$WORK/nobash/bash"
+scan response "$(reply ok '')" PATH="$WORK/nobash:$PATH"; withheld scan-no-status-line-withheld "scanner-failure"
+scan response "$(reply ok '')" HIMMEL_BOAT_TEST=0 HIMMEL_BOAT_SCAN_PRODUCER=false
+check "scanner seams are ignored outside test mode" rc_is 0
+
+env BOAT_SCAN_NEEDLES= node "$SCAN" witness >"$WORK/out" 2>"$WORK/err"; rc=$?
+check "scan witness: all three hit and the control is clean" grep -qx 'witness openrouter=ok boat=ok canary=ok clean=ok' "$WORK/out"
+check "scan witness: exit 0" rc_is 0
+env HIMMEL_BOAT_SCAN_SCANNER="$WORK/broken.mjs" node "$SCAN" witness >"$WORK/out" 2>"$WORK/err"; rc=$?
+check "scan witness: a broken scanner fails it with exit 3" rc_is 3
+
+echo "== host key =="
+if command -v ssh-keygen >/dev/null 2>&1; then
+    ssh-keygen -q -t ed25519 -N '' -C job@boat -f "$WORK/hk"
+    want="$(ssh-keygen -lf "$WORK/hk.pub" | cut -d' ' -f2)"
+    scan hostkey "$(cat "$WORK/hk.pub")"
+    check "host-key-fingerprint-only: exit 0" rc_is 0
+    check "host-key-fingerprint-only: only the fingerprint" test "$(cat "$WORK/out")" = "$want"
+else
+    echo "  [SKIP] host-key fingerprint: no ssh-keygen here"
+fi
+scan hostkey "ssh-rsa AAAAB3NzaC1yc2E"; withheld "a non-ed25519 host key is refused" "malformed-host-key"
+scan bogus x; check "an unknown mode is a usage error" rc_is 2
+
+echo "== shard parser, on the real runner's output =="
+# shellcheck source=lib/boat-guest.sh
+. "$HERE/lib/boat-guest.sh" || exit 1
+fx="$WORK/checkout"
+mkdir -p "$fx/scripts/fx"
+cp -r "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/lib" "$fx/scripts/"
+find "$fx/scripts/ci" "$fx/scripts/lib" -type f -name 'test-*' -delete
+for s in a b c d e f unrelated; do printf '#!/usr/bin/env bash\necho ok\nsleep 1\n' >"$fx/scripts/fx/test-$s.sh"; done
+chmod +x "$fx"/scripts/fx/*.sh
+git init -q "$fx" && git -C "$fx" add -A && git -C "$fx" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
+for s in a b c d e f; do echo "scripts/fx/test-$s.sh"; done >"$WORK/list"
+
+wave() {
+    local n="$1" k now
+    shards='[]'
+    for ((k = 1; k <= n; k++)); do
+        (cd "$fx" && SUITE_LOCK=0 SUITE_LOCK_WAIT=120 HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/sem" HIMMEL_SUITE_LEDGER="$WORK/ledger-$n-$k" bash scripts/ci/run-shell-tests.sh --only-list "$WORK/list" --shard "$k/$n" >"$WORK/shard-$k" 2>&1; echo "$?" >"$WORK/shard-$k.rc") &
+    done
+    wait
+    now="$(date +%s)"
+    for ((k = 1; k <= n; k++)); do
+        shards="$(jq -c --rawfile o "$WORK/shard-$k" --argjson rc "$(cat "$WORK/shard-$k.rc")" --argjson t "$now" '. + [{start: $t, end: $t, exitCode: $rc, stdout: $o}]' <<<"$shards")"
+    done
+}
+mutant_fails() {
+    local label="$1" filter="$2"
+    jq -c "$filter" <<<"$shards" >"$WORK/mutant"
+    boat_wave_ok "$WORK/list" "$(cat "$WORK/mutant")"; rc=$?
+    check "shard-parser: $label fails" rc_is 1
+}
+for n in 2 3 6; do
+    wave "$n"
+    boat_wave_ok "$WORK/list" "$shards"; rc=$?
+    check "shard-parser: real output at width $n passes" rc_is 0
+done
+[ "$rc" = 0 ] || head -c 2000 "$WORK/shard-1"
+mutant_fails "a missing shard" '.[1:]'
+mutant_fails "a repeated shard" '. + [.[0]]'
+mutant_fails "a failed shard" '.[0].exitCode = 1'
+mutant_fails "an inner skip" '.[0].stdout |= sub("skipped=0"; "skipped=1")'
+mutant_fails "a listed suite skipped" '.[0].stdout += "[SKIP] scripts/fx/test-a.sh — not in --only-list x\n"'
+mutant_fails "another skip reason" '.[0].stdout += "[SKIP] scripts/fx/test-unrelated.sh — no tool\n"'
+mutant_fails "a zero-sized shard" '.[0].stdout |= sub("OK: all [0-9]+"; "OK: all 0")'
+mutant_fails "shards that never overlapped" '.[0] |= (.start -= 100 | .end -= 100)'
+
+echo "== frozen suite list =="
+list="$HERE/poc-suites.txt"
+record="$HERE/poc-suites.qualified"
+check "poc-suites-valid: the record is for this list" test "$(jq -r .list_sha256 "$record")" = "$(sha256sum "$list" | cut -d' ' -f1)"
+check "poc-suites-valid: every listed suite passed at widths 2, 3 and 6" jq -e --rawfile l "$list" \
+    '($l | split("\n") | map(select(. != "" and (startswith("#") | not))) | sort) as $want
+     | (.widths | keys) == ["2", "3", "6"]
+     and all(.widths[]; (.suites | keys) == $want and all(.suites[]; .pass == true and .seconds < 540))' "$record"
+(cd "$REPO_ROOT" && bash scripts/ci/run-shell-tests.sh --list --only-list scripts/vm/boat/poc-suites.txt) >"$WORK/out" 2>"$WORK/err"; rc=$?
+check "golden-preflight-real-list: discovery exits 0" rc_is 0
+check "golden-preflight-real-list: the run set equals the list" test "$(sed -n 's/^\[RUN \] \([^ ]*\).*$/\1/p' "$WORK/out" | sort)" = "$(grep -vE '^(#|$)' "$list" | sort)"
+check "golden-recipe parses" bash -n "$HERE/golden-recipe.sh"
+
+echo "== a boat result certifies nothing =="
+head40="$(printf '%040d' 7)"
+mark="<!-- himmel:evidence-$head40 -->"
+comment() { jq -cn --arg b "$1" '[{author_association: "OWNER", html_url: "https://example.invalid/c/1", body: $b}]' >"$WORK/comments.json"; }
+matches() { bash "$REPO_ROOT/scripts/evidence/required.sh" match --comments "$WORK/comments.json" --head "$head40" >"$WORK/out" 2>"$WORK/err"; rc=$?; }
+report="boat run r1 complete: OK: all 20 run suites passed skipped=0 on $head40"
+comment "$report"
+matches; check "boat-result-fails-evidence-match" rc_is 1
+comment "$report"$'\n'"$mark"
+matches; check "boat-result-fails-evidence-match: with the marker and no manifest" rc_is 1
+comment "[manifest.json](https://example.invalid/m) sha256 \`$(printf '%064d' 1)\`"$'\n'"$mark"
+matches; check "boat-result-fails-evidence-match: a same-head evidence control passes" rc_is 0
+
+hx="$WORK/holds"
+mkdir -p "$hx/bin" "$hx/root"
+printf '#!/bin/sh\necho %s\n' "'{\"version\":\"2.0.0\"}'" >"$hx/bin/curl"
+printf '#!/bin/sh\necho v2.0.0\n' >"$hx/bin/gh"
+chmod +x "$hx/bin/curl" "$hx/bin/gh"
+echo '{"name":"fx","dependencies":{"pkg":"^1.0.0"}}' >"$hx/root/package.json"
+echo '{"lockfileVersion":3,"packages":{"":{},"node_modules/pkg":{"version":"1.0.0"}}}' >"$hx/root/package-lock.json"
+: >"$hx/root/.pre-commit-config.yaml"
+held() { echo '{"holds":[{"eco":"npm","key":"pkg","current":"'"$1"'","latest_reviewed":"2.0.0"}]}' >"$hx/holds.json"; PATH="$hx/bin:$PATH" python3 "$REPO_ROOT/scripts/upstreams/pin-scan.py" "$hx/root" "$hx/holds.json" >"$WORK/out" 2>&1; }
+held 1.0.0; check "boat-result-holds-stay-held: before a report" grep -q 'pkg 1.0.0 .*: HELD' "$WORK/out"
+printf '%s\n' "$report" "pkg 2.0.0 passed on boat" >"$hx/root/boat-report.txt"
+held 1.0.0; check "boat-result-holds-stay-held: after a report" grep -q 'pkg 1.0.0 .*: HELD' "$WORK/out"
+held 0.9.0; check "boat-result-holds-stay-held: a changed current reads BEHIND" grep -q 'pkg 1.0.0 .*: BEHIND' "$WORK/out"
+
+echo "== evidence transcript checker =="
+ev() { printf '%b' "$2" >"$WORK/$1"; }
+ev base 'EVIDENCE-CLAIM fails: no-boat-run\n'
+ev head 'EVIDENCE-SETUP ok\nEVIDENCE-CLAIM holds\n'
+ev mutant 'EVIDENCE-SETUP ok\nEVIDENCE-OBSERVED create=1 fork=2\nEVIDENCE-CLAIM fails: claim-3\n'
+ev broken 'EVIDENCE-CLAIM fails: setup-netns-rc-97\n'
+checker() { bash "$HERE/fixtures/check-evidence-transcripts.sh" "$WORK/$1" "$WORK/$2" "$WORK/$3" 2>"$WORK/err"; rc=$?; }
+checker base head mutant; check "evidence-transcripts: the three expected pass" rc_is 0
+checker base broken mutant; check "evidence-isolation-fault-rejected: on the head" rc_is 1
+checker base head broken; check "evidence-isolation-fault-rejected: on the mutant" rc_is 1
+checker base head head; check "evidence-transcripts: a mutant that holds is rejected" rc_is 1
+
+if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
+    echo "  [SKIP] fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+    echo "$((CASES - FAILED))/$CASES passed"
+    [ "$FAILED" -eq 0 ]
+    exit
+fi
+
+echo "== fixture self-checks =="
+selfcase="$WORK/selfcheck"
+timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
+cat "$WORK/out"
+check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
+check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
+
+echo "== driver cases =="
+JOBS="$(nproc)"
+[ "$JOBS" -le 8 ] || JOBS=8
+names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
+check "driver cases: the list is not empty" test -n "$names"
+for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
+    while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
+    (
+        dir="$WORK/c-$name"
+        SECONDS=0
+        timeout 180 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"  # gnu-ok: netns cases run on Linux only
+        echo "$?" >"$WORK/$name.rc"
+        echo "$SECONDS" >"$WORK/$name.secs"
+    ) &
+done
+wait
+for name in ${BOAT_CASES:-$names}; do
+    rc="$(cat "$WORK/$name.rc" 2>/dev/null || echo 99)"
+    grep -v '^ok ' "$WORK/$name.out"
+    [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
+    passed="$(grep -c '^ok ' "$WORK/$name.out")"
+    check "$name: exit 0 ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
+done
+
+echo "$((CASES - FAILED))/$CASES passed"
+[ "$FAILED" -eq 0 ]
