@@ -201,6 +201,7 @@ def main():
     lock = file + ".lock"
     rot = file + ".1"
     tmp = "%s.new.%d" % (file, os.getpid())
+    bak = "%s.bak.%d" % (file, os.getpid())
     mine_p = acquire(lock)
     try:
         if not lstat(mine_p):
@@ -223,15 +224,27 @@ def main():
                 fail("cannot stage %s: %s" % (tmp, e))
             if not lstat(mine_p):
                 fail("lost lock %s" % lock)
+            kept = lstat(rot) is not None
+            if kept:
+                try:
+                    os.link(rot, bak)
+                except OSError as e:
+                    fail("cannot keep the archive %s: %s" % (rot, e))
             try:
                 os.rename(file, rot)
             except OSError as e:
+                quietly(os.unlink, bak)
                 fail("cannot rotate %s: %s" % (file, e))
             try:
-                os.rename(tmp, file)
+                os.link(tmp, file)
             except OSError as e:
-                quietly(os.rename, rot, file)
+                if quietly(os.link, rot, file):
+                    if kept:
+                        quietly(os.rename, bak, rot)
+                    else:
+                        quietly(os.unlink, rot)
                 fail("cannot replace %s: %s" % (file, e))
+            quietly(os.unlink, bak)
             return
         try:
             fd = os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)

@@ -40,7 +40,9 @@ fi
 
 lock="$file.lock"
 rot="$file.1"
-tmp="$file.new.$$"
+tmp=''
+bak="$file.bak.$$"
+ready="$lock/r.$$"
 mine=0
 child=''
 # shellcheck disable=SC2329
@@ -49,8 +51,9 @@ release() {
         kill "$child" 2>/dev/null
         wait "$child" 2>/dev/null
     fi
-    rm -f -- "$tmp" 2>/dev/null
+    [ -z "$tmp" ] || rm -f -- "$tmp" 2>/dev/null
     if [ "$mine" -eq 1 ]; then
+        rm -f -- "$ready" 2>/dev/null
         rm -f -- "$lock/p.$$" 2>/dev/null
         rmdir -- "$lock" 2>/dev/null
     fi
@@ -134,6 +137,7 @@ append_through_one_fd() {
     (
         umask 077
         exec 9>>"$t" || exit 1
+        : > "$ready" || exit 1
         [ ! -L "$t" ] && [ -f /dev/fd/9 ] || exit 2
         [ "$(stat -c %i -- "$t" 2>/dev/null || stat -f %i -- "$t" 2>/dev/null)" = "$(stat -L -c %i -- /dev/fd/9 2>/dev/null || stat -L -f %i -- /dev/fd/9 2>/dev/null)" ] || exit 2
         printf '%s\n' "$line" >&9
@@ -141,7 +145,7 @@ append_through_one_fd() {
     pid=$!
     child=$pid
     i=0
-    while kill -0 "$pid" 2>/dev/null; do
+    while [ ! -e "$ready" ] && kill -0 "$pid" 2>/dev/null; do
         i=$((i + 1))
         if [ "$i" -gt 300 ]; then
             kill "$pid" 2>/dev/null
@@ -153,11 +157,19 @@ append_through_one_fd() {
     wait "$pid"
     rc=$?
     child=''
+    rm -f -- "$ready" 2>/dev/null
     case "$rc" in
         0) ;;
         2) refuse "$t" ;;
         *) fail "cannot append to $t" ;;
     esac
+}
+
+link_into_place() {
+    ln -- "$1" "$file" 2>/dev/null || return 1
+    [ -f "$file" ] && [ ! -L "$file" ] && return 0
+    rm -f -- "$file/${1##*/}" 2>/dev/null
+    return 1
 }
 
 still_locked
@@ -172,14 +184,23 @@ fi
 size=$((10#$size))
 need=$(( ${#line} + 1 ))
 if [ "$max" -gt 0 ] && [ "$size" -gt 0 ] && [ $((size + need)) -gt "$max" ]; then
-    rm -f -- "$tmp"
-    (set -C; umask 077; printf '%s\n' "$line" > "$tmp") 2>/dev/null || fail "cannot stage $tmp"
+    case "$file" in -*) stage=./$file.new.XXXXXX ;; *) stage=$file.new.XXXXXX ;; esac
+    tmp=$(mktemp "$stage") || fail "cannot stage $file"
+    append_through_one_fd "$tmp"
     still_locked
-    mv -f -- "$file" "$rot" || fail "cannot rotate $file"
-    if ! mv -- "$tmp" "$file"; then
-        mv -f -- "$rot" "$file" 2>/dev/null
+    kept=0
+    if [ -e "$rot" ]; then
+        ln -- "$rot" "$bak" 2>/dev/null || fail "cannot keep the archive $rot"
+        kept=1
+    fi
+    mv -f -- "$file" "$rot" || { rm -f -- "$bak"; fail "cannot rotate $file"; }
+    if ! link_into_place "$tmp"; then
+        if link_into_place "$rot"; then
+            if [ "$kept" -eq 1 ]; then mv -f -- "$bak" "$rot"; else rm -f -- "$rot"; fi
+        fi
         fail "cannot replace $file"
     fi
+    rm -f -- "$tmp" "$bak"
     exit 0
 fi
 append_through_one_fd "$file"

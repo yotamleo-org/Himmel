@@ -370,6 +370,145 @@ if [ "$(uname -s)" = Darwin ]; then
     check "BSD stat -f %z reads the byte size" "$(/usr/bin/stat -f %z "$root/eq-sh.log.1")" "30"
 fi
 
+echo "== a failed publish after a rotation restores the live log and the archive; a directory swapped in is never written into"
+real_ln=$(command -v ln)
+cat > "$shim/ln" <<EOF
+#!/bin/bash
+for a in "\$@"; do last=\$a; done
+if [ "\$last" = "\${LINK_TARGET:-}" ] && [ ! -e "\$last.hit" ]; then
+    : > "\$last.hit"
+    if [ "\${LINK_KIND:-err}" = dir ]; then mkdir "\$last"; else exit 1; fi
+fi
+exec "$real_ln" "\$@"
+EOF
+chmod +x "$shim/ln"
+cat > "$hooks/fail-link.mjs" <<'EOF'
+import fs from 'node:fs';
+const t = process.env.LINK_TARGET;
+const link = fs.linkSync;
+let done = false;
+fs.linkSync = function (a, b) {
+  if (!done && b === t) {
+    done = true;
+    if (process.env.LINK_KIND === 'dir') fs.mkdirSync(t);
+    else throw Object.assign(new Error('injected'), { code: 'EPERM' });
+  }
+  return link.call(this, a, b);
+};
+EOF
+cat > "$hooks/fail_link.py" <<'EOF'
+import os
+import runpy
+import sys
+
+target = os.environ["LINK_TARGET"]
+real_link = os.link
+done = []
+
+
+def failing_link(src, dst, *a, **k):
+    if not done and dst == target:
+        done.append(1)
+        if os.environ.get("LINK_KIND") == "dir":
+            os.mkdir(target)
+        else:
+            raise PermissionError(1, "injected")
+    return real_link(src, dst, *a, **k)
+
+
+os.link = failing_link
+script = os.environ["LOG_APPEND_PY"]
+sys.argv = [script] + sys.argv[1:]
+runpy.run_path(script, run_name="__main__")
+EOF
+link_run() {
+    local impl=$1 kind=$2 f=$3
+    printf 'live-1\nlive-2\n' > "$f"
+    printf 'ARCHIVE\n' > "$f.1"
+    case "$impl" in
+        sh) LINK_TARGET="$f" LINK_KIND="$kind" PATH="$shim:$PATH" tmo 20 bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        mjs) LINK_TARGET="$f" LINK_KIND="$kind" tmo 20 node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        py) LINK_TARGET="$f" LINK_KIND="$kind" LOG_APPEND_PY="$PY" tmo 20 python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+    esac
+}
+for impl in sh mjs py; do
+    d="$root/pub-$impl"
+    mkdir -p "$d"
+    link_run "$impl" err "$d/a.log"
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a failed publish"
+    check "$impl failed publish keeps the live log" "$(cat "$d/a.log")" "$(printf 'live-1\nlive-2')"
+    check "$impl failed publish keeps the archive" "$(cat "$d/a.log.1")" "ARCHIVE"
+    [ -z "$(ls "$d"/a.log.new.* "$d"/a.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file behind"
+    [ ! -e "$d/a.log.lock" ] && ok || bad "$impl leaked its lock on a failed publish"
+    link_run "$impl" dir "$d/b.log"
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 with a directory at the log path"
+    [ -d "$d/b.log" ] && [ -z "$(ls -A "$d/b.log")" ] && ok || bad "$impl wrote into a directory swapped in at the log path"
+    check "$impl directory swap: the previous archive survives" "$(cat "$d"/b.log.bak.* 2>/dev/null)" "ARCHIVE"
+done
+
+echo "== the shell writer bounds only the open: a FIFO at the staging path is refused, a slow write is not killed, TERM stops the append"
+shim2="$root/shim2"
+mkdir -p "$shim2"
+real_mktemp=$(command -v mktemp)
+cat > "$shim2/mktemp" <<EOF
+#!/bin/bash
+p=\$("$real_mktemp" "\$@") || exit 1
+if [ -n "\${PLANT_FIFO:-}" ]; then rm -f "\$p"; mkfifo "\$p"; fi
+printf '%s\n' "\$p"
+EOF
+cat > "$shim2/stat" <<EOF
+#!/bin/bash
+case "\$*" in *"/dev/fd/9"*) [ -z "\${SLOW_STAT:-}" ] || sleep "\$SLOW_STAT" ;; esac
+exec "$real_stat" "\$@"
+EOF
+chmod +x "$shim2/mktemp" "$shim2/stat"
+f="$root/fifo-stage.log"
+printf 'live-1\nlive-2\n' > "$f"
+PLANT_FIFO=1 PATH="$shim2:$PATH" tmo 20 bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null
+check "sh FIFO at the staging path: refused, not hung" "$?" "2"
+check "sh FIFO at the staging path: live log untouched" "$(cat "$f")" "$(printf 'live-1\nlive-2')"
+[ ! -e "$f.lock" ] && ok || bad "sh left its lock after a FIFO at the staging path"
+[ -z "$(ls "$f".new.* 2>/dev/null)" ] && ok || bad "sh left the planted FIFO behind"
+f="$root/slow.log"
+SLOW_STAT=4 PATH="$shim2:$PATH" tmo 30 bash "$SH" "$f" "slow-line"
+check "sh slow write after the open is not killed" "$?" "0"
+check "sh slow write after the open lands its line" "$(cat "$f")" "slow-line"
+f="$root/term.log"
+SLOW_STAT=4 PATH="$shim2:$PATH" bash "$SH" "$f" "term-line" 2>/dev/null &
+w=$!
+n=0
+while [ -z "$(ls "$f.lock"/r.* 2>/dev/null)" ] && [ "$n" -lt 100 ]; do
+    sleep 0.05
+    n=$((n + 1))
+done
+kill -TERM "$w"
+wait "$w" 2>/dev/null
+check "sh TERM during the append exits 143" "$?" "143"
+sleep 5
+[ ! -s "$f" ] && ok || bad "sh append child kept writing after TERM"
+[ ! -e "$f.lock" ] && ok || bad "sh left its lock after TERM"
+
+echo "== a writer that cannot write its owner marker leaves no marker behind"
+pids=()
+for impl in sh mjs py; do
+    case "$impl" in
+        sh) cmd=(bash "$SH") ;;
+        mjs) cmd=(node "$MJS") ;;
+        py) cmd=(python3 "$PY") ;;
+    esac
+    f="$root/claim-$impl.log"
+    ( ( ulimit -f 0; tmo 40 "${cmd[@]}" "$f" "x" 2>/dev/null ); echo $? > "$root/claim-$impl.rc" ) &
+    pids+=($!)
+done
+wait "${pids[@]}"
+for impl in sh mjs py; do
+    f="$root/claim-$impl.log"
+    [ "$(cat "$root/claim-$impl.rc")" -ne 0 ] && ok || bad "$impl exited 0 without owning the lock"
+    [ ! -e "$f.lock" ] && ok || bad "$impl left a lock behind after a failed owner write"
+done
+
 echo "log-append parity: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] || { echo "FAIL test-log-append-parity"; exit 1; }
 echo "PASS test-log-append-parity"

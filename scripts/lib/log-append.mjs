@@ -40,6 +40,7 @@ if (!fs.statSync(dir, { throwIfNoEntry: false })) {
 const lock = `${file}.lock`;
 const rot = `${file}.1`;
 const tmp = `${file}.new.${process.pid}`;
+const bak = `${file}.bak.${process.pid}`;
 const mineP = `${lock}/p.${process.pid}`;
 let mine = false;
 const release = () => {
@@ -127,11 +128,18 @@ if (maxBytes > 0 && size > 0 && size + body.length > maxBytes) {
     fail(`cannot stage ${tmp}: ${e.message}`);
   }
   stillLocked();
-  try { fs.renameSync(file, rot); } catch (e) { fail(`cannot rotate ${file}: ${e.message}`); }
-  try { fs.renameSync(tmp, file); } catch (e) {
-    quietly(() => fs.renameSync(rot, file));
+  const kept = lstat(rot) !== null;
+  if (kept) {
+    try { fs.linkSync(rot, bak); } catch (e) { fail(`cannot keep the archive ${rot}: ${e.message}`); }
+  }
+  try { fs.renameSync(file, rot); } catch (e) { fs.rmSync(bak, { force: true }); fail(`cannot rotate ${file}: ${e.message}`); }
+  try { fs.linkSync(tmp, file); } catch (e) {
+    if (quietly(() => fs.linkSync(rot, file))) {
+      if (kept) quietly(() => fs.renameSync(bak, rot)); else fs.rmSync(rot, { force: true });
+    }
     fail(`cannot replace ${file}: ${e.message}`);
   }
+  fs.rmSync(bak, { force: true });
   process.exit(0);
 }
 let fd;
