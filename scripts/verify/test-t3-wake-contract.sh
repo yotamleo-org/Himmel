@@ -147,6 +147,9 @@ out="$(bash "$SUT" --json --dry-run --fixture-dir "$d")"
 case "$out" in *"$(printf '\033')"*) bad "json output carries a raw escape byte" ;; *) ok "json output carries no raw escape byte" ;; esac
 
 echo "== live mode"
+expect "live refuses a disposable name with a trailing newline" 2 "plain OWNER/NAME" --live --repo "$(printf 'example/sandbox-1\n_')" --fixture-dir "$good"
+if bash "$SUT" --live --repo "example/sandbox-1
+" --fixture-dir "$good" >/dev/null 2>&1; then bad "a trailing newline on --repo was accepted"; else ok "a trailing newline on --repo is refused"; fi
 expect "live refuses a path under the production repo" 2 "plain OWNER/NAME" --live --repo yotamleo-org/Himmel/pull/scratch-1 --fixture-dir "$good"
 expect "live refuses a query string after a disposable name" 2 "plain OWNER/NAME" --live --repo 'yotamleo-org/Himmel?x=/sandbox-1' --fixture-dir "$good"
 d="$ROOT/idspace"

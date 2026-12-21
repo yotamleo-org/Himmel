@@ -38,8 +38,8 @@ done
 if [ "$mode" = live ]; then
     [ -n "$repo" ] || die "--live needs --repo OWNER/NAME of a disposable project"
     lower="$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')"
-    case "$lower" in
-        *[!a-z0-9._/-]*|*/*/*|/*|*/|"") die "--live repo $repo is not a plain OWNER/NAME" ;;
+    case "$repo" in
+        *[!A-Za-z0-9._/-]*|*/*/*|/*|*/|"") die "--live repo $repo is not a plain OWNER/NAME" ;;
         */*) ;;
         *) die "--live repo $repo is not a plain OWNER/NAME" ;;
     esac
