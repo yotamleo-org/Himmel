@@ -1,30 +1,65 @@
 #!/usr/bin/env bash
-# Platform guard (posix-bash): POSIX bash 3.2+.
-# Usage: builder-vm-loop.sh start --vm <name> --worktree <path> [--target vbox|tart] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>
-# Exit: run returns the guest command's exact exit code; 2 usage; 3 refused (primary checkout, main branch, bad worktree); 1 other failure.
-set -uo pipefail
+# Platform guard (posix-bash): POSIX bash 3.2+; the vbox clone path needs VBoxManage and the lease on the Linux station.
+# Usage: builder-vm-loop.sh start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>
+# loop-lib: 1
+
+BVL_SELF="${BASH_SOURCE[0]}"
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then set -uo pipefail; fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BVL_REPO="$(cd "$HERE/../.." && pwd)"
 LEASE="${HIMMEL_BVL_LEASE:-$HERE/vm-lease.sh}"
 GEXEC="${HIMMEL_BVL_GUEST_EXEC:-$HERE/guest-exec.sh}"
 TART="${HIMMEL_BVL_TART:-tart}"
 STATE_DIR="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}/builder-vm-loop"
+SLOTS="${HIMMEL_BVL_SLOTS:-$HOME/.himmel/vm/bvl-slots}"
 VMS_JSON="${HIMMEL_BVL_VMS_JSON:-$HERE/../lib/vms.json}"
 SSH_KEY="${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}"
+BVL_DEFAULT_MINUTES=120
+BVL_MAX_MINUTES=240
+
+# shellcheck source=../lib/proc-tree.sh
+. "$HERE/../lib/proc-tree.sh"
+# shellcheck source=../lib/vm-guest-excludes.sh
+. "$HERE/../lib/vm-guest-excludes.sh"
 
 say() { printf 'builder-vm-loop: %s\n' "$*" >&2; }
 die() { say "$1"; exit "${2:-1}"; }
+fail() { say "$1"; exit 1; }
 usage() {
-    say "usage: start --vm <name> --worktree <path> [--target vbox|tart] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>"
+    say "usage: start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>"
     exit 2
 }
 
 valid_name() { case "$1" in '' | *[!A-Za-z0-9_.-]* | .*) return 1 ;; esac; return 0; }
+isnum() { case "$1" in '' | *[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+kv() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 
 state_get() { sed -n "s/^  \"$2\": \"\(.*\)\",\{0,1\}\$/\1/p" "$STATE_DIR/$1.json" | head -n 1; }
 state_write() {
-    printf '{\n  "session": "%s",\n  "vm": "%s",\n  "target": "%s",\n  "worktree": "%s",\n  "lease": "%s",\n  "port": "%s"\n}\n' \
-        "$1" "$2" "$3" "$4" "$5" "$6" > "$STATE_DIR/$1.json"
+    printf '{\n  "session": "%s",\n  "vm": "%s",\n  "target": "%s",\n  "worktree": "%s",\n  "lease": "%s",\n  "port": "%s",\n  "started": "%s",\n  "max_minutes": "%s",\n  "slot": "%s",\n  "backend": "%s",\n  "clone": "%s"\n}\n' \
+        "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" > "$STATE_DIR/$1.json"
+}
+
+vms_user() {
+    python3 -I -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+u = d.get(sys.argv[2], {}).get("user")
+sys.exit(1) if not u else print(u)
+' "$VMS_JSON" "$1" 2>/dev/null
+}
+
+guest_user() {
+    local u="${HIMMEL_BVL_GUEST_USER:-}" src
+    if [ -z "$u" ] && [ "${G_CLONE:-0}" = 1 ]; then
+        u="${HIMMEL_VM_AR_GUEST_USER:-}"
+        src="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
+        [ -n "$u" ] || u="$(vms_user "$src")"
+    fi
+    [ -n "$u" ] || u="$(vms_user "$G_VM")"
+    [ -n "$u" ] || { say "no guest user for $G_VM in $VMS_JSON (set HIMMEL_BVL_GUEST_USER)"; return 1; }
+    printf '%s\n' "$u"
 }
 
 g_ssh() {
@@ -35,9 +70,7 @@ g_ssh() {
         ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 -o BatchMode=yes "$user@$host" "$1"
     else
-        user="${HIMMEL_BVL_GUEST_USER:-}"
-        [ -n "$user" ] || user="$(jq -r --arg v "$G_VM" '.[$v].user // empty' "$VMS_JSON" 2>/dev/null)"
-        [ -n "$user" ] || { say "no guest user for $G_VM in $VMS_JSON (set HIMMEL_BVL_GUEST_USER)"; return 1; }
+        user="$(guest_user)" || return 1
         ssh -i "$SSH_KEY" -p "$G_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 -o ServerAliveInterval=30 -o BatchMode=yes "$user@127.0.0.1" "$1"
     fi
@@ -47,124 +80,372 @@ g_run() {
     if [ "$G_TARGET" = tart ]; then g_ssh "$1"; else bash "$GEXEC" "$G_VM" -- "$1"; fi
 }
 
+bvl_guest_sh() { g_ssh "$1"; }
+
 load_session() {
     G_SESSION="$1"
     valid_name "$G_SESSION" || die "invalid session id '$G_SESSION'" 2
     [ -f "$STATE_DIR/$G_SESSION.json" ] || die "no such session '$G_SESSION'" 1
     G_VM="$(state_get "$G_SESSION" vm)"; G_TARGET="$(state_get "$G_SESSION" target)"
     G_WT="$(state_get "$G_SESSION" worktree)"; G_LEASE="$(state_get "$G_SESSION" lease)"
-    G_PORT="$(state_get "$G_SESSION" port)"
+    G_PORT="$(state_get "$G_SESSION" port)"; G_STARTED="$(state_get "$G_SESSION" started)"
+    G_MAX="$(state_get "$G_SESSION" max_minutes)"; G_CLONE="$(state_get "$G_SESSION" clone)"
     G_DIR="\$HOME/himmel-bvl/$G_SESSION"
+    G_PIDF="\$HOME/himmel-bvl/$G_SESSION.pid"
     [ -n "$G_VM" ] && [ -n "$G_WT" ] || die "session state for '$G_SESSION' is unreadable" 1
 }
 
-secret_path() {
-    case "${1##*/}" in
-        .env.example) return 1 ;;
-        .env | .env.* | .envrc | .npmrc | .netrc | .pypirc | *.local.json) return 0 ;;
-    esac
+slot_dir() { printf '%s/%s' "$SLOTS" "$1"; }
+
+holder_self() {
+    local sid=""
+    if [ -n "${CLAUDE_PID:-}" ] && isnum "$CLAUDE_PID"; then
+        H_PID="$CLAUDE_PID"
+    else
+        sid="$(ps -o sid= -p "$$" 2>/dev/null | tr -d '[:space:]')"
+        if isnum "$sid" && [ "$sid" -gt 1 ]; then H_PID="$sid"; else H_PID="$PPID"; fi
+    fi
+    H_ID="$(proc_tree_process_identity "$H_PID")" || H_ID=""
+}
+
+lock_try() {
+    local d f tmp ident lp li rc
+    d="$(slot_dir "$1")"; f="$d/verb.lock"
+    mkdir -p "$d" || return 1
+    tmp="$d/.lock.$$.$RANDOM"
+    ident="$(proc_tree_process_identity "$$")" || ident=""
+    printf 'session=%s\npid=%s\nidentity=%s\n' "$2" "$$" "$ident" > "$tmp" || return 1
+    if ln "$tmp" "$f" 2>/dev/null; then rm -f "$tmp"; LOCK_VM="$1"; return 0; fi
+    lp="$(kv "$f" pid)"; li="$(kv "$f" identity)"
+    rc=0
+    if isnum "$lp"; then proc_tree_liveness_matches "$lp" "$li" || rc=$?; else rc=1; fi
+    if [ "$rc" -ne 1 ]; then rm -f "$tmp"; return 1; fi
+    if mv "$f" "$f.stale.$$" 2>/dev/null; then
+        if [ "$(kv "$f.stale.$$" pid)" = "$lp" ]; then
+            rm -f "$f.stale.$$"
+            if ln "$tmp" "$f" 2>/dev/null; then rm -f "$tmp"; LOCK_VM="$1"; return 0; fi
+        else
+            ln "$f.stale.$$" "$f" 2>/dev/null; rm -f "$f.stale.$$"
+        fi
+    fi
+    rm -f "$tmp"
     return 1
 }
 
+lock_release() {
+    local f
+    [ -n "${LOCK_VM:-}" ] || return 0
+    f="$(slot_dir "$LOCK_VM")/verb.lock"
+    if [ "$(kv "$f" pid)" = "$$" ]; then rm -f "$f"; fi
+    LOCK_VM=""
+}
+
+slot_session() { kv "$(slot_dir "$1")/session" session; }
+
+slot_claim() {
+    local sf lim hp hid rc=0 now tmp
+    sf="$(slot_dir "$1")/session"
+    now="$(date +%s)"
+    if [ -f "$sf" ]; then
+        hp="$(kv "$sf" pid)"; hid="$(kv "$sf" identity)"; lim="$(kv "$sf" limit)"
+        if isnum "$hp"; then proc_tree_liveness_matches "$hp" "$hid" || rc=$?; else rc=1; fi
+        if [ "$rc" -ne 1 ] && isnum "$lim" && [ "$now" -lt "$lim" ]; then return 1; fi
+    fi
+    holder_self
+    tmp="$sf.$$"
+    if printf 'session=%s\npid=%s\nidentity=%s\nstarted=%s\nlimit=%s\n' "$2" "$H_PID" "$H_ID" "$now" "$3" > "$tmp" \
+        && mv -f "$tmp" "$sf"; then # prim-ok: the temp sits beside the session file in the same slot directory, so the rename is atomic
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+slot_release() {
+    local sf; sf="$(slot_dir "$1")/session"
+    if [ "$(kv "$sf" session)" = "$2" ]; then rm -f "$sf"; fi
+}
+
+check_limit() {
+    local now; now="$(date +%s)"
+    if isnum "$G_STARTED" && isnum "$G_MAX" && [ "$now" -ge $((G_STARTED + G_MAX * 60)) ]; then
+        die "the session limit of $G_MAX minutes has passed; only stop works: builder-vm-loop.sh stop --session $G_SESSION" 4
+    fi
+}
+
+session_guard() {
+    local s; s="$(slot_session "$G_VM")"
+    [ "$s" = "$G_SESSION" ] || die "the slot of $G_VM was taken by another session; only stop works: builder-vm-loop.sh stop --session $G_SESSION" 3
+    check_limit
+    lock_try "$G_VM" "$G_SESSION" || die "a verb of this session or another still holds the slot lock of $G_VM (pid $(kv "$(slot_dir "$G_VM")/verb.lock" pid))" 1
+}
+
+bvl_clone_init() {
+    [ -z "${BVL_CLONE_READY:-}" ] || return 0
+    # shellcheck disable=SC2034  # read by the sourced vm-clone.sh
+    SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
+    SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+    : "${VBOXMANAGE_PATH:=${HIMMEL_VM_AR_VBOXMANAGE_DEFAULT:-/usr/bin/VBoxManage}}"
+    export VBOXMANAGE_PATH
+    # shellcheck disable=SC2034  # read by the sourced vm-clone.sh
+    REPO_ROOT="$BVL_REPO"
+    # shellcheck source=port-alloc.sh
+    . "$HERE/port-alloc.sh"
+    # shellcheck source=vm-lock.sh
+    . "$HERE/vm-lock.sh"
+    # shellcheck source=lib/vm-clone.sh
+    . "$HERE/lib/vm-clone.sh"
+    vm_env_init
+    BVL_CLONE_READY=1
+}
+
+clone_poweroff() {
+    bvl_clone_init
+    CLONE_NAME="$1"
+    vbox_py 'vbox.power_off(sys.argv[1])' "$1"
+}
+
 manifest() {
-    local wt="$1" out="$2" p
-    git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z > "$out.z" || { rm -f "$out.z"; return 1; }
-    tr '\0' '\n' < "$out.z" | while IFS= read -r p; do
+    local wt="$1" out="$2" p kind secret bad=0 mode
+    rm -f "$out" "$out".*
+    git -C "$wt" -c core.quotepath=off ls-files -z > "$out.tracked.z" || { rm -f "$out".*; return 1; }
+    git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z > "$out.all.z" || { rm -f "$out".*; return 1; }
+    tr '\0' '\n' < "$out.tracked.z" | LC_ALL=C sort > "$out.tracked"
+    : > "$out.reg"; : > "$out.mode"; : > "$out.lnk"; : > "$out.refused"; : > "$out.nl"
+    while IFS= read -r -d '' p; do
         [ -n "$p" ] || continue
-        [ -f "$wt/$p" ] || [ -L "$wt/$p" ] || continue
-        secret_path "$p" && continue
-        printf '%s\n' "$p"
-    done > "$out.paths"
-    ( cd "$wt" && git hash-object --stdin-paths < "$out.paths" ) > "$out.shas" || { rm -f "$out.z" "$out.paths" "$out.shas"; return 1; }
-    paste "$out.shas" "$out.paths" > "$out"
-    rm -f "$out.z" "$out.paths" "$out.shas"
+        case "$p" in *$'\n'*) printf '%q\n' "$p" >> "$out.nl"; continue ;; esac
+        if [ -L "$wt/$p" ]; then kind=l; elif [ -f "$wt/$p" ]; then kind=f; else continue; fi
+        secret=0
+        if vm_guest_loop_refused_name "$p"; then
+            secret=1
+        elif [ "${p##*/}" = .npmrc ]; then
+            if ! grep -Fxq -- "$p" "$out.tracked"; then continue; fi
+            if [ "$kind" = f ] && vm_guest_loop_npmrc_credential "$wt/$p"; then secret=1; fi
+        fi
+        if [ "$secret" = 1 ]; then
+            if grep -Fxq -- "$p" "$out.tracked"; then printf '%s\n' "$p" >> "$out.refused"; fi
+            continue
+        fi
+        if [ "$kind" = l ]; then
+            printf '%s\n' "$p" >> "$out.lnk"
+        else
+            printf '%s\n' "$p" >> "$out.reg"
+            if [ -x "$wt/$p" ]; then mode=100755; else mode=100644; fi
+            printf '%s\n' "$mode" >> "$out.mode"
+        fi
+    done < "$out.all.z"
+    if [ -s "$out.nl" ]; then
+        say "refusing: a file name holds a newline, nothing was sent: $(tr '\n' ' ' < "$out.nl")"
+        bad=1
+    fi
+    if [ -s "$out.refused" ]; then
+        say "refusing: tracked secret file(s), nothing was sent: $(tr '\n' ' ' < "$out.refused")"
+        bad=1
+    fi
+    if [ "$bad" = 1 ]; then rm -f "$out".*; return 3; fi
+    ( cd "$wt" && git hash-object --no-filters --stdin-paths < "$out.reg" ) > "$out.regsha" || { rm -f "$out".*; return 1; }
+    paste "$out.mode" "$out.regsha" "$out.reg" > "$out.rows"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        printf '120000\t%s\t%s\n' "$(readlink "$wt/$p" | git hash-object --stdin)" "$p" >> "$out.rows"
+    done < "$out.lnk"
+    LC_ALL=C sort "$out.rows" > "$out"
+    rm -f "$out".*
+    return 0
 }
 
 push_changes() {
-    local mode="${1:-delta}" new old changed gone g st rmlist
+    local mode="${1:-delta}" new old changed gone dirfix st rc g p nrm
     new="$STATE_DIR/$G_SESSION.manifest.new"; old="$STATE_DIR/$G_SESSION.manifest"
-    changed="$STATE_DIR/$G_SESSION.changed"; gone="$STATE_DIR/$G_SESSION.gone"
-    manifest "$G_WT" "$new" || { rm -f "$new"; die "cannot read the worktree files"; }
+    changed="$STATE_DIR/$G_SESSION.changed"; gone="$STATE_DIR/$G_SESSION.gone"; dirfix="$STATE_DIR/$G_SESSION.dirfix"
+    manifest "$G_WT" "$new"; rc=$?
+    if [ "$rc" -ne 0 ]; then rm -f "$new"; [ "$rc" -eq 3 ] || say "cannot read the worktree files"; return "$rc"; fi
     if [ "$mode" = full ] || [ ! -f "$old" ]; then : > "$old"; fi
-    sort "$old" > "$old.s"; sort "$new" > "$new.s"
-    comm -13 "$old.s" "$new.s" | cut -f2- > "$changed"
-    cut -f2- "$old" | sort > "$old.p"; cut -f2- "$new" | sort > "$new.p"
-    comm -23 "$old.p" "$new.p" > "$gone"
+    LC_ALL=C sort "$old" > "$old.s"; LC_ALL=C sort "$new" > "$new.s"
+    LC_ALL=C comm -13 "$old.s" "$new.s" | cut -f3- > "$changed"
+    cut -f3- "$old" | LC_ALL=C sort > "$old.p"; cut -f3- "$new" | LC_ALL=C sort > "$new.p"
+    LC_ALL=C comm -23 "$old.p" "$new.p" > "$gone"
+    awk 'NR==FNR { s=$0; while (match(s, /\/[^\/]*$/)) { s=substr(s,1,RSTART-1); d[s]=1 } next } ($0 in d) { print }' "$old.p" "$changed" > "$dirfix"
     rm -f "$old.s" "$new.s" "$old.p" "$new.p"
-    g_ssh "mkdir -p $G_DIR" || { rm -f "$new" "$changed" "$gone"; die "cannot reach the guest"; }
+    for g in "$gone" "$dirfix"; do
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            case "$p" in /* | .. | ../* | */../* | */..) say "refusing to delete '$p' on the guest"; rm -f "$new" "$changed" "$gone" "$dirfix"; return 1 ;; esac
+        done < "$g"
+    done
+    g_ssh "mkdir -p $G_DIR" || { rm -f "$new" "$changed" "$gone" "$dirfix"; say "cannot reach the guest"; return 1; }
+    cat "$gone" "$dirfix" | tr '\n' '\0' > "$gone.z"
+    if [ -s "$gone.z" ]; then
+        if ! g_ssh "cd $G_DIR && xargs -0 rm -rf --" < "$gone.z" >/dev/null 2>&1; then
+            rm -f "$new" "$changed" "$gone" "$dirfix" "$gone.z"
+            say "the delete on the guest failed; the next sync deletes again"
+            return 1
+        fi
+    fi
     if [ -s "$changed" ]; then
         sed 's|^|./|' "$changed" | tr '\n' '\0' | tar -C "$G_WT" --null -T - -cf - | g_ssh "tar -C $G_DIR -xf -"
         st=("${PIPESTATUS[@]}")
         if [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -ne 0 ]; then
-            rm -f "$new" "$changed" "$gone"; die "the copy to the guest did not complete"
+            rm -f "$new" "$changed" "$gone" "$dirfix" "$gone.z"; say "the copy to the guest did not complete"; return 1
         fi
     fi
-    rmlist=""
-    while IFS= read -r g; do
-        [ -n "$g" ] || continue
-        case "$g" in /* | .. | ../* | */../* | */..) die "refusing to delete '$g' on the guest" ;; esac
-        rmlist="$rmlist $(printf '%q' "$g")"
-    done < "$gone"
-    [ -z "$rmlist" ] || g_ssh "cd $G_DIR && rm -f --$rmlist" >/dev/null 2>&1 || true
-    printf 'synced %s changed, %s removed\n' "$(wc -l < "$changed" | tr -d ' ')" "$(wc -l < "$gone" | tr -d ' ')"
-    mv -f "$new" "$old" || die "cannot save the manifest"
-    rm -f "$changed" "$gone"
+    nrm="$(wc -l < "$gone" | tr -d ' ')"
+    printf 'synced %s changed, %s removed\n' "$(wc -l < "$changed" | tr -d ' ')" "$nrm"
+    mv -f "$new" "$old" || { say "cannot save the manifest"; return 1; }
+    rm -f "$changed" "$gone" "$dirfix" "$gone.z"
+    return 0
+}
+
+R_LEASE=0 R_BOOT=0 R_VM="" R_SESSION="" R_STATE=0 START_PENDING=0
+
+start_rollback() {
+    local keep=0
+    if [ "$R_LEASE" = 1 ]; then
+        bash "$LEASE" drop "$R_VM" >/dev/null 2>&1 || { say "lease drop $R_VM failed: drop it by hand (vm-lease.sh drop $R_VM)"; keep=1; }
+    fi
+    if [ "$keep" = 0 ]; then
+        if [ "$R_BOOT" = 1 ]; then clone_poweroff "$R_VM" >/dev/null 2>&1 || say "could not power $R_VM off"; fi
+        if [ "$R_STATE" = 1 ]; then rm -f "$STATE_DIR/$R_SESSION.json" "$STATE_DIR/$R_SESSION.manifest"; fi
+        [ -z "$R_VM" ] || slot_release "$R_VM" "$R_SESSION"
+    else
+        say "the slot of $R_VM stays with session $R_SESSION until the lease is dropped"
+    fi
+}
+
+bvl_exit() {
+    local rc=$?
+    trap - EXIT
+    if [ "$START_PENDING" = 1 ]; then
+        START_PENDING=0
+        start_rollback
+        [ "$rc" -ne 0 ] || rc=1
+    fi
+    lock_release
+    exit "$rc"
+}
+
+own_group() {
+    local pg
+    [ -z "${BVL_OWN_PG:-}" ] || { unset BVL_OWN_PG; return 0; }
+    [ ! -t 0 ] || return 0
+    pg="$(ps -o pgid= -p "$$" 2>/dev/null | tr -d '[:space:]')"
+    [ "$pg" != "$$" ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    export BVL_OWN_PG=1
+    exec python3 -I -c '
+import os, sys
+try:
+    os.setpgid(0, 0)
+except OSError:
+    pass
+os.execvp(sys.argv[1], sys.argv[1:])
+' bash "$BVL_SELF" "$@"
 }
 
 cmd_start() {
-    local vm="" wt="" target=vbox gd cdir branch lease=held port="" session out rc
+    local vm="" wt="" target=vbox maxmin="$BVL_DEFAULT_MINUTES" gd cdir top ref port="" session lease=none n max out rc now limit clone=0 tmpm
     while [ $# -gt 0 ]; do
         case "$1" in
             --vm) [ $# -ge 2 ] || usage; vm="$2"; shift 2 ;;
             --worktree) [ $# -ge 2 ] || usage; wt="$2"; shift 2 ;;
             --target) [ $# -ge 2 ] || usage; target="$2"; shift 2 ;;
+            --max-minutes) [ $# -ge 2 ] || usage; maxmin="$2"; shift 2 ;;
             *) usage ;;
         esac
     done
-    [ -n "$vm" ] && [ -n "$wt" ] || usage
-    valid_name "$vm" || die "invalid vm name '$vm'" 2
+    [ -n "$wt" ] || usage
+    [ -z "$vm" ] || valid_name "$vm" || die "invalid vm name '$vm'" 2
     case "$target" in vbox | tart) ;; *) die "--target must be vbox or tart" 2 ;; esac
+    [ "$target" = vbox ] || [ -n "$vm" ] || usage
+    isnum "$maxmin" && [ "$maxmin" -ge 1 ] && [ "$maxmin" -le "$BVL_MAX_MINUTES" ] || die "--max-minutes must be 1 to $BVL_MAX_MINUTES" 2
+    maxmin=$((10#$maxmin))
+    max="${HIMMEL_VM_BVL_MAX:-2}"
+    isnum "$max" && [ "$max" -ge 1 ] || die "HIMMEL_VM_BVL_MAX must be a positive integer, got '$max'" 2
+    [ "$vm" != ubuntu_new ] || die "refusing ubuntu_new: it is the golden image; omit --vm to take a clone" 3
     [ -d "$wt" ] || die "worktree '$wt' is not a directory" 3
     wt="$(cd "$wt" && pwd -P)" || die "cannot enter '$wt'" 3
     gd="$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null)" || die "'$wt' is not a git worktree" 3
     cdir="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || die "'$wt' is not a git worktree" 3
     [ "$gd" != "$cdir" ] || die "refusing the primary checkout '$wt': work in a linked worktree" 3
-    branch="$(git -C "$wt" symbolic-ref --short -q HEAD 2>/dev/null)" || branch=""
-    case "$branch" in main | master) die "refusing a worktree on '$branch': use a feature branch" 3 ;; esac
+    top="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" || die "'$wt' is not a git worktree" 3
+    top="$(cd "$top" && pwd -P)" || die "'$wt' is not a git worktree" 3
+    [ "$top" = "$wt" ] || die "refusing '$wt': it is below the worktree top '$top'; name the top" 3
+    ref="$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" || ref=""
+    case "$ref" in refs/heads/main | refs/heads/master) die "refusing a worktree on '${ref#refs/heads/}': use a feature branch" 3 ;; esac
 
-    mkdir -p "$STATE_DIR" || die "cannot create $STATE_DIR"
-    session="bvl-$vm-$(date +%s)-$$"
+    mkdir -p "$STATE_DIR" "$SLOTS" || die "cannot create $STATE_DIR"
+    tmpm="$STATE_DIR/precheck.$$"
+    manifest "$wt" "$tmpm"; rc=$?
+    rm -f "$tmpm" "$tmpm".*
+    [ "$rc" -eq 0 ] || die "the worktree has files the loop will not send" "$rc"
+
+    now="$(date +%s)"; limit=$((now + maxmin * 60))
+    session="bvl-$now-$$"
+    R_SESSION="$session"; START_PENDING=1
+    trap bvl_exit EXIT
+    if [ -n "$vm" ]; then
+        lock_try "$vm" "$session" || die "$vm is held by another loop session" 3
+        slot_claim "$vm" "$session" "$limit" || die "$vm is held by another loop session" 3
+        R_VM="$vm"
+    else
+        n=1
+        while [ "$n" -le "$max" ]; do
+            if lock_try "himmel-bvl-$n" "$session"; then
+                if slot_claim "himmel-bvl-$n" "$session" "$limit"; then vm="himmel-bvl-$n"; break; fi
+                lock_release
+            fi
+            n=$((n + 1))
+        done
+        [ -n "$vm" ] || die "no free clone slot: himmel-bvl-1 to himmel-bvl-$max are held" 3
+        R_VM="$vm"; clone=1
+    fi
+
+    if [ "$clone" = 1 ]; then
+        bvl_clone_init
+        # shellcheck disable=SC2034  # read by the sourced vm-clone.sh
+        CLONE_NAME="$vm"
+        G_CLONE=1; G_VM="$vm"
+        vm_clone_ensure "$SNAPSHOT"
+        vm_restore "$SNAPSHOT"
+        R_BOOT=1
+        vm_boot
+        # shellcheck disable=SC2153  # PORT is set by vm_restore of the sourced vm-clone.sh
+        port="$PORT"
+    fi
     if [ "$target" = vbox ]; then
         out="$(bash "$LEASE" take "$vm")"; rc=$?
         [ "$rc" -eq 0 ] || die "lease take $vm failed (exit $rc)${out:+: $out}"
-        port="$(bash "$LEASE" port "$vm" 2>/dev/null | head -n 1)"
-        case "$port" in
-            '' | *[!0-9]*) bash "$LEASE" drop "$vm" >/dev/null 2>&1; die "no ssh port for $vm" ;;
-        esac
-    else
-        lease=none
+        R_LEASE=1; lease=held
+        if [ -z "$port" ]; then
+            port="$(bash "$LEASE" port "$vm" 2>/dev/null | head -n 1)"
+            case "$port" in '' | *[!0-9]*) die "no ssh port for $vm" ;; esac
+        fi
     fi
-    state_write "$session" "$vm" "$target" "$wt" "$lease" "$port" || {
-        [ "$lease" != held ] || bash "$LEASE" drop "$vm" >/dev/null 2>&1 || die "cannot write the session state, and the lease drop for $vm failed: drop it by hand"
-        die "cannot write the session state"
-    }
+    state_write "$session" "$vm" "$target" "$wt" "$lease" "$port" "$now" "$maxmin" "$vm" "$target" "$clone" \
+        || die "cannot write the session state"
+    R_STATE=1
     load_session "$session"
-    (push_changes full >&2) || {
-        cmd_stop --session "$session" >/dev/null 2>&1 || die "staging failed; the lease drop failed too, session $session kept for stop"
-        die "staging failed; lease dropped"
-    }
+    push_changes full >&2; rc=$?
+    [ "$rc" -eq 0 ] || die "staging failed" "$rc"
+    # shellcheck disable=SC2088  # the guest shell, not this one, expands the tilde
+    vm_guest_assert_clean bvl_guest_sh "~/himmel-bvl/$session" loop >&2 || die "the guest scan found a secret file; refusing" 3
     g_ssh "cd $G_DIR && { git init -q . && git add -A && git -c user.name=bvl -c user.email=bvl@localhost commit -qm baseline; } >/dev/null 2>&1 || true" || true
+    START_PENDING=0
     printf '%s\n' "$session"
 }
 
 cmd_sync() {
-    local s=""
+    local s="" rc
     while [ $# -gt 0 ]; do
         case "$1" in --session) [ $# -ge 2 ] || usage; s="$2"; shift 2 ;; *) usage ;; esac
     done
     [ -n "$s" ] || usage
     load_session "$s"
-    push_changes delta
+    trap bvl_exit EXIT
+    session_guard
+    push_changes delta; rc=$?
+    exit "$rc"
 }
 
 cmd_run() {
@@ -178,31 +459,85 @@ cmd_run() {
     done
     [ -n "$s" ] && [ $# -ge 1 ] || usage
     load_session "$s"
+    trap bvl_exit EXIT
+    session_guard
     for a in "$@"; do cmdline="$cmdline $(printf '%q' "$a")"; done
-    g_run "cd $G_DIR && exec$cmdline"
+    g_run "cd $G_DIR && { set -m; $cmdline & p=\$!; printf '%s\\n' \"\$p\" > $G_PIDF; wait \"\$p\"; rc=\$?; rm -f $G_PIDF; exit \$rc; }"
+    exit $?
+}
+
+end_own_verb() {
+    local f lp li ls rc
+    f="$(slot_dir "$G_VM")/verb.lock"
+    [ -f "$f" ] || return 0
+    ls="$(kv "$f" session)"; lp="$(kv "$f" pid)"; li="$(kv "$f" identity)"
+    [ "$ls" = "$G_SESSION" ] && isnum "$lp" && [ "$lp" != "$$" ] || return 0
+    rc=0; proc_tree_liveness_matches "$lp" "$li" || rc=$?
+    [ "$rc" -eq 0 ] || return 0
+    say "ending the running verb of this session (pid $lp)"
+    rc=0; proc_tree_terminate "$lp" 2 "$li" || rc=$?
+    case "$rc" in 0 | 3) ;; *) say "could not end pid $lp (code $rc)" ;; esac
+    return 0
 }
 
 cmd_stop() {
-    local s="" rc=0
+    local s="" rc=0 wait_s deadline
     while [ $# -gt 0 ]; do
         case "$1" in --session) [ $# -ge 2 ] || usage; s="$2"; shift 2 ;; *) usage ;; esac
     done
     [ -n "$s" ] || usage
     load_session "$s"
-    g_ssh "rm -rf $G_DIR" >/dev/null 2>&1 || say "could not clean the guest scratch checkout (continuing)"
+    trap bvl_exit EXIT
+    end_own_verb
+    if [ "$(slot_session "$G_VM")" != "$G_SESSION" ]; then
+        say "the slot of $G_VM is no longer this session's; clearing only this session's state"
+        rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
+        exit 0
+    fi
+    wait_s="${HIMMEL_BVL_STOP_WAIT:-30}"; isnum "$wait_s" || wait_s=30
+    deadline=$((SECONDS + wait_s))
+    until lock_try "$G_VM" "$G_SESSION"; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            say "a verb (pid $(kv "$(slot_dir "$G_VM")/verb.lock" pid)) still holds the slot lock of $G_VM after ${wait_s}s; the session is kept, run stop again"
+            exit 1
+        fi
+        sleep 1
+    done
+    gone="w=0; while kill -0 -- -\$p 2>/dev/null && [ \$w -lt 20 ]; do w=\$((w+1)); sleep 0.25; done"
+    g_ssh "p=\$(cat $G_PIDF 2>/dev/null); case \"\$p\" in '' | *[!0-9]*) ;; *) kill -TERM -- -\$p 2>/dev/null; $gone; kill -KILL -- -\$p 2>/dev/null ;; esac; rm -f $G_PIDF; rm -rf $G_DIR" >/dev/null 2>&1 \
+        || say "could not clean the guest scratch checkout (continuing)"
     if [ "$G_LEASE" = held ]; then
         bash "$LEASE" drop "$G_VM" >/dev/null || { say "lease drop $G_VM failed"; rc=1; }
     fi
-    [ "$rc" -ne 0 ] || rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
-    return "$rc"
+    if [ "$rc" -eq 0 ] && [ "$G_CLONE" = 1 ]; then
+        clone_poweroff "$G_VM" >/dev/null 2>&1 || { say "could not power $G_VM off"; rc=1; }
+    fi
+    if [ "$rc" -eq 0 ]; then
+        rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
+        slot_release "$G_VM" "$G_SESSION"
+    fi
+    exit "$rc"
 }
 
-verb="${1:-}"
-[ $# -gt 0 ] && shift
-case "$verb" in
-    start) cmd_start "$@" ;;
-    sync) cmd_sync "$@" ;;
-    run) cmd_run "$@" ;;
-    stop) cmd_stop "$@" ;;
-    *) usage ;;
-esac
+bvl_main() {
+    local verb="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$verb" in
+        start | sync | run | prove | stop)
+            [ -z "${LIVE_VM:-}" ] || die "refusing '$verb': LIVE_VM is set, and a live check starts no session" 3 ;;
+    esac
+    case "$verb" in
+        start | sync | run) own_group "$verb" "$@" ;;
+    esac
+    case "$verb" in
+        start) cmd_start "$@" ;;
+        sync) cmd_sync "$@" ;;
+        run) cmd_run "$@" ;;
+        stop) cmd_stop "$@" ;;
+        *) usage ;;
+    esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    bvl_main "$@"
+fi
