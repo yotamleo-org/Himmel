@@ -279,26 +279,35 @@ if [ -n "$account_hash" ]; then
 fi
 
 fetched=""
+probe_reason=""
 if [ -n "${USAGE_OAUTH_CMD:-}" ]; then
   fetched=$("$USAGE_OAUTH_CMD" 2>/dev/null)
 elif command -v node >/dev/null 2>&1; then
   if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && [ -f "$PROBE_BACKOFF_FILE" ]; then
     bage=$(( now_epoch - $(file_mtime "$PROBE_BACKOFF_FILE") ))
     if [ "$bage" -ge 0 ] && [ "$bage" -lt "$PROBE_BACKOFF" ]; then
-      echo "WARN usage-cache-producer: usage probe failed ${bage}s ago; backing off ${PROBE_BACKOFF}s; keeping previous cache" >&2
+      probe_reason=$(head -n 1 "$PROBE_BACKOFF_FILE" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
+      echo "WARN usage-cache-producer: usage probe failed ${bage}s ago${probe_reason:+ ($probe_reason)}; backing off ${PROBE_BACKOFF}s; keeping previous cache" >&2
       exit 0
     fi
   fi
-  fetched=$(probe_usage 2>/dev/null)
+  probe_err_file=$(mktemp "${TMPDIR:-/tmp}/usage-probe-err.XXXXXX" 2>/dev/null) || probe_err_file=""
+  if [ -n "$probe_err_file" ]; then
+    fetched=$(probe_usage 2>"$probe_err_file")
+    probe_reason=$(grep -m1 '^claude-usage-probe: ' "$probe_err_file" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
+    rm -f "$probe_err_file" 2>/dev/null
+  else
+    fetched=$(probe_usage 2>/dev/null)
+  fi
   if [ -n "$fetched" ]; then
     rm -f "$PROBE_BACKOFF_FILE" 2>/dev/null
   else
-    : > "$PROBE_BACKOFF_FILE" 2>/dev/null
+    printf '%s\n' "$probe_reason" > "$PROBE_BACKOFF_FILE" 2>/dev/null
   fi
 fi
 
 if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/null 2>&1; then
-  echo "WARN usage-cache-producer: usage fetch failed; keeping previous cache" >&2
+  echo "WARN usage-cache-producer: usage fetch failed${probe_reason:+ ($probe_reason)}; keeping previous cache" >&2
   exit 0
 fi
 
