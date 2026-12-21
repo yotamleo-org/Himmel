@@ -189,7 +189,7 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
   | map(. as $e | $e.key as $name
         | (if ($name | test("-N[0-9]+[a-z]?-") | not) and (($name | test("console"; "i")) or ($name | test("-chief$"))) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
         | (keyof($name)) as $k
-        | ({name: $name, kind: $kind, leg_kind: (if $kind == "leg" then ($kinds[$name] // null) else null end), ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
+        | ({name: $name, kind: $kind, leg_kind: (if $kind == "leg" then ($kinds[0][$name] // null) else null end), ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
 ) as $sessions
 
 | ( [ $ledger[] ] ) as $L
@@ -258,29 +258,56 @@ join_ticket() {
   CIJ="$(jq -c --argjson n "$(jq 'unique_by(.databaseId) | length' <<<"$all")" '.runs = $n' <<<"$CIJ")"
 }
 
+LEG_KINDS_PY='
+import importlib.util, json, os, sys
+root, names_file, gen_briefs = sys.argv[1:4]
+with open(names_file, encoding="utf-8") as f:
+    want = {ln.rstrip("\n") for ln in f if ln.strip()}
+best = {}
+rootdepth = root.rstrip("/").count("/")
+for d, dirs, files in os.walk(root):
+    if d.rstrip("/").count("/") - rootdepth >= 5:
+        dirs[:] = []
+    for fn in files:
+        b = fn[:-3]
+        p = os.path.join(d, fn)
+        if fn.endswith(".md") and b in want and not os.path.islink(p) and (b not in best or p < best[b]):
+            best[b] = p
+spec = importlib.util.spec_from_file_location("gen_briefs", gen_briefs)
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+kinds = {}
+for name, doc in best.items():
+    try:
+        k = gb.writer_keys_of_doc(doc).get("leg_kind")
+    except (SystemExit, Exception):
+        continue
+    if k in ("design", "build"):
+        kinds[name] = k
+json.dump(kinds, sys.stdout, sort_keys=True)
+'
+
 leg_kinds() {
   echo '{}' > "$WORK/kinds.json"
-  [ -n "$HANDOVER_ROOT" ] && [ -d "$HANDOVER_ROOT" ] || return 0
+  if [ -z "$HANDOVER_ROOT" ] || [ ! -d "$HANDOVER_ROOT" ]; then
+    [ -f "$CF" ] || return 0
+    { LC_ALL=C grep -a '"leg_kind":"' "$CF" || [ $? -eq 1 ]; } \
+      | jq -c 'select(.legs != null) | .legs[] | select(.leg_kind != null) | {key: .name, value: .leg_kind}' 2>/dev/null \
+      | jq -sc 'from_entries' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+    return 0
+  fi
   [ -f "$GEN_BRIEFS" ] && command -v python3 >/dev/null 2>&1 || return 0
   # shellcheck disable=SC2016  # jq's own $vars
   jq -Rr 'select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not)) | .[2:-2] | split(" | ") | .[0] | sub(" \\(subagents\\)$"; "")' "$WORK/bank.md" | LC_ALL=C sort -u > "$WORK/leg-names.txt"
   [ -s "$WORK/leg-names.txt" ] || return 0
-  { find -H "$HANDOVER_ROOT" -maxdepth 6 -type f -name '*.md' 2>/dev/null || true; } | LC_ALL=C sort \
-    | awk -v names="$WORK/leg-names.txt" 'BEGIN { while ((getline n < names) > 0) want[n] = 1 } { b = $0; sub(/.*\//, "", b); sub(/\.md$/, "", b); if ((b in want) && !(b in seen)) { seen[b] = 1; print b "\t" $0 } }' > "$WORK/leg-docs.tsv"
-  local name doc k
-  : > "$WORK/kinds.tsv"
-  while IFS="$(printf '\t')" read -r name doc; do
-    py_armor_capture -I "$GEN_BRIEFS" --writer-keys "$doc" 2>/dev/null || continue
-    k="$(printf '%s' "$PY_ARMOR_OUT" | jq -r '.leg_kind // empty' 2>/dev/null)" || continue
-    case "$k" in design|build) printf '%s\t%s\n' "$name" "$k" >> "$WORK/kinds.tsv" ;; esac
-  done < "$WORK/leg-docs.tsv"
-  jq -Rn '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' "$WORK/kinds.tsv" > "$WORK/kinds.json"
+  PY_ARMOR_TIMEOUT=120 py_armor_capture -I -c "$LEG_KINDS_PY" "$HANDOVER_ROOT" "$WORK/leg-names.txt" "$GEN_BRIEFS" 2>/dev/null || return 0
+  printf '%s\n' "$PY_ARMOR_OUT" | jq -c . > "$WORK/kinds.json" 2>/dev/null || echo '{}' > "$WORK/kinds.json"
 }
 
 build_tickets() {
   jq -r '[.units[].rows[]] | join("\n")' "$1" > "$WORK/bank.md"
   leg_kinds
-  jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" --argjson kinds "$(cat "$WORK/kinds.json")" \
+  jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" --slurpfile kinds "$WORK/kinds.json" \
     "$BASE_PROGRAM" > "$WORK/base.json"
   if [ -n "$TICKETS" ] && [ "$(jq '[.[] | select(.ticket | startswith("_") | not)] | length' "$WORK/base.json")" = 0 ]; then die "--tickets matched no session or CR row: $TICKETS"; fi
   jq -cS '.[]' "$WORK/base.json" > "$WORK/recs.jsonl"

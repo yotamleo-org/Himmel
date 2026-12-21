@@ -47,7 +47,7 @@ outside the tree.
 
 ## Leg kind
 
-`leg_kind` comes from the session's worker doc, never from words in its title: a session titled `closure` whose doc says `> **Leg kind:** build` is `build`. `usage-compute.sh` looks for `<session name>.md` under `--handover-dir` (default `$HANDOVER_DIR`, searched to six levels, first path in sorted order wins) and reads the kind from `gen-briefs.py --writer-keys <doc>`, which parses the `Leg kind` line. A session with no doc, a doc with no `Leg kind` line, a doc `gen-briefs.py` refuses, no handover dir or no `python3` gets `leg_kind` `null` and counts in `totals.leg` only. The field is additive: `schema` stays `1`, and a record's digest changes the first time it is recomputed with the field.
+`leg_kind` comes from the session's worker doc, never from words in its title: a session titled `closure` whose doc says `> **Leg kind:** build` is `build`. `usage-compute.sh` looks for `<session name>.md` under `--handover-dir` (default `$HANDOVER_DIR`, searched to six levels, first path in sorted order wins) and reads every kind in one `python3` pass through `gen-briefs.py`'s `writer_keys_of_doc`, which parses the `Leg kind` line. A session with no doc, a doc with no `Leg kind` line, a doc `gen-briefs.py` refuses or no `python3` gets `leg_kind` `null` and counts in `totals.leg` only. A run with no handover dir (no flag, `$HANDOVER_DIR` unset or not a directory) reuses the kinds already stored for each leg name, so it never re-appends a classified record. The field is additive: `schema` stays `1`, and a record's digest changes the first time it is recomputed with the field.
 
 ## Record (one JSON object per line, keys sorted)
 
