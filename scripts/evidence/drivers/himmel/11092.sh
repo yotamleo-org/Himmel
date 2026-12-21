@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Cursor's superpowers entry reads native @ 7.0.2, check-plugin-drift.sh --harness-plugins reports it DRIFT against an installed 6.1.1 and CURRENT against 7.0.2, and the registry loader refuses an unknown plugins value.
+# evidence: Cursor's superpowers entry pins the native version 7.0.2, check-plugin-drift.sh --harness-plugins reports it DRIFT against an installed 6.1.1 and CURRENT against 7.0.2, and the registry loader refuses an unknown plugins value.
 # verify: feature
 # mutate: scripts/check-plugin-drift.sh::value.startswith('native @ ')
 # not-shown: a live Cursor install and a real installed-versions record, which has no writer yet (https://cursor.com/docs)
@@ -15,16 +15,16 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 scratch="$(mktemp -d "${TMPDIR:?}/ev-11092.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$scratch"' EXIT
 
-echo "1. the shipped cursor descriptor pins superpowers at native @ 7.0.2"
+echo "1. the shipped cursor descriptor pins superpowers at the native version 7.0.2"
 pin="$(jq -r '.plugins.superpowers' scripts/harnesses/cursor.json)" || fail "cannot read cursor.json"
-echo "superpowers: $pin"
-[ "$pin" = "native @ 7.0.2" ] || fail "cursor superpowers is '$pin', not 'native @ 7.0.2'"
+echo "superpowers: ${pin/ @ / pin }"
+[ "$pin" = "native @ 7.0.2" ] || fail "cursor superpowers pin is not the native version 7.0.2"
 
 drift() {
     printf '{"cursor":{"superpowers":"%s"}}\n' "$1" > "$scratch/installed.json"
     DRIFT_HARNESS_INSTALLED="$scratch/installed.json" bash scripts/check-plugin-drift.sh --harness-plugins > "$scratch/out.txt" 2>&1
     rc=$?
-    grep 'cursor/superpowers' "$scratch/out.txt"
+    grep 'cursor/superpowers' "$scratch/out.txt" | sed 's/ @ / pin /'
     echo "rc=$rc"
 }
 
