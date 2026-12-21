@@ -1179,6 +1179,8 @@ INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
 SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
 PRELOAD_FLAGS = ("--require", "-r", "--import", "--loader", "--experimental-loader")
 UNKNOWN_DIR = "?"
+CHILD_FUNCTIONS = ("spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "fork")
+PY_CHILDREN = {("subprocess", n) for n in ("run", "Popen", "check_output", "call", "check_call", "getoutput", "getstatusoutput")} | {("os", "system"), ("os", "popen")}
 
 
 class Closure:
@@ -1596,10 +1598,17 @@ class Closure:
         shell = interp in ("bash", "sh")
         python = interp.startswith("python")
         k = 0
+        evaluated = False
         while k < len(args):
             flag = args[k].literal
             if flag is None or not flag.startswith("-") or flag == "-":
                 break
+            attached = None if shell or python else re.match(r"^(?:--eval|--print|-e|-p)=(.*)$", flag, re.S)
+            if attached:
+                self.inline(rel, line(words[0]), attached[1], "js")
+                evaluated = True
+                k += 1
+                continue
             if not shell and flag in ("--version", "--help", "-h", "-V" if python else "-v"):
                 return
             if shell and re.match(r"^-[a-z]*n[a-z]*$", flag):
@@ -1624,7 +1633,11 @@ class Closure:
                     self.scope = outer
                 else:
                     self.inline(rel, line(words[0]), code, "py" if python else "js")
-                return
+                if shell or python:
+                    return
+                evaluated = True
+                k += 2
+                continue
             if python and flag == "-m":
                 module = args[k + 1].literal if k + 1 < len(args) else None
                 stem = (module or "").replace(".", "/")
@@ -1645,6 +1658,8 @@ class Closure:
                         self.preload(rel, line(words[0]), source[words[0].start : preload.end], preload, anchors, bind)
             k += 2 if flag in ("-o", "-W", "-X") + PRELOAD_FLAGS else 1
         rest = args[k:]
+        if evaluated and not (rest and (rest[0].literal or "").endswith(SCRIPT_SUFFIX)):
+            return
         if interp == "bun" and rest and rest[0].literal in ("run", "test"):
             rest = rest[1:]
         if not rest or rest[0].literal == "-":
@@ -1658,6 +1673,179 @@ class Closure:
                 self.exception(rel, line(words[0]), source[words[0].start : words[-1].end], "interpreter reads code the lint cannot see")
             return
         self.file_edge(rel, line(words[0]), source[words[0].start : rest[0].end], rest[0], anchors, bind)
+
+    def child_command(self, rel, line, text):
+        code = "\n" * (line - 1) + text
+        try:
+            self.shell(rel, code, 0, code, None, {})
+        except (ParseError, ValueError, RecursionError) as error:
+            self.fail(rel, line, "unparseable subprocess command: %s" % error)
+
+    def child_dynamic(self, rel, line, call):
+        if re.search("telemetry", call, re.I):
+            self.exception(rel, line, call, "non-literal subprocess command")
+
+    def child_argv(self, rel, line, argv, call, as_shell=False):
+        if None in argv:
+            return self.child_dynamic(rel, line, call)
+        words = []
+        for k, word in enumerate(argv):
+            words.append(word if as_shell and k == 0 else shlex.quote(word))
+        self.child_command(rel, line, " ".join(words))
+
+    def javascript_children(self, rel, source, tokens, line):
+        if "child_process" not in source:
+            return
+        module = r"""['"`](?:node:)?child_process['"`]"""
+        loader = r"(?:=\s*(?:await\s+)?(?:require|import)\s*\(\s*|from\s+)"
+        modules = set(re.findall(r"(?:\b(?:const|let|var)\s+|\bimport\s+\*\s+as\s+|\bimport\s+)([\w$]+)\s*" + loader + module, source))
+        names = {}
+        for group in re.findall(r"\{([^}]*)\}\s*" + loader + module, source):
+            for part in group.split(","):
+                bits = [b.strip() for b in re.split(r"\s+as\s+|:", part.strip())]
+                if bits[0] in CHILD_FUNCTIONS:
+                    names[bits[-1]] = bits[0]
+        tokens = plain_members(tokens)
+
+        def kind(i):
+            return tokens[i][0] if 0 <= i < len(tokens) else ""
+
+        def value(i):
+            return tokens[i][1] if 0 <= i < len(tokens) else ""
+
+        def split(toks, i):
+            depth, parts, current = 0, [], []
+            while i < len(toks):
+                tk, v, _ = toks[i]
+                if tk == "punct" and v in ("(", "[", "{"):
+                    depth += 1
+                    if depth == 1:
+                        i += 1
+                        continue
+                elif tk == "punct" and v in (")", "]", "}"):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif tk == "punct" and v == "," and depth == 1:
+                    parts.append(current)
+                    current = []
+                    i += 1
+                    continue
+                current.append(toks[i])
+                i += 1
+            if current:
+                parts.append(current)
+            return parts
+
+        def scalar(toks):
+            if len(toks) == 1 and toks[0][0] == "str":
+                return toks[0][1]
+            if [t[1] for t in toks] == ["process", ".", "execPath"]:
+                return "node"
+            return None
+
+        def shell_option(toks):
+            return any(a[1] == "shell" and b[1] == ":" and c[1] != "false" for a, b, c in zip(toks, toks[1:], toks[2:]))
+
+        for k, (tk, v, off) in enumerate(tokens):
+            if tk != "id" or value(k + 1) != "(" or value(k - 1) == "function":
+                continue
+            function = None
+            if value(k - 1) == ".":
+                direct = value(k - 2) == ")" and kind(k - 3) == "str" and value(k - 3).replace("node:", "") == "child_process" and value(k - 5) == "require"
+                if v in CHILD_FUNCTIONS and ((kind(k - 2) == "id" and value(k - 2) in modules) or direct):
+                    function = v
+            elif v in names:
+                function = names[v]
+            if function is None:
+                continue
+            at = line or line_of(source, off)
+            args = split(tokens, k + 1)
+            end = k + 1
+            depth = 0
+            while end < len(tokens):
+                if tokens[end][0] == "punct" and tokens[end][1] in ("(", "[", "{"):
+                    depth += 1
+                elif tokens[end][0] == "punct" and tokens[end][1] in (")", "]", "}"):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                end += 1
+            call = squash(source[off : (tokens[end][2] + 1 if end < len(tokens) else len(source))])
+            if not args:
+                self.exception(rel, at, call, "subprocess without a command")
+                continue
+            if function in ("exec", "execSync"):
+                code = scalar(args[0])
+                if code is None:
+                    self.child_dynamic(rel, at, call)
+                else:
+                    self.child_command(rel, at, code)
+                continue
+            command = scalar(args[0])
+            items = []
+            if len(args) > 1 and args[1] and args[1][0][1] == "[":
+                items = [scalar(e) for e in split(args[1], 0)]
+            elif len(args) > 1 and args[1] and args[1][0][1] != "{":
+                items = [None]
+            argv = (["node", command] if function == "fork" else [command]) + items
+            self.child_argv(rel, at, argv, call, any(shell_option(a) for a in args[1:]) and function != "fork")
+
+    def python_children(self, rel, tree, line):
+        modules, os_modules, names = {"subprocess"}, {"os"}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == "subprocess":
+                        modules.add(a.asname or a.name)
+                    elif a.name == "os":
+                        os_modules.add(a.asname or a.name)
+            elif isinstance(node, ast.ImportFrom) and node.module in ("subprocess", "os"):
+                for a in node.names:
+                    names[a.asname or a.name] = (node.module, a.name)
+
+        def scalar(expr):
+            if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+                return expr.value
+            if ast.unparse(expr) == "sys.executable":
+                return "python3"
+            return None
+
+        def sequence(expr):
+            if isinstance(expr, (ast.List, ast.Tuple)):
+                return [scalar(e) for e in expr.elts]
+            if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+                return sequence(expr.left) + sequence(expr.right)
+            return [None]
+
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func, module, name = node.func, None, None
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                module = "subprocess" if func.value.id in modules else "os" if func.value.id in os_modules else None
+                name = func.attr
+            elif isinstance(func, ast.Name) and func.id in names:
+                module, name = names[func.id]
+            if (module, name) not in PY_CHILDREN:
+                continue
+            at = line or node.lineno
+            first = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg in ("args", "cmd", "command")), None)
+            if first is None:
+                self.exception(rel, at, ast.unparse(node), "subprocess without a command")
+                continue
+            shell = module == "os" or name in ("getoutput", "getstatusoutput") or any(
+                k.arg == "shell" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in node.keywords)
+            if shell:
+                code = scalar(first)
+                if code is None:
+                    self.child_dynamic(rel, at, ast.unparse(node))
+                else:
+                    self.child_command(rel, at, code)
+            elif scalar(first) is not None:
+                self.child_argv(rel, at, [scalar(first)], ast.unparse(node))
+            else:
+                self.child_argv(rel, at, sequence(first), ast.unparse(node))
 
     def inline(self, rel, line, code, kind):
         try:
@@ -1723,6 +1911,7 @@ class Closure:
                 for candidate in ["/".join(parts) + ".py", "/".join(parts) + "/__init__.py"]:
                     if here and exists(candidate) and candidate not in self.dirs:
                         self.fail(rel, line or node.lineno, "import resolves to a tracked file outside the search path: %s" % name)
+        self.python_children(rel, tree, line)
 
     def javascript(self, rel, source, line=None):
         tokens, comments = js_tokens(source)
@@ -1774,6 +1963,7 @@ class Closure:
             else:
                 for target in targets:
                     self.add(target, rel)
+        self.javascript_children(rel, source, tokens, line)
         return comments
 
     def run(self):
