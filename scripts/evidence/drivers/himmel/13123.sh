@@ -53,7 +53,8 @@ echo "== review round: GitHub unreachable at the compare read"
 review GH_DEFAULT_OK=1
 if ! { [ "$rc" = 8 ] && grep -q "OFFLINE-STOP reason=github-unreachable" "$w/out"; }; then bad="$bad offline-compare-unlabeled"; sed 's/^/  /' "$w/out" | head -5; fi
 echo "== review round: a diverged base is a real refusal"
-review GH_DEFAULT_OK=1 GH_COMPARE_OUT=diverged
+cmp=diverged
+review GH_DEFAULT_OK=1 "GH_COMPARE_OUT=$cmp"
 if ! { [ "$rc" = 8 ] && ! grep -q "OFFLINE-STOP" "$w/out"; }; then bad="$bad diverged-labeled-offline"; sed 's/^/  /' "$w/out" | head -5; fi
 
 if [ -n "$bad" ]; then
