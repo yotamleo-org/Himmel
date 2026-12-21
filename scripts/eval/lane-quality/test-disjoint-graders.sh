@@ -12,6 +12,7 @@ TMP="$(tmpdir)" || { echo "test-disjoint-graders: no scratch directory" >&2; exi
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"
 PASS=0; FAIL=0
+unset LQ_FAKE_PROSE
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
@@ -123,7 +124,7 @@ check "a fenced api answer is stored as a structured grade" 'jq -e ".structured_
 
 d="$(fixture claude-prose "$(model_of claude)")"
 LQ_FAKE_PROSE=1 bash "$RUN" calibration "$d" --auto-graders --subject claude --json --no-ledger >/dev/null 2>&1
-check "a prose-only api reply keeps the raw reply and its cost" 'jq -e ".total_cost_usd == 0.02 and .structured_output == null" "$d"/t1.judge*openai-api.json >/dev/null'
+check "a prose-only api reply keeps the raw reply and its cost" 'jq -e ".total_cost_usd == 0.02 and has(\"structured_output\") and .structured_output == null and .result == \"I cannot grade this.\"" "$d"/t1.judge*openai-api.json >/dev/null'
 
 echo "4. an explicit same-vendor override exits 64 before any call"
 d="$(fixture claude-override "$(model_of claude)")"
