@@ -93,15 +93,17 @@ _hs_operator_only() {
 }
 
 _hs_sha256() {
-    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-    else shasum -a 256 "$1" | cut -d' ' -f1
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1" | cut -d' ' -f1
+    else shasum -a 256 <"$1" | cut -d' ' -f1
     fi
 }
 
 _hs_script_ok() {
     [ ! -L "$1" ] || { printf 'himmel-secrets: %s is a symlink; refusing\n' "$1" >&2; return 1; }
     [ -f "$1" ] || { printf 'himmel-secrets: %s is not a regular file; refusing\n' "$1" >&2; return 1; }
-    [ -z "$(find "$1" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null)" ] \
+    local _hs_w
+    _hs_w=$(find "$1" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null) || { printf 'himmel-secrets: cannot check the mode of %s; refusing\n' "$1" >&2; return 1; }
+    [ -z "$_hs_w" ] \
         || { printf 'himmel-secrets: %s is group or world writable; refusing\n' "$1" >&2; return 1; }
     [ -x "$1" ] || { printf 'himmel-secrets: %s is not executable; refusing\n' "$1" >&2; return 1; }
 }
@@ -121,12 +123,15 @@ _hs_valid_helper_name() {
 
 _hs_keys_ok() {
     case "$1" in '' | ,* | *, | *,,*) return 1 ;; esac
-    local _hs_k _hs_old=$IFS
+    local _hs_k _hs_old=$IFS _hs_rc=0
+    set -f
     IFS=,
     # shellcheck disable=SC2206 # split the comma list
     local _hs_l=($1)
     IFS=$_hs_old
-    for _hs_k in "${_hs_l[@]}"; do _hs_valid_name "$_hs_k" || return 1; done
+    set +f
+    for _hs_k in "${_hs_l[@]}"; do _hs_valid_name "$_hs_k" || _hs_rc=1; done
+    return "$_hs_rc"
 }
 
 _hs_helper_verify() {
