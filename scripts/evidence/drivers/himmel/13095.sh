@@ -2,7 +2,7 @@
 # evidence: An open proof step from a PR fires immediately without storing due, even when a legacy caller supplies a future date.
 # verify: fix
 # mutate: scripts/handover/chief-kit/proof_wake.py:514
-# not-shown: live worker launch and delivery (https://github.com/yotamleo/Himmel)
+# not-shown: live worker launch and delivery (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
