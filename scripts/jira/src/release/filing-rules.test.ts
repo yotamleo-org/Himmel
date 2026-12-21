@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { currentFrozen, placeByRules, ticketFromCreate, type CreateFacts, type ReleaseIn, type TicketIn } from './filing-rules.js';
+import { currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type CreateFacts, type ReleaseIn, type TicketIn } from './filing-rules.js';
 
 const C = 'v1.1.3';
 const N = 'v1.1.4';
@@ -111,5 +111,26 @@ describe('currentFrozen', () => {
     expect(currentFrozen(l)).toBe(true);
     expect(currentFrozen({ decl: { current: N }, baselines: [{ version: C }] })).toBe(false);
     expect(currentFrozen({ decl: { current: C }, baselines: [] })).toBe(false);
+  });
+});
+
+describe('V: a proposal for the frozen current stays a proposal', () => {
+  it('proposes current and places nothing; an unfrozen current or another version does not match', () => {
+    expect(core({ proposedVersion: C }, { frozen: true })).toMatchObject({ rule: 'V', target: null, propose: C, arg: C });
+    expect(core({ proposedVersion: C }, { frozen: false })).toMatchObject({ rule: 'M' });
+    expect(core({ proposedVersion: N }, { frozen: true })).toMatchObject({ rule: 'M' });
+    expect(core({ proposedVersion: 'backlog' }, { frozen: true })).toMatchObject({ rule: 'M' });
+  });
+});
+
+describe('operatorDirectedRefusal', () => {
+  const agent = { CLAUDECODE: '1' };
+  it('refuses only an agent session naming the label with no verified path', () => {
+    expect(operatorDirectedRefusal('x, Operator-Directed', false, 'create', agent)).toMatch(/--decision <n> --words/);
+    expect(operatorDirectedRefusal('operator-directed', false, 'edit', agent)).not.toMatch(/--decision/);
+    expect(operatorDirectedRefusal('operator-directed', true, 'create', agent)).toBeUndefined();
+    expect(operatorDirectedRefusal('operator-directed', false, 'create', {})).toBeUndefined();
+    expect(operatorDirectedRefusal('a,b', false, 'create', agent)).toBeUndefined();
+    expect(operatorDirectedRefusal(undefined, false, 'create', agent)).toBeUndefined();
   });
 });
