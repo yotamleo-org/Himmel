@@ -447,10 +447,12 @@ Edit both together.
 - (a) One plan task per worker, plus the stage-worker rule: run the context-fill
   probe after every completed step (ruling A1). The worker context guard
   (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. A native Sonnet 5.5 launch on
-  `worker-impl` or `worker-eval` turns it on by default in compaction mode, at an
-  850000 ceiling; so does a native Opus 5.6 launch on any `worker-*` profile (compaction),
-  at an 850000 ceiling with the deny at 740000 tokens. An explicit `--context-guard` (including `none`) or
+  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.5 on
+  `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
+  default to compaction with a 400000 ceiling and a deny at 280000 tokens.
+  If the handover root is unavailable or contains `.context-defaults-off`,
+  the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
+  An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
   75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
   fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its

@@ -485,7 +485,7 @@ pasted into the brief. Detail:
 - On the native lane, a standard-context launch of a model in the Sonnet 5.0
   to 5.9 range (`headed-arm-worker.sh` matches the id by prefix, so the plain,
   unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
-  (`worker-impl` and `worker-eval`: `850000`) and the profile's
+  (`worker-impl` and `worker-eval`: `400000`) and the profile's
   `sonnetContextGuard` as its default context guard (both: compaction). A
   standard-context launch of an Opus 5.6 model on the
   native lane takes `opusAutocompact` (every `worker-*` profile: `400000`),

@@ -497,7 +497,7 @@ def classify_delta(s):
 def agent_alias(s):
     model = model_of(s)
     if model == 'claude-opus-5-5':
-        die('The opus Agent alias targets Opus 5.6. Launch a T3 judge thread to pin Opus 5.5.')
+        die('The opus Agent alias targets Opus 5.6. Launch a T3 judge thread to pin Opus 5.5 and give the route exception reason.')
     alias = AGENT_ALIASES.get(model)
     if alias is None:
         m = CLAUDE_ID.match(model)
