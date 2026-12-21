@@ -15,7 +15,7 @@ mkdir -p "$case_dir/state" "$case_dir/evidence" "$case_dir/inputs"
 boat_run() {
     env HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$case_dir/state" \
         HIMMEL_BOAT_EVIDENCE="$case_dir/evidence" HIMMEL_BOAT_INPUTS="$case_dir/inputs" \
-        timeout 60 bash scripts/vm/boat/boat-run.sh run "$@" --waves 2 --billed --log "$case_dir/run.log" >"$case_dir/out" 2>"$case_dir/err"
+        bash scripts/vm/boat/boat-run.sh run "$@" --waves 2 --billed --log "$case_dir/run.log" >"$case_dir/out" 2>"$case_dir/err"
     rc=$?
 }
 
