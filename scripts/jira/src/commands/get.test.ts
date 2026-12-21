@@ -663,3 +663,40 @@ describe('get comments', () => {
     });
   });
 });
+
+describe('get slices', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('asks for the subtasks field and prints each child slice Sub-task', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockResolvedValue({
+      key: 'ACME-1',
+      fields: {
+        summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+        subtasks: [
+          { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } },
+          { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } },
+        ],
+      },
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(mockRequest.mock.calls[0][1]).toContain('subtasks');
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out).toContain('Slices: 2');
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out).toContain('  ACME-3\tTo Do\tsecond');
+  });
+
+  it('prints no Slices line for a ticket without Sub-tasks', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockResolvedValue({
+      key: 'ACME-1',
+      fields: { summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null, subtasks: [] },
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(logSpy.mock.calls.map((c) => String(c[0])).some((l) => l.startsWith('Slices:'))).toBe(false);
+  });
+});

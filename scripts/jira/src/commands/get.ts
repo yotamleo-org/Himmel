@@ -4,6 +4,7 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
+import { sliceIdOf } from './slice.js';
 import { fetchAllComments, formatComments, selectComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
 
@@ -12,6 +13,7 @@ type IssueWithLabels = JiraIssue & {
     labels?: string[];
     fixVersions?: Array<{ name: string }>;
     priority?: { name: string } | null;
+    subtasks?: Array<{ key: string; fields?: { summary?: string; status?: { name?: string }; labels?: string[] } }>;
     comment?: { comments?: JiraCommentEntry[]; total?: number; unavailable?: string };
   };
 };
@@ -45,6 +47,18 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
   return `Fix versions: ${versions.map((v) => v.name).join(', ')}`;
 }
 
+function slicesLines(issue: IssueWithLabels): string[] {
+  const subs = issue.fields.subtasks;
+  if (!subs || subs.length === 0) return [];
+  return [
+    `Slices: ${subs.length}`,
+    ...subs.map((s) => {
+      const id = sliceIdOf(s.fields?.labels);
+      return `  ${[s.key, ...(id ? [id] : []), s.fields?.status?.name ?? 'unknown', s.fields?.summary ?? ''].join('\t')}`;
+    }),
+  ];
+}
+
 const BATCH_MARKER = '\x1Ebatch\n';
 
 const MAX_IN_FLIGHT = 4;
@@ -73,7 +87,7 @@ async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {
   try {
     const issue = await request<IssueWithLabels>(
       'GET',
-      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
+      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority,subtasks${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
     );
     if (mode.comments) await completeComments(issue, key, mode);
     return { issue };
@@ -116,6 +130,7 @@ function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): st
   if (fvl) lines.push(fvl);
   const sector = sectorOf(issue.fields as Record<string, unknown>);
   if (sector) lines.push(`Sector: ${sector}`);
+  lines.push(...slicesLines(issue));
   const browse = browseLine(issue.key ?? key);
   if (browse) lines.push(browse);
   lines.push(...commentLines(issue, mode));

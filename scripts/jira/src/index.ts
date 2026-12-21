@@ -30,6 +30,7 @@ import { registerRelease } from './commands/release.js';
 import { registerHistory } from './commands/history.js';
 import { registerLiveTest } from './commands/live-test.js';
 import { registerConfig } from './commands/config.js';
+import { registerSlice } from './commands/slice.js';
 
 const program = new Command();
 
@@ -69,6 +70,7 @@ registerRelease(program);
 registerHistory(program);
 registerLiveTest(program);
 registerConfig(program);
+registerSlice(program);
 
 program
   .command('mcp')
