@@ -336,6 +336,7 @@ judge_ruled() {
         text=$(printf '%s' "$snap" | tr -d '\r')
         [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
         if [ "${3:-}" != d1 ]; then
+            [ "${3:-}" != pb ] || ! printf '%s\n' "$text" | grep -qx 'delta: no-op' || continue
             printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
             continue
         fi
@@ -463,15 +464,29 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
             exit 2
         fi
         hit="" rule=""
-        if [ -n "$VC_VETO" ]; then
-            why="pushback awaits a judge ruling; $VC_VETO"
-        else
-            for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
-                for rule in pushback-upheld pushback-fixed; do
-                    if judge_ruled "$q" "$fid@$fhead $rule"; then hit=$q; break 2; fi
-                done
+        for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+            if [ -n "$VC_VETO" ]; then
+                r=0; qset=$(go_supersede_of "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || r=$?
+                if [ "$r" -ne 0 ]; then
+                    echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
+                    exit 2
+                fi
+                r=0; qwhy=$(go_nogo_after "$VC_VDIR" "$PR" "$GATE_DIR" "$SHA" "$qset" "$VC_SCOPE") || r=$?
+                case "$r" in
+                    0) ;;
+                    1) continue ;;
+                    *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
+                       exit 2 ;;
+                esac
+            fi
+            for rule in pushback-upheld pushback-fixed; do
+                if judge_ruled "$q" "$fid@$fhead $rule" pb; then hit=$q; break 2; fi
             done
-            [ -n "$hit" ] || why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
+        done
+        if [ -z "$hit" ] && [ -n "$VC_VETO" ]; then
+            why="pushback awaits a judge ruling; $VC_VETO"
+        elif [ -z "$hit" ]; then
+            why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
         fi
         if [ -z "$why" ]; then
             OUT="${OUT}[OK] $sev $fid@$fhead: $rule (verdict:$hit)"$'\n'
