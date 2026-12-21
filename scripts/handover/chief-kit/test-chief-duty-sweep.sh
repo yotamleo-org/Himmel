@@ -561,7 +561,7 @@ check "resume-unowned: --resume-only exits 0" 0 "$RO_RC"
 check "resume-unowned: --resume-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$RO_OUT" | grep -c '^DUTY resume-unowned '"$KP"'-9301 ')/$(printf '%s\n' "$RO_OUT" | grep -c .)"
 
 world
-id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key $KP-9100 --metadata '{"due":"2026-12-31"}')
+id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key $KP-9100)
 id_new=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the follow-up" --key $KP-9100)
 check "owed-stale: setup made the old row" "o1" "$id_old"
 check "owed-stale: setup made the fresh row" "o2" "$id_new"
@@ -572,11 +572,16 @@ has "11532-owed-stale-proof-hint: a stale proof row's hint names the PROOF close
 has "11532-owed-stale-proof-hint: and the rewake" "owe.sh rewake --bucket" "$OUT"
 hasnt "11532-owed-stale-proof-hint: and no bare-key close" "o1 --key <the ticket, sha or decision" "$OUT"
 id_tk=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the old bug" --key ACME-9100)
-OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "a proof with a hostile key" --key 'ACME-9;touch-x' --metadata '{"due":"2026-12-31"}' >/dev/null
+OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "a proof with a hostile key" --key 'ACME-9;touch-x' >/dev/null
 sweep
 has "11532-owed-stale-proof-hint: a key with a shell metacharacter is quoted in the printed command" "--key ACME-9\\;touch-x" "$OUT"
 has "11532-owed-stale-proof-hint: a stale ticket row keeps the generic close hint" "$id_tk --key <the ticket, sha or decision" "$OUT"
 has "11532-owed-stale-proof-hint: the rewake hint names the five wake kinds" "merged:<KEY>|merges:<n>|run:<workflow file>|load:<n>" "$OUT"
+for pw_id in o1 o4; do
+    OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" rewake --bucket "$B" --id "$pw_id" --wake merged:${KP}-9990 --reason "waits on an unmerged ticket" --since-sha dddddddddddddddddddddddddddddddddddddddd --since-ts 2026-12-01T10:00:00Z >/dev/null; pw_rc=$?
+    check "11532-proof-wake-duty-print-only: setup rewoke $pw_id on an unmerged ticket" "0" "$pw_rc"
+done
+sweep
 hasnt "11532-proof-wake-duty-print-only: nothing fired yet, so no proof-wake line" "DUTY proof-wake" "$OUT"
 id_pw=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run the woken check" --key $KP-9101)
 OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run it on a fresh test VM" --key $KP-9102 >/dev/null; vm_rc=$?
