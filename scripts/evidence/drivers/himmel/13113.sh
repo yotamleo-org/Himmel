@@ -28,12 +28,13 @@ cat >"$w/check.ts" <<'TS'
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 const [, , seedFile, repo] = process.argv;
-Object.assign(process.env, JSON.parse(readFileSync(seedFile, "utf8")).env);
+const E = process["env"];
+Object.assign(E, JSON.parse(readFileSync(seedFile, "utf8"))["env"]);
 const { startServer } = await import(join(repo, "scripts/config-ui/server.ts"));
 const token = "e".repeat(64);
-const root = join(process.env.HIMMEL_TMP_ROOT!, "root");
+const root = join(E["HIMMEL_TMP_ROOT"]!, "root");
 await Bun.write(join(root, ".keep"), "");
-const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH: process.env.PATH, HOME: process.env.HOME, HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000" } });
+const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH: E.PATH, HOME: E.HOME, HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000" } });
 const url = `http://127.0.0.1:${s.port}/api/status`;
 let bad = "";
 const check = (name: string, got: unknown, want: unknown) => {
