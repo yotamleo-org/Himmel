@@ -79,8 +79,8 @@ _sb_marker_ok() {
 
 _sb_home_bad() {
   local _root _h _hr
-  _root=$(cd -P "${REPO_ROOT:-$PWD}" 2>/dev/null && pwd -P) || _root="${REPO_ROOT:-$PWD}"
-  _hr=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _hr="${HOME:-}"
+  _root=$(CDPATH='' cd -P -- "${REPO_ROOT:-$PWD}" 2>/dev/null && pwd -P) || _root="${REPO_ROOT:-$PWD}"
+  _hr=$(CDPATH='' cd -P -- "${HOME:-/}" 2>/dev/null && pwd -P) || _hr="${HOME:-}"
   for _h in "${HOME:-}" "$_hr"; do
     case "$_h" in ''|/) return 0 ;; esac
     case "$_h/" in "$_root"/*) return 0 ;; esac
