@@ -126,8 +126,9 @@ collect() {
     JOBS=()
 }
 
-EVD_ROOT="/tmp/claude-$(id -u)"
-[ -d "$EVD_ROOT" ] || mkdir -m 700 "$EVD_ROOT" || { echo "FAIL: cannot create $EVD_ROOT" >&2; exit 1; }
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
+EVD_ROOT=$(himmel_judge_scratch_root) || { echo "FAIL: no judge scratch root" >&2; exit 1; }
+[ -d "$EVD_ROOT" ] || { mkdir -p "$EVD_ROOT" && chmod 700 "$EVD_ROOT"; } || { echo "FAIL: cannot create $EVD_ROOT" >&2; exit 1; }
 EVD=$(mktemp -d "$EVD_ROOT/chain-e2e.XXXXXX") || exit 1
 trap 'rm -rf "$EVD"; chmod -R u+rwX "$MOG_SUITE_TMP"; rm -rf "$MOG_SUITE_TMP"' EXIT
 printf 'class: option-parsing\n\nThe scratch diff touches a trust path and no judge has cleared it.\n' > "$EVD/no-go.md"
@@ -251,11 +252,13 @@ F0=$FAIL
 worker_merge 17 "c: the PR head moved past the GO" "$STALE" -- --go "$GO_FILE"
 harness_row "$F0" "c: merge-on-green.sh refuses a GO for another head (exit 17)"
 no_merge "c: the stale head made no merge call"
-contains "c: the refusal is audited as a policy refusal" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-go"
+contains "c: the refusal is audited as a missing GO for that head" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-go repo="
+contains "c: the refusal names the GO path of the moved head" "$LAST_ERR" "has no chief GO ($HANDOVER_DIR/.locks/go/77.$STALE)"
 F0=$FAIL
 worker_merge 17 "e: a worker without --go" "$SHA"
 harness_row "$F0" "e: merge-on-green.sh refuses a worker with no --go (exit 17)"
 no_merge "e: the worker without --go made no merge call"
+contains "e: the refusal is audited as a missing --go flag" "$(cat "$LAST_AUDIT" 2>/dev/null)" "phase=chief-go-flag"
 F0=$FAIL
 worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
 harness_row "$F0" "happy: merge-on-green.sh merges over go.sh's GO (exit 0)"
