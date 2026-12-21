@@ -287,6 +287,11 @@ dead && ok "a passing spike tears the VMM down" || bad "the VMM outlived a passi
 vmm="$(grep '^VMM ' <<< "$log")"
 has "$vmm" "--vsock cid=3,socket=$S/scratch/spike/vsock.sock" && has "$vmm" "readonly=on" && has "$log" "releases/download/v55.0/cloud-hypervisor-static" \
     && ok "the pinned v55.0 VMM boots with vsock and a read-only rootfs" || bad "VMM argv: $vmm"
+has "$vmm" "path=$S/scratch/spike/rootfs.img,readonly=on,image_type=raw" \
+    && ok "the spike names the raw image type v55.0 requires on its disk" || bad "spike disk without image_type=raw: $vmm"
+guest_disks="$(grep -e '--disk' "$SUT" | grep 'scratch.img')"
+has "$guest_disks" "rootfs.img,readonly=on,image_type=raw" && has "$guest_disks" "scratch.img,image_type=raw" \
+    && ok "the poc guest names the raw image type on its rootfs and scratch disks" || bad "guest disks without image_type=raw: $guest_disks"
 files="$(gzip -dc "$S/scratch/spike/initramfs.cpio.gz")"
 has "$files" "./init" && has "$files" "./bin/dispatch" && has "$files" "./bin/socat" && has "$files" "./modules/10-vsock.ko" \
     && ok "the initramfs holds init, the dispatcher, socat and the vsock module" || bad "initramfs: $files"
