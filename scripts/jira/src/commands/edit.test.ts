@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,6 +24,10 @@ const mockImpl = (f: Impl) =>
     SNAPSHOT_GET.test(String(path)) && method === 'GET'
       ? { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } }
       : f(method, path, body));
+it.each([{ labels: 'backlog' }, { addLabels: 'other,backlog' }])('refuses to write legacy backlog labels with %o', (options) => {
+  expect(() => buildEditFields(options)).toThrow(/Backlog is a status/);
+});
+
 describe('edit', () => {
   const orig = process.env.JIRA_SEVERITY_FIELD;
 

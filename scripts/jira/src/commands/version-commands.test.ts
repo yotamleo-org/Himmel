@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

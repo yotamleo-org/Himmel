@@ -1028,35 +1028,29 @@ describe('rmRun with the door', () => {
     expect(state(ctx()).requests).toMatchObject({ open: [b.req], claimed: [] });
   });
 
-  it('a door ruling that leaves no version puts the backlog label on, an ADMIT takes it off, and a port that cannot add labels is PENDING (I6)', async () => {
+  it('a door ruling that leaves no version places Backlog and an ADMIT advances to To Do (I6)', async () => {
     declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
     mirror([{ key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [], priority: 'High' }]);
     jira.lbl.set('K-3', ['backlog']);
     ask('K-2');
     ask('K-3');
-    const added: Array<[string, string[]]> = [];
-    (jira as unknown as DoorJiraPort).addLabels = async (key, labels) => { added.push([key, labels]); };
-    const lines = await rmRun(ctx(), door);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-\d+ Q-R1-0001 INTAKE K-2 none backlog→backlog BACKLOG .* door:mild: /));
-    expect(added).toEqual([['K-2', ['backlog']]]);
-    expect(jira.labelPuts).toContainEqual({ key: 'K-3', labels: ['backlog'] });
-    delete (jira as unknown as DoorJiraPort).addLabels;
-    mirror([{ key: 'K-4', fixVersions: [] }]);
-    ask('K-4');
-    expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING R-R1-\d+: the backlog label on K-4: this Jira port cannot add labels$/));
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
+    await rmRun(ctx(), door);
+    expect(place.mock.calls).toEqual([['K-2', 'Backlog'], ['K-3', 'To Do']]);
   });
 
-  it('a rule O remove sends the key to the backlog with the label (I6)', async () => {
+  it('a rule O remove sends the key to the backlog by status (I6)', async () => {
     declared2();
     mirror([{ key: 'K-2', fixVersions: ['v1'] }]);
     jira.fv.set('K-2', ['v1']);
     ask('K-2', { to_v: 'v2' });
     operatorDecision(ctx(), { decision: '243', keys: ['K-2'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' });
-    const added: string[] = [];
-    (jira as unknown as DoorJiraPort).addLabels = async (key) => { added.push(key); };
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
     expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^RULING .* INTAKE K-2 remove v1→backlog BACKLOG /));
     expect(jira.fv.get('K-2')).toEqual([]);
-    expect(added).toEqual(['K-2']);
+    expect(place).toHaveBeenCalledWith('K-2', 'Backlog');
   });
 
   it('rule() writes the door\'s op, outcome, authority and supersedes, but for the named exception (I14)', async () => {

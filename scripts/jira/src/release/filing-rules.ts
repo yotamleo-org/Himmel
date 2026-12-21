@@ -1,5 +1,10 @@
 import { isSerious } from './operator-work.js';
 
+export function isBacklog(status: string, labels: string[]): boolean {
+  if (status.toLowerCase() === 'backlog') return true;
+  return status.toLowerCase() === 'to do' && labels.includes('backlog');
+}
+
 export type Rule = 'Ch' | 'F' | 'A' | 'S' | 'W' | 'H' | 'L' | 'P' | 'M';
 
 export interface TicketIn {

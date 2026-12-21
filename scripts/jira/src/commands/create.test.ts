@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -747,7 +748,7 @@ describe('create --residual-of', () => {
     await file('--residual-of', 'ACME-50', '--fu-class', 'escape', '--area', 'cr scripts',
       '--desc', `${PLAIN}\nclass: unclassified`);
     const f = created()!;
-    expect(f['labels']).toEqual(['residual', 'fu-escape', 'area-cr-scripts', `residual-depth-${depth + 1}`, ...(depth === 0 ? [] : ['backlog'])]);
+    expect(f['labels']).toEqual(['residual', 'fu-escape', 'area-cr-scripts', `residual-depth-${depth + 1}`]);
     expect(f['versions']).toEqual([{ name: 'v1.1.3' }]);
     expect(f['fixVersions']).toEqual(depth === 0 ? [{ name: 'v1.1.3' }] : undefined);
     expect(JSON.stringify(f['description'])).toContain('class: unclassified');
@@ -1271,7 +1272,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({ status: 'Done', done: true, priority: 'High', versions: ['v1.0.0'] });
       await file('--follow-up-of', 'ACME-5');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
-      expect(issueBody().fields['labels']).toContain('backlog');
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
@@ -1288,7 +1289,7 @@ describe('create — unplaced follow-up', () => {
       await file('--follow-up-of', 'ACME-5', '--backlog', '--proposed-version', 'backlog', '--why', 'waits in the backlog');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
       expect(issueBody().fields['priority']).toBeUndefined();
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
@@ -1314,7 +1315,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({});
       await file('--follow-up-of', 'ACME-5', '--remainder', '--backlog', '--proposed-version', 'backlog', '--why', 'low importance remainder, waits in the backlog');
       expect(queued()).toEqual([]);
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(parentRead()).toBe(false);
     });
 
@@ -1342,7 +1343,7 @@ describe('create — unplaced follow-up', () => {
     it('9002 ii: an open parent with no declared version is not a proposal: the follow-up goes to the backlog with no request', async () => {
       parentIs({ versions: ['v1.1.2'] });
       await file('--follow-up-of', 'ACME-5');
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
@@ -1550,16 +1551,16 @@ describe('create — Bug placement', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('files a Bug with no placement flag into the backlog by rule M: the label backlog, no version', async () => {
+  it('files a Bug with no placement flag into the backlog by rule M: status Backlog, no version', async () => {
     await file();
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toEqual(['backlog']);
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
   });
 
-  it('files a --backlog Bug with the backlog label and no fixVersion', async () => {
+  it('files a --backlog Bug with status Backlog and no fixVersion', async () => {
     await file('--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
   });
 
   it('puts a Highest Bug in the earliest unreleased version', async () => {
@@ -1744,7 +1745,7 @@ describe('create — intake gate for a frozen version', () => {
   it('files a --backlog Bug on a frozen version with no gate and no row', async () => {
     await file('Bug', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(ledger()).toEqual([]);
   });
 
@@ -1770,7 +1771,7 @@ describe('create — intake gate for a frozen version', () => {
     const residual = ['--residual-of', 'ACME-1', '--fu-class', 'escape', '--class', 'c'];
     await file('Task', ...residual);
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(ledger()).toEqual([]);
     vi.clearAllMocks();
     play('Release train.\nfrozen: 2026-10-20');
@@ -1911,10 +1912,10 @@ describe('create — blocker version placement', () => {
     });
   });
 
-  it('allows --backlog explicitly, labelling the Task without stamping a version', async () => {
+  it('allows --backlog explicitly, placing the Task without stamping a version', async () => {
     await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
-    expect(created()?.labels).toContain('backlog');
+    expect(created()?.labels ?? []).not.toContain('backlog');
   });
 
   it('refuses an explicit version that omits the current dependent version', async () => {
@@ -1948,7 +1949,7 @@ describe('create — blocker version placement', () => {
     frozen = true;
     await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
-    expect(created()?.labels).toContain('backlog');
+    expect(created()?.labels ?? []).not.toContain('backlog');
   });
 
   it('RED c: an inherited placement into a version holding 15 open residuals files as is, with no label, warning or comment', async () => {
@@ -2054,10 +2055,10 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it.each(['Task', 'Story'])('files a %s with no placement flag into the backlog by rule M: the label backlog only, with no release declared', async (type) => {
+  it.each(['Task', 'Story'])('files a %s with no placement flag into the backlog by rule M: status Backlog only, with no release declared', async (type) => {
     await file(type);
     expect(posted()).toBe(true);
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
   });
 
   it.each([
@@ -2092,16 +2093,16 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     expect(posted()).toBe(false);
   });
 
-  it('files --backlog --proposed-version backlog --why with the backlog label only', async () => {
+  it('files --backlog --proposed-version backlog --why with status Backlog only', async () => {
     await declare();
     await file('Task', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass');
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
   });
 
-  it('--proposed-version on a ticket that is not an operator ask places nothing: the backlog label, no version, and a line saying so', async () => {
+  it('--proposed-version on a ticket that is not an operator ask places nothing: status Backlog, no version, and a line saying so', async () => {
     await declare();
     await file('Task', '--proposed-version', 'v1.1.3');
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
     const call = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     expect((call?.[2] as { fields: Record<string, unknown> }).fields['fixVersions']).toBeUndefined();
     expect(errs.join('\n')).toMatch(/--proposed-version v1\.1\.3 places nothing/);
@@ -2459,24 +2460,24 @@ describe('create — a test project is not work (I13)', () => {
 
   const postedLabels = () => (posts()[0]![2] as { fields: { labels?: string[] } }).fields.labels;
 
-  it('control: the same Task in ACME is placed by the rules (the backlog label), where the test project gets none', async () => {
+  it('control: the same Task in ACME is placed by the rules (status Backlog), where the test project gets none', async () => {
     await file('HTEST', '--desc', PLAIN);
     expect(postedLabels()).toBeUndefined();
     mockRequest.mockClear();
     await file('ACME', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('fail-closed: with no JIRA_TEST_PROJECT an HTEST Task is a work ticket the rules place', async () => {
     writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\n');
     await file('HTEST', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('fail-closed: a work project named as JIRA_TEST_PROJECT does not exempt a ACME Task from the rules', async () => {
     writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\nJIRA_TEST_PROJECT=ACME\n');
     await file('ACME', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('control: a test-project create with no body is still refused for the body shape', async () => {
@@ -2675,7 +2676,7 @@ describe('create --residual-of is placed by the door', () => {
   it('a Medium residual of a parent in v1.1.3 goes to the backlog by rule M, with no INTAKE', async () => {
     await file('ACME-50');
     expect(lands()).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(queued()).toEqual([]);
   });
 
@@ -3331,11 +3332,11 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests().filter(notArrival)).toEqual([]);
   });
 
-  it('R3: a Medium Task with no flag goes to the backlog: the label backlog only, no version, no INTAKE', async () => {
+  it('R3: a Medium Task with no flag goes to the backlog: status Backlog only, no version, no INTAKE', async () => {
     await setup();
     await file('Task');
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toEqual(['backlog']);
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(requests()).toEqual([]);
     expect(filed()).toEqual([]);
   });
@@ -3492,12 +3493,12 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests().filter(notArrival)).toEqual([]);
   });
 
-  it('R24: valid words with --backlog on an operator ask file the backlog label, no version, and an operator record with op none', async () => {
+  it('R24: valid words with --backlog on an operator ask file status Backlog, no version, and an operator record with op none', async () => {
     await setup();
     decisionFile();
     await file('Task', '--labels', 'operator-directed', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass', '--decision', '9', '--words', WORDS);
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toEqual(expect.arrayContaining(['backlog']));
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(operatorRows()).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'none', to_v: null, verbatim: WORDS })]);
     expect(requests()).toEqual([]);
   });
@@ -3512,11 +3513,11 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests()[0]['evidence']).not.toHaveProperty('operator_record');
   });
 
-  it('R26: a Medium --residual-of is filed to the backlog: the label backlog, no version, no filed row', async () => {
+  it('R26: a Medium --residual-of is filed to the backlog: status Backlog, no version, no filed row', async () => {
     await setup();
     await file('Task', '--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing');
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toContain('backlog');
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(filed()).toEqual([]);
     expect(requests()).toEqual([]);
   });
@@ -3568,10 +3569,10 @@ describe('create — placed by the four rules (S2)', () => {
     expect(posts()).toEqual([]);
   });
 
-  it('R38: a Medium Task filed with --backlog gets the label backlog, no proposed-backlog label, and no request', async () => {
+  it('R38: a Medium Task filed with --backlog gets status Backlog, no proposed-backlog label, and no request', async () => {
     await setup();
     await file('Task', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass');
-    expect(issue().labels).toEqual(['backlog']);
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(requests()).toEqual([]);
   });
 
@@ -3583,7 +3584,7 @@ describe('create — placed by the four rules (S2)', () => {
       expect(filed()).toEqual([]);
       mockRequest.mockClear();
       await file('Task');
-      expect(issue().labels).toEqual(['backlog']);
+      expect(issue().labels ?? []).not.toContain('backlog');
     });
 
     it('refuses a proposal naming --fix-version --chief-override and --gate must:<ref>, and refuses words', async () => {

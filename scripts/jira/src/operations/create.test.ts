@@ -1,3 +1,5 @@
+import { placeBacklog } from '../backlog.js';
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -57,6 +59,18 @@ afterEach(() => {
 });
 
 describe('runCreate', () => {
+  it('files --backlog by status and drops an explicit legacy label', async () => {
+    await runCreate(task({ labels: 'standalone,backlog' }));
+    expect(mutations()[0][2].fields.labels).toEqual(['standalone']);
+    expect(placeBacklog).toHaveBeenCalledWith('ACME-1', 'Backlog');
+  });
+
+  it('reports the created key when Backlog is unavailable', async () => {
+    vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('transition unavailable'));
+    await expect(runCreate(task())).rejects.toThrow(/PARTIAL: Created ACME-1 but transition to Backlog failed/);
+    expect(mutations()).toHaveLength(1);
+  });
+
   it('prints the browse: link on the line right after Created KEY when a site URL is set', async () => {
     await runCreate(task());
     const printed = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
@@ -177,7 +191,7 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
       key: 'ACME-0',
       fields: {
         summary: 'Planning & tracking: a ticket', issuetype: { name: 'Task' }, status: { name: 'To Do', statusCategory: { name: 'To Do' } },
-        labels: ['standalone', 'backlog'], description: markdownToAdf(desc),
+        labels: ['standalone'], description: markdownToAdf(desc),
       },
     }, []));
     expect(call!.body).toContain('Follow-up of X Writes: specs/audits/x.md');

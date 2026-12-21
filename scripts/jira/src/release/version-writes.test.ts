@@ -122,6 +122,11 @@ function repoSources(): Record<string, string> {
 }
 
 const READ_CALLS: Record<string, string[]> = {
+  'scripts/jira/src/backlog.ts': [
+    "const { fields } = await request<{ fields: { status: { name: string }; labels: string[]; fixVersions: unknown[] } }>(",
+    "'GET', `/issue/${key}?fields=status,labels,fixVersions`,",
+    "const backlog = !fields.fixVersions.length && (placement === 'Backlog' || (placement === 'repair' && waiting));",
+  ],
   'scripts/handover/chief-kit/readiness-tools.mjs': [
     "if (!Array.isArray(f.fixVersions) || f.fixVersions.some((v) => typeof v?.name !== 'string')) return null;",
     'fixVersions: f.fixVersions.map((v) => v.name).filter(Boolean),',

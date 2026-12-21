@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request, projectKey } from '../client.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
@@ -291,6 +292,7 @@ export async function addFixVersionGated(
     ...(o.gate !== undefined ? { gate: o.gate } : {}),
     ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
   })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
+  await placeBacklog(key, 'To Do');
   return line;
 }
 

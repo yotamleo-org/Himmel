@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request, severityField } from '../client.js';
 import { browseLine } from '../browse-line.js';
@@ -46,6 +47,9 @@ export function phaseUsage(o: EditOptions): string | undefined {
 }
 
 export function buildEditFields(opts: EditOptions, sectors: readonly string[] = []): Record<string, unknown> {
+  if ([opts.labels, opts.addLabels].some((arg) => arg !== undefined && parseLabels(arg).includes('backlog'))) {
+    throw new Error('Backlog is a status. Use jira transition <key> Backlog.');
+  }
   if (opts.labels !== undefined && opts.addLabels !== undefined) {
     throw new Error(
       'Edit --labels and --add-labels are mutually exclusive: --labels replaces the full ' +
@@ -513,10 +517,14 @@ export function registerEdit(program: Command): void {
             ...(options.gate !== undefined ? { gate: options.gate } : {}),
             ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
           })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
+          await placeBacklog(key, 'To Do');
         }
         if (mismatches.length > 0) throw new Error(mismatches.join('\n'));
       }
-      if (dropFixVersions.length > 0) queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+      if (dropFixVersions.length > 0) {
+        await placeBacklog(key, 'Backlog');
+        queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+      }
       writeJiraBreadcrumb(key);
       console.log(`${key} edited`);
       const browse = browseLine(key);

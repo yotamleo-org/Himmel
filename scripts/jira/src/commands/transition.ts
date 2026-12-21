@@ -1,3 +1,4 @@
+import { stripBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request } from '../client.js';
 import { browseLine } from '../browse-line.js';
@@ -22,9 +23,9 @@ export function findTransition(
   transitions: JiraTransition[],
   name: string,
 ): JiraTransition | undefined {
-  return transitions.find(
-    (t) => t.name.toLowerCase() === name.toLowerCase(),
-  );
+  const target = name.toLowerCase();
+  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target)
+    ?? transitions.find((t) => t.name.toLowerCase() === target);
 }
 
 export class TransitionNotFound extends Error {
@@ -209,6 +210,7 @@ export async function transitionIssue(
     );
   }
   writeJiraBreadcrumb(key);
+  await stripBacklog(key, labels, req);
   const phaseLeft = category === 'done' ? await clearPhase(key, labels, req) : undefined;
   return { name: match.name, unstamped, phaseLeft, cleared };
 }

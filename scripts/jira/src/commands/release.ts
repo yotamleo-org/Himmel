@@ -1,3 +1,5 @@
+import { ISSUE_KEY } from '../release/operator-acts.js';
+import { placeBacklog } from '../backlog.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -43,6 +45,7 @@ import { isSerious, type TicketFacts } from '../release/operator-work.js';
 import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
 
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
+  placeBacklog,
   async fixVersions(key) {
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
@@ -523,12 +526,19 @@ async function driftOf(release: string, o: { version?: string; keys?: string; mi
 
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
+  rel.command('repair-backlog <keys...>')
+    .description('Preview legacy backlog label repairs for explicit issue keys')
+    .option('--apply', 'Perform the reported transitions and label removals')
+    .action(async (keys: string[], o: { apply?: boolean }) => {
+      if (keys.some((key) => !ISSUE_KEY.test(key))) throw new Error('Expected Jira issue keys');
+      for (const key of new Set(keys)) console.log(await placeBacklog(key, 'repair', !!o.apply));
+    });
   rel.hook('preAction', (_release, action) => {
     const verb = action.name();
     const postsToJira = action.parent === rel
-      && ((verb === 'leaks' && Boolean(action.opts().comment)) || JIRA_POSTING_VERBS.has(verb));
+      && ((verb === 'leaks' && Boolean(action.opts().comment)) || (verb === 'repair-backlog' && Boolean(action.opts().apply)) || JIRA_POSTING_VERBS.has(verb));
     if (postsToJira) refuseTestJiraPost(`release ${verb}`);
-    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || (verb === 'repair' && !action.opts().apply)) && !postsToJira;
+    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || ((verb === 'repair' || verb === 'repair-backlog') && !action.opts().apply)) && !postsToJira;
     if (!readOnly) refuseTestWrite(verb);
   });
 

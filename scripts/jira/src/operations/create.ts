@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +23,6 @@ import { fileArrival } from '../release/arrive.js';
 import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
-  BACKLOG_LABEL,
   holdsRemainderAndResidual,
   agentDetailOf,
   agentDetailOfAdf,
@@ -186,11 +186,10 @@ async function placement(
   detail: string,
   testProject: boolean,
 ): Promise<{ labels: string[] | undefined; inherited?: string; bugDefault: boolean; coreVerdict: ReturnType<typeof markCore>['verdict'] }> {
-  let labels = given;
+  const labels = given;
   if (residual) appendFuOverride(fields, options.fuOverride);
   const inherited = await residualInheritedVersion(options, residual);
   assertProposalNotInherited(options, inherited);
-  if (options.backlog) labels = [...new Set([...(labels ?? []), BACKLOG_LABEL])];
   const placed = placeAtFiling({ ...options, fixVersion: inherited ?? options.fixVersion }, labels, residual !== undefined, testProject);
   const core = markCore(detail, options.changeClass, placed.labels);
   return { labels: core.labels, inherited, bugDefault: placed.bugDefault, coreVerdict: core.verdict };
@@ -329,7 +328,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (options.priority !== undefined) fields['priority'] = { name: options.priority };
   const body = bodyOf(options);
   if (body.adf !== undefined) fields['description'] = body.adf;
-  const given = options.labels !== undefined ? parseLabels(options.labels) : undefined;
+  const given = options.labels !== undefined ? parseLabels(options.labels).filter((label) => label !== 'backlog') : undefined;
   checkBody(options.type, body.input, given ?? [], true);
 
   const sectorId = sectorField();
@@ -451,6 +450,9 @@ function afterCreateSteps(
   const { overrideReason, admission, words, rules } = o;
   const parentKey = options.residualOf ?? options.followUpOf;
   const steps: Step[] = [];
+  if (!o.arrival.versions.length && (options.backlog || rules?.placement.target === null)) {
+    steps.push(['transition to Backlog', () => placeBacklog(key, 'Backlog')]);
+  }
   let record: string | undefined;
   if (words) steps.push(['writing the operator record', () => { record = recordWords(words, key, o.wordsInto); }]);
   if (rules?.target !== undefined && rules.release !== undefined) {
