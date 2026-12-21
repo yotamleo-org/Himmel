@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
-export const SCHEMA_MAX = 1;
+export const SCHEMA_MAX = 2;
 export const SCHEMA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema');
 export const SHADOW_DURABLE_FIELDS = ['state', 'generation', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'open', 'gaps', 'roster'];
 export const SHADOW_LIVE_FIELDS = ['clean_days', 'active', 'pairs', 'pending', 'pending_losses', 'departures', 'holds_off'];
@@ -497,6 +497,18 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
 
 export function write(db, events, opts = {}) {
   return transact(db, (tx) => { for (const e of events) tx.append(e); }, opts);
+}
+
+export function setTicketProofMeta(db, { ticket, ...body }, { fence, actor, actor_role, trust, source }) {
+  return write(db, [{ kind: 'ticket.proof_meta.set', subject: ticket, body, actor, actor_role, trust, source }], { fence });
+}
+
+export function ticketProofMeta(db, { ticket = null, needs_model_call, proof_target = null } = {}) {
+  if (needs_model_call !== undefined && typeof needs_model_call !== 'boolean') throw new StateDbError('bad-call', 'needs_model_call must be boolean');
+  const need = needs_model_call === undefined ? null : Number(needs_model_call);
+  return db.prepare(`SELECT ticket, needs_model_call, proof_target FROM ticket_proof_meta
+    WHERE (? IS NULL OR ticket=?) AND (? IS NULL OR needs_model_call=?) AND (? IS NULL OR proof_target=?)
+    ORDER BY ticket`).all(ticket, ticket, need, need, proof_target, proof_target);
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
