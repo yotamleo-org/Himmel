@@ -19,7 +19,8 @@ trap 'rm -rf "$w"' EXIT
 conf="$(
     # shellcheck source=/dev/null
     . "$p" || exit 1
-    export SCRATCH="$w" NGX_TOKENS="$w/tokens.conf" NGX_KEY="$w/key.conf"
+    kc="$w/key.conf"
+    export SCRATCH="$w" NGX_TOKENS="$w/tokens.conf" NGX_KEY="$kc"
     printf '"%s|%s|Bearer hmv-step4-0123456789abcdef0123456789abcdef" 1;\n' "$(slot_host 0)" "$(slot_guest 0)"
     nginx_conf https://api.example.invalid api.example.invalid
 )" || fail "poc.sh would not source or render"
