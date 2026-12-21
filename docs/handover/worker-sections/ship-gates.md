@@ -12,7 +12,7 @@
    A worker in a T3 thread adds `--notify-ready` (and `--chief-thread <id>` when it was not
    launched as a delegated child): the command checks for a reachable chief wake target before
    it publishes, refuses with rc 2 when there is none, and sends the chief the READY line after
-   the PR opens.
+   the PR opens. A delegated child wakes its parent through T3 completion instead.
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
    `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only for a verified same-repository GitHub PR, after confirming the open PR's

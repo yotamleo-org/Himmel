@@ -163,13 +163,13 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   through T3 completion. Any other worker sends the chief `READY pr= url= head=` to the thread
   named by `--chief-thread` or `HIMMEL_CHIEF_THREAD_ID`. With neither,
   `scripts/t3/ready-wake.sh` refuses (rc 2, `READY-WAKE REFUSED`) before the PR is
-  published; a failed send exits 1 and names the thread and rc.
+  published. A send that fails after the PR is open exits 1 and names the thread and rc.
 - **An offline GitHub stop is named.** When `review-round.sh start --base-sha` cannot reach
-  GitHub it still exits 8 and prints one stderr line:
+  GitHub it still exits 8 and, after its refusal text, prints one more stderr line:
   `review-round: OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8 recovery='...'`.
   Classify a round stop on that `OFFLINE-STOP` token, not on the exit code alone: restore the
-  network or `gh` auth and re-run the same start command. A diverged or unknown base is a
-  real refusal and prints no such line.
+  network or `gh` auth and re-run the same start command. A diverged base is a real refusal
+  and prints no such line; a base GitHub does not have yet reads like an outage.
 - **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
   on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
   nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
