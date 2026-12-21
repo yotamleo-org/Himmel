@@ -802,7 +802,7 @@ phase_transfer() {
     for hook in gitleaks shellcheck; do
         name=$hook
         [ "$hook" != gitleaks ] || name='Detect hardcoded secrets'
-        grep -Eq "$name\.+Passed" "$(jobdir step4)/turn3.jsonl" || fail "no $hook Passed line in turn 3"
+        grep -Eq "$name\.+Passed" "$(jobdir step4)/turn3.jsonl" || { tail -c 4000 "$(jobdir step4)/turn3.jsonl"; fail "no $hook Passed line in turn 3"; }
         hlog "HOOK $hook Passed"
     done
     grep -q "^$(slot_guest 0) " "$SCRATCH/gateway.log" || fail "the gateway log has no request from the guest"
