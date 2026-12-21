@@ -18,6 +18,7 @@ import { defaultRoot, renderIssue, type MirrorIssue } from './mirror.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
 type TargetedTransition = JiraTransition & { to?: { name?: string } };
+const destination = (t: TargetedTransition) => t.to?.name ?? t.name;
 
 export function findTransition(
   transitions: JiraTransition[],
@@ -27,8 +28,7 @@ export function findTransition(
   const target = name.toLowerCase();
   const action = transitions.find((t) => t.name.toLowerCase() === target);
   if (!destinationOnly && action) return action;
-  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target)
-    ?? transitions.find((t: TargetedTransition) => !t.to?.name && t.name.toLowerCase() === target);
+  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target);
 }
 
 export class TransitionNotFound extends Error {
@@ -134,7 +134,7 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; destinationOnly?: boolean; beforePost?: () => Promise<void>; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
+  options: { version: boolean; destinationOnly?: boolean; beforePost?: () => Promise<void>; retainBacklogLabel?: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
@@ -195,7 +195,7 @@ export async function transitionIssue(
       lost = e as Error;
     }
   }
-  const target = (match as TargetedTransition).to?.name ?? match.name;
+  const target = destination(match);
   let actual: string | undefined;
   let category: string | undefined;
   let labels: string[] = [];
@@ -214,7 +214,7 @@ export async function transitionIssue(
     );
   }
   writeJiraBreadcrumb(key);
-  await stripBacklog(key, labels, req);
+  if (!options.retainBacklogLabel) await stripBacklog(key, labels, req);
   const phaseLeft = category === 'done' ? await clearPhase(key, labels, req) : undefined;
   return { name: match.name, unstamped, phaseLeft, cleared };
 }

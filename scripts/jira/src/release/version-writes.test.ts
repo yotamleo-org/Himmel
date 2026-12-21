@@ -127,7 +127,7 @@ const READ_CALLS: Record<string, string[]> = {
     "'GET', `/issue/${key}?fields=status,labels,fixVersions`,",
     "const backlog = !fields.fixVersions.length && (placement === 'filing' || placement === 'Backlog' || (placement === 'repair' && waiting));",
     "if (placement === 'filing' && fields.fixVersions.length) throw new Error(`${key} already versioned`);",
-    "Boolean(fresh.fixVersions.length) !== Boolean(fields.fixVersions.length)) {",
+    "Boolean(fresh.fixVersions.length) !== Boolean(expected.fixVersions.length)) {",
     "if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {",
   ],
   'scripts/handover/chief-kit/readiness-tools.mjs': [

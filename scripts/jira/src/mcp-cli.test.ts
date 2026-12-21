@@ -127,7 +127,7 @@ describe('loopback: the real CLI through the bridge', () => {
         seen.push({ method: req.method ?? '', path, body: Buffer.concat(chunks).toString('utf8') });
         let reply: unknown = {};
         if (req.method === 'POST' && path === '/rest/api/3/issue') reply = { key: 'ACME-1', id: '1' };
-        else if (path.endsWith('/transitions')) reply = { transitions: [{ id: '4', name: 'Backlog' }] };
+        else if (path.endsWith('/transitions')) reply = { transitions: [{ id: '4', name: 'Backlog', to: { name: 'Backlog' } }] };
         else if (path.endsWith('/issue/ACME-1')) reply = { fields: {
           status: { name: seen.some((r) => r.method === 'POST' && r.path.endsWith('/transitions')) ? 'Backlog' : 'To Do' },
           labels: ['standalone'], fixVersions: [],

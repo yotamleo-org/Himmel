@@ -141,7 +141,7 @@ const tool = (name: string) => createTools().find((t) => t.name === name)!;
 let root: string;
 beforeEach(async () => {
   vi.clearAllMocks();
-  jira = { issues: new Map(), mutations: [], transitions: [{ id: '4', name: 'Backlog' }], swallow: false, search: [], next: 1 };
+  jira = { issues: new Map(), mutations: [], transitions: [{ id: '4', name: 'Backlog', to: { name: 'Backlog' } }], swallow: false, search: [], next: 1 };
   mockRequest.mockImplementation(async (m: string, p: string, b?: unknown) => fakeRequest(m, p, b));
   root = mkdtempSync(join(tmpdir(), 'policy-parity-'));
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
@@ -328,7 +328,7 @@ describe('CLI move (F5)', () => {
 
   it('control: a valid move files the target through create, then closes the source', async () => {
     issue('ACME-5', VALID);
-    jira.transitions = [{ id: '4', name: 'Backlog' }, { id: '41', name: 'Done', to: { name: 'Done' } }];
+    jira.transitions = [{ id: '4', name: 'Backlog', to: { name: 'Backlog' } }, { id: '41', name: 'Done', to: { name: 'Done' } }];
     const r = await cli(['move', 'ACME-5', '--to-project', 'GAMMA', '--labels', 'standalone', ...placement('Task')]);
     expect(r.code, r.stderr).toBe(0);
     expect(writes()[0]).toBe('POST /issue');

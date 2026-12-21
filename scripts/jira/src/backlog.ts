@@ -38,21 +38,27 @@ export async function placeBacklog(key: string, placement: Placement, apply = tr
   if (apply) {
     if (target) {
       const { transitionIssue } = await import('./commands/transition.js');
+      const guard = (expected: typeof fields) => async () => {
+        const fresh = (await read()).fields;
+        if (fresh.status.name !== expected.status.name ||
+            fresh.status.statusCategory?.key !== expected.status.statusCategory?.key ||
+            (placement === 'repair' && !fresh.labels.includes('backlog')) ||
+            Boolean(fresh.fixVersions.length) !== Boolean(expected.fixVersions.length)) {
+          throw new Error(`${key} changed during ${placement}, check placement again`);
+        }
+      };
+      const reconcile = placement === 'repair' && target === 'Backlog';
       await transitionIssue(key, target, {
-        version: false, destinationOnly: true,
-        beforePost: placement !== 'repair' ? undefined : async () => {
-          const fresh = (await read()).fields;
-          if (fresh.status.name !== status || !fresh.labels.includes('backlog') ||
-              Boolean(fresh.fixVersions.length) !== Boolean(fields.fixVersions.length)) {
-            throw new Error(`${key} changed during repair, preview again`);
-          }
-        },
+        version: false, destinationOnly: true, retainBacklogLabel: reconcile,
+        beforePost: placement === 'repair' || placement === 'filing' ? guard(fields) : undefined,
       });
-      if (placement === 'repair' && target === 'Backlog') {
+      if (reconcile) {
         const current = (await read()).fields;
         if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {
-          return placeBacklog(key, 'To Do');
+          await transitionIssue(key, 'To Do', { version: false, destinationOnly: true, beforePost: guard(current) });
+          return `APPLIED ${key} concurrent admission → To Do`;
         }
+        await stripBacklog(key, current.labels);
       }
     } else await stripBacklog(key, fields.labels);
   }
