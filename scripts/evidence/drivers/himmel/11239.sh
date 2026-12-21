@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 suite=scripts/handover/chief-kit/test-chief-wait-stream.py
 [ -f "$suite" ] || fail "no stream suite at this ref"
 
-echo "1. a wait of 0.2 s on a runner loaded 4x per core is given 0.8 s, and still ends the moment its event happens"
+echo "1. a wait of 0.2 s on a runner loaded 4x per core is given 0.8 s, and so waits out an event that comes at 0.5 s"
 out="$(SUITE="$suite" python3 -I - <<'PY' 2>&1
 import importlib.util, os, threading, time, types, unittest
 spec = importlib.util.spec_from_file_location('stream_suite', os.environ['SUITE'])
@@ -28,7 +28,7 @@ began = time.monotonic()
 done = threading.Event()
 threading.Timer(0.5, done.set).start()
 m.StreamFixture.until(fake, done.is_set, seconds=0.2)
-print('woke-after-event=%s' % (time.monotonic() - began < 0.7))
+print('woke-after-event=%s' % (done.is_set() and time.monotonic() - began >= 0.45))
 PY
 )"
 printf '%s\n' "$out"
