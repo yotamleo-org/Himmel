@@ -13,6 +13,8 @@ Five sources, one row each:
 | route | `scripts/lanes/routing-table.json` |
 | antigravity | `scripts/t3/antigravity-profiles.json` |
 
+Harness matrix (which profile runs on Claude, Antigravity and Codex, and why): [profiles-matrix.md](profiles-matrix.md).
+
 A route's model column is its resolved class (leaf, standard, deep, top); several rows for one kind are listed in table order.
 
 | name | kind | model | effort | tools | MCP | permission mode | launch line |

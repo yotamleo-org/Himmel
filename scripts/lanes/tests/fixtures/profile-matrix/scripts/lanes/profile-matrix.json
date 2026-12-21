@@ -1,0 +1,54 @@
+{
+  "harnesses": {
+    "antigravity": {
+      "emit": false,
+      "version": "1.0.0",
+      "sweepModel": "agy-model",
+      "lane": "agy-lane",
+      "wiringFiles": ["wiring/agy-adapter.sh"],
+      "baseMcp": [],
+      "restrictionMap": {
+        "denyTools": { "claudeOnly": "absence", "subagent": "none", "web": "none" },
+        "disallowedTools": { "write": "none" }
+      }
+    },
+    "codex": {
+      "emit": false,
+      "version": "2.0.0",
+      "sweepModel": "cdx-model",
+      "lane": "cdx-lane",
+      "wiringFiles": ["wiring/codex-hooks.json"],
+      "baseMcp": ["qmd"],
+      "restrictionMap": {
+        "denyTools": { "claudeOnly": "absence", "subagent": "none", "web": "none" },
+        "disallowedTools": { "write": "sandbox-read-only" }
+      }
+    }
+  },
+  "decisions": {
+    "alpha": {
+      "antigravity": { "state": "generate", "resolve": "addon" },
+      "codex": { "state": "generate", "resolve": "addon" }
+    },
+    "beta": {
+      "antigravity": { "state": "generate", "resolve": "role" },
+      "codex": { "state": "generate", "resolve": "role" }
+    },
+    "gamma": {
+      "antigravity": { "state": "generate", "resolve": "role" },
+      "codex": { "state": "generate", "resolve": "role" }
+    },
+    "delta-bundle": {
+      "antigravity": { "state": "hand", "via": "bundle" },
+      "codex": { "state": "hand", "via": "bundle" }
+    }
+  },
+  "pluginPortability": {
+    "bs@fx": { "portable": ["skills"], "claudeOnly": [], "skills": ["bs-one"], "mcp": [], "source": "fixture 1" },
+    "fl@fx": { "portable": ["skills"], "claudeOnly": [], "skills": ["fl-one"], "mcp": [], "source": "fixture 1" },
+    "pa@fx": { "portable": ["skills"], "claudeOnly": [], "skills": ["pa-one"], "mcp": [], "source": "fixture 1" },
+    "pb@fx": { "portable": ["skills"], "claudeOnly": [], "skills": ["pb-one", "pb-two"], "mcp": [], "source": "fixture 1" },
+    "p1@fx": { "portable": ["skills"], "claudeOnly": [], "skills": ["p1-a", "p1-b", "p1-c"], "mcp": [], "source": "fixture 1" },
+    "p2@fx": { "portable": ["skills"], "claudeOnly": [], "skills": ["p2-a"], "mcp": [], "source": "fixture 1" }
+  }
+}
