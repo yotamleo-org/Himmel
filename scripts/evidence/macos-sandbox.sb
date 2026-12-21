@@ -23,7 +23,7 @@
 (allow file-read-metadata)
 (allow file-read-data (literal "/"))
 (allow file-read* (subpath "/usr") (subpath "/bin") (subpath "/System") (subpath "/Library/Apple") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew") (subpath "/private/etc") (subpath "/dev") (subpath "/Library/Developer/CommandLineTools") (literal "/private/var/db/xcode_select_link"))
-(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper") (regex #"^/dev/tty") (literal "/dev/zero"))
+(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper") (literal "/dev/tty") (literal "/dev/zero"))
 (allow file-ioctl (literal "/dev/dtracehelper"))
 (deny file* (with no-report) (subpath "/Users") (subpath "/private/tmp") (subpath "/private/var/folders"))
 (allow file* (subpath (guest-work)) (subpath (guest-home)) (subpath (guest-tmp)))

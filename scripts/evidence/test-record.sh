@@ -319,6 +319,13 @@ open -a Finder >/dev/null 2>&1; echo "OPEN=$?"'
         if [ "$RC" -eq 0 ] && grep -qx 'OPEN=126' "$OUTD/transcript.txt"; then pass "mac-open-denied"; else bad "mac-open-denied"; fi
         mprobe pty 'python3 -I probe-pty.py'
         if [ "$RC" -eq 0 ] && grep -qx 'PTY=denied' "$OUTD/transcript.txt"; then pass "mac-guest-pty-denied"; else bad "mac-guest-pty-denied ($(diag))"; fi
+        python3 -I -c 'import os, pty, time; m, s = pty.openpty(); print(os.ttyname(s), flush=True); time.sleep(30)' > "$SUITE/other-tty" &
+        OTPID=$!
+        n=0; until [ -s "$SUITE/other-tty" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+        OTTY="$(cat "$SUITE/other-tty")"
+        mprobe othertty "( echo x > '$OTTY' ) 2>/dev/null; echo TTYW=\$?"
+        if [ "$RC" -eq 0 ] && grep -q '^TTYW=' "$OUTD/transcript.txt" && ! grep -qx 'TTYW=0' "$OUTD/transcript.txt"; then pass "mac-other-tty-write-denied"; else bad "mac-other-tty-write-denied ($(diag))"; fi
+        kill "$OTPID" 2>/dev/null; wait "$OTPID" 2>/dev/null
 
         left="$(find "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'himmel-evidence.*' 2>/dev/null)"
         [ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"

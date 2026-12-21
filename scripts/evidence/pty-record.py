@@ -105,7 +105,8 @@ def main():
             if not data:
                 break
             now = time.monotonic()
-            raw.write(data)
+            if raw.write(data) != len(data):
+                raise OSError(errno.EFBIG, 'short write')
             timing.write(('O %.6f %d\n' % (now - last, len(data))).encode('ascii'))
             last = now
     except OSError as e:

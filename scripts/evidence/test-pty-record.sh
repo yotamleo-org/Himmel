@@ -77,13 +77,14 @@ python3 -I "$REC" --log-out "$W/u3.raw" --log-timing "$W/u3.timing" --size wide 
 )
 [ "$(cat "$W/cap.rc")" = 153 ] && ! pgrep -f 'yes aaaaaaaaaaaaaaaa' >/dev/null && pass "a log write past the file size limit stops the command and gives 153" || bad "size cap rc=$(cat "$W/cap.rc" 2>/dev/null)"
 
-python3 -I "$REC" --log-out "$W/term.raw" --log-timing "$W/term.timing" -- sleep 31337 </dev/null >/dev/null 2>&1 &
+SLP=$((30000 + $$))
+python3 -I "$REC" --log-out "$W/term.raw" --log-timing "$W/term.timing" -- sleep "$SLP" </dev/null >/dev/null 2>&1 &
 rp=$!
-n=0; until pgrep -f 'sleep 31337' >/dev/null || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; until pgrep -f "sleep $SLP" >/dev/null || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
 kill -TERM "$rp" 2>/dev/null
 wait "$rp" 2>/dev/null; trc=$?
 sleep 0.5
-if [ "$trc" -eq 143 ] && ! pgrep -f 'sleep 31337' >/dev/null; then pass "TERM to the recorder stops the recorded command and gives 143"; else bad "TERM (rc=$trc); a sleep may survive"; pkill -f 'sleep 31337'; fi
+if [ "$trc" -eq 143 ] && ! pgrep -f "sleep $SLP" >/dev/null; then pass "TERM to the recorder stops the recorded command and gives 143"; else bad "TERM (rc=$trc); a sleep may survive"; pkill -f "sleep $SLP"; fi
 
 if bash "$ROOT/scripts/lint/check-no-tmp-literal.sh" --range origin/main >/dev/null 2>&1 || ! git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
     pass "check-no-tmp-literal passes against origin/main"
