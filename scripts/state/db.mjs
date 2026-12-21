@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, sortKeys } from './reducers.mjs';
+import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, PROOF_TARGETS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
 export const SCHEMA_MAX = 1;
@@ -410,6 +410,7 @@ function makeTx(db, registry) {
       const reducer = registry[event.kind];
       if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
       for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
+      if (event.kind === 'ticket.proof_meta.set') checkProofTicket(event.subject, 'bad-body');
       const body = validateBody(event.kind, event.body);
       const sourceKey = event.source_key ?? null;
       if (sourceKey !== null && typeof sourceKey !== 'string') throw new StateDbError('bad-body', 'event.source_key must be a string');
@@ -476,6 +477,9 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
           : state.lease?.run !== fence.run ? 'fenced' : null;
       if (skipped) { db.exec('ROLLBACK'); const t = performance.now(); return { ids: [], txnMs: t - t0, lockMs: t1 - t0, bodyMs: t - t1, commitMs: 0, skipped }; }
     }
+    db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
+      ('ticket.proof_meta.set', 1, 'state', 'live model requirement and proof execution target')`);
+    if (!state.meta.proof_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('proof_kind_registered','1')");
     const { tx, ids, life } = makeTx(db, reducers);
     let out;
     try { out = build(tx); } finally { life.closed = true; }
@@ -497,6 +501,33 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
 
 export function write(db, events, opts = {}) {
   return transact(db, (tx) => { for (const e of events) tx.append(e); }, opts);
+}
+
+function checkProofTicket(ticket, code) {
+  if (typeof ticket !== 'string' || !/^[A-Z][A-Z0-9]*-[0-9]+$/.test(ticket)) throw new StateDbError(code, 'invalid ticket key');
+}
+
+export function setTicketProofMeta(dbOrTx, { ticket, ...body }, { fence, actor, actor_role, trust, source }) {
+  const event = { kind: 'ticket.proof_meta.set', subject: ticket, body, actor, actor_role, trust, source };
+  if (typeof dbOrTx.append === 'function') return dbOrTx.append(event);
+  return write(dbOrTx, [event], { fence });
+}
+
+export function ticketProofMeta(db, { ticket = null, needs_model_call, proof_target = null } = {}) {
+  if (ticket !== null) checkProofTicket(ticket, 'bad-call');
+  if (needs_model_call !== undefined && typeof needs_model_call !== 'boolean') throw new StateDbError('bad-call', 'needs_model_call must be boolean');
+  if (proof_target !== null && !PROOF_TARGETS.includes(proof_target)) throw new StateDbError('bad-call', 'invalid proof_target');
+  const need = needs_model_call === undefined ? null : Number(needs_model_call);
+  const latest = ticket === null
+    ? "SELECT max(id) FROM events WHERE kind='ticket.proof_meta.set' GROUP BY subject"
+    : "SELECT id FROM events INDEXED BY events_subject WHERE subject=? AND kind='ticket.proof_meta.set' ORDER BY id DESC LIMIT 1";
+  const args = ticket === null ? [] : [ticket];
+  return db.prepare(`WITH latest(event_id) AS (${latest})
+    SELECT subject AS ticket, json_extract(body, '$.needs_model_call') AS needs_model_call,
+      json_extract(body, '$.proof_target') AS proof_target, ts AS updated_at, event_id
+    FROM latest JOIN events ON id=event_id
+    WHERE (? IS NULL OR needs_model_call=?) AND (? IS NULL OR proof_target=?)
+    ORDER BY ticket`).all(...args, need, need, proof_target, proof_target);
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
