@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A Go comment hygiene checker reads Go source through go/parser and refuses a stray narration comment with its exact file:line and exit 1, a bare nolint and commented-out code likewise, while a documented package, a go:build directive and a nolint with a reason pass with exit 0, and invalid Go or a missing path fails closed with exit 2.
 # verify: feature
-# mutate: scripts/lint/check-go-hygiene.sh:17
+# mutate: scripts/lint/check-go-hygiene.sh::exit "$rc"
 # not-shown: the checker run over the whole tree in CI, which needs the pull request pipeline (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -11,6 +11,8 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 chk=scripts/lint/check-go-hygiene.sh
 [ -f "$chk" ] || fail "no Go comment hygiene checker at this ref"
 command -v go >/dev/null 2>&1 || { echo "setup: no go toolchain"; exit 2; }
+export GOTOOLCHAIN=local GOPROXY=off
+export GOFLAGS='-gcflags=runtime=-dwarf=false'
 
 [ -f scripts/lib/prim.sh ] || { echo "setup: no scripts/lib/prim.sh"; exit 2; }
 . scripts/lib/prim.sh || exit 2
@@ -29,7 +31,7 @@ bash "$chk" "$t/clean.go" "$t/accepted.go" >/dev/null 2>&1 || fail "a clean file
 
 echo "2. a stray narration comment is refused at its exact line"
 out="$(bash "$chk" "$t/stray.go" 2>/dev/null)"; rc=$?
-echo "   exit $rc: $out"
+echo "   exit $rc: ${out##*/}"
 [ "$rc" -eq 1 ] || fail "stray comment exit $rc, want 1"
 case "$out" in *"stray.go:5: "*) ;; *) fail "finding does not name stray.go:5" ;; esac
 

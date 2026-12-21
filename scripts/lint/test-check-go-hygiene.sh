@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-check-go-hygiene.sh — tests for scripts/lint/check-go-hygiene.sh and its Go package.
+# Promise: a stray Go comment, bare nolint or commented-out code is refused at its file:line, and unreadable input never passes.
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 set -uo pipefail
 
