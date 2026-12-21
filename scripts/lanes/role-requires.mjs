@@ -31,6 +31,7 @@ export const ROLE_REQUIRES = {
   'worker-bus': ['himmel-ops@himmel'],
   'worker-e2e': ['himmel-ops@himmel'],
   'worker-vm': ['himmel-ops@himmel'],
+  'worker-gcp': ['himmel-ops@himmel'],
   'lane-review': ['lean-skills@himmel'],
   auditor: ['graphify@himmel'],
   'lane-content': ['obsidian-triage@himmel'],

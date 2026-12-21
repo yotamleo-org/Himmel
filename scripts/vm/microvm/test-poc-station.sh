@@ -332,7 +332,12 @@ sut FAIL_AT=list
 [ "$rc" = 1 ] && has "$out" "TEARDOWN FAIL" && ! has "$out" "EMPTY instances" && ok "a failed list is never reported empty" || bad "failed list: rc=$rc out=$out"
 
 env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
-[ $? = 2 ] && [ ! -e "$T/log" ] && grep -q HIMMEL_BILLED_OK "$T/out" && ok "a run without the billed opt-in exits 2 before any gcloud call" || bad "unopted run"
+[ $? = 2 ] && [ ! -e "$T/log" ] && grep -q HIMMEL_BILLED_OK "$T/out" && grep -q -e --billed "$T/out" && ok "a run without the billed opt-in exits 2 before any gcloud call and names both opt-ins" || bad "unopted run"
+for form in "--billed|$T/nop|station|run" "$T/nop|station|run|--billed"; do
+    IFS='|' read -r -a bargs <<< "$form"
+    env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" bash "$SUT" "${bargs[@]}" > "$T/out" 2>&1
+    [ $? = 2 ] && [ ! -e "$T/log" ] && ! grep -q -e 'billed model calls' "$T/out" && grep -q 'GCP_WORKER_PROJECT' "$T/out" && ok "--billed (HIMMEL_BILLED_OK unset) passes the opt-in gate: $form" || bad "--billed gate: $form"
+done
 env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" HIMMEL_BILLED_OK=1 bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
 [ $? = 2 ] && [ ! -e "$T/log" ] && ok "a run without a project exits 2 before any gcloud call" || bad "no-project run reached gcloud"
 env -i PATH="$PATH" HOME="$T" bash "$SUT" "$T/nop" station frob > "$T/out" 2>&1

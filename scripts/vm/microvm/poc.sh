@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # poc.sh -- the microVM proof: the station driver (one nested GCP worker per run, removed by the run token on every exit) and the host phases.
-# Usage: HIMMEL_BILLED_OK=1 GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh <scratch-dir> station run (exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted); on the GCP host: <scratch-dir> spike|image|doors|baseline|transfer|battery|final|conc|checks|all|mirror-push; anywhere: verify-log, verify-evidence
+# Usage: GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh [--billed] <scratch-dir> station run [--billed] (--billed or HIMMEL_BILLED_OK=1 is the billed opt-in; exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted); on the GCP host: <scratch-dir> spike|image|doors|baseline|transfer|battery|final|conc|checks|all|mirror-push; anywhere: verify-log, verify-evidence
 # standalone-cli: operator — run by hand for the live microVM proof
-# billed-opt-in: HIMMEL_BILLED_OK
+# billed-opt-in: --billed|HIMMEL_BILLED_OK
 set -uo pipefail
 
 GCLOUD="${GCLOUD:-gcloud}"
@@ -1153,7 +1153,13 @@ station_run() {
 }
 
 main() {
-    local verb
+    local verb arg
+    local -a rest=()
+    for arg in "$@"; do
+        [ "$arg" != --billed ] || { HIMMEL_BILLED_OK=1; export HIMMEL_BILLED_OK; }
+        [ "$arg" = --billed ] || rest+=("$arg")
+    done
+    if [ "${#rest[@]}" = 0 ]; then set --; else set -- "${rest[@]}"; fi
     case "${1:-}" in
         verify-log) [ "$#" = 2 ] || die "usage: poc.sh verify-log <host-log>" 2; verify_log "$2"; return ;;
         verify-evidence) [ "$#" = 3 ] || die "usage: poc.sh verify-evidence <host-log> <station-log>" 2; verify_evidence "$2" "$3"; return ;;
@@ -1167,7 +1173,7 @@ main() {
     esac
     case "$verb:${2:-}" in
         station_run:* | host_run:transfer | host_run:conc | host_run:all)
-            [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "this run makes real, billed model calls; set HIMMEL_BILLED_OK=1" 2 ;;
+            [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "this run makes real, billed model calls; pass --billed or set HIMMEL_BILLED_OK=1" 2 ;;
     esac
     # shellcheck source=image/pins.env
     . "$HERE/image/pins.env" || die "cannot load image/pins.env"
