@@ -306,6 +306,12 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     ''|*[!0-9]*) echo "refresh-graph-map: GRAPHIFY_MAX_CONCURRENCY must be a positive integer (got '$GRAPHIFY_MAX_CONCURRENCY')" >&2; exit 1 ;;
   esac
   [ "$GRAPHIFY_MAX_CONCURRENCY" -ge 1 ] || { echo "refresh-graph-map: GRAPHIFY_MAX_CONCURRENCY must be >= 1 (got '$GRAPHIFY_MAX_CONCURRENCY')" >&2; exit 1; }
+  if ! _route_out="$(node "${GRAPHIFY_MAP_ROUTE_MJS:-$REPO_ROOT/scripts/lanes/route.mjs}" ask --kind research --no-lanes)" \
+    || ! GRAPHIFY_MAP_ROUTED_MODEL="$(printf '%s' "$_route_out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' alias)"; then
+    echo "refresh-graph-map: route.mjs gave no model; refusing the semantic pass with no routed model" >&2
+    exit 1
+  fi
+  export GRAPHIFY_MAP_ROUTED_MODEL
 fi
 
 _TOKEN_BUDGET_ARGS=()
@@ -314,7 +320,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
   if [ "$GRAPHIFY_BACKEND" = "claude-cli" ]; then
     GRAPHIFY_API_TIMEOUT="${GRAPHIFY_API_TIMEOUT-900}"
     export GRAPHIFY_API_TIMEOUT
-    GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}"
+    GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-$GRAPHIFY_MAP_ROUTED_MODEL}"
     export GRAPHIFY_CLAUDE_CLI_MODEL
     _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}")
     GRAPHIFY_TOKEN_BUDGET="${GRAPHIFY_TOKEN_BUDGET-8000}"
@@ -1262,7 +1268,7 @@ fi
 export HIMMEL_API_TOOLS=""
 export HIMMEL_API_FALLBACK=off
 out="$here/lane-out.$$"
-HIMMEL_API_KIND=graphify "$GRAPHIFY_MAP_LANE_BIN" -p --model "${model:-sonnet}" --permission-mode default \
+HIMMEL_API_KIND=graphify "$GRAPHIFY_MAP_LANE_BIN" -p --model "${model:-${GRAPHIFY_MAP_ROUTED_MODEL:?claude-api shim: no routed model}}" --permission-mode default \
   --max-budget-usd "$GRAPHIFY_MAP_LANE_BUDGET" --effort "$GRAPHIFY_MAP_LANE_EFFORT" > "$out"
 rc=$?
 [ "$rc" -ne 6 ] || echo rejected >> "$here/rejected"
