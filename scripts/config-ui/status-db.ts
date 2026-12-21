@@ -52,7 +52,7 @@ export function stepOf(t: Row, pr: Row | undefined, holds: Row[], mq: string | u
 
 function emptyModel(now: number, source: { state: SourceState; reason?: string }) {
   const stages = FLOW.map(([id, label, subs, gate, gateWhy]) => ({
-    id, label, count: 0, gate, gateWhy, mainLine: MAIN_LINE.includes(id),
+    id, label, count: 0, reported: subs.some(([sid]) => !UNREPORTED.has(`${id}/${sid}`)), gate, gateWhy, mainLine: MAIN_LINE.includes(id),
     subs: subs.map(([sid, internal]) => ({ id: `${id}/${sid}`, internal, label: uiStep(internal), count: 0, keys: [] as string[], reported: !UNREPORTED.has(`${id}/${sid}`) })),
   }));
   return {

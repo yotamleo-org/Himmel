@@ -37,7 +37,7 @@ function breakdown(m) {
   const groups = m.breakdown.base.map((b) => `<div class="st-group" data-group="${esc(b.label)}"><b>${esc(b.count)}</b><span>${esc(b.label)}</span></div>`).join("");
   const bars = m.breakdown.stages.map((s) =>
     `<div class="st-bar" data-stage="${esc(s.id)}"><span class="st-bar-l">${esc(s.label)}</span>` +
-    `<span class="st-bar-t"><i data-w="${Math.round((100 * s.count) / max)}"></i></span><b class="st-bar-n">${esc(s.count)}</b></div>`).join("");
+    `<span class="st-bar-t"><i data-w="${Math.round((100 * s.count) / max)}"></i></span><b class="st-bar-n">${s.reported ? esc(s.count) : "–"}</b></div>`).join("");
   const rows = m.tickets.map((t) =>
     `<tr data-ticket="${esc(t.key)}"><td class="mono">${esc(t.key)}</td><td data-step="${esc(t.step)}">${esc(t.stepLabel)}</td><td>${prLabel(t.pr)}</td>` +
     `<td>${holdChips(t.holds)}</td></tr>`);
@@ -84,7 +84,7 @@ function workflow(m, ui) {
   } else {
     const shown = mode === "main" ? stages.filter((s) => s.mainLine) : stages;
     body = `<ol class="st-chain" data-mode="${mode}">${shown.map((s) =>
-      `<li class="st-node" data-stage="${esc(s.id)}"><div class="st-node-h"><b>${esc(s.label)}</b><span class="st-node-n">${esc(s.count)}</span></div>` +
+      `<li class="st-node" data-stage="${esc(s.id)}"><div class="st-node-h"><b>${esc(s.label)}</b><span class="st-node-n">${s.reported ? esc(s.count) : "–"}</span></div>` +
       (mode === "chain" ? `<ul>${s.subs.map((x) => `<li data-step="${esc(x.id)}">${esc(x.label)} <b>${x.reported ? esc(x.count) : "–"}</b></li>`).join("")}</ul>` : "") +
       `<div class="st-gate" title="${esc(s.gateWhy)}">Gate: ${esc(s.gate)}</div></li>`).join("")}</ol>`;
   }

@@ -117,6 +117,9 @@ test("a step the state database cannot report is shown as not reported, never as
   expect(m.breakdown.stages.flatMap((s) => s.subs).filter((x) => !x.reported).map((x) => x.id)).toEqual(["built/ready"]);
   const html = renderStatus(m, { view: "workflow", mode: "step" });
   expect(html).toContain("not reported");
+  const chain = renderStatus(m, { view: "workflow", mode: "chain" });
+  expect(/data-stage="built"><div class="st-node-h"><b>[^<]*<\/b><span class="st-node-n">–</.test(chain)).toBe(true);
+  expect(renderStatus(m, { view: "breakdown" })).toMatch(/data-stage="built">[\s\S]*?st-bar-n">–</);
 });
 
 test("an operator hold needs the chief even when the ticket has an open pull request, and an idle ticket is not working now", () => {
@@ -142,7 +145,8 @@ test("the read is one snapshot: a read transaction opens before the first query 
   buildModel(fake(base, log), Date.now());
   expect(log[0]).toBe("BEGIN");
   expect(log.at(-1)).toBe("ROLLBACK");
-  expect(log.filter((x) => x === "READ").length).toBeGreaterThan(5);
+  expect(log.slice(1, -1).every((x) => x === "READ")).toBe(true);
+  expect(log.length).toBeGreaterThan(7);
 });
 
 test("buildModel survives a database with only the core tables", () => {
