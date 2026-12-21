@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a trial account that boat.dev reports as trialing is admitted while a past_due one is refused (the first live T0a run was refused), and boat-run.sh still refuses a forbidden station variable and a key-shaped argument before any API call, sends noEnv true and never env on every create and fork, withholds key-shaped output, and deletes every recorded sandbox on exit, all against the fake boat API.
-# verify: feature
+# verify: fix
 # mutate: scripts/vm/boat/lib/boat-ledger.sh:172
 # not-shown: a live boat.dev account, real forks, the tunnel and billing (https://docs.boat.dev), which the T0a and T0b run logs record
 set -u
