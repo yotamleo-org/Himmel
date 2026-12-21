@@ -268,6 +268,16 @@ out=$(run_prune --apply --max 2)
 left=0; for n in 1 2 3; do [ ! -d "$TMP_ROOT/wt-cap$n" ] || left=$((left+1)); done
 expect "6: the next run finishes" "$out" test "$left" -eq 0
 
+echo "CASE 8: a close sweep (--only --only-allow-unmerged) reclaims a merged T3 tree and keeps a closed one"
+W_SW_OK="$T3/t3-sweep-ok"; mk_wt "$W_SW_OK" feat/t3-sweep-ok
+W_SW_CL="$T3/t3-sweep-closed"; mk_wt "$W_SW_CL" feat/t3-sweep-closed
+for w in "$W_SW_OK" "$W_SW_CL"; do printf 'x\n' > "$w/work.txt"; commit_in "$w" "work in $(basename "$w")"; done
+printf 'feat/t3-sweep-ok merged\nfeat/t3-sweep-closed closed\n' >> "$STATES"
+out=$(run_prune --only "$W_SW_CL" --only-allow-unmerged)
+expect "8: a closed-PR T3 tree is kept" "$out" is_dir "$W_SW_CL"
+out=$(run_prune --only "$W_SW_OK" --only-allow-unmerged)
+expect "8: a T3 tree merged at the exact head is pruned" "$out" is_gone "$W_SW_OK"
+
 echo
 echo "worktree-prune-unified: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

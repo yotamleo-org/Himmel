@@ -1886,7 +1886,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1))
             continue
         fi
-        if t3_tree "$wt" && { [ "$ONLY_ALLOW_UNMERGED" -eq 1 ] || [ -z "$br" ]; }; then
+        if t3_tree "$wt" && [ -z "$br" ]; then
             keep_class "$wt" t3
             echo "KEEP clean-garden: ${br:-detached} ($wt): T3 thread worktree without a merged-PR proof is never reclaimed"
             SKIPPED=$((SKIPPED+1))
