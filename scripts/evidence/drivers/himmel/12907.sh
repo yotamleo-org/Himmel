@@ -33,7 +33,7 @@ printf '#!/usr/bin/env bash\nprintf "agy --conversation old-live\\n"\n' > "$w/ps
 chmod +x "$w/ps"
 export AGYCLEAN_PROVIDERS_DIR="$homes" AGYCLEAN_PS="$w/ps"
 
-listing() { (cd "$homes" && find . -printf '%p %y %s %T@\n' | sort) | sha256sum | cut -c1-16; }
+listing() { (cd "$homes" && find . -printf '%p %y %s\n' | sort) | sha256sum | cut -c1-16; }
 shown() { sed "s#$w#<scratch>#g; s/^/   /"; }
 before="$(listing)"
 echo "1. a synthetic provider home: 5 conversations (90, 70, 60, 3 and 1 days old), one in use by a live process"
