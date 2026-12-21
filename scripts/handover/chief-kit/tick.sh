@@ -4538,7 +4538,8 @@ fi
 
 holdrel_tail=""
 if [ "${TICK_HOLD_AUTO_RELEASE:-1}" != 0 ]; then
-    hr_out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/hold-auto-release.sh" 2>/dev/null | head -n 1)" || hr_out=""  # gnu-ok: chief kit is Linux-only; swallow-ok: a failed run prints no field and the hold row stays newest, so the next tick retries
+    hr_out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/hold-auto-release.sh" 2>/dev/null)" || true  # gnu-ok: chief kit is Linux-only; swallow-ok: exit 1 means a release failed and its summary line is still wanted; the hold row stays newest, so the next tick retries
+    hr_out="${hr_out%%$'\n'*}"
     case "$hr_out" in *[!A-Za-z0-9._/,=\ -]*) ;; hold-auto-release=*) holdrel_tail=" hold-released=$(printf '%s' "${hr_out#hold-auto-release=}" | tr ' ' ';')" ;; esac
 fi
 

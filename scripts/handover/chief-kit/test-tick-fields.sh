@@ -873,6 +873,12 @@ same 'hold-released= names the date hold the tick released past its until' "$(ho
 same 'the tick released it through ticket-hold.sh --release as hold-expiry' "$(cat "$W/hold-release-calls.log")" ''"$KP"'-9102 --release --owner hold-expiry'
 same 'the next tick releases nothing more' "$(holdrel_of)" ''
 same 'and the stub ran once' "$(grep -c . "$W/hold-release-calls.log")" '1'
+printf '{"ts":"2026-12-01T00:00:00Z","event":"hold","key":"%s-9103","owner":"op","reason":"r","kind":"date","until":"2026-12-20","result":"moved"}\n' "$KP" >> "$hr_log"
+printf '#!/bin/sh\nexit 1\n' > "$W/hold-release-fail.sh"
+chmod +x "$W/hold-release-fail.sh"
+HOLD_AUTO_RELEASE_HOLD_CMD="$W/hold-release-fail.sh"
+same 'a failed release is named under failed= and still prints the field' "$(holdrel_of)" '0/1;failed='"$KP"'-9103'
+: > "$hr_log"
 unset HOLD_AUTO_RELEASE_HOLD_CMD HOLD_AUTO_RELEASE_TODAY
 
 station_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* station=([^ ]*).*/\1/p'; }
