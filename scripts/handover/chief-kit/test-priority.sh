@@ -259,6 +259,67 @@ has "apply-commit-fail: the message names the command to re-run" "$(cat "$WORK/a
 git -C "$SR" config core.hooksPath /dev/null
 export HIMMEL_FILL_ORDER="$REC"
 
+export HIMMEL_FILL_ORDER="$SR/tracks.jsonl"
+head -3 "$REC" > "$HIMMEL_FILL_ORDER"
+cat > "$WORK/tracks.json" <<'JSON'
+{"plan":{"buckets":[{"id":"p","title":"Plan","waves":[["ACME-6"]]}]},"overlay":null,
+ "tracks":[
+ {"id":"rest","title":"Rest","kind":"ordered","rank":8,"default":true},
+ {"id":"a","title":"A","kind":"ordered","rank":1,"labels":["ui"]},
+ {"id":"b","title":"B","kind":"ordered","rank":2,"sectors":["core"]},
+ {"id":"c","title":"C","kind":"ordered","rank":3,"epics":["ACME-99"]},
+ {"id":"d","title":"D","kind":"ordered","rank":4,"labels":["ui","docs"]},
+ {"id":"e","title":"E","kind":"ordered","rank":5,"keys":["ACME-7"]},
+ {"id":"f","title":"F","kind":"ordered","rank":6,"keys":["ACME-8"]},
+ {"id":"g","title":"G","kind":"ordered","rank":7,"keys":["ACME-9"]},
+ {"id":"cost","title":"Cost","kind":"parallel","keys":["ACME-2"],"labels":["cost"]}]}
+JSON
+cat > "$WORK/tickets.json" <<'JSON'
+[{"key":"ACME-2","epic":"ACME-99"},{"key":"ACME-3","sector":"core","labels":["ui"]},
+ {"key":"ACME-4","epic":"ACME-99","sector":"core"},{"key":"ACME-5","labels":["ui"]},
+ {"key":"ACME-6"},{"key":"ACME-7"},{"key":"ACME-8"},{"key":"ACME-9"},
+ {"key":"ACME-10","labels":["docs"]},{"key":"ACME-11","labels":["cost"]}]
+JSON
+export_tracks() { bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/tickets.json"; }
+export_tracks > "$WORK/legacy"
+python3 -I - "$WORK/legacy" "$WORK/c2e.json" <<'PY'
+import json, sys
+old, cand = [json.load(open(p)) for p in sys.argv[1:]]
+assert old['rev'] == 3 and not old['tracks'] and set(old['placements'].values()) == {None}
+assert old['plan'] == cand['plan'] and old['overlay'] == cand['overlay']
+PY
+check "tracks: legacy r1-r3 retain plan and overlay" 0 "$?"
+track_code="$(code_of tracks)"
+sed 's/"Cost"/"Edited"/' "$WORK/tracks.json" > "$WORK/edited.json"
+apply edited "$track_code" 1931; check "tracks: confirm binds track edits" 3 "$?"
+apply tracks "$track_code" 1931; check "tracks: apply over r3" 0 "$?"
+export_tracks > "$WORK/export"
+export_tracks > "$WORK/repeat"
+cmp -s "$WORK/export" "$WORK/repeat"; check "tracks: byte-stable export" 0 "$?"
+python3 -I - "$HERE" "$WORK" "$HIMMEL_FILL_ORDER" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import fill_order
+def read(name):
+    with open(sys.argv[2] + '/' + name) as f:
+        return json.load(f)
+o = fill_order.load(sys.argv[3])
+data = read('export')
+assert o.state == 'ok' and o.rev == data['rev'] == 4 and o.rank == {'ACME-6': (1, 0, 0, 0)}
+assert o.tracks == data['tracks'] == read('tracks.json')['tracks']
+expected = dict(enumerate(['cost','b','c','a','rest','e','f','g','d','cost'], 2))
+assert data['placements'] == {'ACME-%d' % k:v for k,v in expected.items()}
+assert data['placements'] == fill_order.resolve_tracks(o, read('tickets.json'))
+PY
+check "tracks: eight streams and parallel cost place all ten keys identically" 0 "$?"
+for edit in 's/"cost","title"/"a","title"/' 's/"parallel"/"other"/' 's/"rank":1,/"default":true,/' \
+            's/\["ACME-2"\]/"ACME-2"/' 's/ACME-99/bad/' 's/"labels"/"label"/' 's/"rank":2/"rank":true/'; do
+    sed "$edit" "$WORK/tracks.json" > "$WORK/bad.json"
+    propose bad >/dev/null; check "tracks: propose refuses $edit" 1 "$?"
+    apply bad ignored 1932; check "tracks: apply refuses $edit" 1 "$?"
+done
+check "tracks: invalid edits never append" 4 "$(nlines "$HIMMEL_FILL_ORDER")"
+
 allowed="scripts/handover/chief-kit/priority.sh
 scripts/handover/chief-kit/fill_order.py
 scripts/handover/chief-kit/test-priority.sh
