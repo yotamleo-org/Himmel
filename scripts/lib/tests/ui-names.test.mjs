@@ -1,3 +1,4 @@
+// Promise: the shared UI glossary validates and the loader, lookups and CLI return every ruled plain-English name.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
