@@ -75,7 +75,7 @@ def read_corpus(path):
         raw = fh.read()
     rows = []
     seen = set()
-    for line in raw.decode('utf-8').split('\n'):
+    for line in raw.decode('utf-8').replace('\r\n', '\n').split('\n'):
         if not line or line.startswith('#'):
             continue
         cols = line.split('\t')
@@ -170,27 +170,35 @@ def replay_status(args, row):
         tmp.write(names.stdout)
         path = tmp.name
     try:
-        argv = shlex.split(args.verify_cmd) + ['--replay', '--head', row['head'], '--base', row['base'],
+        argv = adapter_argv(args.verify_cmd) + ['--replay', '--head', row['head'], '--base', row['base'],
                                                '--names', path]
         argv += ['--keys', row['keys'] if row['keys'] != '-' else '']
         res = run(argv, cwd=args.repo)
     finally:
         os.unlink(path)
-    seen = {}
-    for m in re.finditer(r'^evidence (\S+) (pass|fail|unread|skip|not-required)\b', res.stdout, re.M):
-        seen[m.group(1)] = m.group(2)
+    found = re.findall(r'^evidence (\S+) (pass|fail|unread|skip|not-required)\b', res.stdout, re.M)
+    keys_seen = set(k for k, _ in found)
     wanted = [k for k in row['keys'].split() if k != '-']
-    if not seen or any(k not in seen for k in wanted):
+    if not found or any(k not in keys_seen for k in wanted):
         return 'unread'
-    states = list(seen.values())
+    states = [s for _, s in found]
     if 'unread' in states:
         return 'unread'
     return 'fail' if 'fail' in states else 'pass'
 
 
+def adapter_argv(cmd):
+    """The command as an argv; a relative executable path means relative to where the eval was launched."""
+    argv = shlex.split(cmd)
+    if '/' in argv[0]:
+        argv[0] = os.path.abspath(argv[0])
+    return argv
+
+
 def call_json(cmd, row, repo, required):
-    res = run(shlex.split(cmd) + [row['id'], row['head'], row['base']], cwd=repo)
-    name = shlex.split(cmd)[0]
+    argv = adapter_argv(cmd)
+    res = run(argv + [row['id'], row['head'], row['base']], cwd=repo)
+    name = argv[0]
     try:
         data = json.loads(res.stdout)
     except ValueError:
@@ -200,6 +208,10 @@ def call_json(cmd, row, repo, required):
     for key, kind in required:
         if not isinstance(data.get(key), kind) or (kind is int and isinstance(data[key], bool)):
             raise Refused('%s printed no valid %s for %s' % (name, key, row['id']))
+    if data.get('paid', 0) < 0:
+        raise Refused('%s printed a negative paid count for %s' % (name, row['id']))
+    if any(not isinstance(f, dict) for f in data.get('findings', [])):
+        raise Refused('%s printed a finding that is not an object for %s' % (name, row['id']))
     return data
 
 
@@ -369,7 +381,9 @@ def report(args):
         reasons.append('paid calls %d exceed %d' % (paid, PAID_CAP))
     verify_blob = blob(args.anchor, VERIFY_PATH)
     rubric_blob = blob(args.anchor, RUBRIC_PATH)
-    if merged.get('verify_blob', verify_blob) != verify_blob or merged.get('rubric_blob', rubric_blob) != rubric_blob:
+    if 'verify_blob' not in merged or 'rubric_blob' not in merged:
+        reasons.append('merged.json names no verifier or rubric: merge the chunks again')
+    elif merged['verify_blob'] != verify_blob or merged['rubric_blob'] != rubric_blob:
         reasons.append('the verifier or rubric changed since the chunks ran')
     result = {
         'recall_option_c': recall['option-c'], 'recall_judge_only': recall['judge-only'],

@@ -50,6 +50,7 @@ cat "$SHIM/$1.rubric" 2>/dev/null || echo '{"findings":[],"paid":0}'
 SH
 cat > "$SHIM/judge" <<'SH'
 #!/usr/bin/env bash
+echo "$1" >> "$SHIM/judge.calls"
 cat "$SHIM/$1.judge" 2>/dev/null || echo '{"flagged":false,"paid":0}'
 SH
 chmod +x "$SHIM/verify" "$SHIM/rubric" "$SHIM/judge"
@@ -194,9 +195,10 @@ check "report-refuses-unmerged" "$?" "1"
 reset_shims
 setshim f1 judge '{"flagged":true,"paid":1}'
 setshim f2 judge '{"flagged":true,"paid":1}'
-rm -rf "$SUITE/outG"; mkdir -p "$SUITE/outG"
+rm -rf "$SUITE/outG" "$SHIM/judge.calls"; mkdir -p "$SUITE/outG"
 run_arm "$SUITE/outG" "$SUITE/corpus.tsv" 1/1 judge-only --paid-cap 1 >/dev/null 2>&1
 check "paid-cap-stops-run-exit-3" "$?" "3"
+check "paid-cap-bills-no-call-past-the-cap" "$(wc -l < "$SHIM/judge.calls" | tr -d ' ')" "1"
 [ ! -e "$SUITE/outG/chunk-1-of-1.judge-only.json" ] && pass "paid-cap-writes-no-partial-chunk" || bad "paid-cap-writes-no-partial-chunk"
 
 reset_shims
@@ -211,6 +213,11 @@ setshim f2 rubric '{"error":"adapter failed"}'
 run_arm "$SUITE/outJ" "$SUITE/corpus.tsv" 1/1 option-c >/dev/null 2>&1
 check "adapter-error-object-refused" "$?" "1"
 [ ! -e "$SUITE/outJ/chunk-1-of-1.option-c.json" ] && pass "adapter-error-writes-no-chunk" || bad "adapter-error-writes-no-chunk"
+
+reset_shims
+sed 's/ok$/bounce/; s/$/\r/' "$SUITE/corpus.tsv" > "$SUITE/corpus-crlf.tsv"
+run_arm "$SUITE/outK" "$SUITE/corpus-crlf.tsv" 1/1 judge-only >/dev/null 2>&1
+check "crlf-corpus-keeps-the-judge-verdict" "$(python3 -I -c 'import json,sys; print([r["flagged"] for r in json.load(open(sys.argv[1]))["rows"] if r["id"]=="r1"][0])' "$SUITE/outK/chunk-1-of-1.judge-only.json")" "True"
 
 check "zero-live-calls" "$(cat "$SUITE/tripwire.log" 2>/dev/null | wc -l | tr -d ' ')" "0"
 

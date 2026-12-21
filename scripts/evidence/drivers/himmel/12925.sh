@@ -14,8 +14,10 @@ work="$(mktemp -d "${TMPDIR:?}/ev-12925.XXXXXX")" || fail "no scratch directory"
 trap 'rm -rf "$work"' EXIT
 
 python3 -I - "$work" <<'PY'
-import json, sys
+import json, subprocess, sys
 work = sys.argv[1]
+def blob(rel):
+    return subprocess.run(['git', 'hash-object', rel], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.strip()
 def rows(unread):
     out = []
     for i in range(3):
@@ -27,7 +29,7 @@ def rows(unread):
     return out
 for name, unread in (('twelve', 12), ('thirteen', 13)):
     judge = [dict(r, replay=None, flagged=False) for r in rows(unread)]
-    doc = {'corpus_sha': 'x', 'arms': {'option-c': {'rows': rows(unread), 'paid': 0}, 'judge-only': {'rows': judge, 'paid': 0}}}
+    doc = {'corpus_sha': 'x', 'verify_blob': blob('scripts/evidence/verify.py'), 'rubric_blob': blob('scripts/cr/perspectives/evidence-claim.md'), 'arms': {'option-c': {'rows': rows(unread), 'paid': 0}, 'judge-only': {'rows': judge, 'paid': 0}}}
     json.dump(doc, open('%s/%s.json' % (work, name), 'w'))
 PY
 
