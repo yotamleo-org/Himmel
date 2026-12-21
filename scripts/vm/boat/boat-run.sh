@@ -530,7 +530,7 @@ cmd_cleanup() {
 
 LOG_FILE=""
 log_event() {
-    { jq -cn --arg s "$1" --argjson d "$2" --argjson t "$BOAT_NOW" '{ts: ($t | todate), step: $s} + $d' >>"$LOG_FILE"; } 2>/dev/null ||
+    { printf '%s' "$2" | jq -c --arg s "$1" --argjson t "$BOAT_NOW" '{ts: ($t | todate), step: $s} + .' >>"$LOG_FILE"; } 2>/dev/null ||
         die 5 "the run log write failed"
 }
 
