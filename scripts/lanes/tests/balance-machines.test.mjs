@@ -1,3 +1,4 @@
+// Promise: a malformed registry is accepted, the busier machine is picked over an idle one, or a full fleet is not refused.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
