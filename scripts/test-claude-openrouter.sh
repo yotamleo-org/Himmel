@@ -630,10 +630,11 @@ check "disableAllHooks is cleared" test -z "$(grep disableAllHooks "$SETTINGS")"
 check "the fence is the first PreToolUse entry" test "$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(JSON.stringify(j.hooks.PreToolUse[0]).includes("openrouter-read-fence.sh"))' "$SETTINGS")" = true
 check "still one fence entry" test "$(fence_entries)" = 1
 
-printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"bash /old/guardrails/openrouter-read-fence.sh"},{"type":"command","command":"echo sibling-hook"}]}]}}' > "$SETTINGS"
+printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"bash \u0027/old/guardrails/openrouter-read-fence.sh\u0027"},{"type":"command","command":"echo sibling-hook"},{"type":"command","command":"echo audit openrouter-read-fence.sh"}]}]}}' > "$SETTINGS"
 t "launch over a matcher group that shares the fence with a user hook" 0
 check "the sibling hook in a shared matcher group survives" grep -q "echo sibling-hook" "$SETTINGS"
-check "the stale fence entry is replaced, one fence remains" test "$(fence_entries)" = 1
+check "a sibling hook that only names the script survives" grep -q "echo audit openrouter-read-fence.sh" "$SETTINGS"
+check "the stale managed fence command is gone" test -z "$(grep -F "/old/guardrails/" "$SETTINGS")"
 
 printf '{broken' > "$SETTINGS"
 rm -f "$WORK/child-env.txt"

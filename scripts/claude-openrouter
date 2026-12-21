@@ -312,7 +312,7 @@ try {
   if (!object(j) || (j.hooks!==undefined && !object(j.hooks))) throw Error("invalid settings object");
   j.hooks=j.hooks||{};
   if (j.hooks.PreToolUse!==undefined && !Array.isArray(j.hooks.PreToolUse)) throw Error("invalid PreToolUse list");
-  const ours=h=>JSON.stringify(h).includes("openrouter-read-fence.sh");
+  const ours=h=>object(h)&&typeof h.command==="string"&&/^bash \x27.*\/guardrails\/openrouter-read-fence\.sh\x27( \|\| exit 2)?$/.test(h.command);
   const grouped=e=>object(e)&&Array.isArray(e.hooks);
   const keep=(j.hooks.PreToolUse||[]).map(e=>grouped(e)?{...e,hooks:e.hooks.filter(h=>!ours(h))}:e).filter(e=>grouped(e)?e.hooks.length>0:!ours(e));
   const q="\u0027"+fence.replace(/\u0027/g,"\u0027\\\u0027\u0027")+"\u0027";
