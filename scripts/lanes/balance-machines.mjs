@@ -13,7 +13,7 @@ const USAGE = [
   '       balance-machines.mjs pick --capability <c>... (required unless --audit-imbalance) [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
   '       balance-machines.mjs status [--occupancy-json <f|->] [--json] [--audit-imbalance]',
   '       balance-machines.mjs init-example',
-  'live occupancy: --threads-file <f|-> replaces --occupancy-json; {"threads":[{"environmentId":"..","status":"running"}],"environments":[{"environmentId":"..","connected":false}]} or a bare thread array',
+  'live occupancy: --threads-file <f|-> replaces --occupancy-json; {"environmentId":"<default for threads without one>","threads":[{"status":"running","settled":false}],"environments":[{"environmentId":"..","connected":false}]} or a bare thread array',
   'occupancy: {"<id>":{"activeSlots":<int>=0,"offline":<bool>}}; quota: {"<pool>":<number>=0}; a malformed entry exits 2',
   'exit: 0 ok, 2 invalid config, input or usage, 3 nothing to pick, 4 imbalance',
 ].join('\n');
@@ -75,7 +75,7 @@ export function validateInputs(occupancy, quota) {
   return errors;
 }
 
-export const ACTIVE_STATUSES = ['running', 'starting', 'working'];
+export const ACTIVE_STATUSES = ['preparing', 'starting', 'running'];
 
 export const EXAMPLE_REGISTRY = {
   machines: [
@@ -88,6 +88,7 @@ export function occupancyFromThreads(machines, doc) {
   const errors = [];
   const threads = Array.isArray(doc) ? doc : doc?.threads;
   const envs = Array.isArray(doc) ? [] : doc?.environments ?? [];
+  const defaultEnv = Array.isArray(doc) ? undefined : doc?.environmentId;
   if (!Array.isArray(threads)) return { occupancy: {}, errors: ['threads snapshot must be an array or {"threads":[...]}'] };
   if (!Array.isArray(envs)) errors.push('environments must be an array');
   const byEnv = new Map(machines.map((m) => [m.environmentId, m.id]));
@@ -95,11 +96,12 @@ export function occupancyFromThreads(machines, doc) {
   threads.forEach((t, i) => {
     const at = `threads[${i}]`;
     if (!t || typeof t !== 'object' || Array.isArray(t)) return errors.push(`${at}: must be an object`);
-    if (typeof t.environmentId !== 'string' || !t.environmentId) errors.push(`${at}: environmentId must be a non-empty string`);
+    const env = t.environmentId ?? defaultEnv;
+    if (typeof env !== 'string' || !env) errors.push(`${at}: environmentId must be a non-empty string`);
     if (typeof t.status !== 'string' || !t.status) errors.push(`${at}: status must be a non-empty string`);
-    if (t.archived !== undefined && typeof t.archived !== 'boolean') errors.push(`${at}: archived must be a boolean`);
-    const id = byEnv.get(t.environmentId);
-    if (id && ACTIVE_STATUSES.includes(t.status) && t.archived !== true) occupancy[id].activeSlots += 1;
+    if (t.settled !== undefined && typeof t.settled !== 'boolean') errors.push(`${at}: settled must be a boolean`);
+    const id = byEnv.get(env);
+    if (id && ACTIVE_STATUSES.includes(t.status) && t.settled !== true) occupancy[id].activeSlots += 1;
   });
   if (Array.isArray(envs)) envs.forEach((e, i) => {
     const at = `environments[${i}]`;

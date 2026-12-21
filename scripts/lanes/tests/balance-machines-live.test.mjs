@@ -21,11 +21,17 @@ const scratch = (cfg, files = {}) => {
   return paths;
 };
 
-test('occupancyFromThreads counts active, unarchived threads per registry machine', () => {
-  const r = occupancyFromThreads(fleet(), { threads: [th('env-linux'), th('env-linux', 'working'), th('env-linux', 'idle'), th('env-linux', 'running', { archived: true }), th('env-mac'), th('env-other')] });
+test('occupancyFromThreads counts active, unsettled threads per registry machine (real T3 status and settled fields)', () => {
+  const r = occupancyFromThreads(fleet(), { threads: [th('env-linux'), th('env-linux', 'starting'), th('env-linux', 'preparing'), th('env-linux', 'waiting'), th('env-linux', 'completed'), th('env-linux', 'idle'), th('env-linux', 'running', { settled: true }), th('env-mac'), th('env-other')] });
   assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.occupancy, { linux: { activeSlots: 2 }, mac: { activeSlots: 1 } });
+  assert.deepEqual(r.occupancy, { linux: { activeSlots: 3 }, mac: { activeSlots: 1 } });
   assert.deepEqual(occupancyFromThreads(fleet(), []).occupancy.mac, { activeSlots: 0 });
+});
+
+test('a listing from one environment takes the envelope environmentId (real thread rows carry none)', () => {
+  const r = occupancyFromThreads(fleet(), { environmentId: 'env-mac', threads: [{ status: 'running', settled: false }, { status: 'idle' }, th('env-linux')] });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.occupancy, { linux: { activeSlots: 1 }, mac: { activeSlots: 1 } });
 });
 
 test('disconnected environments become offline', () => {
@@ -38,7 +44,7 @@ test('malformed thread snapshots name the field', () => {
   const cases = [
     [{}, /threads snapshot/], [null, /threads snapshot/], [[null], /threads\[0\]: must be an object/],
     [[{ status: 'running' }], /threads\[0\]: environmentId/], [[{ environmentId: 'e' }], /threads\[0\]: status/],
-    [[th('e', 'running', { archived: 'no' })], /archived/],
+    [[th('e', 'running', { settled: 'no' })], /settled/],
     [{ threads: [], environments: {} }, /environments must be an array/],
     [{ threads: [], environments: [{ environmentId: 'env-linux' }] }, /environments\[0\]: connected/],
   ];

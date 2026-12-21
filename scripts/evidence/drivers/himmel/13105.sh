@@ -28,7 +28,7 @@ got="$(bm pick --config "$d/m.json" --capability node --occupancy-json "$d/o.jso
 bm pick --config "$d/m.json" --capability node --occupancy-json "$d/full.json" >/dev/null 2>&1
 [ $? = 3 ] || fail full-fleet-not-refused
 
-echo '[{"environmentId":"e1","status":"running"},{"environmentId":"e1","status":"working"},{"environmentId":"e1","status":"idle"}]' >"$d/t.json"
+echo '[{"environmentId":"e1","status":"running"},{"environmentId":"e1","status":"starting"},{"environmentId":"e1","status":"idle"}]' >"$d/t.json"
 echo '[{"environmentId":"e1"}]' >"$d/badt.json"
 rm_() { node scripts/lanes/route.mjs machine "$@"; }
 got="$(rm_ pick --config "$d/m.json" --capability node --threads-file "$d/t.json" 2>/dev/null)"
