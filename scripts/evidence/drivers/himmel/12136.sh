@@ -21,6 +21,6 @@ for s in scripts/eval/lane-quality/test-disjoint-graders.sh scripts/eval/review-
     printf '%s\n' "$out" | grep -E '^test-disjoint-[a-z]*:'
     echo "   exit $rc"
     [ "$rc" -eq 0 ] || fail "$s failed"
-    printf '%s\n' "$out" | grep -q ' passed, 0 failed$' || fail "$s did not report a clean pass"
+    grep -q ' passed, 0 failed$' <<<"$out" || fail "$s did not report a clean pass"
 done
 echo "EVIDENCE-CLAIM holds"
