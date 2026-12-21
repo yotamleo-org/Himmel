@@ -28,6 +28,16 @@ echo "   live $live bytes, rotated $old bytes"
 [ "$(tail -n 1 "$log")" = "line-12" ] || fail "the newest line is not last"
 [ ! -e "$log.lock" ] || fail "the lock was left behind"
 
+echo "1b. the node and python writers leave the same bytes"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    node scripts/lib/log-append.mjs --max-bytes 60 "$w/node/capped.log" "line-$i" || fail "node append $i exited $?"
+    python3 scripts/lib/log_append.py --max-bytes 60 "$w/py/capped.log" "line-$i" || fail "python append $i exited $?"
+done
+cmp -s "$log" "$w/node/capped.log" || fail "the node log differs from the shell log"
+cmp -s "$log.1" "$w/node/capped.log.1" || fail "the node rotated log differs from the shell one"
+cmp -s "$log" "$w/py/capped.log" || fail "the python log differs from the shell log"
+cmp -s "$log.1" "$w/py/capped.log.1" || fail "the python rotated log differs from the shell one"
+
 echo "2. a symlinked target is refused"
 printf 'keep\n' > "$w/real"
 ln -s real "$w/link.log"
