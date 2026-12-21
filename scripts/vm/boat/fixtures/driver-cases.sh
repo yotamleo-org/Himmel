@@ -326,6 +326,13 @@ oc3-timely-then-no)
     gate oc3no oc3 paid20 no 2026-12-26T00:00:00Z
     boat_oc3_timely; rc=$?
     ok "withdrawn" rc_is 1 ;;
+oc3-malformed-withdrawal)
+    lib
+    export BOAT_NOW=$((T0 + 8 * 86400))
+    gate oc3 oc3 paid20 yes 2026-12-21T00:00:00Z
+    gate oc3no oc3 paid20 no 2026-12-26
+    boat_oc3_timely; rc=$?
+    ok "an unparsable withdrawal refuses" rc_is 2 ;;
 billed-optin-required)
     seed_live true
     boat gate-check --run run1 --action model

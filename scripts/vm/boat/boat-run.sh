@@ -726,7 +726,7 @@ inventory_of() {
 }
 
 golden() {
-    local url reason id stop deadline
+    local url reason id stop deadline rc
     new_entry create golden "" 3600
     G="$NEW"
     dispatch "$G" || return
@@ -745,7 +745,10 @@ golden() {
     api GET "/sandboxes/$id/network" || return 5
     log_event network "$(jq -cn --argjson s "$API_STATUS" '{status: $s}')"
     may_command || return
-    api POST "/sandboxes/$id/stop" || return 5
+    api POST "/sandboxes/$id/stop"
+    rc=$?
+    boat_unlock
+    [ "$rc" = 0 ] || return 5
     case "$API_STATUS" in 200|202) ;; *) return 5 ;; esac
     stop="$(jq -r '.operation.id // .stop.id // .sandbox.stop.id // empty' <<<"$API_BODY")"
     [[ "$stop" =~ ^[A-Za-z0-9_-]+$ ]] || return 5
