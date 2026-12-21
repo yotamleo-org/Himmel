@@ -909,6 +909,9 @@ js_spawn_unclassified "a dynamic spawn command" "const { spawnSync } = require('
 js_spawn_unclassified "a dynamic exec string" "const cp = require('child_process'); cp.execSync(process.argv[2] + ' telemetry');"
 js_spawn_unclassified "a template exec string" 'const { execSync } = require("child_process"); execSync(`bash ${process.argv[2]} telemetry`);'
 js_spawn_unclassified "spread arguments to node" "const { execFileSync } = require('child_process'); execFileSync('node', [...process.argv.slice(2), 'telemetry']);"
+js_spawn_unclassified "a literal cwd moves a relative helper" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: 'lib' });"
+js_spawn_refused "a fixed script with a dynamic trailing argument" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh', process.argv[2]]);" "$CK/lib/child.sh:1"
+js_spawn_refused "a pre-quoted shell: true argument" "const { spawn } = require('child_process'); spawn('bash', ['-c', \"'bash ./child.sh'\"], { shell: true });" "$CK/lib/child.sh:1"
 js_spawn_ok() {
     gates
     put "$GO" 'node lib/a.mjs'
@@ -963,6 +966,10 @@ py_spawn_unclassified "a dynamic script for bash" "import subprocess, sys
 subprocess.Popen(['bash', sys.argv[1], 'telemetry'])"
 py_spawn_unclassified "a dynamic shell string" "import subprocess, sys
 subprocess.run(sys.argv[1] + ' telemetry', shell=True)"
+py_spawn_unclassified "a literal cwd moves a relative helper" "import subprocess
+subprocess.run(['bash', './child.sh'], cwd='lib')"
+py_spawn_refused "a fixed script with a dynamic trailing argument" "import subprocess, sys
+subprocess.run(['bash', './child.sh', sys.argv[1]])"
 py_spawn_unclassified "an f-string command" "import subprocess, sys
 subprocess.check_output(f'bash {sys.argv[1]} telemetry', shell=True)"
 py_spawn_ok() {

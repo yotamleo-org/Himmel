@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The gate-closure lint follows a JavaScript or Python child process and the code of an attached --eval= flag into scripts/telemetry/, so a gate script that reaches telemetry through one is refused, while a plain git child passes.
 # verify: fix
-# mutate: scripts/lint/check-state-db-writes.sh:1966
+# mutate: scripts/lint/check-state-db-writes.sh:1976
 # not-shown: the Linux bubblewrap run of the lint, pending a certified Linux station (https://github.com/yotamleo-org/Himmel)
 set -u
 

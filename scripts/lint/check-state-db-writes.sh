@@ -1674,24 +1674,30 @@ class Closure:
             return
         self.file_edge(rel, line(words[0]), source[words[0].start : rest[0].end], rest[0], anchors, bind)
 
-    def child_command(self, rel, line, text):
+    def child_command(self, rel, line, text, moved=False):
         code = "\n" * (line - 1) + text
+        outer = self.chdir
+        if moved:
+            self.chdir = UNKNOWN_DIR
         try:
             self.shell(rel, code, 0, code, None, {})
         except (ParseError, ValueError, RecursionError) as error:
             self.fail(rel, line, "unparseable subprocess command: %s" % error)
+        finally:
+            self.chdir = outer
 
     def child_dynamic(self, rel, line, call):
         if re.search("telemetry", call, re.I):
             self.exception(rel, line, call, "non-literal subprocess command")
 
-    def child_argv(self, rel, line, argv, call, as_shell=False):
+    def child_argv(self, rel, line, argv, call, as_shell=False, moved=False):
         if None in argv:
-            return self.child_dynamic(rel, line, call)
-        words = []
-        for k, word in enumerate(argv):
-            words.append(word if as_shell and k == 0 else shlex.quote(word))
-        self.child_command(rel, line, " ".join(words))
+            known = argv[: argv.index(None)]
+            self.child_dynamic(rel, line, call)
+            if not any(w.endswith(SCRIPT_SUFFIX) for w in known):
+                return
+            argv = known
+        self.child_command(rel, line, " ".join(argv if as_shell else map(shlex.quote, argv)), moved)
 
     def javascript_children(self, rel, source, tokens, line):
         if "child_process" not in source:
@@ -1744,6 +1750,9 @@ class Closure:
                 return "node"
             return None
 
+        def cwd_option(toks):
+            return any(a[1] == "cwd" and b[1] == ":" for a, b in zip(toks, toks[1:]))
+
         def shell_option(toks):
             return any(a[1] == "shell" and b[1] == ":" and c[1] != "false" for a, b, c in zip(toks, toks[1:], toks[2:]))
 
@@ -1780,7 +1789,7 @@ class Closure:
                 if code is None:
                     self.child_dynamic(rel, at, call)
                 else:
-                    self.child_command(rel, at, code)
+                    self.child_command(rel, at, code, any(cwd_option(a) for a in args[1:]))
                 continue
             command = scalar(args[0])
             items = []
@@ -1789,7 +1798,7 @@ class Closure:
             elif len(args) > 1 and args[1] and args[1][0][1] != "{":
                 items = [None]
             argv = (["node", command] if function == "fork" else [command]) + items
-            self.child_argv(rel, at, argv, call, any(shell_option(a) for a in args[1:]) and function != "fork")
+            self.child_argv(rel, at, argv, call, any(shell_option(a) for a in args[1:]) and function != "fork", any(cwd_option(a) for a in args[1:]))
 
     def python_children(self, rel, tree, line):
         modules, os_modules, names = {"subprocess"}, {"os"}, {}
@@ -1836,16 +1845,17 @@ class Closure:
                 continue
             shell = module == "os" or name in ("getoutput", "getstatusoutput") or any(
                 k.arg == "shell" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in node.keywords)
+            moved = any(k.arg == "cwd" for k in node.keywords)
             if shell:
                 code = scalar(first)
                 if code is None:
                     self.child_dynamic(rel, at, ast.unparse(node))
                 else:
-                    self.child_command(rel, at, code)
+                    self.child_command(rel, at, code, moved)
             elif scalar(first) is not None:
-                self.child_argv(rel, at, [scalar(first)], ast.unparse(node))
+                self.child_argv(rel, at, [scalar(first)], ast.unparse(node), moved=moved)
             else:
-                self.child_argv(rel, at, sequence(first), ast.unparse(node))
+                self.child_argv(rel, at, sequence(first), ast.unparse(node), moved=moved)
 
     def inline(self, rel, line, code, kind):
         try:
