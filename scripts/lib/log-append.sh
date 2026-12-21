@@ -52,11 +52,10 @@ errs=0
 while ! (umask 077; mkdir -- "$lock") 2>/dev/null; do
     if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -d "$lock" ]; }; then refuse "$lock"; fi
     if [ ! -e "$lock" ]; then
-        if [ ! -w "$dir" ]; then
-            errs=$((errs + 1))
-            [ "$errs" -le 5 ] || { echo "log-append: cannot create lock $lock" >&2; exit 1; }
-        fi
+        errs=$((errs + 1))
+        [ "$errs" -le 5 ] || { echo "log-append: cannot create lock $lock" >&2; exit 1; }
     else
+        errs=0
         owner=''
         [ -r "$lock/pid" ] && owner=$(cat -- "$lock/pid" 2>/dev/null)
         stale=0
@@ -84,9 +83,10 @@ for p in "$file" "$rot"; do
 done
 
 size=0
-[ "$max" -gt 0 ] && [ -f "$file" ] && size=$(wc -c < "$file" 2>/dev/null)
-size=${size//[[:space:]]/}
-size=$((10#${size:-0}))
+if [ "$max" -gt 0 ] && [ -f "$file" ]; then
+    size=$(stat -c %s "$file" 2>/dev/null || stat -f %z "$file" 2>/dev/null) || { echo "log-append: cannot stat $file" >&2; exit 1; }
+fi
+size=$((10#$size))
 need=$(( ${#line} + 1 ))
 if [ "$max" -gt 0 ] && [ "$size" -gt 0 ] && [ $((size + need)) -gt "$max" ]; then
     mv -f -- "$file" "$rot" || exit 1
