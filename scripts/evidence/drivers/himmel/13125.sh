@@ -15,9 +15,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13125.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-mkdir -p "$HOME/.himmel" || fail "fixture home"
-printf '{"station":{"id":"overlord"}}' > "$HOME/.himmel/config.json"
-export HIMMEL_POLICY_FOLLOWS_HOME=1
+mkdir -p "$HOME" || fail "fixture home"
 L="$w/ledger.jsonl"
 : > "$L"
 
