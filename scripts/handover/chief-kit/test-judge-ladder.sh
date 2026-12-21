@@ -119,7 +119,7 @@ out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
 case "$out" in *"ROUTE:"*) fail "route: a failing router still printed a ROUTE line ($out)" ;; *) pass "route: a failing router prints no ROUTE line" ;; esac
 printf 'console.log(JSON.stringify({ rule: "J0", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
 out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
-[ "$rc" = 3 ] && has "route: an answer with no alias refuses (rc 3)" "$out" "no rule, alias and effort" || fail "route with a partial answer: rc=$rc out=$out"
+[ "$rc" = 3 ] && has "route: an answer with no alias refuses (rc 3)" "$out" "missing or malformed rule, alias or effort" || fail "route with a partial answer: rc=$rc out=$out"
 printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
 out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
 [ "$rc" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus high')" ] && pass "route control: a stub router with a whole answer is accepted" || fail "route control: rc=$rc out=$out"
