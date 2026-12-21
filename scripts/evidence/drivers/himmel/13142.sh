@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the default Opus is claude-opus-5-6 in the model list, the router alias and the headed-arm default, Opus 5.5 stays selectable, the price table prices Opus 5.6 at $4 in and $20 out, and the router table lint passes.
 # verify: feature
-# mutate: scripts/lanes/lib/model-prices.tsv::claude-opus-5-6
+# mutate: scripts/handover/headed-arm.sh::MODEL="${6:-claude-opus-5-6}"
+# not-shown: a live Anthropic API or T3 Claude Code turn on claude-opus-5-6 (https://platform.claude.com/docs/en/about-claude/models/overview; live paid calls need a key and a network, and the unit and lane suites cover routing and launcher args)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

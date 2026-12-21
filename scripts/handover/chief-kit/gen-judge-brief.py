@@ -39,7 +39,7 @@ tier-return|operator-ruling; the launcher refuses an opus/fable judge without th
 Optional: pr + head (a 40-hex sha; the change under review), tickets (ticket keys), author_doc
 (the worker's own handover doc), attack (list of lines of attack to try, NOT conclusions),
 evidence (list of {item, for}), completion (default: the PR merge-question shape),
-description, model (default claude-opus-5-5), do_not, delta_class (trust, finding, or none when
+description, model (default claude-opus-5-6), do_not, delta_class (trust, finding, or none when
 the `delta: no-op` write was refused; usually left out, see below), model_reason (why this judge
 runs off Opus, --dispatch-json only; escalation_reason is the legacy key), supersedes (a list of qids whose NO-GOs for
 the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
@@ -114,14 +114,14 @@ import argparse, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
-DEFAULT_MODEL = 'claude-opus-5-5'
+DEFAULT_MODEL = 'claude-opus-5-6'
 DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
                          'rejudge_reason', 'ruling', 'branch', 'trust'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
-AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
+AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
 CLAUDE_ID = re.compile(r'claude-(opus|sonnet|haiku|fable)-[0-9][0-9a-z.-]*\Z')
 TABLE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes',

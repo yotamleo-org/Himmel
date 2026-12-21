@@ -388,7 +388,7 @@ rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFO
 check "dry-run --judge: exit 0" "$rc" "0"
 contains "dry-run --judge: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --judge: forces profile=console-judge" "$out" "profile=console-judge"
-contains "dry-run --judge: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
+contains "dry-run --judge: defaults the model to claude-opus-5-6" "$out" "claude-opus-5-6"
 contains "dry-run --judge: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 contains "dry-run --judge: the verdict effort reaches the judge" "$out" "HIMMEL_VERDICT_EFFORT=medium"
 not_contains "dry-run --judge: no Effort exception line, so no high" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
@@ -443,7 +443,7 @@ contains "dry-run release-manager: exports HIMMEL_RM_RELEASE" "$out" "HIMMEL_RM_
 contains "dry-run release-manager: READONLY_ROLE=1" "$out" "readonly-role=1"
 contains "dry-run release-manager: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run release-manager: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
-contains "dry-run release-manager: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
+contains "dry-run release-manager: defaults the model to claude-opus-5-6" "$out" "claude-opus-5-6"
 contains "dry-run release-manager: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 contains "dry-run release-manager: the verdict effort reaches the release manager" "$out" "HIMMEL_VERDICT_EFFORT=medium"
 not_contains "dry-run release-manager: no default high" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
@@ -742,7 +742,7 @@ check "prompt target: --no-profile on a file-channel lane checks the lane prefac
 sa_reg="$opus_reg"
 sonnet_launch pt-opus6 worker-impl claude-opus-6
 check "prompt target: claude-opus-6 launches" "$sa_rc" "0"
-contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-sa-pt-opus6/log" 2>/dev/null || true)" "prompt-target: note: docs/handover/worker-preface.md was checked up to Opus 5.5 and this launch runs claude-opus-6 (Opus 6)."
+contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-sa-pt-opus6/log" 2>/dev/null || true)" "prompt-target: note: docs/handover/worker-preface.md was checked up to Opus 5.6 and this launch runs claude-opus-6 (Opus 6)."
 sonnet_launch pt-alias worker-impl opus
 check "prompt target: the alias opus launches" "$sa_rc" "0"
 contains "prompt target: the alias opus is carried" "$sa_rec" "--model opus "
@@ -1131,8 +1131,8 @@ contains "openrouter backend: HAIKU model independent" "$out" "ANTHROPIC_DEFAULT
 contains "openrouter backend: HAIKU label" "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME=anthropic/claude-haiku-5.5"
 contains "openrouter backend: SONNET model pinned" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5"
 contains "openrouter backend: SONNET label" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME=Sonnet 5.5 (OpenRouter)"
-contains "openrouter backend: OPUS model independent" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5"
-contains "openrouter backend: OPUS label" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=anthropic/claude-opus-5.5"
+contains "openrouter backend: OPUS model independent" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6"
+contains "openrouter backend: OPUS label" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=anthropic/claude-opus-5.6"
 contains "openrouter backend: client auto classifier" "$out" "CLAUDE_CODE_AUTO_MODE_SERVER=0"
 contains "openrouter backend: credit and cap minimum logged" "$out" "effective balance \$12.00 (key limit_remaining)"
 

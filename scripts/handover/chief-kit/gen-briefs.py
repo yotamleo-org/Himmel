@@ -115,7 +115,7 @@ kind "rm" is a release-manager session, not a worker: the brief is the fenced bl
 docs/handover/rm-brief-template.md filled in, and the launcher arms `--profile release-manager`.
 Required: kind, label, keys, slug, release (letters, digits, `.`, `_`, `-`), versions (current
 first), epoch (the lease epoch the RM must find, an integer from 0), state_dir (the absolute
-release/<R>/ directory), mode (observe|live). Optional: model (default claude-opus-5-5). It has no
+release/<R>/ directory), mode (observe|live). Optional: model (default claude-opus-5-6). It has no
 branch, worktree or scope; the lane is native. The doc is `<KEY>-<label>-rm-<release>-<date>.md`.
 
 kind "proof" is a worker whose leg runs a ticket's Proof and DoD steps read-only and writes evidence, never a PR: the
@@ -233,7 +233,7 @@ def fit_slug(key, label, slug, date):
         return slug
     cut = slug[:room] if slug[room] == '-' else slug[:room].rpartition('-')[0] or slug[:room]
     return cut.rstrip('-')
-RM_MODEL = 'claude-opus-5-5'
+RM_MODEL = 'claude-opus-5-6'
 RM_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'docs', 'handover', 'rm-brief-template.md')
 HOOK_LINE = ("> - **Native lane.** You are launched with the hook-integrity bypass flag because this ticket edits a hook file or a file a hook sources; "
              "that flag covers ONLY the integrity pin and the worker write fence's pin-dir and anchor fences. No other `*_OK=1` bypass. Probe a guard only by feeding JSON to the worktree "
