@@ -291,6 +291,14 @@ oc1-environment-required)
     gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra)"
     boat preflight
     ok "control" rc_is 0 ;;
+oc1-environment-missing-with-held-entry)
+    seed_live true
+    jq -c '.entries[0] |= (.state = "held" | .cause = "malformed-id")' "$CASE/state/runs/run1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/state/runs/run1.json"
+    gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c 'del(.environment_id)')"
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 6" rc_is 6
+    ok "both named" said "oc1 attests no environment id and version; entries stay held"
+    ok "no request" no_requests ;;
 oc4-gate-required)
     mv "$CASE/evidence/gates/oc4.json" "$CASE/oc4.saved"
     boat preflight
@@ -902,6 +910,9 @@ run-waits-through-init)
     ok "exit 5" rc_is 5
     ok "init is polled until the deadline" test "$(count_req 'GET /sandboxes/sbx_000001?include')" -gt 10
     ok "state named" said "state init, mismatched fields: not compared"
+    fake '.create_overrides = {state: ("boat_" + "abcdefghijklmnopqrstuv")}'
+    boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
+    ok "a key-shaped state is not printed" said "state unreadable"
     ok "deleted" all_deleted ;;
 run-waits-for-hydrated-fork)
     run_setup

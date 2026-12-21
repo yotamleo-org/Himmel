@@ -29,8 +29,9 @@ admit() {
 }
 for status in trialing past_due; do
     reason="$(admit "$status")"
-    echo "trial admission, billingStatus $status: exit $? ${reason:-admitted}"
-    case "$status:$reason" in trialing: | past_due:account-cannot-start) ;; *) claims+="claim-6 " ;; esac
+    admitted=$?
+    echo "trial admission, billingStatus $status: exit $admitted ${reason:-admitted}"
+    case "$status:$admitted:$reason" in trialing:0: | past_due:4:account-cannot-start) ;; *) claims+="claim-6 " ;; esac
 done
 [ -z "$claims" ] || fail "${claims% }"
 [ "$rc" = 0 ] && [ "$(grep -c '^ok evidence-claims: claim-' <<<"$out")" -ge 5 ] || fail "setup-case-rc-$rc"

@@ -187,9 +187,9 @@ bind_oc1() {
     [[ "$KEY_SHA" =~ ^[0-9a-f]{64}$ ]] && [[ "$KEY_ID" =~ ^[A-Za-z0-9._-]+$ ]]
 }
 
-need_attested_environment() {
-    boat_oc1 "$PLAN" | jq -e '(.environment_id | type) == "string" and .environment_id != "" and (.environment_version | type) == "number"' >/dev/null 2>&1 ||
-        die 2 "oc1 attests no environment id and version"
+NO_ENVIRONMENT="oc1 attests no environment id and version"
+environment_attested() {
+    boat_oc1 "$PLAN" | jq -e '(.environment_id | type) == "string" and .environment_id != "" and (.environment_version | type) == "number"' >/dev/null 2>&1
 }
 
 KEY_NAME=BOAT_API_KEY
@@ -240,7 +240,7 @@ cmd_preflight() {
     check_inputs
     local missing
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
-    need_attested_environment
+    environment_attested || die 2 "$NO_ENVIRONMENT"
     [ -x /usr/bin/curl ] || die 2 "no /usr/bin/curl"
     echo "preflight ok"
 }
@@ -274,7 +274,7 @@ cmd_enroll() {
     [ "$PLAN" = trial ] || die 2 "enrollment uses the trial gates"
     missing="$(boat_start_gates_missing trial)" && die 2 "gate $missing is not yes"
     bind_oc1 || die 2 "oc1 names no key digest and id"
-    need_attested_environment
+    environment_attested || die 2 "$NO_ENVIRONMENT"
     check_inputs
     boat_lock || die 2 "account lock"
     [ ! -e "$(boat_account_record)" ] || die 2 "the account is already enrolled"
@@ -704,7 +704,7 @@ check_sandbox() {
         [ "$BOAT_NOW" -lt "$deadline" ] || break
         wait_for 5
     done
-    [[ "$state" =~ ^[a-z_]+$ ]] || state=unreadable
+    [[ "$state" =~ ^[a-z_]{1,32}$ ]] && ! boat_key_shaped "$state" || state=unreadable
     log "a sandbox check failed: HTTP $API_STATUS, state $state, mismatched fields: ${bad:-not compared}"
     drop_fresh "$i"
     return 5
@@ -954,12 +954,14 @@ cmd_run() {
     if [ "$billed" = 1 ]; then opt=flag; elif [ "${HIMMEL_BILLED_OK:-}" = 1 ]; then opt="env"; fi
     [ -n "$opt" ] || die 2 "a run needs --billed or HIMMEL_BILLED_OK=1"
     check_inputs
-    if missing="$(boat_start_gates_missing "$PLAN")"; then
+    if missing="$(boat_start_gates_missing "$PLAN")"; then missing="gate $missing is not yes"
+    elif environment_attested; then missing=""
+    else missing="$NO_ENVIRONMENT"; fi
+    if [ -n "$missing" ]; then
         boat_lock || die 2 "account lock"
-        blocked_by_earlier_runs && die 6 "gate $missing is not yes; entries stay held"
-        die 2 "gate $missing is not yes"
+        blocked_by_earlier_runs && die 6 "$missing; entries stay held"
+        die 2 "$missing"
     fi
-    need_attested_environment
     (set -C; : >"$LOG_FILE") 2>/dev/null || die 2 "the run log must be a new file"
     scratch
     cmd_cleanup "" run
