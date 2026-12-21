@@ -78,7 +78,7 @@ commit_in() { git -C "$1" add -A && git -C "$1" commit -q -m "$2"; }
 run_prune() {
     (
         export PATH="$STUB_DIR:$PATH" STATES_FILE="$STATES" HANDOVER_DIR="$TMP_ROOT/handover" WORKTREE_ORPHAN_HOURS="${PRUNE_IDLE_HOURS:-6}"
-        cd "$REPO" || exit 1
+        cd "${PRUNE_CWD:-$REPO}" || exit 1
         set +e
         out=$(bash "$WORKTREE_SH" prune "$@" 2>&1)
         rc=$?
@@ -226,6 +226,16 @@ expect "5: unlanded tree kept" "$out" is_dir "$W_UNLANDED"
 expect "5: a landed tree holding an untracked log is kept" "$out" is_dir "$W_LANDLOG"
 expect "5: a just-created empty branch is not taken as landed" "$out" is_dir "$W_EMPTY"
 expect "5: a landed file missing its trailing newline does not hide unlanded lines" "$out" is_dir "$W_NONL"
+
+echo "CASE 7: a prune started inside a merged tree keeps that tree"
+W_SELF="$T3/t3-self"; mk_wt "$W_SELF" feat/t3-self
+printf 'x\n' > "$W_SELF/work.txt"; commit_in "$W_SELF" "work in t3-self"
+printf 'feat/t3-self merged\n' >> "$STATES"
+out=$(PRUNE_CWD="$W_SELF" run_prune --apply)
+expect "7: the caller's own tree is kept" "$out" is_dir "$W_SELF"
+expect "7: the reason names the caller's directory" "$out" has "$out" "caller's own working directory"
+out=$(run_prune --apply)
+expect "7: the same tree is pruned from the primary checkout" "$out" is_gone "$W_SELF"
 
 echo "CASE 6: --max caps removals"
 for n in 1 2 3; do

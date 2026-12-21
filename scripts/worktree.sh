@@ -46,8 +46,10 @@ Flags:
                         /.t3/worktrees/) is always refused. An OPEN PR, an unresolvable PR state
                         (gh/cache failure), or a MERGED PR whose head does not
                         match the recorded merge are still refused -- never
-                        widened by this flag. Every other prune gate (locked,
-                        in-use, dirty, primary) still applies unchanged.
+                        widened by this flag. Every other prune gate (in-use,
+                        dirty, primary, the calling directory itself) still
+                        applies; a locked target is released only on the
+                        exact-head merged proof described under --apply.
   --time-budget <secs>  Stop between worktrees once the run has taken <secs>
                         (after at least one visited); a tree is never cut
                         mid-removal and unvisited trees keep their STUCK rows.
@@ -1808,6 +1810,7 @@ if [ "$ORPHANS" -eq 1 ]; then
     if orphans_report; then exit 0; else exit 1; fi
 fi
 
+CALLER_CWD=$(pwd -P)
 PRUNED=0
 PARTIAL=0
 SKIPPED=0
@@ -1859,6 +1862,18 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
         if [ "$wt_norm" = "$PRIMARY_WORKTREE" ]; then
             log "  skip primary: $wt"
+            continue
+        fi
+        case "$CALLER_CWD/" in "$wt_norm"/*)
+            keep_class "$wt" live
+            echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory is inside it"
+            SKIPPED=$((SKIPPED+1))
+            continue ;;
+        esac
+        if t3_tree "$wt" && [ "$(uname -s)" = "Darwin" ]; then
+            keep_class "$wt" t3
+            echo "KEEP clean-garden: ${br:-detached} ($wt): T3 worktree, and macOS cannot prove no live process is inside"
+            SKIPPED=$((SKIPPED+1))
             continue
         fi
         if t3_tree "$wt" && { [ "$ONLY_ALLOW_UNMERGED" -eq 1 ] || [ -z "$br" ]; }; then
