@@ -240,7 +240,7 @@ egress_rc=$?
 sanitize_settings() {
   node -e '
 const fs=require("fs");
-const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+const j=fs.existsSync(process.argv[1])?JSON.parse(fs.readFileSync(process.argv[1],"utf8")):{};
 delete j.model;
 if (j.env) for (const k of Object.keys(j.env)) if (k.indexOf("ANTHROPIC_")===0 || k.toUpperCase()==="CLAUDE_CODE_AUTO_MODE_SERVER") delete j.env[k];
 require(process.argv[3]).sanitize(j, process.argv[4]);
@@ -318,6 +318,8 @@ seed_after_mirror() {
 }
 
 or_take_lock=0
+# shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
+SEED_ALWAYS_SANITIZE_SETTINGS=1
 # shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
 SEED_SKIP_MIRROR=1
 if [ "${OPENROUTER_NO_SEED:-}" != 1 ] \

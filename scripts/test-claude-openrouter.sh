@@ -690,4 +690,13 @@ CLAUDE_LANE_AUTO_RESEED=0 t "the launch proceeds once the lock is free" 0
 check "the fence is written once the lock is free" test "$(fence_entries)" = 1
 check "the seed lock is released after the launch" test ! -e "$FAKEHOME/.claude-openrouter.seed-lock"
 
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+rm -f "$FAKEHOME/.claude/settings.json"
+pe "a reseeding print-env with no source settings.json" 0
+check "a reseed with no source settings.json still writes the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+rm -f "$FAKEHOME/.claude-openrouter/.seeded" "$SETTINGS"
+t "a reseeding launch with no source settings.json" 0
+check "a launch with no source settings.json carries the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

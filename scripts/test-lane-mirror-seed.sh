@@ -202,6 +202,24 @@ seed_lock_is_stale`,1);
    assert(fs.existsSync(path.join(p,'owner')),'fresh acquisition lost');
   });
  }
+ for(const always of [false,true]) {
+  test('helper: an absent source settings.json '+(always?'is sanitized when the launcher opts in':'is left unsanitized by default'),()=>{
+   const f=mirrorSetup();
+   fs.unlinkSync(path.join(f.home,'.claude','settings.json'));
+   fs.writeFileSync(path.join(f.dir,'settings.json'),'stale\n');
+   const r=cp.spawnSync('bash',['-eu','-c',`
+. "$1"
+seed_fail() { echo "$1" >&2; exit 4; }
+sanitize_settings() { printf 'sanitized-from-absent\\n' > "$2"; }
+seed_stamp() { printf 'fixture\\n'; }
+seed_config_dir
+`,'mirror-test',path.join(scripts,'lane-mirror-seed.sh')],{env:{...f.env,CONFIG_DIR:f.dir,...(always?{SEED_ALWAYS_SANITIZE_SETTINGS:'1'}:{})},encoding:'utf8',timeout:15000});
+   assert.strictEqual(r.status,0,'exit '+r.status+'; '+r.stderr);
+   const dst=path.join(f.dir,'settings.json');
+   if(always) assert.strictEqual(fs.readFileSync(dst,'utf8'),'sanitized-from-absent\n','sanitize_settings was not called');
+   else assert(!fs.existsSync(dst),'default launchers must keep deleting the stale settings.json');
+  });
+ }
  test('helper: copied private directories retain source access restrictions',()=>{
   const f=mirrorSetup(),src=path.join(f.home,'.claude','hooks');
   fs.chmodSync(src,0o700);fs.chmodSync(path.join(src,'sub'),0o500);

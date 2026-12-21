@@ -110,8 +110,10 @@ Runs Claude Code on OpenRouter's native Anthropic-compatible endpoint with a
    private Luna vault (only `<vault>/handovers` is readable). A recursive `Grep`
    or `Glob` is refused when its search root, or the cwd when no path is given,
    would reach a `.salus` workspace, a vault known by its `.obsidian` marker or a
-   denylisted root. The check skips `.git` and `node_modules`, and refuses a tree
-   it cannot scan in time: search a narrower path. The seed lock is held across a
+   denylisted root. An `.obsidian` directory that git tracks under `templates/` or a
+   fixture directory is not a vault marker, in any git repository. The check skips
+   `.git` and `node_modules`, and refuses a tree it cannot scan in time: search a
+   narrower path. The seed lock is held across a
    mirror reseed and the fence injection, so no launch sees a mirror without the
    fence and concurrent launches do not overwrite each other's settings edits.
 
