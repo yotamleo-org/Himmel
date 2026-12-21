@@ -69,7 +69,8 @@ isnum "$max_callers" || die "--max-callers needs a number"
 isnum "$max_bytes" || die "--max-bytes needs a number"
 case "$format" in markdown|context) ;; *) die "--format is markdown or context" ;; esac
 [ -d "$repo" ] || die "--repo '$repo' is not a directory"
-case "$base$head" in -*) die "--base and --head are refs, not flags" ;; esac
+case "$base" in -*) die "--base and --head are refs, not flags" ;; esac
+case "$head" in -*) die "--base and --head are refs, not flags" ;; esac
 if [ -n "$diff_files" ]; then
     [ -r "$diff_files" ] && [ -f "$diff_files" ] || die "--diff-files '$diff_files' is not a readable file"
 else
@@ -87,7 +88,7 @@ redact_stream() {
 if [ -n "$diff_files" ]; then
     cp "$diff_files" "$tmp/diff" || die "cannot read the diff"
 else
-    git -C "$repo" diff -U0 --no-color --no-ext-diff --no-textconv "$base" "$head" -- > "$tmp/diff" 2>/dev/null \
+    git -C "$repo" -c core.quotepath=false diff -U0 --no-color --no-ext-diff --no-textconv "$base" "$head" -- > "$tmp/diff" 2>/dev/null \
         || die "cannot diff $base $head in $repo"
 fi
 
@@ -131,8 +132,8 @@ while IFS= read -r sym; do
             if (p in ex) next
             j = index(r, ":"); ln = substr(r, 1, j - 1); tx = substr(r, j + 1)
             sub(/^[[:space:]]+/, "", tx)
-            if (length(tx) > 160) tx = substr(tx, 1, 160)
             if (tolower(tx) ~ re) tx = "[redacted: secret-like line]"
+            else if (length(tx) > 160) tx = substr(tx, 1, 160)
             if (n >= max) exit
             n++
             print "- " p ":" ln ": " tx
@@ -148,19 +149,23 @@ intent_cap=$((max_bytes / 2))
 : > "$tmp/intent"
 if [ -n "$intent_file" ] && [ -f "$intent_file" ] && [ -r "$intent_file" ] && [ -s "$intent_file" ]; then
     intent_src="intent-file"
-    head -c "$intent_cap" "$intent_file" | redact_stream > "$tmp/intent"
+    redact_stream < "$intent_file" | head -c "$intent_cap" > "$tmp/intent"
 fi
 if [ "$intent_src" = none ] && [ -n "$jira_cmd" ] && [ -n "$ticket" ]; then
     if "$jira_cmd" "$ticket" > "$tmp/jira" 2>/dev/null && [ -s "$tmp/jira" ]; then
         intent_src="jira"
-        head -c "$intent_cap" "$tmp/jira" | redact_stream > "$tmp/intent"
+        redact_stream < "$tmp/jira" | head -c "$intent_cap" > "$tmp/intent"
     fi
 fi
 if [ "$intent_src" = none ] && [ -n "$pr_body" ] && [ -f "$pr_body" ] && [ -r "$pr_body" ]; then
     awk '
-        /^#+[[:space:]]/ { keep = (tolower($0) ~ /^#+[[:space:]]*(what|dod|definition of done|done|scope)/) }
+        /^#+[[:space:]]/ {
+            match($0, /^#+/); lvl = RLENGTH
+            if (tolower($0) ~ /^#+[[:space:]]*(what|dod|definition of done|done|scope)/) { keep = 1; klvl = lvl }
+            else if (!(keep && lvl > klvl)) keep = 0
+        }
         keep { print }
-    ' "$pr_body" | head -c "$intent_cap" | redact_stream > "$tmp/pr-intent"
+    ' "$pr_body" | redact_stream | head -c "$intent_cap" > "$tmp/pr-intent"
     if [ -s "$tmp/pr-intent" ]; then
         intent_src="pr-body"
         cp "$tmp/pr-intent" "$tmp/intent"

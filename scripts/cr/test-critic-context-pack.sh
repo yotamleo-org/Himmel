@@ -6,6 +6,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/critic-context-pack.sh"
 tmp="$(mktemp -d -t critic-ctx-pack-test.XXXXXX)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=scripts/lib/git-clean.sh
+. "$HERE/../lib/git-clean.sh" || exit 1
+git_env_scrub
 fails=0
 
 ok() { echo "ok - $1"; }
@@ -123,6 +126,18 @@ has "$out" "b.sh:2: compute_total" "diff-files mode: the caller is cited"
 
 bash "$SCRIPT" --repo "$repo" --base -x --head HEAD >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then ok "a flag-shaped ref exits 2"; else bad "a flag-shaped ref exit $rc"; fi
+bash "$SCRIPT" --repo "$repo" --base HEAD~1 --head "--output=$tmp/leak" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && [ ! -e "$tmp/leak" ]; then ok "a flag-shaped --head after a plain --base exits 2 and writes nothing"; else bad "flag-shaped --head: exit $rc, leak file $([ -e "$tmp/leak" ] && echo present || echo absent)"; fi
+
+{ printf 'LEAKVALUE'; printf 'x%.0s' $(seq 1 80); printf ' token\n'; } > "$tmp/long-intent.txt"
+out="$(run --intent-file "$tmp/long-intent.txt" --max-bytes 100)"
+lacks "$out" "LEAKVALUE" "redaction runs before the byte cut: a clipped line with its marker past the cut is replaced"
+
+printf '## DoD\nPR-BODY-DOD-TOP\n### Tests\nPR-BODY-NESTED\n## Notes\nPR-BODY-NOTES2\n' > "$tmp/nested-body.md"
+out="$(run --pr-body-file "$tmp/nested-body.md")"
+has "$out" "PR-BODY-NESTED" "pr-body tier: a sub-heading under DoD stays in the section"
+lacks "$out" "PR-BODY-NOTES2" "pr-body tier: a sibling heading ends the section"
+
 bash "$SCRIPT" --repo "$repo" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then ok "no diff source exits 2"; else bad "no diff source exit $rc"; fi
 

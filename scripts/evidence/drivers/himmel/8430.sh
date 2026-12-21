@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: critic-context-pack.sh cites the caller of a function a diff changed, searches a dash-prefixed name as a fixed string, puts the ticket's done criteria in the pack from the intent file without calling Jira, and stays inside its caller and byte budgets.
-# mutate: scripts/cr/critic-context-pack.sh:150
+# mutate: scripts/cr/critic-context-pack.sh:151
 # not-shown: a live Jira ticket and a real critic reading the pack, which need the operator's station (https://github.com/yotamleo-org/Himmel)
 set -u
 
