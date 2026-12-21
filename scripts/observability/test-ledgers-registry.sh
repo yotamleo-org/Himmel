@@ -39,8 +39,10 @@ except Exception as e:
     print("FAIL test-ledgers-registry")
     sys.exit(1)
 
-REQUIRED = ["id", "default_path", "override_env", "writer", "readers", "format",
+REQUIRED = ["id", "class", "bound", "default_path", "override_env", "writer", "readers", "format",
             "rotation", "retention", "schema_version", "envelope", "grandfathered"]
+CLASSES = {"queue", "audit", "telemetry", "state"}
+BOUND_RE = re.compile(r"^(unbounded|max_bytes:[1-9][0-9]*|days:[1-9][0-9]*|drain|last-run|upsert)$")
 MIN_ENVELOPE = {"v", "ts", "host", "source", "kind"}
 # The ten ledgers that pre-date the registry; only these may be grandfathered.
 LEGACY = {"flow-runs", "quota-gauge", "ci-queue", "session-runs", "tool-call-census",
@@ -100,6 +102,10 @@ def lint(rows):
         if not isinstance(r["rotation"], str):
             fails.append(f"{tag}: rotation must be a string")
             continue
+        if r["class"] not in CLASSES:
+            fails.append(f"{tag}: class must be one of {sorted(CLASSES)}")
+        if not isinstance(r["bound"], str) or not BOUND_RE.match(r["bound"]):
+            fails.append(f"{tag}: bound must match {BOUND_RE.pattern}")
         active = r.get("rotation_active", False)
         if not isinstance(active, bool):
             fails.append(f"{tag}: rotation_active must be a boolean")
@@ -223,6 +229,9 @@ controls = [
     ("hook-runs", {"additional_writers": []}, "additional_writers must list"),
     ("hook-integrity-bypass", {"additional_writers": []}, "additional_writers must list"),
     ("ticket-status-events", {"rotation": "audit-preserving-zst"}, "must never rotate"),
+    ("flow-runs", {"class": "misc"}, "class must be one of"),
+    ("flow-runs", {"bound": "forever"}, "bound must match"),
+    ("flow-runs", {"bound": 5}, "bound must match"),
 ]
 if not fails:
     for ledger, changes, expected in controls:
@@ -238,5 +247,48 @@ print(f"registry lint clean ({len(rows)} ledgers)")
 PYEOF
 status=$?
 [ "$status" -eq 0 ] || exit "$status"
+
+RENDER="$DIR/render-ledgers.mjs"
+if command -v node >/dev/null 2>&1; then
+  if node "$RENDER" --check >/dev/null 2>&1; then
+    echo "registry.d matches ledgers.json"
+  else
+    node "$RENDER" --check
+    echo "FAIL: ledgers.json drifted from registry.d — run: node scripts/observability/render-ledgers.mjs --write"
+    echo "FAIL test-ledgers-registry"
+    exit 1
+  fi
+
+  . "$REPO/scripts/lib/prim.sh" || exit 1
+  work="$(tmpdir)" || exit 1
+  trap 'rm -rf "$work"' EXIT
+  cp -R "$DIR/registry.d" "$work/registry.d"
+  cp "$REGISTRY" "$work/ledgers.json"
+  node "$RENDER" --check --dir "$work/registry.d" --out "$work/ledgers.json" >/dev/null 2>&1 \
+    || { echo "FAIL: control: a fresh copy of registry.d did not pass --check"; echo "FAIL test-ledgers-registry"; exit 1; }
+
+  sed 's/"unbounded"/"max_bytes:5"/' "$work/registry.d/20-audit.json" > "$work/audit.edit" && mv "$work/audit.edit" "$work/registry.d/20-audit.json"
+  if node "$RENDER" --check --dir "$work/registry.d" --out "$work/ledgers.json" >/dev/null 2>&1; then
+    echo "FAIL: control: a fragment edited without re-rendering was not refused"
+    echo "FAIL test-ledgers-registry"
+    exit 1
+  fi
+  if ! node "$RENDER" --write --dir "$work/registry.d" --out "$work/ledgers.json" >/dev/null 2>&1 \
+    || ! node "$RENDER" --check --dir "$work/registry.d" --out "$work/ledgers.json" >/dev/null 2>&1; then
+    echo "FAIL: control: re-rendering did not clear the drift"
+    echo "FAIL test-ledgers-registry"
+    exit 1
+  fi
+
+  sed 's/"class": "audit"/"class": "misc"/' "$work/registry.d/20-audit.json" > "$work/audit.edit" && mv "$work/audit.edit" "$work/registry.d/20-audit.json"
+  if node "$RENDER" --write --dir "$work/registry.d" --out "$work/ledgers.json" >/dev/null 2>&1; then
+    echo "FAIL: control: a fragment with an unknown class was rendered"
+    echo "FAIL test-ledgers-registry"
+    exit 1
+  fi
+  echo "drift controls clean"
+else
+  echo "SKIP drift check (node not on PATH)"
+fi
 
 echo "PASS test-ledgers-registry"
