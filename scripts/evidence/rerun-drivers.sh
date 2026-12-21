@@ -95,7 +95,7 @@ for drv in "${drivers[@]}"; do
     mkdir -p "$wd/tmp" "$wd/home"
     out="$wd/out"
     (cd "$clone" && env TMPDIR="$wd/tmp" HOME="$wd/home" EVIDENCE_REPO="$clone" EVIDENCE_SIDE=after \
-        GIT_CONFIG_GLOBAL="$wd/home/.gitconfig"GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
+        GIT_CONFIG_GLOBAL="$wd/home/.gitconfig" GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
         "$TIMEOUT" -k 5 "$tmo" bash "$drv_abs" > "$out" 2>&1 < /dev/null)
     rc=$?
     if [ "$have_git" -eq 1 ]; then
