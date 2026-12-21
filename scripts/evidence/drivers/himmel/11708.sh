@@ -49,7 +49,7 @@ lc="scripts/himmelctl/lib/luna-config.js"
 [ -f "$lc" ] || fail "luna-config.js missing from the checkout"
 printf 'process.stdout.write(JSON.stringify({ model: "stub-" + process.argv[4] }));\n' > "$w/route-kind.mjs" || fail "fixture kind router"
 models_of() {
-    LUNA_CONFIG_ROUTE_MJS="$1" HIMMEL_LUNA_CONFIG_PATH="$w/config.json" node -e '
+    LUNA_CONFIG_ROUTE_MJS="$1" HOME="$w" node -e '
 const m = require(require("path").resolve(process.argv[1])).defaultConfig().luna.cadence.models;
 process.stdout.write(JSON.stringify(m));' "$lc" 2>&1
 }
