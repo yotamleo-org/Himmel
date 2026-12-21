@@ -72,7 +72,7 @@ for (;;) {
       mine = false;
       fs.rmSync(mineP, { force: true });
     } else {
-      quietly(() => fs.rmdirSync(lock));
+      quietly(() => { fs.rmSync(mineP, { force: true }); fs.rmdirSync(lock); });
     }
     sleep(20);
     continue;
@@ -85,7 +85,12 @@ for (;;) {
       nopid += 1;
       if (nopid > 150) {
         nopid = 0;
-        if (!quietly(() => fs.rmdirSync(lock))) fs.rmSync(lock, { recursive: true, force: true });
+        if (!quietly(() => fs.rmdirSync(lock))) {
+          let names = [];
+          try { names = fs.readdirSync(lock); } catch { names = []; }
+          for (const n of names) if (!/^p\.[0-9]+$/.test(n)) quietly(() => fs.rmSync(`${lock}/${n}`, { force: true }));
+          quietly(() => fs.rmdirSync(lock));
+        }
         continue;
       }
     } else {

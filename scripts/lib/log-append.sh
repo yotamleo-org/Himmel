@@ -42,8 +42,13 @@ lock="$file.lock"
 rot="$file.1"
 tmp="$file.new.$$"
 mine=0
+child=''
 # shellcheck disable=SC2329
 release() {
+    if [ -n "$child" ]; then
+        kill "$child" 2>/dev/null
+        wait "$child" 2>/dev/null
+    fi
     rm -f -- "$tmp" 2>/dev/null
     if [ "$mine" -eq 1 ]; then
         rm -f -- "$lock/p.$$" 2>/dev/null
@@ -75,6 +80,7 @@ while :; do
             mine=0
             rm -f -- "$lock/p.$$"
         else
+            rm -f -- "$lock/p.$$" 2>/dev/null
             rmdir -- "$lock" 2>/dev/null
         fi
         sleep 0.02
@@ -102,7 +108,12 @@ while :; do
             nopid=$((nopid + 1))
             if [ "$nopid" -gt 150 ]; then
                 nopid=0
-                rmdir -- "$lock" 2>/dev/null || rm -rf -- "$lock"
+                rmdir -- "$lock" 2>/dev/null || {
+                    for f in "$lock"/*; do
+                        case "${f##*/}" in p.[0-9]*) ;; *) rm -f -- "$f" 2>/dev/null ;; esac
+                    done
+                    rmdir -- "$lock" 2>/dev/null
+                }
                 continue
             fi
         else
@@ -128,6 +139,7 @@ append_through_one_fd() {
         printf '%s\n' "$line" >&9
     ) &
     pid=$!
+    child=$pid
     i=0
     while kill -0 "$pid" 2>/dev/null; do
         i=$((i + 1))
@@ -140,6 +152,7 @@ append_through_one_fd() {
     done
     wait "$pid"
     rc=$?
+    child=''
     case "$rc" in
         0) ;;
         2) refuse "$t" ;;

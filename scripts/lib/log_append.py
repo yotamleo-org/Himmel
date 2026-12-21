@@ -9,7 +9,6 @@ would pass N bytes (0 = never). Exit 0 ok, 2 refused (symlink / not regular),
 """
 import errno
 import os
-import shutil
 import signal
 import stat
 import sys
@@ -113,6 +112,9 @@ def claim(lock, mine_p):
         return False
     try:
         os.write(fd, b"%d\n" % os.getpid())
+    except OSError:
+        quietly(os.unlink, mine_p)
+        return False
     finally:
         os.close(fd)
     return True
@@ -157,7 +159,14 @@ def acquire(lock):
                 if nopid > 150:
                     nopid = 0
                     if not quietly(os.rmdir, lock):
-                        shutil.rmtree(lock, ignore_errors=True)
+                        try:
+                            names = os.listdir(lock)
+                        except OSError:
+                            names = []
+                        for n in names:
+                            if not (n.startswith("p.") and n[2:].isascii() and n[2:].isdigit()):
+                                quietly(os.unlink, os.path.join(lock, n))
+                        quietly(os.rmdir, lock)
                     continue
             else:
                 nopid = 0
