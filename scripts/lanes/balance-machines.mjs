@@ -1,0 +1,141 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const OSES = ['linux', 'macos'];
+export const ARCHES = ['x86_64', 'arm64'];
+export const CAPABILITIES = ['linux-bwrap', 'macos-tart', 'vbox-vm', 'boat', 'gcp', 'node', 'python', 'shell'];
+export const FULL_RATIO = 0.75;
+
+const USAGE = [
+  'usage: balance-machines.mjs validate [--config <path>]',
+  '       balance-machines.mjs pick --capability <c>... [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
+  '       balance-machines.mjs status [--occupancy-json <f|->] [--json] [--audit-imbalance]',
+  'exit: 0 ok, 2 invalid config or usage, 3 nothing to pick, 4 imbalance',
+].join('\n');
+
+export const defaultConfigPath = (env = process.env) => env.HIMMEL_MACHINES_CONFIG || join(env.HOME || homedir(), '.himmel', 'machines.json');
+
+export function validateMachines(doc) {
+  const errors = [];
+  const list = Array.isArray(doc) ? doc : doc?.machines;
+  if (!Array.isArray(list)) return { machines: [], errors: ['config must be an array or {"machines":[...]}'] };
+  if (list.length === 0) errors.push('machines list is empty');
+  const seen = new Set();
+  list.forEach((m, i) => {
+    const at = `machines[${i}]${m && typeof m.id === 'string' ? ` (${m.id})` : ''}`;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return errors.push(`${at}: must be an object`);
+    const str = (k, optional) => {
+      if (m[k] === undefined && optional) return;
+      if (typeof m[k] !== 'string' || !m[k].trim()) errors.push(`${at}: ${k} must be a non-empty string`);
+    };
+    str('id'); str('environmentId'); str('quotaPool'); str('projectId', true); str('sshHost', true);
+    if (typeof m.id === 'string') {
+      if (seen.has(m.id)) errors.push(`${at}: duplicate id`);
+      seen.add(m.id);
+    }
+    if (!OSES.includes(m.os)) errors.push(`${at}: os must be one of ${OSES.join('|')}`);
+    if (!ARCHES.includes(m.arch)) errors.push(`${at}: arch must be one of ${ARCHES.join('|')}`);
+    if (!Number.isInteger(m.maxSlots) || m.maxSlots < 1) errors.push(`${at}: maxSlots must be a positive integer`);
+    if (!Array.isArray(m.capabilities)) errors.push(`${at}: capabilities must be an array`);
+    else for (const c of m.capabilities) if (!CAPABILITIES.includes(c)) errors.push(`${at}: unknown capability ${JSON.stringify(c)}`);
+    if (typeof m.enabled !== 'boolean') errors.push(`${at}: enabled must be a boolean`);
+  });
+  return { machines: errors.length ? [] : list, errors };
+}
+
+export function loadMachines(path = defaultConfigPath()) {
+  if (!existsSync(path)) return { machines: [], errors: [`config not found: ${path}`] };
+  let doc;
+  try { doc = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { return { machines: [], errors: [`config is not JSON: ${e.message}`] }; }
+  return validateMachines(doc);
+}
+
+const slotsOf = (occ, id) => Math.max(0, Number(occ?.[id]?.activeSlots) || 0);
+const offlineOf = (occ, id) => occ?.[id]?.offline === true;
+const quotaOf = (quota, pool) => (Number.isFinite(Number(quota?.[pool])) ? Number(quota[pool]) : 0);
+
+export function rows(machines, occ = {}, quota = {}) {
+  return machines.map((m) => {
+    const activeSlots = slotsOf(occ, m.id);
+    return { ...m, activeSlots, offline: offlineOf(occ, m.id), ratio: activeSlots / m.maxSlots, quotaPct: quotaOf(quota, m.quotaPool) };
+  });
+}
+
+export function pick(machines, { capabilities = [], occupancy = {}, quota = {}, pin } = {}) {
+  const all = rows(machines, occupancy, quota);
+  const capable = all.filter((r) => r.enabled && capabilities.every((c) => r.capabilities.includes(c)));
+  const live = capable.filter((r) => !r.offline && r.activeSlots < r.maxSlots);
+  if (pin !== undefined) {
+    const r = all.find((x) => x.id === pin);
+    if (!r) return { error: `pinned machine ${pin} is not in the registry` };
+    if (!live.includes(r)) return { error: `pinned machine ${pin} is disabled, offline, full or lacks ${capabilities.join(',')}` };
+    return { machine: r, pinned: true };
+  }
+  if (live.length === 0) return { error: `no machine can take ${capabilities.join(',') || 'any work'}: ${capable.length} capable, all offline or full` };
+  live.sort((a, b) => a.ratio - b.ratio || a.quotaPct - b.quotaPct || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { machine: live[0], pinned: false };
+}
+
+export function auditImbalance(machines, { capabilities = [], occupancy = {}, quota = {} } = {}) {
+  const all = rows(machines, occupancy, quota).filter((r) => r.enabled && !r.offline);
+  for (const full of all.filter((r) => r.ratio >= FULL_RATIO)) {
+    const need = capabilities.length ? capabilities : full.capabilities;
+    const idle = all.find((r) => r.id !== full.id && r.activeSlots === 0 && need.every((c) => r.capabilities.includes(c)));
+    if (idle) return `imbalance: ${full.id} is ${full.activeSlots}/${full.maxSlots} full while capable machine ${idle.id} sits idle at 0/${idle.maxSlots}`;
+  }
+  return null;
+}
+
+function readJsonArg(v) {
+  if (v === undefined) return {};
+  return JSON.parse(readFileSync(v === '-' ? 0 : v, 'utf8'));
+}
+
+export function parseArgs(argv) {
+  const o = { capabilities: [], flags: new Set() };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (['--config', '--occupancy-json', '--quota-json', '--pin', '--capability'].includes(a)) {
+      if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
+      const v = argv[++i];
+      if (a === '--capability') o.capabilities.push(v); else o[a.slice(2)] = v;
+    } else if (a === '--json' || a === '--audit-imbalance') o.flags.add(a);
+    else throw new Error(`unknown argument ${a}`);
+  }
+  return o;
+}
+
+export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`)) {
+  const [cmd, ...rest] = argv;
+  let o;
+  try { o = parseArgs(rest); } catch (e) { err(e.message); return 2; }
+  if (!['validate', 'pick', 'status'].includes(cmd)) { err(USAGE); return 2; }
+  const cfg = o.config || defaultConfigPath();
+  const { machines, errors } = loadMachines(cfg);
+  if (errors.length) { for (const e of errors) err(`invalid machine registry: ${e}`); return 2; }
+  if (cmd === 'validate') { out(`ok: ${machines.length} machines (${cfg})`); return 0; }
+  let occupancy, quota;
+  try { occupancy = readJsonArg(o['occupancy-json']); quota = readJsonArg(o['quota-json']); } catch (e) { err(`bad input json: ${e.message}`); return 2; }
+  for (const c of o.capabilities) if (!CAPABILITIES.includes(c)) { err(`unknown capability ${c}`); return 2; }
+  const json = o.flags.has('--json');
+  if (o.flags.has('--audit-imbalance')) {
+    const msg = auditImbalance(machines, { capabilities: o.capabilities, occupancy, quota });
+    if (msg) { err(msg); return 4; }
+    out('balanced');
+    return 0;
+  }
+  if (cmd === 'status') {
+    const r = rows(machines, occupancy, quota);
+    if (json) out(JSON.stringify(r));
+    else for (const m of r) out(`${m.id}\t${m.os}/${m.arch}\t${m.enabled ? (m.offline ? 'offline' : 'up') : 'disabled'}\t${m.activeSlots}/${m.maxSlots}\tquota ${m.quotaPct}%\t${m.capabilities.join(',')}`);
+    return 0;
+  }
+  const res = pick(machines, { capabilities: o.capabilities, occupancy, quota, pin: o.pin });
+  if (res.error) { err(res.error); return 3; }
+  out(json ? JSON.stringify(res.machine) : res.machine.id);
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { auditImbalance, pick, validateMachines } from '../balance-machines.mjs';
+
+const CLI = new URL('../balance-machines.mjs', import.meta.url).pathname;
+const m = (id, over = {}) => ({ id, environmentId: `env-${id}`, os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['node', 'shell'], quotaPool: `pool-${id}`, enabled: true, ...over });
+const fleet = () => [m('linux'), m('mac', { os: 'macos', arch: 'arm64', capabilities: ['node', 'shell', 'macos-tart'] })];
+
+test('valid registry passes; malformed entries are named', () => {
+  assert.deepEqual(validateMachines({ machines: fleet() }).errors, []);
+  const bad = validateMachines([m('a', { maxSlots: 0, os: 'bsd', capabilities: ['warp'], enabled: 'yes' }), m('a')]);
+  const text = bad.errors.join('\n');
+  for (const s of ['maxSlots', 'os must', 'unknown capability "warp"', 'enabled', 'duplicate id']) assert.match(text, new RegExp(s));
+  assert.equal(validateMachines({}).errors.length, 1);
+});
+
+test('capability filter needs all capabilities and enabled', () => {
+  const f = fleet();
+  assert.equal(pick(f, { capabilities: ['macos-tart'] }).machine.id, 'mac');
+  assert.match(pick(f, { capabilities: ['gcp'] }).error, /no machine/);
+  f[1].enabled = false;
+  assert.match(pick(f, { capabilities: ['macos-tart'] }).error, /no machine/);
+});
+
+test('offline machines are skipped', () => {
+  const r = pick(fleet(), { capabilities: ['node'], occupancy: { linux: { offline: true } } });
+  assert.equal(r.machine.id, 'mac');
+});
+
+test('lower utilization wins; quota pool breaks ties; id breaks the rest', () => {
+  const f = fleet();
+  assert.equal(pick(f, { capabilities: ['node'], occupancy: { linux: { activeSlots: 3 }, mac: { activeSlots: 0 } }, quota: { 'pool-linux': 29, 'pool-mac': 8 } }).machine.id, 'mac');
+  assert.equal(pick(f, { capabilities: ['node'], quota: { 'pool-linux': 29, 'pool-mac': 8 } }).machine.id, 'mac');
+  assert.equal(pick(f, { capabilities: ['node'], quota: { 'pool-linux': 5, 'pool-mac': 8 } }).machine.id, 'linux');
+  assert.equal(pick(f, { capabilities: ['node'] }).machine.id, 'linux');
+});
+
+test('full fleet refuses; pin respects eligibility', () => {
+  const full = { linux: { activeSlots: 4 }, mac: { activeSlots: 4 } };
+  assert.match(pick(fleet(), { capabilities: ['node'], occupancy: full }).error, /all offline or full/);
+  assert.equal(pick(fleet(), { capabilities: ['node'], pin: 'mac' }).machine.id, 'mac');
+  assert.match(pick(fleet(), { capabilities: ['node'], pin: 'mac', occupancy: full }).error, /pinned/);
+  assert.match(pick(fleet(), { pin: 'ghost' }).error, /not in the registry/);
+});
+
+test('audit-imbalance names the idle machine', () => {
+  const msg = auditImbalance(fleet(), { occupancy: { linux: { activeSlots: 3 } } });
+  assert.match(msg, /linux is 3\/4 full while capable machine mac sits idle/);
+  assert.equal(auditImbalance(fleet(), { occupancy: { linux: { activeSlots: 2 } } }), null);
+  assert.equal(auditImbalance(fleet(), { occupancy: { linux: { activeSlots: 3 }, mac: { offline: true } } }), null);
+});
+
+test('CLI exit codes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  const cfg = join(dir, 'm.json');
+  const run = (...a) => spawnSync('node', [CLI, ...a], { encoding: 'utf8' });
+  writeFileSync(cfg, JSON.stringify(fleet()));
+  assert.equal(run('validate', '--config', cfg).status, 0);
+  const occ = join(dir, 'o.json');
+  writeFileSync(occ, JSON.stringify({ linux: { activeSlots: 3 } }));
+  const p = run('pick', '--config', cfg, '--capability', 'node', '--occupancy-json', occ);
+  assert.equal(p.stdout.trim(), 'mac');
+  assert.equal(run('pick', '--config', cfg, '--audit-imbalance', '--occupancy-json', occ).status, 4);
+  assert.equal(run('status', '--config', cfg, '--occupancy-json', occ).status, 0);
+  writeFileSync(cfg, '[{"id":1}]');
+  assert.equal(run('validate', '--config', cfg).status, 2);
+  assert.equal(run('validate', '--config', join(dir, 'nope.json')).status, 2);
+});
