@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/test-ready-wake.sh - fixture suite for ready-wake.sh.
+# Promise: a worker READY with no reachable chief wake target, or a failed send, would pass silently instead of failing loud.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SUT="$HERE/ready-wake.sh"
@@ -14,7 +15,7 @@ expect_in() { if grep -q -- "$2" "$3"; then ok "$1"; else bad "$1 (missing: $2)"
 cat > "$T/send-ok" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$1" > "$STUB_TARGET"
-cat "$2" > "$STUB_MSG"
+cat "$2" > "$STUB_MSG" # read-sink-ok: test stub reads the message file ready-wake.sh just made
 exit 0
 STUB
 cat > "$T/send-fail" <<'STUB'
