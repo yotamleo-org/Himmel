@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# test-repo.sh — disposable test repositories for the builder verification loop,
+# and a hard refusal of the production repository as a push target.
+# Usage: test-repo.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status
+set -uo pipefail
+
+SENTINEL=".himmel-test-repo"
+SEED_TAG="himmel-test-seed"
+PROD_SLUGS="yotamleo-org/himmel yotamleo/himmel"
+
+die() { echo "test-repo: $*" >&2; exit "${2:-1}"; }
+refuse() { echo "test-repo: REFUSED: $1" >&2; exit 2; }
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+normalize() {
+  local s
+  s=$(lower "$1")
+  s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"
+  s="${s%%\?*}"; s="${s%%#*}"
+  case "$s" in
+    git@*:*) s="${s#*:}" ;;
+    *://*) s="${s#*://}"; s="${s#*@}"; s="${s#*/}" ;;
+    github.com/*) s="${s#github.com/}" ;;
+  esac
+  while [ "${s%/}" != "$s" ]; do s="${s%/}"; done
+  s="${s%.git}"
+  while [ "${s%/}" != "$s" ]; do s="${s%/}"; done
+  printf '%s' "$s"
+}
+
+primary_checkout() {
+  local c
+  c=$(git rev-parse --git-common-dir 2>/dev/null) || return 0
+  c=$(cd "$c/.." 2>/dev/null && pwd -P) || return 0
+  printf '%s' "$c"
+}
+
+json_get() {
+  [ -f "$1" ] || return 0
+  if command -v jq >/dev/null 2>&1; then
+    jq -r --arg k "$2" 'if (.[$k]|type)=="array" then .[$k][] else (.[$k] // empty) end' "$1" 2>/dev/null
+  else
+    node -e 'try{const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];for(const x of [].concat(v==null?[]:v))console.log(x)}catch(e){}' "$1" "$2"
+  fi
+}
+
+cfg_file() { printf '%s' "${HIMMEL_TEST_REPOS_JSON:-$HOME/.himmel/test-repos.json}"; }
+
+on_allowlist() {
+  local a
+  while IFS= read -r a; do
+    [ -n "$a" ] && [ "$(normalize "$a")" = "$1" ] && return 0
+  done <<EOF
+$(json_get "$(cfg_file)" allowlist)
+EOF
+  return 1
+}
+
+cmd_validate() {
+  local raw slug owner name p
+  if [ -n "${1:-}" ]; then raw="$1"
+  elif [ -n "${HIMMEL_TEST_GITHUB_REPO:-}" ]; then raw="$HIMMEL_TEST_GITHUB_REPO"
+  else raw=$(json_get "$(cfg_file)" github_repo | head -n 1); fi
+  [ -n "${raw//[[:space:]]/}" ] || refuse "no test repository given (arg, HIMMEL_TEST_GITHUB_REPO or $(cfg_file))"
+  case "$raw" in
+    /*|./*|../*|"~"*)
+      p=$(primary_checkout)
+      if [ -n "$p" ] && [ -d "$raw" ]; then
+        case "$(cd "$raw" && pwd -P)/" in "$p"/*) refuse "local path is inside the primary checkout: $raw" ;; esac
+      fi
+      refuse "a local path is not a GitHub test target: $raw" ;;
+  esac
+  slug=$(normalize "$raw")
+  for p in $PROD_SLUGS; do
+    [ "$slug" = "$p" ] && refuse "production repository: $raw"
+  done
+  case "$slug" in ""|*[!a-z0-9._/-]*|*/*/*|/*) refuse "malformed slug: $raw" ;; esac
+  owner="${slug%%/*}"; name="${slug#*/}"
+  { [ "$owner" != "$slug" ] && [ -n "$owner" ] && [ -n "$name" ]; } || refuse "malformed slug (want owner/repo): $raw"
+  case "$name" in himmel|.*|*.) refuse "production-looking or malformed repo name: $raw" ;; esac
+  case "$name" in
+    *test*|*sandbox*) ;;
+    *) on_allowlist "$slug" || refuse "not a test repo: name must contain 'test' or 'sandbox', or be on the allowlist: $raw" ;;
+  esac
+  printf '%s\n' "$slug"
+}
+
+is_marked() { [ -f "$1/$SENTINEL" ]; }
+
+seed_bare() {
+  local dir="$1" seed
+  seed=$(mktemp -d "${TMPDIR:-/var/tmp}/test-repo-seed.XXXXXX") || return 1
+  git init -q --bare -b main "$dir" || { rm -rf "$seed"; return 1; }
+  (
+    cd "$seed" && git init -q -b main . \
+      && printf 'himmel disposable test repository\n' > README.md \
+      && printf 'himmel-test-repo\n' > "$SENTINEL" \
+      && git add README.md "$SENTINEL" \
+      && GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -c user.name=himmel-test -c user.email=test@example.invalid commit -q -m "seed" \
+      && git tag "$SEED_TAG" \
+      && git push -q "$dir" main "$SEED_TAG"
+  ) || { rm -rf "$seed"; return 1; }
+  rm -rf "$seed"
+  printf 'himmel-test-repo\n' > "$dir/$SENTINEL"
+}
+
+wipe_marked() {
+  local dir="$1" e
+  is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
+  for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    rm -rf "$e"
+  done
+}
+
+cmd_init() {
+  local dir="${1:-}" p
+  [ -n "$dir" ] || die "init-local needs <dir>" 2
+  p=$(primary_checkout)
+  if [ -n "$p" ]; then
+    case "$(cd "$(dirname "$dir")" 2>/dev/null && pwd -P)/$(basename "$dir")/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
+  fi
+  mkdir -p "$dir" || die "cannot create $dir"
+  dir=$(cd "$dir" && pwd -P)
+  if [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+    is_marked "$dir" || die "refusing: $dir is non-empty and has no $SENTINEL" 2
+    wipe_marked "$dir"
+  fi
+  seed_bare "$dir" || die "seeding $dir failed"
+  printf '%s\n' "$dir"
+}
+
+cmd_reset() {
+  local dir="${1:-}"
+  [ -n "$dir" ] && [ -d "$dir" ] || die "reset-local needs an existing <dir>" 2
+  is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
+  dir=$(cd "$dir" && pwd -P)
+  git -C "$dir" rev-parse --is-bare-repository >/dev/null 2>&1 || die "refusing: $dir is not a bare repo" 2
+  wipe_marked "$dir"
+  seed_bare "$dir" || die "reset of $dir failed"
+  printf '%s\n' "$dir"
+}
+
+cmd_status() {
+  local slug local_dir
+  slug=$(cmd_validate "") || exit $?
+  echo "github test repo: $slug"
+  local_dir="${HIMMEL_TEST_LOCAL_REPO:-$(json_get "$(cfg_file)" local_repo | head -n 1)}"
+  if [ -n "$local_dir" ] && is_marked "$local_dir"; then echo "local test repo: $local_dir"
+  else echo "local test repo: (none; run init-local <dir>)"; fi
+}
+
+case "${1:-}" in
+  init-local) shift; cmd_init "$@" ;;
+  reset-local) shift; cmd_reset "$@" ;;
+  validate-target) shift; cmd_validate "$@" ;;
+  status) cmd_status ;;
+  *) die "usage: test-repo.sh init-local <dir> | reset-local <dir> | validate-target [url-or-slug] | status" 2 ;;
+esac

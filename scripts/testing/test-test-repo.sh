@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Suite for scripts/testing/test-repo.sh: local disposable repo and the production-repo hard refusal.
+# shellcheck disable=SC2015
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TR="$HERE/test-repo.sh"
+pass=0; fail=0
+ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
+
+WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/test-test-repo.XXXXXX") || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_TEST_REPOS_JSON="$WORK/none.json"
+unset HIMMEL_TEST_GITHUB_REPO HIMMEL_TEST_LOCAL_REPO
+
+gitq() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
+
+echo "== local disposable repo"
+BARE="$WORK/bare.git"
+out=$(bash "$TR" init-local "$BARE" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && ok "init-local exits 0" || bad "init-local exit $rc: $out"
+[ -f "$BARE/.himmel-test-repo" ] && ok "sentinel written" || bad "sentinel missing"
+[ "$(git -C "$BARE" rev-parse --is-bare-repository 2>/dev/null)" = "true" ] && ok "bare repo" || bad "not a bare repo"
+SEED=$(git -C "$BARE" rev-parse main 2>/dev/null)
+[ -n "$SEED" ] && ok "main has a seed commit" || bad "no main"
+
+git clone -q "$BARE" "$WORK/clone" 2>/dev/null && ok "scratch clone works" || bad "clone failed"
+(
+  cd "$WORK/clone" || exit 1
+  gitq checkout -q -b feature/x && echo x > x.txt && gitq add x.txt && gitq commit -q -m x \
+    && gitq push -q origin feature/x \
+    && gitq checkout -q main && echo y > y.txt && gitq add y.txt && gitq commit -q -m y && gitq push -q origin main
+) && ok "builder-style branch and main pushes succeed" || bad "pushes failed"
+[ "$(git -C "$BARE" rev-parse main)" != "$SEED" ] && ok "main advanced" || bad "main did not advance"
+git -C "$BARE" rev-parse -q --verify refs/heads/feature/x >/dev/null && ok "feature branch present" || bad "feature branch missing"
+
+out=$(bash "$TR" reset-local "$BARE" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && ok "reset-local exits 0" || bad "reset-local exit $rc: $out"
+[ "$(git -C "$BARE" rev-parse main)" = "$SEED" ] && ok "main back at seed" || bad "main not reset"
+git -C "$BARE" rev-parse -q --verify refs/heads/feature/x >/dev/null && bad "feature branch survived reset" || ok "feature branch gone"
+[ -f "$BARE/.himmel-test-repo" ] && ok "sentinel kept after reset" || bad "sentinel lost"
+
+PLAIN="$WORK/plain"; mkdir -p "$PLAIN"; echo keep > "$PLAIN/keep.txt"
+bash "$TR" reset-local "$PLAIN" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ -f "$PLAIN/keep.txt" ] && ok "reset-local refuses a dir without the sentinel (exit 2, content kept)" || bad "reset on unmarked dir: exit $rc"
+bash "$TR" init-local "$PLAIN" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ -f "$PLAIN/keep.txt" ] && ok "init-local refuses a non-empty unmarked dir" || bad "init on unmarked dir: exit $rc"
+bash "$TR" reset-local "$WORK/missing" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "reset-local refuses a missing dir" || bad "reset missing: exit $rc"
+PRIMARY=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+PRIMARY=$(cd "$PRIMARY/.." 2>/dev/null && pwd -P)
+if [ -n "$PRIMARY" ]; then
+  (cd "$HERE" && bash "$TR" init-local "$PRIMARY/.test-repo-probe" >/dev/null 2>&1); rc=$?
+  [ "$rc" -eq 2 ] && [ ! -e "$PRIMARY/.test-repo-probe" ] && ok "init-local refuses a dir inside the primary checkout" || bad "init under primary: exit $rc"
+fi
+
+echo "== production repository hard refusal"
+refuse_case() {
+  local v="$1" err rc
+  err=$(bash "$TR" validate-target "$v" 2>&1 >/dev/null); rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$err" | grep -q 'REFUSED'; then ok "refused: [$v]"; else bad "not refused (exit $rc): [$v]"; fi
+}
+for v in \
+  "yotamleo-org/Himmel" "yotamleo-org/himmel" "YOTAMLEO-ORG/HIMMEL" "YotamLeo-Org/Himmel" \
+  "yotamleo-org/Himmel/" "yotamleo-org/Himmel//" "yotamleo-org/Himmel.git" "yotamleo-org/Himmel.git/" \
+  "yotamleo/Himmel" "yotamleo/himmel" "Yotamleo/HIMMEL" \
+  "https://github.com/yotamleo-org/Himmel" "https://github.com/yotamleo-org/Himmel.git" \
+  "https://github.com/yotamleo-org/Himmel/" "HTTPS://GITHUB.COM/YOTAMLEO-ORG/HIMMEL.GIT" \
+  "https://token:x-oauth@github.com/yotamleo-org/Himmel.git" "https://user@github.com/yotamleo/Himmel" \
+  "https://github.com/yotamleo-org/Himmel?tab=readme" "https://github.com/yotamleo-org/Himmel.git#main" \
+  "git@github.com:yotamleo-org/Himmel.git" "git@github.com:yotamleo/Himmel" "ssh://git@github.com/yotamleo-org/Himmel.git" \
+  "github.com/yotamleo-org/Himmel" " yotamleo-org/Himmel " "HIMMEL" "himmel" "someone/himmel" "$HERE/../.."; do
+  refuse_case "$v"
+done
+for v in "" " " "nonsense" "a/b/c-test" "/" "owner/" "/repo-test" "owner/repo test" "owner/repo;test" "owner/.test" "yotamleo-org/plain-name/"; do
+  bash "$TR" validate-target "$v" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 2 ] && ok "malformed or non-test refused: [$v]" || bad "accepted (exit $rc): [$v]"
+done
+bash "$TR" validate-target "other-org/plain-name" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "a non-test-named repo off the allowlist is refused" || bad "plain name accepted: exit $rc"
+
+echo "== valid test targets"
+for v in "yotamleo-org/himmel-test-sandbox" "https://github.com/yotamleo-org/himmel-test-sandbox.git" "git@github.com:yotamleo-org/Himmel-Test-Sandbox.git" "someone/test-repo"; do
+  out=$(bash "$TR" validate-target "$v" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] && ok "accepted: [$v] -> $out" || bad "refused valid (exit $rc): [$v] $out"
+done
+[ "$(bash "$TR" validate-target "https://github.com/YotamLeo-Org/Himmel-Test-Sandbox.git")" = "yotamleo-org/himmel-test-sandbox" ] && ok "slug normalised" || bad "slug not normalised"
+
+echo "== configuration sources"
+out=$(HIMMEL_TEST_GITHUB_REPO="yotamleo-org/Himmel" bash "$TR" validate-target 2>&1); rc=$?
+[ "$rc" -eq 2 ] && ok "env pointing at production is refused" || bad "env production: exit $rc"
+out=$(HIMMEL_TEST_GITHUB_REPO="yotamleo-org/himmel-test-sandbox" bash "$TR" validate-target 2>&1); rc=$?
+[ "$rc" -eq 0 ] && ok "env test repo accepted" || bad "env test repo: exit $rc"
+bash "$TR" validate-target >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "nothing configured is refused (fail closed)" || bad "unconfigured: exit $rc"
+
+CFG="$WORK/cfg.json"
+printf '{"github_repo":"yotamleo-org/Himmel"}\n' > "$CFG"
+HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" validate-target >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "json pointing at production is refused" || bad "json production: exit $rc"
+printf '{"github_repo":"acme/ci-fixtures","allowlist":["acme/ci-fixtures"],"local_repo":"%s"}\n' "$BARE" > "$CFG"
+out=$(HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status 2>&1); rc=$?
+[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'acme/ci-fixtures' && printf '%s' "$out" | grep -q "$BARE" && ok "status prints github and local targets (allowlisted name)" || bad "status: exit $rc: $out"
+printf '{"github_repo":"acme/ci-fixtures","allowlist":["acme/other"]}\n' > "$CFG"
+HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "status fails closed when the target is not allowlisted" || bad "status not allowlisted: exit $rc"
+printf '{"github_repo":"yotamleo-org/Himmel","allowlist":["yotamleo-org/Himmel"]}\n' > "$CFG"
+HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "allowlisting production does not lift the refusal" || bad "allowlisted production: exit $rc"
+
+bash "$TR" bogus >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "unknown subcommand is a usage error" || bad "bogus: exit $rc"
+
+echo "test-repo: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
