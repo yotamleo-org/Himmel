@@ -24,7 +24,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (m.request.subtype === "initialize") return reply(m.request_id, { commands: [], account: {} });
   if (m.request.subtype === "get_usage") reply(m.request_id, { rate_limits_available: true, rate_limits: null });
 });
-setInterval(() => {}, 1000);
 EOF
 chmod +x "$w/null-claude.js"
 
