@@ -89,7 +89,7 @@ test('GO5 export then rebuild replays the steps with zero differences', () => {
 
 test('GO6 an empty, blank or missing --source-key value is refused and nothing is written', () => {
   const { cli, ok } = sandbox();
-  for (const tail of [['--source-key'], ['--source-key', ''], ['--source-key', '   ']]) {
+  for (const tail of [['--source-key'], ['--source-key', ''], ['--source-key', '   '], ['--source-key', '--json']]) {
     const r = cli('go-step', 'set', 'PROJ-1', '7', A, 'ready', ...tail);
     assert.equal(r.status, 2, JSON.stringify(tail));
     assert.match(r.stderr, /source-key/);
