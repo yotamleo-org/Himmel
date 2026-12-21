@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gh-quota.sh — one quota gate for every GitHub caller. Sourced, never executed.
+# gh-quota.sh — one quota gate for every GitHub caller, one floor per bucket. Sourced, never executed.
 # bash 3.2-safe: no mapfile, readarray, associative arrays, flock, or GNU-only date.
 #
 # Three classes of caller:
