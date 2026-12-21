@@ -280,7 +280,7 @@ verify_evidence() {
 
 hgit() {
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_LFS_SKIP_SMUDGE=1 \
-        git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false "$@"
+        git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false -c gc.auto=0 -c maintenance.auto=false "$@"
 }
 QGIT=(-c protocol.allow=never -c protocol.file.allow=always -c transfer.fsckObjects=true)
 
@@ -976,7 +976,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
         cd "$d/ordinary" || exit 1
         export PRE_COMMIT_HOME="$d/pre-commit"
         git lfs install --local > "$d/ctl.err" 2>&1 || exit 1
-        git checkout -q poc-mirror >> "$d/ctl.err" 2>&1
+        git -c filter.lfs.required=false -c filter.lfs.smudge= -c filter.lfs.process= checkout -q poc-mirror >> "$d/ctl.err" 2>&1
         pre-commit install -t pre-push >> "$d/ctl.err" 2>&1 || exit 1
         git push -q "$d/remote.git" poc-mirror >> "$d/ctl.err" 2>&1
         true
