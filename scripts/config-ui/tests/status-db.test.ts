@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildModel, readStatus, uiStep } from "../status-db";
-import { renderStatus } from "../public/status.js";
+import { renderStatus, STATUS_VIEWS } from "../public/status.js";
 import { PAGES } from "../public/nav.js";
 import { startServer } from "../server";
 // @ts-ignore the fixture is plain ESM
@@ -219,4 +219,9 @@ test("GET /api/status with no database file answers absent and says so, not an e
   expect(j.source.state).toBe("absent");
   expect(j.source.reason).toContain("no state database");
   expect(j.tickets).toEqual([]);
+});
+
+test("the browser test drives every view the page offers", () => {
+  const e2e = readFileSync(join(import.meta.dir, "e2e/status.e2e.ts"), "utf8");
+  for (const [id] of STATUS_VIEWS) expect(e2e).toContain(`"${id}"`);
 });
