@@ -216,13 +216,15 @@ git -C "$G" rm -rq --cached notes-vault
 inrepo "$G" Grep '{"pattern":"x"}'; verdict "an untracked .obsidian dir still denied" 2 $?
 inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh over an untracked .obsidian dir still denied" 2 $?
 inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh scans only src, so an .obsidian dir elsewhere is not reached" 0 $?
+must() { "$@" || { FAILS=$((FAILS + 1)); echo "FAIL: git setup: $*"; }; }
+gadd() { git -C "$1" -c core.excludesFile=/dev/null add -f "${@:2}"; }
 G2="$W/vaultrepo"
 mkdir -p "$G2/.obsidian" "$G2/Personal"
 printf 'x\n' > "$G2/.obsidian/app.json"
-git -C "$G2" init -q && git -C "$G2" -c core.excludesFile=/dev/null add -f .obsidian
+must git -C "$G2" init -q
+must gadd "$G2" .obsidian
 inrepo "$G2" Grep '{"pattern":"x"}'; verdict "a vault that tracks its own .obsidian at the repo root still denied" 2 $?
 
-gadd() { git -C "$1" -c core.excludesFile=/dev/null add -f "${@:2}"; }
 G3="$W/untracked-note"
 mkdir -p "$G3/templates/vault/.obsidian"
 printf 'x\n' > "$G3/templates/vault/.obsidian/app.json"
@@ -241,10 +243,29 @@ inrepo "$G4" Grep '{"pattern":"x"}'; verdict "a tracked fixture .obsidian with n
 printf 'secret\n' > "$G4/ev/vault-fixture/secret.md"
 inrepo "$G4" Grep '{"pattern":"x"}'; verdict "a tracked fixture .obsidian beside a gitignored note denied" 2 $?
 G5="$W/nested-fixture"
-mkdir -p "$G5/tests/fixtures/example-vault/.obsidian"
-printf 'x\n' > "$G5/tests/fixtures/example-vault/.obsidian/app.json"
-git -C "$G5" init -q && gadd "$G5" tests
-inrepo "$G5" Grep '{"pattern":"x"}'; verdict "a tracked .obsidian under tests/fixtures/<name> allowed" 0 $?
+mkdir -p "$G5/tests/fixtures/real-vault/.obsidian" "$G5/tests/fixtures/real-vault/Private"
+printf 'x\n' > "$G5/tests/fixtures/real-vault/.obsidian/app.json"
+printf 'secret\n' > "$G5/tests/fixtures/real-vault/Private/n.md"
+must git -C "$G5" init -q
+must gadd "$G5" tests
+inrepo "$G5" Grep '{"pattern":"x"}'; verdict "a real vault nested under fixtures/<name>, all tracked, still denied" 2 $?
+G6="$W/submodule"
+mkdir -p "$G6/templates/vault/.obsidian"
+printf 'x\n' > "$G6/templates/vault/.obsidian/app.json"
+must git -C "$G6" init -q
+must gadd "$G6" templates
+inrepo "$G6" Grep '{"pattern":"x"}'; verdict "a clean tracked templates .obsidian allowed before a gitlink is added" 0 $?
+git -C "$G6" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,templates/vault/sub
+inrepo "$G6" Grep '{"pattern":"x"}'; verdict "a submodule gitlink inside a templates vault denied" 2 $?
+G7="$W/show-untracked-no"
+mkdir -p "$G7/templates/vault/.obsidian"
+printf 'x\n' > "$G7/templates/vault/.obsidian/app.json"
+must git -C "$G7" init -q
+must gadd "$G7" templates
+must git -C "$G7" config status.showUntrackedFiles no
+inrepo "$G7" Grep '{"pattern":"x"}'; verdict "status.showUntrackedFiles=no does not break a clean tracked templates vault" 0 $?
+printf 'secret\n' > "$G7/templates/vault/n.md"
+inrepo "$G7" Grep '{"pattern":"x"}'; verdict "status.showUntrackedFiles=no does not hide an untracked note" 2 $?
 
 mkdir -p "$V/Personal/loop"
 ln -s b "$V/Personal/loop/a"

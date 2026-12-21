@@ -113,8 +113,9 @@ function main() {
     const git = (a) => cp.execFileSync("git", ["-C", d, ...a], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH || "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
     try {
       git(["ls-files", "--error-unmatch", "-z", "--", ".obsidian"]);
-      if (!/^templates\/|(^|\/)(vault-)?fixtures?\//.test(git(["rev-parse", "--show-prefix"]).trim())) return false;
-      return !/^(\?\?|!!) /m.test(git(["status", "--porcelain", "--ignored", "--", "."]));
+      if (!/^templates\/[^/]+\/$|(^|\/)(fixtures?|vault-fixture)\/$/.test(git(["rev-parse", "--show-prefix"]).trim())) return false;
+      if (/^160000 /m.test(git(["ls-files", "-s", "--", "."]))) return false;
+      return !/^(\?\?|!!) /m.test(git(["status", "--porcelain", "--untracked-files=all", "--ignored", "--", "."]));
     } catch (_) { return false; }
   }
   function reach(dir, what, rawPath) {
