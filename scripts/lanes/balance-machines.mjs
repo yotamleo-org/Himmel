@@ -111,7 +111,7 @@ export function occupancyFromThreads(machines, doc) {
   if (Array.isArray(envs)) envs.forEach((e, i) => {
     const at = `environments[${i}]`;
     if (!e || typeof e !== 'object' || Array.isArray(e)) return errors.push(`${at}: must be an object`);
-    if (typeof e.environmentId !== 'string' || !e.environmentId) errors.push(`${at}: environmentId must be a non-empty string`);
+    if (typeof e.environmentId !== 'string' || !e.environmentId.trim()) errors.push(`${at}: environmentId must be a non-empty string`);
     if (typeof e.connected !== 'boolean') errors.push(`${at}: connected must be a boolean`);
     const id = byEnv.get(e.environmentId);
     if (id && e.connected === false) occupancy[id].offline = true;

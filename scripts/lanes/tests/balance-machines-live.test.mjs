@@ -52,6 +52,7 @@ test('malformed thread snapshots name the field', () => {
     [{ threads: [], environments: {} }, /environments must be an array/],
     [{ threads: [], environments: null }, /environments must be an array/],
     [{ threads: [], environments: [{ environmentId: 'env-linux' }] }, /environments\[0\]: connected/],
+    [{ threads: [], environments: [{ environmentId: ' ', connected: true }] }, /environments\[0\]: environmentId/],
   ];
   for (const [doc, re] of cases) {
     const r = occupancyFromThreads(fleet(), doc);
