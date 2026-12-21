@@ -12,6 +12,7 @@ const usage = () => {
 const refuse = (p) => { process.stderr.write(`log-append: refusing ${p} (symlink or not a regular file)\n`); process.exit(2); };
 const fail = (m) => { process.stderr.write(`log-append: ${m}\n`); process.exit(1); };
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const quietly = (fn) => { try { fn(); return true; } catch { return false; } };
 
 const args = process.argv.slice(2);
 let max = '0';
@@ -29,6 +30,7 @@ if (!file || !/^[0-9]+$/.test(max) || max.length > 15 || line.includes('\n')) us
 const maxBytes = Number(max);
 
 const lstat = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
+const ownerFiles = () => { try { return fs.readdirSync(lock).filter((n) => /^p\./.test(n)); } catch { return []; } };
 
 const dir = path.dirname(file);
 if (!fs.statSync(dir, { throwIfNoEntry: false })) {
@@ -37,41 +39,73 @@ if (!fs.statSync(dir, { throwIfNoEntry: false })) {
 
 const lock = `${file}.lock`;
 const rot = `${file}.1`;
+const tmp = `${file}.new.${process.pid}`;
+const mineP = `${lock}/p.${process.pid}`;
 let mine = false;
-const release = () => { if (mine) { mine = false; fs.rmSync(lock, { recursive: true, force: true }); } };
+const release = () => {
+  fs.rmSync(tmp, { force: true });
+  if (mine) {
+    mine = false;
+    fs.rmSync(mineP, { force: true });
+    quietly(() => fs.rmdirSync(lock));
+  }
+};
 process.on('exit', release);
 for (const [sig, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) process.on(sig, () => process.exit(code));
+process.on('SIGXFSZ', () => {});
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const deadline = Date.now() + 30000;
 let nopid = 0;
 let errs = 0;
 for (;;) {
-  try { fs.mkdirSync(lock, { mode: 0o700 }); break; } catch (e) {
+  if (Date.now() >= deadline) fail(`timed out on lock ${lock}`);
+  let made = false;
+  try { fs.mkdirSync(lock, { mode: 0o700 }); made = true; } catch (e) {
     if (e.code !== 'EEXIST' && !lstat(lock) && ++errs > 5) fail(`cannot create lock ${lock}`);
+  }
+  if (made) {
+    const claimed = quietly(() => fs.writeFileSync(mineP, `${process.pid}\n`, { flag: 'wx', mode: 0o600 }));
+    if (claimed) {
+      mine = true;
+      if (ownerFiles().length === 1) break;
+      mine = false;
+      fs.rmSync(mineP, { force: true });
+    } else {
+      quietly(() => fs.rmdirSync(lock));
+    }
+    sleep(20);
+    continue;
   }
   const st = lstat(lock);
   if (st && (st.isSymbolicLink() || !st.isDirectory())) refuse(lock);
   if (st) {
-    let owner = '';
-    try { owner = fs.readFileSync(`${lock}/pid`, 'utf8').trim(); } catch { owner = ''; }
-    let stale = false;
-    if (!/^[0-9]+$/.test(owner)) { nopid += 1; stale = nopid > 150; }
-    else stale = !alive(Number(owner));
-    if (stale) {
-      const dead = `${lock}.dead.${process.pid}`;
-      let broke = false;
-      try { fs.renameSync(lock, dead); broke = true; fs.rmSync(dead, { recursive: true, force: true }); } catch { nopid = 0; }
+    const owner = ownerFiles().map((n) => n.slice(2)).find((n) => /^[0-9]+$/.test(n));
+    if (owner === undefined) {
+      nopid += 1;
+      if (nopid > 150) {
+        nopid = 0;
+        if (!quietly(() => fs.rmdirSync(lock))) fs.rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+    } else {
       nopid = 0;
-      if (broke) continue;
+      if (!alive(Number(owner))) {
+        quietly(() => { fs.unlinkSync(`${lock}/p.${owner}`); fs.rmdirSync(lock); });
+        continue;
+      }
     }
   }
-  if (Date.now() >= deadline) fail(`timed out on lock ${lock}`);
   sleep(20);
 }
-mine = true;
-fs.writeFileSync(`${lock}/pid`, `${process.pid}\n`);
 
+const stillLocked = () => { if (!lstat(mineP)) fail(`lost lock ${lock}`); };
+const writeAll = (fd, body) => {
+  let off = 0;
+  while (off < body.length) off += fs.writeSync(fd, body, off);
+};
+
+stillLocked();
 for (const p of [file, rot]) {
   const st = lstat(p);
   if (st && (st.isSymbolicLink() || !st.isFile())) refuse(p);
@@ -79,15 +113,29 @@ for (const p of [file, rot]) {
 const body = Buffer.from(`${line}\n`, 'utf8');
 const cur = lstat(file);
 const size = cur ? cur.size : 0;
-if (maxBytes > 0 && size > 0 && size + body.length > maxBytes) fs.renameSync(file, rot);
+if (maxBytes > 0 && size > 0 && size + body.length > maxBytes) {
+  fs.rmSync(tmp, { force: true });
+  try {
+    const tfd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    try { writeAll(tfd, body); } finally { fs.closeSync(tfd); }
+  } catch (e) {
+    fail(`cannot stage ${tmp}: ${e.message}`);
+  }
+  stillLocked();
+  try { fs.renameSync(file, rot); } catch (e) { fail(`cannot rotate ${file}: ${e.message}`); }
+  try { fs.renameSync(tmp, file); } catch (e) {
+    quietly(() => fs.renameSync(rot, file));
+    fail(`cannot replace ${file}: ${e.message}`);
+  }
+  process.exit(0);
+}
 let fd;
 try {
-  fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
+  fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK, 0o600);
 } catch (e) {
-  if (e.code === 'ELOOP') refuse(file);
+  if (e.code === 'ELOOP' || e.code === 'ENXIO') refuse(file);
   fail(`cannot open ${file}: ${e.message}`);
 }
 if (!fs.fstatSync(fd).isFile()) refuse(file);
-let off = 0;
-while (off < body.length) off += fs.writeSync(fd, body, off);
+try { writeAll(fd, body); } catch (e) { fail(`cannot append to ${file}: ${e.message}`); }
 fs.closeSync(fd);

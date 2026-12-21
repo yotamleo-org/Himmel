@@ -157,15 +157,218 @@ for impl in sh mjs py; do
     [ ! -e "$root/u.log" ] && ok || bad "$impl wrote on a usage error"
 done
 
+tmo() {
+    local secs=$1 p i=0 n
+    shift
+    "$@" &
+    p=$!
+    n=$((secs * 20))
+    while kill -0 "$p" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -gt "$n" ]; then
+            kill -9 "$p" 2>/dev/null
+            wait "$p" 2>/dev/null
+            return 124
+        fi
+        sleep 0.05
+    done
+    wait "$p"
+}
+dead_pid() { sh -c 'echo $$'; }
+
 echo "== stale lock from a dead owner is broken"
 for impl in sh mjs py; do
     f="$root/stale-$impl.log"
     mkdir "$f.lock"
-    sh -c 'echo $$' > "$f.lock/pid"
+    : > "$f.lock/p.$(dead_pid)"
     run "$impl" "$f" "after-stale" 2>/dev/null
     check "$impl stale lock recovered rc" "$?" "0"
     check "$impl stale lock line" "$(cat "$f")" "after-stale"
+    [ ! -e "$f.lock" ] && ok || bad "$impl left the reaped lock behind"
 done
+
+echo "== a lock directory with no owner file is broken after the grace"
+for impl in sh mjs py; do
+    f="$root/orphan-$impl.log"
+    mkdir "$f.lock"
+    printf 'junk\n' > "$f.lock/pid"
+    run "$impl" "$f" "after-orphan" 2>/dev/null
+    check "$impl orphan lock recovered rc" "$?" "0"
+    check "$impl orphan lock line" "$(cat "$f")" "after-orphan"
+done
+
+echo "== writers racing to reap one stale lock all land their line"
+for impl in sh mjs py; do
+    f="$root/race-$impl.log"
+    for round in 1 2 3; do
+        mkdir "$f.lock"
+        : > "$f.lock/p.$(dead_pid)"
+        for w in 1 2 3 4 5 6; do run "$impl" --max-bytes 400 "$f" "R$round-W$w-xxxxxxxxxxxxxxxxxxxx" & done
+        wait
+    done
+    check "$impl reap race: every line once" "$(cat "$f.1" "$f" 2>/dev/null | sort | uniq | wc -l | tr -d ' ')" "18"
+    check "$impl reap race: no line twice" "$(cat "$f.1" "$f" 2>/dev/null | wc -l | tr -d ' ')" "18"
+    [ -s "$f.1" ] && ok || bad "$impl reap race never rotated"
+    [ ! -e "$f.lock" ] && ok || bad "$impl reap race leaked its lock"
+done
+f="$root/race-inject.log"
+(
+    n=0
+    while [ "$n" -lt 60 ]; do
+        n=$((n + 1))
+        if mkdir "$f.lock" 2>/dev/null; then : > "$f.lock/p.$(dead_pid)"; fi
+        sleep 0.03
+    done
+) &
+injector=$!
+for impl in sh mjs py; do
+    (for i in $(seq 1 12); do run "$impl" --max-bytes 800 "$f" "I-$impl-$i-zzzzzzzzzzzzzzzzzzzz" || echo "inject $impl $i rc" >> "$root/inject.err"; done) &
+done
+wait
+kill "$injector" 2>/dev/null
+wait "$injector" 2>/dev/null
+rm -rf "$f.lock"
+check "reaped-while-writing: every line once" "$(cat "$f.1" "$f" 2>/dev/null | sort | uniq | wc -l | tr -d ' ')" "36"
+check "reaped-while-writing: no line twice" "$(cat "$f.1" "$f" 2>/dev/null | wc -l | tr -d ' ')" "36"
+[ ! -e "$root/inject.err" ] && ok || bad "a writer failed while stale locks were injected: $(cat "$root/inject.err")"
+
+echo "== a live owner's lock is never reaped, even one owned by another user"
+sleep 30 &
+sleeper=$!
+pids=()
+for impl in sh mjs py; do
+    case "$impl" in
+        sh) cmd=(bash "$SH") ;;
+        mjs) cmd=(node "$MJS") ;;
+        py) cmd=(python3 "$PY") ;;
+    esac
+    for who in "$sleeper" 1; do
+        f="$root/live-$impl-$who.log"
+        mkdir "$f.lock"
+        printf '%s\n' "$who" > "$f.lock/p.$who"
+        ( tmo 4 "${cmd[@]}" "$f" "intruder" 2>/dev/null; echo $? > "$root/live-$impl-$who.rc" ) &
+        pids+=($!)
+    done
+done
+wait "${pids[@]}"
+kill "$sleeper" 2>/dev/null
+wait "$sleeper" 2>/dev/null
+for impl in sh mjs py; do
+    for who in "$sleeper" 1; do
+        f="$root/live-$impl-$who.log"
+        check "$impl kept waiting on owner $who" "$(cat "$root/live-$impl-$who.rc" 2>/dev/null)" "124"
+        [ ! -e "$f" ] && ok || bad "$impl wrote under a live owner's lock ($who)"
+        [ -e "$f.lock/p.$who" ] && ok || bad "$impl reaped a live owner's lock ($who)"
+    done
+done
+
+echo "== a target swapped for a symlink or a FIFO after the checks is refused, never followed or waited on"
+hooks="$root/hooks"
+shim="$root/shim"
+mkdir -p "$hooks" "$shim"
+real_stat=$(command -v stat)
+cat > "$shim/stat" <<EOF
+#!/bin/bash
+t=\${SWAP_TARGET:-}
+if [ -n "\$t" ] && [ -e "\$t" ] && [ ! -e "\$t.swapped" ]; then
+    : > "\$t.swapped"
+    rm -f "\$t"
+    if [ "\${SWAP_KIND:-link}" = fifo ]; then mkfifo "\$t"; else ln -s "\$SWAP_REAL" "\$t"; fi
+fi
+exec "$real_stat" "\$@"
+EOF
+chmod +x "$shim/stat"
+cat > "$hooks/swap-open.mjs" <<'EOF'
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const t = process.env.SWAP_TARGET;
+const open = fs.openSync;
+let done = false;
+fs.openSync = function (p, ...rest) {
+  if (!done && p === t) {
+    done = true;
+    fs.rmSync(t, { force: true });
+    if (process.env.SWAP_KIND === 'fifo') execFileSync('mkfifo', [t]);
+    else fs.symlinkSync(process.env.SWAP_REAL, t);
+  }
+  return open.call(this, p, ...rest);
+};
+EOF
+cat > "$hooks/swap_open.py" <<'EOF'
+import os
+import runpy
+import subprocess
+import sys
+
+target = os.environ["SWAP_TARGET"]
+real_open = os.open
+done = []
+
+
+def swapping_open(path, *a, **k):
+    if not done and path == target:
+        done.append(1)
+        os.unlink(target)
+        if os.environ.get("SWAP_KIND") == "fifo":
+            subprocess.check_call(["mkfifo", target])
+        else:
+            os.symlink(os.environ["SWAP_REAL"], target)
+    return real_open(path, *a, **k)
+
+
+os.open = swapping_open
+script = os.environ["LOG_APPEND_PY"]
+sys.argv = [script] + sys.argv[1:]
+runpy.run_path(script, run_name="__main__")
+EOF
+swap_run() {
+    local impl=$1 kind=$2 f=$3
+    printf 'seed\n' > "$f"
+    case "$impl" in
+        sh) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" PATH="$shim:$PATH" tmo 20 bash "$SH" --max-bytes 1000 "$f" evil 2>/dev/null ;;
+        mjs) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" tmo 20 node --import "$hooks/swap-open.mjs" "$MJS" "$f" evil 2>/dev/null ;;
+        py) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" LOG_APPEND_PY="$PY" tmo 20 python3 "$hooks/swap_open.py" "$f" evil 2>/dev/null ;;
+    esac
+}
+for impl in sh mjs py; do
+    d="$root/swap-$impl"
+    mkdir -p "$d"
+    swap_real="$d/real"
+    printf 'keep\n' > "$swap_real"
+    swap_run "$impl" link "$d/link.log"
+    check "$impl symlink swapped in after the check: refused" "$?" "2"
+    check "$impl symlink swapped in after the check: target untouched" "$(cat "$swap_real")" "keep"
+    [ ! -e "$d/link.log.lock" ] && ok || bad "$impl left its lock after a symlink swap"
+    swap_run "$impl" fifo "$d/fifo.log"
+    check "$impl FIFO swapped in under the lock: refused, not hung" "$?" "2"
+    [ ! -e "$d/fifo.log.lock" ] && ok || bad "$impl left its lock after a FIFO swap"
+done
+
+echo "== a failed append past a rotation keeps the old log and its archive"
+big=$(head -c 3000 /dev/zero | tr '\0' x)
+for impl in sh mjs py; do
+    f="$root/rotfail-$impl.log"
+    printf 'live-1\nlive-2\n' > "$f"
+    printf 'ARCHIVE\n' > "$f.1"
+    (ulimit -f 1; run "$impl" --max-bytes 100 "$f" "$big") 2>/dev/null
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 for an append the file-size limit refused"
+    check "$impl failed rotation keeps the archive" "$(cat "$f.1")" "ARCHIVE"
+    check "$impl failed rotation keeps the live log" "$(cat "$f")" "$(printf 'live-1\nlive-2')"
+    [ ! -e "$f.lock" ] && ok || bad "$impl leaked its lock on a failed append"
+    [ -z "$(ls "$f".new.* 2>/dev/null)" ] && ok || bad "$impl left a staged file behind"
+done
+
+echo "== rotation threshold reads the size with the platform's own stat"
+for l in aaaaaaaaaaaaaaaaaaaa bbbbbbbb c; do
+    env PATH=/usr/bin:/bin /bin/bash "$SH" --max-bytes=30 "$root/sys-sh.log" "$l"
+done
+cmp -s "$root/eq-sh.log" "$root/sys-sh.log" && ok || bad "system-PATH sh: live file differs at the cap boundary"
+cmp -s "$root/eq-sh.log.1" "$root/sys-sh.log.1" && ok || bad "system-PATH sh: rotated file differs at the cap boundary"
+if [ "$(uname -s)" = Darwin ]; then
+    /usr/bin/stat -c %s "$root" > /dev/null 2>&1 && bad "BSD stat accepted the GNU -c form" || ok # gnu-ok: asserts BSD stat rejects the GNU form
+    check "BSD stat -f %z reads the byte size" "$(/usr/bin/stat -f %z "$root/eq-sh.log.1")" "30"
+fi
 
 echo "log-append parity: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] || { echo "FAIL test-log-append-parity"; exit 1; }
