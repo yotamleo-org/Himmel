@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/go-step-record.sh - best-effort recorder of GO pipeline steps in himmel-state.db.
+# scripts/lib/go-step-record.sh - best-effort recorder of GO pipeline steps in the state database.
 # Source it, then call go_step_record <ticket> <pr> <head> <step> or go_step_record_title <title> <pr> <head> <step>.
 # Both return 0 and print nothing, so a GO or a merge is never blocked. HIMMEL_GO_STEP_OFF=1 turns them off.
 # shellcheck shell=bash
