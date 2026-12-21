@@ -101,6 +101,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | spec | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind spec` |
 | ticket-audit | route | leaf | medium | ticket-auditor | - | - | `node scripts/lanes/route.mjs ask --kind ticket-audit` |
 | ui-implement | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind ui-implement` |
+| vault-enrich | route | leaf | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind vault-enrich` |
 | chief | antigravity | - | - | fromProfiles: chief | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile chief` |
 | creative | antigravity | - | - | fromProfiles: design, design-imagegen, design-motion, design-3d, design-diagram, design-slides | context7, shadcn, playwright | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile creative` |
 | design | antigravity | - | - | fromProfiles: design, design-imagegen, design-diagram, design-slides | context7, shadcn, playwright | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design` |

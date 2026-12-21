@@ -2306,3 +2306,24 @@ test('table lint refuses a claude_instances row that names no kind or lists the 
   assert.match(lint({ build: [] }).join('\n'), /claude_instances\.build/);
   assert.match(lint({ nope: ['claudeAgent_auditor'] }).join('\n'), /nope, which has no row/);
 });
+
+test('the vault enrichment script has a pending row that keeps its Haiku model and names the lane guide line it conflicts with', () => {
+  const row = REAL.rows.find((r) => r.kinds.includes('vault-enrich'));
+  assert.ok(row, 'no row for kind vault-enrich');
+  assert.equal(row.today.class, 'leaf');
+  assert.match(row.pending.class, /ticket 11708/);
+  assert.match(row.why, /enrich-chat-notes\.py/);
+  assert.match(row.why, /lane-calibration\.md/);
+  const guide = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'internals', 'lane-calibration.md'), 'utf8');
+  assert.ok(guide.includes('| Trust paths, hooks, judge, vault, PHI | NEVER |'), 'the guide line the row cites is gone');
+  const answer = decide(REAL, { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} }, { kind: 'vault-enrich' });
+  assert.equal(answer.alias, 'haiku');
+  assert.equal(answer.model, REAL.alias.haiku);
+  assert.ok(answer.pending.class, 'the answer does not show the pending class');
+});
+
+test('the enrichment script default Claude model is the one the pending row keeps', () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
+  assert.match(src, /DEFAULT_PROVIDER = "claude"/);
+  assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+});

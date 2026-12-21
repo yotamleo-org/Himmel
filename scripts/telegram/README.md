@@ -878,8 +878,8 @@ operator's default model (which may be Fable, whose time-limited quota is
 reserved for interactive work). `TELEGRAM_CLAUDE_MODEL` (poller env)
 overrides the model; blank/unset falls back to the baked-in default
 (`claude-opus-5-5`, a full id so it survives the alias moving). A `model:opus` /
-`model:sonnet` tag is pinned to `claude-opus-5-5` / `claude-sonnet-5-5` the same
-way; `model:haiku` stays the alias (no 5.5 twin). Channel-mode (`claude --channels`, operator-launched in a
+`model:sonnet` / `model:haiku` / `model:fable` tag is pinned to the id the `alias` map of
+`scripts/lanes/routing-table.json` names, the same way. Channel-mode (`claude --channels`, operator-launched in a
 terminal) inherits that terminal's model and is intentionally NOT pinned.
 
 **Restart required:** all env vars above are read at poller start, not
