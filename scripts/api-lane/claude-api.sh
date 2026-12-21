@@ -474,7 +474,7 @@ if [ -n "$PROOF" ]; then
   [[ "$PROOF" =~ ^([A-Za-z0-9][A-Za-z0-9_.-]{0,63}):([A-Z][A-Z0-9]+-[1-9][0-9]*)$ ]] ||
     refuse_allowance "allowance-bad-tag: HIMMEL_API_PROOF must be <version>:<TICKET-KEY>"
   PROOF_VERSION="${BASH_REMATCH[1]}" PROOF_KEY="${BASH_REMATCH[2]}"
-  _allow_out="$(mktemp "${TMPDIR:-/tmp}/claude-api-allow.XXXXXX")" || refuse_allowance "allowance-reader-failed: no scratch file"
+  _allow_out="$(mktemp -t claude-api-allow.XXXXXX)" || refuse_allowance "allowance-reader-failed: no scratch file"
   _allow_rc=0
   read_allowance "$_allow_out" || _allow_rc=$?
   _allow_info="$(node -e '
