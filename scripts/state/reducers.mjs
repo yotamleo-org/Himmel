@@ -20,6 +20,7 @@ const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
+export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
 const DEFAULT_CAP = 1024;
 
@@ -35,6 +36,7 @@ export const BODY_SPECS = {
   'state.cache-reset': spec('reason'),
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
   'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
+  'pr.go_step': spec('number! head_sha! step! note'),
   'ticket.held': spec('ticket! kind! reason! owner! set_at! review_by! review_synthetic! on thread until_date line_sha rebase flags'),
   'ticket.hold-released': spec('ticket! reason line_sha rebase flags'),
   'pr.seen': spec('repo! number! branch! author! is_draft! is_fork! created_at! gh_state head slice'),
@@ -101,6 +103,11 @@ export function validateBody(kind, body) {
       throw new StateDbError('bad-body', 'invalid proof_target');
     }
     out.proof_target ??= 'sandbox';
+  }
+  if (kind === 'pr.go_step') {
+    if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
+    if (!(out.number > 0)) throw new StateDbError('bad-body', 'invalid pr number');
+    if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
   }
   return out;
 }
@@ -235,6 +242,7 @@ export const reducers = {
     [b.key, b.leg ?? null, b.doc ?? null, b.state, b.raw_state ?? null, b.malformed ?? 0, b.lock_seen ?? null, b.lock_gone_sweeps ?? null, b.record_present, row.id]);
   },
   'ticket.proof_meta.set'() {},
+  'pr.go_step'() {},
   'ticket.held': foldHolds,
   'ticket.hold-released': foldHolds,
   'pr.seen'(tx, row) {

@@ -90,7 +90,7 @@ function release(root, point) {
 const TABLES = ['meta', 'event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'merges', 'slices', 'config_files', 'tracks', 'directives', 'merge_queue', 'chief_leases', 'cache_meta', 'ingest_runs', 'ingest_obs', 'scope_obs', 'skip_seen', 'pending_assess', 'cursor', 'assessment', 'pr_seen'];
 const VIEWS = ['v_dispatch_blocked', 'v_hold_review_due', 'v_partial_merges', 'v_pr_owner', 'v_unowned_open_prs'];
 const INDEXES = ['events_kind', 'events_subject', 'ingest_obs_scope', 'prs_open', 'ticket_holds_open'];
-const KINDS = ['state.enable', 'state.disable', 'state.migrate', 'state.cache-reset', 'ticket.record', 'ticket.proof_meta.set', 'ticket.held', 'ticket.hold-released', 'pr.seen', 'pr.gone', 'hold.row', 'hold.gone', 'queue.doc', 'queue.held', 'queue.unheld', 'ingest.cursor-generation', 'ingest.discontinuity', 'ingest.rebase', 'ingest.dropped', 'shadow.scope-add', 'shadow.scope-retire', 'shadow.roster-confirm', 'shadow.pending', 'shadow.diff', 'shadow.clear', 'shadow.explain', 'shadow.gap-open', 'shadow.gap-close', 'shadow.clock-start'];
+const KINDS = ['state.enable', 'state.disable', 'state.migrate', 'state.cache-reset', 'ticket.record', 'ticket.proof_meta.set', 'pr.go_step', 'ticket.held', 'ticket.hold-released', 'pr.seen', 'pr.gone', 'hold.row', 'hold.gone', 'queue.doc', 'queue.held', 'queue.unheld', 'ingest.cursor-generation', 'ingest.discontinuity', 'ingest.rebase', 'ingest.dropped', 'shadow.scope-add', 'shadow.scope-retire', 'shadow.roster-confirm', 'shadow.pending', 'shadow.diff', 'shadow.clear', 'shadow.explain', 'shadow.gap-open', 'shadow.gap-close', 'shadow.clock-start'];
 const prRow = (repo, number, branch, extra = {}) => ({ repo, number, branch, author: 'human', is_draft: 0, is_fork: 0, created_at: '2026-12-01T00:00:00Z', ...extra });
 
 test('SC1 migrate creates every table, view, index and kind once', () => {
@@ -235,6 +235,7 @@ function buildAllKinds(db) {
     for (const e of [
       ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', leg: 'L', doc: '/d', record_present: 1 }, { ts: at(9) }),
       ev('ticket.proof_meta.set', 'PROJ-1', { needs_model_call: true }),
+      ev('pr.go_step', 'PROJ-1', { number: 7, head_sha: 'a'.repeat(40), step: 'ready' }),
       hold('r1', 10), hold('r2', 9), ev('ticket.hold-released', 'PROJ-1', { ticket: 'PROJ-1' }, { ts: at(11) }),
       { ...hold('r3', 12), subject: 'PROJ-2', body: { ticket: 'PROJ-2', kind: 'gate', reason: 'r3', owner: 'o', set_at: at(12), review_by: at(23), review_synthetic: 1, on: 'PROJ-1', thread: 't', until_date: '2026-12-02' } },
       ev('pr.seen', 'o/n#7', prRow('o/n', 7, 'proj-1-x', { head: 'a'.repeat(40) }), { ts: at(9, 5) }),
@@ -283,7 +284,7 @@ function buildAllKinds(db) {
     tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',2,'t',1)");
   }, { fence: { generation: 2, run: 'run-2' } });
 }
-test('SC8 all 29 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
+test('SC8 all 30 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
   const src = opened();
   buildAllKinds(src.db);
   const kinds = new Set(rows(src.db, 'SELECT DISTINCT kind FROM events').map((r) => r.kind));
