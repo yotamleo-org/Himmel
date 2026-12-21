@@ -1,13 +1,13 @@
 // Promise: the shared UI glossary validates and the loader, lookups and CLI return every ruled plain-English name.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  DEFAULT_GLOSSARY_PATH, loadGlossary, validateGlossary, uiStepName, uiWordName,
+  DEFAULT_GLOSSARY_PATH, loadGlossary, validateGlossary, uiStepName, uiWordName, formatDisplayLabel,
 } from '../ui-names.mjs';
 
 const CLI = fileURLToPath(new URL('../ui-names.mjs', import.meta.url));
@@ -137,4 +137,56 @@ test('importing from a script piped on stdin does not run the CLI or throw', () 
   const r = spawnSync(process.execPath, ['--input-type=module', '-'], { input: src, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'assigned agent');
+});
+
+test('validateGlossary rejects empty aliases and intra-row duplicate aliases', () => {
+  const ok = { steps: [], words: [{ internal: 'a', ui: 'x' }] };
+  assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'b,', ui: 'x' }] }), /empty alias/);
+  assert.throws(() => validateGlossary({ ...ok, words: [{ internal: ', b', ui: 'x' }] }), /empty alias/);
+  assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'a,, b', ui: 'x' }] }), /empty alias/);
+  assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'a, a', ui: 'x' }] }), /duplicate/);
+  assert.doesNotThrow(() => validateGlossary({ ...ok, words: [{ internal: 'a, b', ui: 'x' }] }));
+});
+
+test('formatDisplayLabel resolves words, then steps, else keeps the internal name', () => {
+  assert.equal(formatDisplayLabel('Check 25'), 'PR proof');
+  assert.equal(formatDisplayLabel('worker'), 'assigned agent');
+  assert.equal(formatDisplayLabel('With the chief'), 'Waiting for the chief’s decision');
+  assert.equal(formatDisplayLabel('some-internal-id'), 'some-internal-id');
+  assert.equal(run('label', 'Check 25').stdout.trim(), 'PR proof');
+  assert.equal(run('label', 'unmapped').stdout.trim(), 'unmapped');
+});
+
+test('label fails closed on a malformed glossary', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ui-names-'));
+  try {
+    const bad = join(dir, 'bad.json');
+    writeFileSync(bad, JSON.stringify({ steps: [], words: [{ internal: 'b,', ui: 'x' }] }));
+    const r = run('label', 'worker', '--file', bad);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /empty alias/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('dump flushes its whole output to a slow pipe reader', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ui-names-'));
+  try {
+    const big = join(dir, 'big.json');
+    const words = Array.from({ length: 20000 }, (_, i) => ({ internal: `w${i}`, ui: `plain name number ${i}` }));
+    writeFileSync(big, JSON.stringify({ steps: [], words }));
+    const child = spawn(process.execPath, [CLI, 'dump', '--file', big], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.pause();
+    await new Promise((r) => child.stdout.once('readable', r));
+    const chunks = [];
+    child.stdout.on('data', (c) => chunks.push(c));
+    child.stdout.resume();
+    const code = await new Promise((r) => child.on('close', r));
+    assert.equal(code, 0);
+    assert.equal(JSON.parse(Buffer.concat(chunks).toString('utf8')).words.length, 20000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
