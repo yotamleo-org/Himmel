@@ -24,7 +24,11 @@ EOS
 # shellcheck disable=SC2016  # $1 and $FX expand when the stub runs
 printf '#!/bin/sh\necho "$1" >> "$FX/park.log"\n' >"$w/park.sh"
 chmod +x "$w/jira.sh" "$w/park.sh"
-export FX="$w" WORKER_SESSION_JIRA_CLI="$w/jira.sh" TICKET_HOLD_PARK_CMD="$w/park.sh" TICKET_STATUS_STATE_DIR="$w/state" HOLD_AUTO_RELEASE_TODAY=2026-12-21
+export FX="$w" WORKER_SESSION_JIRA_CLI="$w/jira.sh"
+export TICKET_HOLD_PARK_CMD="$w/park.sh"
+export TICKET_STATUS_STATE_DIR="$w/state"
+today=2026-12-21
+export HOLD_AUTO_RELEASE_TODAY="$today"
 log="$w/state/status-events.jsonl"
 for k in EV-1 EV-2; do echo held > "$w/labels.$k"; done
 printf '{"ts":"2026-12-01T00:00:00Z","event":"hold","key":"EV-1","owner":"op","reason":"r","kind":"date","until":"2026-12-20","result":"moved"}\n' >> "$log"
