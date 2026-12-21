@@ -22,9 +22,12 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text(json.dumps(record) + '\n')
     tickets = pathlib.Path(tmp) / 'tickets'
     tickets.write_text('[{"key":"ACME-1","labels":["cost"]},{"key":"ACME-2"}]')
-    result = subprocess.check_output([sys.executable, '-I', fill_order.__file__, 'export-json',
-                                      '--path', path, '--tickets-json', tickets])
-    data = json.loads(result)
+    result = subprocess.run([sys.executable, '-I', fill_order.__file__, 'export-json',
+                                      '--path', path, '--tickets-json', tickets], capture_output=True)
+    if result.returncode:
+        print("export-json exited", result.returncode)
+        sys.exit(1)
+    data = json.loads(result.stdout)
     print(data)
     assert data['placements'] == {'ACME-1': 'cost', 'ACME-2': 'main'}
 PY
