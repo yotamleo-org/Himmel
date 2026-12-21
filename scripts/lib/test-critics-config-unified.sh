@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: critics_config_resolve never picks one of two differing critic overlays silently.
 # test-critics-config-unified.sh: critics_config_resolve reads overlays.critics from the unified
 # config.json, falls back to critics.local.json when the unified key is absent, and refuses when both differ.
 set -uo pipefail

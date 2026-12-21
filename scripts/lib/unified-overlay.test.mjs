@@ -1,3 +1,4 @@
+// Promise: the unified overlay reader never picks one of two differing sources silently.
 // unified-overlay.test.mjs: the unified config.json overlay reader: unified key first, one-release legacy
 // fallback when it is absent, a loud refusal when both are set and differ.
 import { test } from 'node:test';
