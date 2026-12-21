@@ -41,6 +41,9 @@ func TestCheck(t *testing.T) {
 		{"example output marker", "package p\n\nfunc ExampleF() {\n\tprintln(1)\n\t// Output:\n\t// 1\n}\n", nil, ""},
 		{"example unordered output marker", "package p\n\nfunc ExampleG() {\n\t// Unordered output:\n\t// a\n\t// b\n}\n", nil, ""},
 		{"documented function-local type", "package p\n\nfunc F() {\n\t// T is local.\n\ttype T struct {\n\t\t// A is a.\n\t\tA int\n\t}\n\t_ = T{}\n}\n", nil, ""},
+		{"output marker in an ordinary function is narration", "package p\n\nfunc F() {\n\t// Output: nothing\n\tx()\n}\n\nfunc x() {}\n", []int{4}, "stray comment"},
+		{"example output after a blank comment line", "package p\n\nfunc ExampleH() {\n\tprintln(1)\n\t//\n\t// Output:\n\t// 1\n}\n", nil, ""},
+		{"commented-out function before package", "// func F() {\n// }\n\npackage p\n", []int{1}, "commented-out code"},
 		{"several findings sorted", "package p\n\nfunc F() {\n\t// a\n\t// b\n}\n", []int{4, 5}, "stray comment"},
 	}
 	for _, c := range cases {

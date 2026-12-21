@@ -27,6 +27,7 @@ var (
 	nolintRe    = regexp.MustCompile(`^nolint(:\S*)?(\s.*)?$`)
 	nolintOKRe  = regexp.MustCompile(`^:[A-Za-z0-9_,-]+\s+//\s*\S`)
 	rationaleRe = regexp.MustCompile(`^(Why|Rationale|Evidence|Reason|Invariant):`)
+	declHintRe  = regexp.MustCompile(`^(func|var|const|type|import)\b`)
 	outputRe    = regexp.MustCompile(`(?i)^(unordered )?output:`)
 	codeHintRe  = regexp.MustCompile(`[(){};=]|^(return|break|continue|defer|go)\b`)
 )
@@ -111,6 +112,37 @@ func collectDocs(file *ast.File) map[*ast.CommentGroup]bool {
 	return docs
 }
 
+// exampleOutputs returns the output comment of each Example function: the last comment group in its body when it opens with an Output marker.
+func exampleOutputs(file *ast.File) map[*ast.CommentGroup]bool {
+	set := map[*ast.CommentGroup]bool{}
+	for _, d := range file.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Example") {
+			continue
+		}
+		var last *ast.CommentGroup
+		for _, g := range file.Comments {
+			if g.Pos() > fn.Body.Lbrace && g.End() < fn.Body.Rbrace {
+				last = g
+			}
+		}
+		if last != nil && outputRe.MatchString(strings.TrimSpace(last.Text())) {
+			set[last] = true
+		}
+	}
+	return set
+}
+
+// commentedDecl reports whether a whole comment group is a commented-out top-level declaration.
+func commentedDecl(g *ast.CommentGroup) bool {
+	t := strings.TrimSpace(g.Text())
+	if !declHintRe.MatchString(t) {
+		return false
+	}
+	_, err := parser.ParseFile(token.NewFileSet(), "", "package p\n"+t+"\n", 0)
+	return err == nil
+}
+
 // Check parses src as Go and returns the refused comments, or an error when src is not valid Go.
 func Check(filename string, src []byte) ([]Finding, error) {
 	fset := token.NewFileSet()
@@ -119,9 +151,17 @@ func Check(filename string, src []byte) ([]Finding, error) {
 		return nil, err
 	}
 	docs := collectDocs(file)
+	outputs := exampleOutputs(file)
 	var out []Finding
 	for _, g := range file.Comments {
 		beforePackage := g.End() < file.Package
+		if outputs[g] {
+			continue
+		}
+		if beforePackage && !docs[g] && commentedDecl(g) {
+			out = append(out, Finding{filename, fset.PositionFor(g.Pos(), false).Line, "commented-out code"})
+			continue
+		}
 		for _, c := range g.List {
 			line := fset.PositionFor(c.Slash, false).Line
 			text := commentText(c)
@@ -134,7 +174,7 @@ func Check(filename string, src []byte) ([]Finding, error) {
 			if isDirective(c) || docs[g] || (beforePackage && !looksLikeCode(text)) {
 				continue
 			}
-			if first := commentText(g.List[0]); rationaleRe.MatchString(first) || outputRe.MatchString(first) {
+			if rationaleRe.MatchString(commentText(g.List[0])) {
 				continue
 			}
 			if looksLikeCode(text) {
