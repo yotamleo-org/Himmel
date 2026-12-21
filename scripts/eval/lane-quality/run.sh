@@ -291,7 +291,7 @@ judge_call_api() {
     --output-format json ${extra[@]+"${extra[@]}"} >"$out" 2>"$err"
   rc=$?
   [ "$rc" = 0 ] || return "$rc"
-  jq -c '. + {structured_output: ((.result // "") | capture("(?<j>\\{.*\\})"; "s") | .j | fromjson? // null)}' "$out" >"$out.norm" 2>>"$err" \
+  jq -c '. + {structured_output: ((.result // "") | ((capture("(?<j>\\{.*\\})"; "s") | .j | fromjson?) // null))}' "$out" >"$out.norm" 2>>"$err" \
     && mv "$out.norm" "$out"
 }
 

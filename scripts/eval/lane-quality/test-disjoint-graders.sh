@@ -39,6 +39,8 @@ check "antigravity is graded by native claude and the openai api lane" '[ "$(dg_
 check "a copilot seat running a gpt model is graded outside openai" '[ "$(dg_pick gpt-6.3-astra | cut -f2 | tr "\n" " ")" = "native gemini-api " ]'
 check "subjects spanning three vendors leave fewer than two graders: exit 64" 'dg_pick claude codex antigravity >/dev/null 2>&1; [ $? -eq 64 ]'
 check "an unmappable subject exits 64" 'dg_pick "" >/dev/null 2>&1; [ $? -eq 64 ]'
+check "a bare unknown subject word (a typo) exits 64 instead of passing as its own vendor" 'dg_pick codx >/dev/null 2>&1; [ $? -eq 64 ]'
+check "an empty explicit subject exits 64" 'dg_refuse grader gpt-x "" >/dev/null 2>&1; [ $? -eq 64 ]'
 check "pool model ids are env-overridable" '[ "$(LQ_GRADER_OPENAI_MODEL=gpt-x dg_pick claude | sed -n 1p | cut -f3)" = gpt-x ]'
 
 echo "2. an explicit same-vendor grader fails closed with exit 64"
@@ -75,6 +77,9 @@ done
 in="$(cat)"
 stem="$(printf '%s\n' "$in" | sed -n 's/^packet //p' | head -1)"
 printf '%s %s %s corpus=%s format=%s schema=%s\n' "$lane-api" "$model" "$stem" "$corpus" "$fmt" "$(printf '%s' "$in" | grep -c 'JSON schema')" >>"$LQ_FAKE_LOG"
+if [ -n "${LQ_FAKE_PROSE:-}" ]; then
+  jq -cn '{type: "result", subtype: "success", is_error: false, result: "I cannot grade this.", total_cost_usd: 0.02}'; exit 0
+fi
 body="$(jq -cn '{claims: ([("C", "S", "T", "H") as $p | range(1; 5) | {key: "\($p)\(.)", value: {holds: true, evidence: "e"}}] | from_entries)}')"
 jq -cn --arg r "$(printf 'Here is the grade:\n```json\n%s\n```\n' "$body")" '{type: "result", subtype: "success", is_error: false, result: $r, total_cost_usd: 0.02}'
 FAKE
@@ -115,6 +120,10 @@ bash "$RUN" calibration "$d" --auto-graders --subject claude --json --no-ledger 
 check "the openai-api launcher gets the model, json output and the schema in the prompt" 'grep -qE "^openai-api gpt-6.3-astra t1 corpus= format=json schema=1$" "$TMP/fake.log"'
 check "the gemini-api launcher also gets the himmel-code corpus flag" 'grep -qE "^gemini-api gemini-4-carbon t1 corpus=himmel-code format=json schema=1$" "$TMP/fake.log"'
 check "a fenced api answer is stored as a structured grade" 'jq -e ".structured_output.claims.C1.holds == true" "$d"/t1.judge2.gpt-6.3-astra*openai-api.json >/dev/null'
+
+d="$(fixture claude-prose "$(model_of claude)")"
+LQ_FAKE_PROSE=1 bash "$RUN" calibration "$d" --auto-graders --subject claude --json --no-ledger >/dev/null 2>&1
+check "a prose-only api reply keeps the raw reply and its cost" 'jq -e ".total_cost_usd == 0.02 and .structured_output == null" "$d"/t1.judge*openai-api.json >/dev/null'
 
 echo "4. an explicit same-vendor override exits 64 before any call"
 d="$(fixture claude-override "$(model_of claude)")"

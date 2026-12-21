@@ -17,7 +17,7 @@ dg_vendor() {
   out="$(node "$DG_HERE/../../lib/model-family.cjs" family "$id" 2>/dev/null)" || rc=$?
   case "$rc" in
     0) [ -n "$out" ] && { printf '%s\n' "$out"; return 0; }; return 1 ;;
-    3) printf '%s\n' "${id%%/*}"; return 0 ;;
+    3) case "$id" in */*) printf '%s\n' "${id%%/*}"; return 0 ;; *) return 1 ;; esac ;;
     *) return 1 ;;
   esac
 }
@@ -50,7 +50,6 @@ dg_refuse() {
   local role="$1" g="$2" gv sv s; shift 2
   gv="$(dg_vendor "$g")" || { echo "disjoint-graders: cannot map '$g' to a vendor" >&2; return 64; }
   for s in "$@"; do
-    [ -n "$s" ] || continue
     sv="$(dg_vendor "$s")" || { echo "disjoint-graders: cannot map '$s' to a vendor" >&2; return 64; }
     if [ "$gv" = "$sv" ]; then
       echo "disjoint-graders: $role '$g' is the same vendor ($gv) as '$s'; pick a grader from another vendor" >&2
