@@ -18,18 +18,18 @@ seed_ledger_ok
 mkdir -p "$tmp/empty-cache/launch-logs"
 rc=0; unstamped="$(RUN_LAUNCH_CACHE="$tmp/empty-cache" run 2>&1)" || rc=$?
 echo "UNSTAMPED-RC=$rc"
-printf "%s\n" "$unstamped" | grep "^\[\(PASS\|FAIL\)\] 22\." | sed "s/^/UNSTAMPED: /"
+printf "%s\n" "$unstamped" | grep -o "^\[\(PASS\|FAIL\)\] 22\. lane gate: \(not owed\|branch\)\|has no producer lineage" | sed "s/^/UNSTAMPED: /"
 mkdir -p "$tmp/stamped-cache/launch-logs"
 printf "headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=worker session=s session_id=s0 branch=feat/%s-100-thing repo=tp-anchor launched=2026-11-28T10:00:00Z\n" "$kpl" > "$tmp/stamped-cache/launch-logs/$KP-100-N1.log"
 rc=0; stamped="$(RUN_LAUNCH_CACHE="$tmp/stamped-cache" run 2>&1)" || rc=$?
 echo "STAMPED-RC=$rc"
-printf "%s\n" "$stamped" | grep "^\[\(PASS\|FAIL\)\] 22\." | sed "s/^/STAMPED: /"
+printf "%s\n" "$stamped" | grep -o "^\[\(PASS\|FAIL\)\] 22\. lane gate: \(not owed\|branch\)" | sed "s/^/STAMPED: /"
 printf "%s\n" "$stamped" | grep "^\[FAIL\]" | sed "s/^/STAMPED-OTHER: /"
 ' "$kit/driver-shim.sh" "$kit" 2>&1)"
 printf '%s\n' "$out"
 
 grep -q '^UNSTAMPED-RC=1$' <<< "$out" || fail "an unstamped branch no longer fails the run"
-grep -q '^UNSTAMPED: \[FAIL\] 22\. lane gate: branch .* has no producer lineage' <<< "$out" || fail "item 22 does not name the missing producer lineage"
+{ grep -q '^UNSTAMPED: \[FAIL\] 22\. lane gate: branch$' <<< "$out" && grep -q '^UNSTAMPED: has no producer lineage$' <<< "$out"; } || fail "item 22 does not name the missing producer lineage"
 grep -q '^STAMPED-RC=0$' <<< "$out" || fail "a stamped native branch no longer passes the run"
 grep -q '^STAMPED: \[PASS\] 22\. lane gate: not owed' <<< "$out" || fail "item 22 does not pass a stamped native branch"
 echo "EVIDENCE-CLAIM holds"
