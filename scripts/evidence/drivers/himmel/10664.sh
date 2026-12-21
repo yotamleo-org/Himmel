@@ -8,8 +8,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-e2e=scripts/vm/adopt-plugins-e2e.sh
-template=docs/setup/settings-template.json
+vm_dir=scripts/vm
+e2e="$vm_dir/adopt-plugins-e2e.sh"
+template="docs/setup/settings-template.json"
 [ -f "$e2e" ] || fail "no e2e script at this ref"
 
 echo "1. take the id filter the e2e applies to the template"
