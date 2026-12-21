@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -740,7 +741,8 @@ function main(argv) {
   if (wroteRegistry) {
     const gen = path.join(root, PATHS.catalogGen);
     if (!fs.existsSync(gen)) throw new Fatal(`cannot regenerate the catalog: ${PATHS.catalogGen} is missing`);
-    const r = spawnSync('bash', [gen, '--root', root], { cwd: root, encoding: 'utf8' });
+    const bashBin = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js').resolveBash();
+    const r = spawnSync(bashBin, [gen, '--root', root], { cwd: root, encoding: 'utf8' });
     if (r.status !== 0) return fail([`${PATHS.catalogGen} exited ${r.status}`, (r.stderr || r.stdout || '').trim()]);
   }
   process.stdout.write(`profile-matrix: wrote ${PAGE}${wroteRegistry ? ' and the generated registry entries' : ''}\n`);

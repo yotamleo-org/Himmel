@@ -2,7 +2,7 @@
 # verify: feature
 # evidence: a new Claude launch profile with no Codex or Antigravity decision fails the profile matrix check
 # not-shown: registry emission (emit stays false in slice 1) and any live launch (https://github.com/yotamleo-org/Himmel)
-# mutate: scripts/lanes/profile-matrix.mjs:448
+# mutate: scripts/lanes/profile-matrix.mjs:449
 set -u
 
 tmp="$(mktemp -d "${TMPDIR:?}/ev-profile-matrix.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
