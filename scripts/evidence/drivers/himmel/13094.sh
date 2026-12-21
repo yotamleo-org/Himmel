@@ -36,9 +36,11 @@ check() {
   rc=$?
 }
 
+show() { printf '%s\n' "$out" | grep -E '^(pele|statechart):' | sed "s|$w|<scratch>|g" | cut -c1-160; }
+
 echo "1. Java, the jar and the env are ready, but Pele is not installed in site/node_modules"
 check
-printf '%s\n' "$out" | grep -E '^(pele|statechart):' | cut -c1-160
+show
 echo "   exit code: $rc"
 case "$out" in *"statechart: ready"*) fail "--check printed 'statechart: ready' with no Pele installed" ;; esac
 [ "$rc" -ne 0 ] || fail "--check exited 0 with no Pele installed"
@@ -48,14 +50,14 @@ echo "2. the pinned Pele installed: the same host reads ready"
 mkdir -p "$site/node_modules/pele"
 printf '{\n  "name": "pele",\n  "version": "1.13.0"\n}\n' > "$site/node_modules/pele/package.json"
 check
-printf '%s\n' "$out" | grep -E '^(pele|statechart):' | cut -c1-160
+show
 [ "$rc" -eq 0 ] || fail "--check exited $rc with the pinned Pele installed: $out"
 case "$out" in *"statechart: ready"*) ;; *) fail "--check did not report ready with the pinned Pele installed" ;; esac
 
 echo "3. a Pele at another version than the pin is not ready"
 printf '{\n  "name": "pele",\n  "version": "1.10.0"\n}\n' > "$site/node_modules/pele/package.json"
 check
-printf '%s\n' "$out" | grep -E '^(pele|statechart):' | cut -c1-160
+show
 [ "$rc" -ne 0 ] || fail "--check exited 0 with Pele 1.10.0 against a 1.13.0 pin"
 case "$out" in *"statechart: ready"*) fail "--check printed ready with a mismatched Pele" ;; esac
 
