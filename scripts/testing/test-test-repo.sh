@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Promise: the production-repo refusal or the local seed/reset behavior of repo-harness.sh regresses unnoticed.
 # Suite for scripts/testing/repo-harness.sh: local disposable repo and the production-repo hard refusal.
-# shellcheck disable=SC2015,SC2337
+# shellcheck disable=SC2015
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,7 +60,7 @@ echo "== production repository hard refusal"
 refuse_case() {
   local v="$1" err rc
   err=$(bash "$TR" validate-target "$v" 2>&1 >/dev/null); rc=$?
-  if [ "$rc" -eq 2 ] && printf '%s' "$err" | grep -q 'REFUSED'; then ok "refused: [$v]"; else bad "not refused (exit $rc): [$v]"; fi
+  if [ "$rc" -eq 2 ] && grep -q 'REFUSED' <<< "$err"; then ok "refused: [$v]"; else bad "not refused (exit $rc): [$v]"; fi
 }
 for v in \
   "yotamleo-org/Himmel" "yotamleo-org/himmel" "YOTAMLEO-ORG/HIMMEL" "YotamLeo-Org/Himmel" \
@@ -102,7 +102,7 @@ HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" validate-target >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "json pointing at production is refused" || bad "json production: exit $rc"
 printf '{"github_repo":"acme/ci-fixtures","allowlist":["acme/ci-fixtures"],"local_repo":"%s"}\n' "$BARE" > "$CFG"
 out=$(HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status 2>&1); rc=$?
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'acme/ci-fixtures' && printf '%s' "$out" | grep -q "$BARE" && ok "status prints github and local targets (allowlisted name)" || bad "status: exit $rc: $out"
+[ "$rc" -eq 0 ] && grep -q 'acme/ci-fixtures' <<< "$out" && grep -q "$BARE" <<< "$out" && ok "status prints github and local targets (allowlisted name)" || bad "status: exit $rc: $out"
 printf '{"github_repo":"acme/ci-fixtures","allowlist":["acme/other"]}\n' > "$CFG"
 HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "status fails closed when the target is not allowlisted" || bad "status not allowlisted: exit $rc"
