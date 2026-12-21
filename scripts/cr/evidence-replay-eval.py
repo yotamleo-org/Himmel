@@ -15,6 +15,7 @@ Run it with the repository as --repo. It starts no network client of its own: ev
 command you pass in. --verify-cmd is called as verify.py is (--replay --head H --base B --keys K --names F) and its
 "evidence <KEY> pass|fail|unread|skip" lines are read. --rubric-cmd and --judge-cmd are called as CMD <id> <head> <base>
 and print one JSON object: {"findings":[{"sev","class","path"}],"paid":N} or {"flagged":bool,"paid":N}.
+A relative executable path in --verify-cmd, --rubric-cmd or --judge-cmd is relative to where you launch the eval, not to --repo.
 Exit: 0 done, 1 refused (incomplete or inconsistent input), 2 usage, 3 paid cap reached.
 """
 import argparse
@@ -210,7 +211,7 @@ def call_json(cmd, row, repo, required):
             raise Refused('%s printed no valid %s for %s' % (name, key, row['id']))
     if data.get('paid', 0) < 0:
         raise Refused('%s printed a negative paid count for %s' % (name, row['id']))
-    if any(not isinstance(f, dict) for f in data.get('findings', [])):
+    if any(not isinstance(f, dict) for f in data.get('findings') or []):
         raise Refused('%s printed a finding that is not an object for %s' % (name, row['id']))
     return data
 
@@ -381,7 +382,7 @@ def report(args):
         reasons.append('paid calls %d exceed %d' % (paid, PAID_CAP))
     verify_blob = blob(args.anchor, VERIFY_PATH)
     rubric_blob = blob(args.anchor, RUBRIC_PATH)
-    if 'verify_blob' not in merged or 'rubric_blob' not in merged:
+    if merged.get('verify_blob') is None or merged.get('rubric_blob') is None:
         reasons.append('merged.json names no verifier or rubric: merge the chunks again')
     elif merged['verify_blob'] != verify_blob or merged['rubric_blob'] != rubric_blob:
         reasons.append('the verifier or rubric changed since the chunks ran')

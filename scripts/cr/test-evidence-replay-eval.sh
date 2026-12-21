@@ -219,6 +219,11 @@ sed 's/ok$/bounce/; s/$/\r/' "$SUITE/corpus.tsv" > "$SUITE/corpus-crlf.tsv"
 run_arm "$SUITE/outK" "$SUITE/corpus-crlf.tsv" 1/1 judge-only >/dev/null 2>&1
 check "crlf-corpus-keeps-the-judge-verdict" "$(python3 -I -c 'import json,sys; print([r["flagged"] for r in json.load(open(sys.argv[1]))["rows"] if r["id"]=="r1"][0])' "$SUITE/outK/chunk-1-of-1.judge-only.json")" "True"
 
+reset_shims
+setshim f1 judge '{"flagged":true,"paid":0,"findings":null}'
+run_arm "$SUITE/outL" "$SUITE/corpus.tsv" 1/1 judge-only >/dev/null 2>&1
+check "judge-adapter-null-findings-accepted" "$?" "0"
+
 check "zero-live-calls" "$(cat "$SUITE/tripwire.log" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
