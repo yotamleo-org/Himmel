@@ -11,8 +11,8 @@
 #   The last form takes a cloud-owned ticket over: it writes one cloud-takeover row to status-events.jsonl and makes no
 #   Jira call; the dispatcher then stops counting that session as the key's owner.
 #   --owner is chief, operator or a lowercase name (a-z, 0-9, -; at most 32); --until must be a real date.
-#   The hold row records owner, reason and any until (nothing releases the hold on it; the Chains tab reads a
-#   date hold as date-gated until then); status-drift.sh flags a started ticket that is still held as stuck
+#   The hold row records owner, reason and any until (hold-auto-release.sh releases a --kind date hold once it is
+#   past; any other kind is released by hand); status-drift.sh flags a started ticket that is still held as stuck
 #   whatever the date; --kind date needs it.
 #   --kind and --on (the ticket it waits on) go into the HOLD comment and the event row;
 #   with --kind, so does --until.
@@ -38,9 +38,9 @@ set -u
 
 usage() {
     echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>] [--park-worker]" >&2
-    echo "       --park-worker: a hold on a ticket with a live or idle worker is refused (exit 3, no label) unless it is given;" >&2
+    echo "       --park-worker: a hold on a ticket with a running worker (live, idle, idle-held, an unreadable lock) is refused (exit 3, no label) unless it is given;" >&2
     echo "       with it the worker is told to stop and its record is set to parked before the label, and a park that fails is exit 1 with no hold" >&2
-    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh), called as <cmd> <worker leg> <text>" >&2
+    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh, or t3-send.sh for a T3 thread), called as <cmd> <session name or thread id> <text>" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
     echo "       ticket-hold.sh <KEY> --release [--owner <who>]" >&2
     echo "       ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <text> --owner <who>" >&2
@@ -136,27 +136,50 @@ chain_log() {
 }
 
 park_worker() {
-    local rstate leg doc wstate msg parkcmd
+    local rstate leg doc msg parkcmd census session thread target running=0
     ts_record_read "$KEY" || return 0
     rstate=$(jq -r '.state // ""' <<<"$TS_REC")
-    case "$rstate" in live | idle) ;; *) return 0 ;; esac
     leg=$(jq -r '.leg // ""' <<<"$TS_REC")
     doc=$(jq -r '.doc // ""' <<<"$TS_REC")
+    thread=${THREAD:-$(jq -r '.t3_thread // ""' <<<"$TS_REC")}
     if [ -n "$doc" ]; then
-        wstate=$(ts_worker_state "$doc")
-        case "$wstate" in wrapped | unknown | none) return 0 ;; esac
+        _ts_worker_state "$doc"
+        case "$TS_WORKER_STATE" in
+            wrapped | parked) return 0 ;;
+            live | idle | IDLE-HELD) running=1 ;;
+            *) case "$rstate" in live | idle) [ "$TS_LOCK_HELD" = no ] || running=1 ;; esac ;;
+        esac
+    else
+        case "$rstate" in live | idle) running=1 ;; esac
     fi
+    [ "$running" -eq 1 ] || return 0
     if [ "$PARK" -eq 0 ]; then
         row result=refused stage=worker
-        echo "ticket-hold: $KEY: refused: worker ${leg:-?} is $rstate and would keep changing the branch; re-run with --park-worker to stop it first" >&2
+        echo "ticket-hold: $KEY: refused: worker ${leg:-?} is running and would keep changing the branch; re-run with --park-worker to stop it first" >&2
         exit 3
     fi
+    session="" target=""
+    if [ -n "$doc" ]; then
+        # shellcheck source=go-deliver.sh
+        # shellcheck disable=SC1091
+        . "$HERE/go-deliver.sh" || { echo "ticket-hold: cannot load go-deliver.sh" >&2; exit 1; }
+        census=$(gd_census "${TICKET_HOLD_PARK_CENSUS:-}")
+        gd_session "$doc" "$census"
+        [ "$GD_HITS" -ne 1 ] || session=$GD_SESSION
+    fi
     msg="HOLD on $KEY by $OWNER: stop work now, commit nothing more and do not push; wait for the hold to be released. Reason: $ROWREASON"
-    parkcmd="${TICKET_HOLD_PARK_CMD:-bash $HERE/inbox-send.sh}"
+    parkcmd="${TICKET_HOLD_PARK_CMD:-}"
+    if [ -n "$session" ]; then
+        target=$session
+        [ -n "$parkcmd" ] || parkcmd="bash $HERE/inbox-send.sh"
+    elif [ -n "$thread" ]; then
+        target=$thread
+        [ -n "$parkcmd" ] || parkcmd="bash $HERE/../../t3/t3-send.sh"
+    fi
     # shellcheck disable=SC2086  # the seam is a command line
-    if [ -z "$leg" ] || ! $parkcmd "$leg" "$msg" >/dev/null 2>&1 || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
+    if [ -z "$target" ] || ! $parkcmd "$target" "$msg" >/dev/null 2>&1 || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
         row result=miss stage=park
-        echo "ticket-hold: $KEY: the worker ${leg:-?} could not be parked; no hold was placed" >&2
+        echo "ticket-hold: $KEY: the worker ${leg:-?} could not be parked (no session name or T3 thread resolved, or the send failed); no hold was placed" >&2
         exit 1
     fi
     status_event event=worker-park key="$KEY" leg="$leg" owner="$OWNER" result=parked
@@ -211,7 +234,7 @@ fi
 if [ "$RELEASE" -eq 1 ]; then
     printf 'HOLD released%s\n' "${OWNER:+ by $OWNER}" > "$body"
 else
-    printf 'HOLD: %s\n\nowner: %s\nuntil: %s (advisory)\n' "$REASON" "$OWNER" "${UNTIL:-none}" > "$body"
+    printf 'HOLD: %s\n\nowner: %s\nuntil: %s (%s)\n' "$REASON" "$OWNER" "${UNTIL:-none}" "$([ "$KIND" = date ] && echo 'released automatically the day after' || echo advisory)" > "$body"
     [ -z "$KIND" ] || printf 'kind: %s\n' "$KIND" >> "$body"
     [ -z "$ON" ] || printf 'on: %s\n' "$ON" >> "$body"
     [ -z "$THREAD" ] || printf 'thread: %s\n' "$THREAD" >> "$body"

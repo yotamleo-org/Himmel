@@ -5613,7 +5613,8 @@ else
     compact_field arrivals "$arrivals_summary"
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
-    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$holdrel_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    parked_tail="$parked_tail$holdrel_tail"
+    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         drift_claim="$drift_dir/tick-drift-wake-$(date -u +%F)"

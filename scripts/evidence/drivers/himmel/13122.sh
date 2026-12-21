@@ -50,7 +50,21 @@ echo "[$out]"
 [ -z "$out" ] || bad="$bad not-idempotent"
 
 echo "3. a hold on a ticket with a live worker"
-printf '{"leg":"w-ev","state":"live","doc":""}\n' > "$w/state/workers/EV-3.json"
+doc="$w/EV-3-N1-ev-2026-12-21.md"
+printf '# w\n\n## Results\n- 10:00 LIVE x\n' > "$doc"
+cat >"$w/lock.sh" <<'EOS'
+#!/bin/sh
+echo "{\"heartbeat\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+exit 11
+EOS
+cat >"$w/census.sh" <<'EOS'
+#!/bin/sh
+printf '7\tEV-3-N1-ev-2026-12-21\t\t\n'
+EOS
+chmod +x "$w/lock.sh" "$w/census.sh"
+export TICKET_STATUS_QUEUE_LOCK="$w/lock.sh"
+export TICKET_HOLD_PARK_CENSUS="$w/census.sh"
+printf '{"leg":"N1","state":"live","doc":"%s"}\n' "$doc" > "$w/state/workers/EV-3.json"
 bash scripts/handover/chief-kit/ticket-hold.sh EV-3 --reason r --owner op >"$w/o3" 2>&1
 rc=$?
 echo "without --park-worker: exit $rc"
@@ -58,7 +72,7 @@ echo "without --park-worker: exit $rc"
 bash scripts/handover/chief-kit/ticket-hold.sh EV-3 --reason r --owner op --park-worker >"$w/o3" 2>&1
 rc=$?
 echo "with --park-worker: exit $rc, parked leg: $(cat "$w/park.log" 2>/dev/null), record state: $(jq -r .state "$w/state/workers/EV-3.json")"
-[ "$rc" = 0 ] && [ "$(jq -r .state "$w/state/workers/EV-3.json")" = parked ] && [ "$(cat "$w/park.log")" = w-ev ] || bad="$bad worker-not-parked"
+[ "$rc" = 0 ] && [ "$(jq -r .state "$w/state/workers/EV-3.json")" = parked ] && [ "$(cat "$w/park.log")" = EV-3-N1-ev-2026-12-21 ] || bad="$bad worker-not-parked"
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"

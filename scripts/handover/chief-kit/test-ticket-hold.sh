@@ -30,7 +30,8 @@ case "$cmd" in
     get)
         lab=$(cat "$fx/labels.$key" 2>/dev/null)
         printf '{"fields":{"status":{"name":"To Do"},"labels":[%s]}}\n' "${lab:+\"$lab\"}" ;;
-    transition | comment) ;;
+    comment) cp "$4" "$fx/comment.last" ;;
+    transition) ;;
     *) exit 2 ;;
 esac
 EOS
@@ -39,10 +40,26 @@ cat >"$tmp/park-stub.sh" <<'EOS'
 echo "$1|$2" >> "$FX/park.log"
 [ ! -e "$FX/park.fail" ]
 EOS
-chmod +x "$tmp/jira-stub.sh" "$tmp/park-stub.sh"
+cat >"$tmp/lock-stub.sh" <<'EOS'
+#!/usr/bin/env bash
+rc=$(cat "$FX/lock.rc" 2>/dev/null || echo 0)
+[ "$rc" = 0 ] && { echo free; exit 0; }
+[ "$rc" = 2 ] && exit 2
+hb=$(date -u -d "@$(( $(date -u +%s) - $(cat "$FX/lock.age" 2>/dev/null || echo 0) ))" +%Y-%m-%dT%H:%M:%SZ)
+printf '{\n  "session": "s",\n  "heartbeat": "%s"\n}\nstatus: FRESH\n' "$hb"
+exit "$rc"
+EOS
+cat >"$tmp/census-stub.sh" <<'EOS'
+#!/usr/bin/env bash
+cat "$FX/census" 2>/dev/null
+exit 0
+EOS
+chmod +x "$tmp/jira-stub.sh" "$tmp/park-stub.sh" "$tmp/lock-stub.sh" "$tmp/census-stub.sh"
 
 FX="$tmp/fx"
 export FX
+export TICKET_STATUS_QUEUE_LOCK="$tmp/lock-stub.sh"
+export TICKET_HOLD_PARK_CENSUS="$tmp/census-stub.sh"
 export WORKER_SESSION_JIRA_CLI="$tmp/jira-stub.sh"
 export TICKET_HOLD_PARK_CMD="$tmp/park-stub.sh"
 export TICKET_STATUS_STATE_DIR="$tmp/state"
@@ -54,6 +71,12 @@ reset() {
 }
 worker() {
     printf '{"leg":"%s","state":"%s","doc":""}\n' "$2" "$3" > "$tmp/state/workers/$1.json"
+}
+mkdoc() {
+    printf '# worker\n\n## Results (newest at the bottom)\n- 10:00 %s — x\n' "$2" > "$1"
+}
+worker_doc() {
+    printf '{"leg":"%s","state":"%s","doc":"%s"}\n' "$2" "$3" "$4" > "$tmp/state/workers/$1.json"
 }
 rows() { jq -r "$1" "$tmp/state/status-events.jsonl" 2>/dev/null; }
 hold() { bash "$HOLD" "$@" >"$tmp/out" 2>&1; }
@@ -69,18 +92,26 @@ check "park 1: the worker is not told anything" "$(cat "$FX/park.log" 2>/dev/nul
 check "park 1: the refusal is a hold row with result=refused" "$(rows 'select(.event == "hold") | .result + ":" + .stage')" "refused:worker"
 check "park 1: the record stays live" "$(jq -r .state "$tmp/state/workers/$K.json")" live
 
-reset
-worker $K w-9001 idle
+D1="$tmp/$K-N4207-2026-12-21-slug.md"
+S1="${D1##*/}"; S1="${S1%.md}"
+held_worker() {
+    reset
+    mkdoc "$D1" "$1"
+    worker_doc $K N4207 "${2:-live}" "$D1"
+    echo "${3:-11}" > "$FX/lock.rc"
+    printf '4242\t%s\t\t\n' "$S1" > "$FX/census"
+}
+
+held_worker READY idle
 hold $K --reason r --owner op --park-worker; rc=$?
 check "park 2: --park-worker holds an idle worker's ticket" "$rc" 0
-check "park 2: the worker leg is told to stop" "$(cut -d'|' -f1 "$FX/park.log")" w-9001
+check "park 2: the worker is told through its full session name, not its short leg id" "$(cut -d'|' -f1 "$FX/park.log")" "$S1"
 check "park 2: the notice names the key and the reason" "$(grep -c "HOLD on $K by op: stop work.*Reason: r" "$FX/park.log")" 1
 check "park 2: the record is set to parked" "$(jq -r .state "$tmp/state/workers/$K.json")" parked
-check "park 2: a worker-park row is logged" "$(rows 'select(.event == "worker-park") | .leg + ":" + .result')" "w-9001:parked"
+check "park 2: a worker-park row is logged" "$(rows 'select(.event == "worker-park") | .leg + ":" + .result')" "N4207:parked"
 check "park 2: the label is written" "$(cat "$FX/labels.$K")" held
 
-reset
-worker $K w-9001 live
+held_worker LIVE live
 touch "$FX/park.fail"
 hold $K --reason r --owner op --park-worker; rc=$?
 check "park 3: a park that fails is exit 1" "$rc" 1
@@ -122,6 +153,71 @@ reset
 worker $K w-9001 live
 bash "$HOLD" $K --release >"$tmp/out" 2>&1; rc=$?
 check "park 9: a release never parks or refuses" "$rc" 0
+
+held_worker LIVE none 12
+hold $K --reason r --owner op; rc=$?
+check "park 10: a quiet worker still holding its lock (IDLE-HELD) is refused" "$rc" 3
+check "park 10: and no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+
+held_worker LIVE live 2
+hold $K --reason r --owner op; rc=$?
+check "park 11: an unreadable lock under a live record is refused, never read as stopped" "$rc" 3
+
+held_worker LIVE live 0
+hold $K --reason r --owner op; rc=$?
+check "park 12: a live record whose lock is free holds as before" "$rc" 0
+
+held_worker LIVE none 11
+hold $K --reason r --owner op; rc=$?
+check "park 13: a running session whose record state is none is refused" "$rc" 3
+
+held_worker LIVE none 11
+hold $K --reason r --owner op --park-worker; rc=$?
+check "park 13: and --park-worker parks it" "$rc" 0
+check "park 13: through its full session name" "$(cut -d'|' -f1 "$FX/park.log")" "$S1"
+
+held_worker LIVE live 11
+: > "$FX/census"
+hold $K --reason r --owner op --park-worker; rc=$?
+check "park 14: a worker with no resolvable session is a failed park" "$rc" 1
+check "park 14: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
+check "park 14: nothing is sent" "$(cat "$FX/park.log" 2>/dev/null)" ""
+check "park 14: the record stays live" "$(jq -r .state "$tmp/state/workers/$K.json")" live
+
+held_worker LIVE live 11
+: > "$FX/census"
+hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
+check "park 15: a T3 worker with no census session is parked through its thread" "$rc" 0
+check "park 15: the thread is the send target" "$(cut -d'|' -f1 "$FX/park.log")" th-9001
+
+if command -v flock >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
+    REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+    held_worker LIVE live 11
+    ho="$tmp/ho"; mkdir -p "$ho" "$tmp/xdg" "$tmp/rundir" "$tmp/t"
+    chmod 700 "$tmp/xdg"
+    (
+        unset TICKET_HOLD_PARK_CMD
+        export HANDOVER_DIR="$ho" XDG_RUNTIME_DIR="$tmp/xdg" HIMMEL_CONSOLE_RUNDIR="$tmp/rundir" TMPDIR="$tmp/t"
+        bash "$HOLD" $K --reason r --owner op --park-worker >"$tmp/out" 2>&1
+    ); rc=$?
+    check "park 16: the default send delivers through inbox-send.sh" "$rc" 0
+    check "park 16: the inbox is named for the full session" "$(ls "$ho/inbox")" "$S1.md"
+    hook_out() {
+        printf 'claude\0-n\0%s\0' "$1" > "$tmp/cmdline"
+        CLAUDE_PROJECT_DIR="$REPO_ROOT" CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$tmp/cmdline" HANDOVER_DIR="$ho" \
+            HIMMEL_CONSOLE_RUNDIR="$tmp/rundir" XDG_RUNTIME_DIR="$tmp/xdg" TMPDIR="$tmp/t" \
+            bash "$REPO_ROOT/scripts/hooks/claudex-inbox-hook.sh" </dev/null 2>/dev/null
+    }
+    check "park 16: the worker named by the short leg id receives nothing" "$(hook_out N4207)" ""
+    check "park 16: the worker named by its full session receives the stop notice through the real hook" "$(hook_out "$S1" | grep -c "HOLD on $K by op: stop work")" 1
+fi
+
+reset
+hold $K --reason r --owner op --kind date --until 2026-12-30
+check "hold comment 1: a date hold's comment says it is released automatically" "$(grep -c 'until: 2026-12-30 (released automatically' "$FX/comment.last")" 1
+reset
+hold $K --reason r --owner op --kind operator --until 2026-12-30
+check "hold comment 2: another kind's until stays advisory" "$(grep -c 'until: 2026-12-30 (advisory)' "$FX/comment.last")" 1
 
 hold_row() { printf '{"ts":"2026-12-01T00:00:00Z","event":"hold","key":"%s","owner":"op","reason":"r","kind":"%s","until":"%s","result":"moved"}\n' "$1" "$2" "$3" >> "$tmp/state/status-events.jsonl"; }
 labelled() { echo held > "$FX/labels.$1"; }
