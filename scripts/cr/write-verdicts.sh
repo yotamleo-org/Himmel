@@ -187,7 +187,7 @@ target="$git_dir/$subdir/$branch"
 
 verdict_re='^VERDICT \[[^]]+\] = (agreed|disproved|conflict|unaddressed)$'
 deferred_re='^VERDICT \[[^]]+\] = deferred -> [A-Z][A-Z0-9]*-[0-9]+$'
-pushback_re="^VERDICT \[[^]]+\] = pushback :: evidence=.*([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+|\`[^\`]{3,}\`)"
+pushback_re="^VERDICT \[[^]]+\] = pushback :: evidence=.*([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+|(Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|\`[^\`[:space:]]+[[:space:]][^\`]+\`)"
 sweep_re='^SWEEP \[[^]@]+@[0-9a-f]{7,64}\] class=[^[:space:]].* :: (sites=[^,]*[^[:space:],][^,]*(,[^,]*[^[:space:],][^,]*)+|single-site search=[^[:space:]].*)$'
 
 lines=""

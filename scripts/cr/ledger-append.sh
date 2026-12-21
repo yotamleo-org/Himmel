@@ -452,7 +452,7 @@ DISPROVAL_JS='
   const NAMES = ["busybox ash","busybox sh","git-bash","busybox","freebsd","openbsd","netbsd","macos","darwin","bsd","msys","mingw","wsl","alpine","zsh","ksh","mksh","yash","posh","dash","bash","ash"];
   const VER = "[^A-Za-z0-9]{0,3}(?:v|version )?([0-9]+)\\.([0-9]+)", PRE = "(?<![A-Za-z0-9_-])";
   const MAJOR = "(?:[ \\t]{1,2}(?:v|version )?([0-9]+)(?![0-9]|\\.[0-9]))?";
-  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|`[^`]{3,}`/.test(String(t || ""));
+  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|\b(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|`[^`\s]+\s[^`]+`/.test(String(t || ""));
   const measured = (t) => /measured|probed|reproduc|empiric|re-?verified|tested (on|under|against)|(on|under) (a )?real/i.test(t);
   const scan = (t) => {
     let rest = String(t || ""); const named = [], bare = [], versioned = [], vers = {};
@@ -504,13 +504,13 @@ if [ "$kind" = "amend" ]; then
   [ -n "$id" ]   || { echo "ledger-append.sh: amend requires --id. $amend_usage" >&2; exit 2; }
   [ -n "$set_pairs" ] || { echo "ledger-append.sh: amend requires at least one --set <key>=<value>. $amend_usage" >&2; exit 2; }
   [ -n "$reason" ] || { echo "ledger-append.sh: amend requires --reason (why the original record was wrong). $amend_usage" >&2; exit 2; }
-  _disproving=0 _pushing=0 _evidence="$reason"
+  _disproving=0 _pushing=0 _pb_evidence="" _evidence="$reason"
   while IFS= read -r _pair; do
     [ -n "$_pair" ] || continue
     case "$_pair" in
       verdict=disproved) _disproving=1 ;;
       verdict=pushback) _pushing=1 ;;
-      reason=*) _evidence="$_evidence ${_pair#reason=}" ;;
+      reason=*) _evidence="$_evidence ${_pair#reason=}"; _pb_evidence="${_pair#reason=}" ;;
     esac
     case "$_pair" in
       severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*|reason_code=*|increment=*) ;;
@@ -574,7 +574,7 @@ if [ "$kind" = "amend" ]; then
     exit 2
   fi
   if [ "$_disproving" = 1 ]; then disproval_bar_ok "$_evidence" || exit 2; fi
-  if [ "$_pushing" = 1 ]; then pushback_bar_ok "$_evidence" || exit 2; fi
+  if [ "$_pushing" = 1 ]; then pushback_bar_ok "$_pb_evidence" || exit 2; fi
   if [ -z "$branch" ]; then
     caller_branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
   fi

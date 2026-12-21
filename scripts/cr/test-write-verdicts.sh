@@ -288,6 +288,10 @@ check "$snap_after" "$snap_before" "T23e a detached batch wrote no file"
 ( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=scripts/cr/x.sh:42 guards it\nVERDICT [x-2] = pushback :: evidence=ran %sbash t.sh%s, rc 0\n' '`' '`' | bash "$SCRIPT" aggregate --branch pb1 )
 check "$?" "0" "pushback with file:line and with a backticked command is accepted"
 check "$(wc -l < "$git_dir/cr-aggregate-verdicts/pb1" | tr -d ' ')" "2" "pushback lines recorded"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=Makefile:42 sets it\n' | bash "$SCRIPT" aggregate --branch pb3 )
+check "$?" "0" "an extensionless Makefile:42 citation is accepted"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=the value is %snull%s\n' '`' '`' | bash "$SCRIPT" aggregate --branch pb4 ) 2>/dev/null
+check "$?" "2" "a lone inline identifier is not evidence"
 
 printf 'SENTINEL' >"$git_dir/cr-aggregate-verdicts/pb2"
 ( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=this is wrong\n' | bash "$SCRIPT" aggregate --branch pb2 ) 2>/dev/null

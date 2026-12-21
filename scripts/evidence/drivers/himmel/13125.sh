@@ -50,6 +50,7 @@ okrc=$?
 badrc=$?
 echo "   rc: $okrc $badrc"
 [ "$okrc" -eq 0 ] || bad="$bad verdict-writer-refused-evidence"
+grep -q 'x-1\] = pushback' "$w/work/.git/cr-aggregate-verdicts/feat/x" 2>/dev/null || bad="$bad verdict-writer-did-not-record-evidenced-pushback"
 [ "$badrc" -ne 0 ] || bad="$bad verdict-writer-accepted-handwave"
 [ ! -e "$w/work/.git/cr-aggregate-verdicts/feat/y" ] || bad="$bad verdict-writer-wrote-refused-pushback"
 

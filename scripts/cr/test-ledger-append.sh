@@ -2222,12 +2222,18 @@ check "pushback with a reason_code it does not allow is refused" "$?" "2"
 CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-6 --severity imp --file f --line 8 --verdict agreed 2>/dev/null
 CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --reason "by inspection" 2>/dev/null
 check "amend to pushback without evidence is refused" "$?" "2"
-CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --reason 'rg -n guard shows `scripts/cr/x.sh:42`' 2>/dev/null
-check "amend to pushback with evidence is accepted" "$?" "0"
+CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="by inspection" --reason 'see scripts/cr/x.sh:42' 2>/dev/null
+check "amend: evidence only in the amend's own --reason, not the finding's reason, is refused" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="the value is \`null\`" --reason "x" 2>/dev/null
+check "amend: a lone inline identifier is not evidence" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --set reason="rg -n guard shows scripts/cr/x.sh:42" --reason "x" 2>/dev/null
+check "amend to pushback with evidence in the finding's reason is accepted" "$?" "0"
 PBB="$tmp/pushback-batch-rows.jsonl"
 PBH=$(printf 'b%.0s' $(seq 1 40))
 printf '{"branch":"b","head":"%s","model":"m","id":"pb-7","severity":"imp","file":"f","line":1,"verdict":"pushback","reason_code":"wrong","reason":"no evidence here"}\n{"branch":"b","head":"%s","model":"m","id":"pb-8","severity":"imp","file":"f","line":2,"verdict":"pushback","reason_code":"wrong","reason":"see scripts/cr/x.sh:42"}\n' "$PBH" "$PBH" > "$PBB"
 CR_LEDGER="$PB" bash "$LA" finding --batch-file "$PBB" 2>"$tmp/pbb.err"
+pbb_rc=$?
+check "batch pushback: a partial refusal exits 3" "$pbb_rc" "3"
 check "batch pushback: the evidence-free row is refused, the evidenced row written" "$(grep -c '"finding_id":"pb-7"' "$PB"):$(grep -c '"finding_id":"pb-8"' "$PB"):$(grep -c 'batch row pb-7: a pushback verdict must carry' "$tmp/pbb.err")" "0:1:1"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
