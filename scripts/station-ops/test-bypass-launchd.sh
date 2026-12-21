@@ -120,16 +120,17 @@ launch_env_after_go() {
 }
 TIER_SWITCH_RE='[A-Z][A-Z0-9_]*(BYPASS|_OK|_DISABLE|_NO_FETCH|_OFF)|SKIP_[A-Z0-9_]+'
 tier_unrowed() {
-    local root=$1 tiers=$2 files="" d s
+    local root=$1 tiers=$2 files="" d s out
     for d in scripts marketplace; do
         [ -d "$root/$d" ] || continue
-        files+=$(find "$root/$d" -type f \( -name '*.sh' -o -name '*.bash' -o \( -path '*/hooks/*' -not -name '*.*' \) \) \
+        out=$(cd "$root" && find "$d" -type f \( -name '*.sh' -o -name '*.bash' -o \( -path '*/hooks/*' -not -name '*.*' \) \) \
             -not -name 'test-*' -not -name '*-test.sh' -not -name '*.test.*' \
-            -not -path '*/test/*' -not -path '*/tests/*' -not -path '*/fixtures/*' -not -path '*/node_modules/*')$'\n'
+            -not -path '*/test/*' -not -path '*/tests/*' -not -path '*/fixtures/*' -not -path '*/node_modules/*') || { printf 'find-failed\t%s\n' "$d"; return 0; }
+        files+=$out$'\n'
     done
     [ -n "${files//$'\n'/}" ] || return 0
     # shellcheck disable=SC2016 # the awk program is literal text
-    printf '%s' "$files" | grep -v '^$' | LC_ALL=C sort | xargs awk -v re="$TIER_SWITCH_RE" -v root="$root/" '
+    printf '%s' "$files" | grep -v '^$' | LC_ALL=C sort | tr '\n' '\0' | (cd "$root" && xargs -0 awk -v re="$TIER_SWITCH_RE" '
         function ident(c) { return c ~ /[A-Za-z0-9_]/ }
         function note(p, ch, i) { if (!ident(ch) && !(p in first)) first[p] = rel ":" i }
         function flush(   i, s, p, ch) {
@@ -141,7 +142,7 @@ tier_unrowed() {
                     s = substr(s, RSTART + RLENGTH); sub(/^.*[^A-Za-z0-9_]/, "", p); note(p, ch, i)
                 }
                 s = line[i]
-                while (match(s, "\\[\\[?[ \t]+-v[ \t]+(" re ")")) {
+                while (match(s, "\\[\\[?[^]]*[ \t]-v[ \t]+[\"\047]?(" re ")")) {
                     p = substr(s, RSTART, RLENGTH); ch = substr(s, RSTART + RLENGTH, 1)
                     s = substr(s, RSTART + RLENGTH); sub(/^.*[^A-Za-z0-9_]/, "", p); note(p, ch, i)
                 }
@@ -155,9 +156,9 @@ tier_unrowed() {
                 }
             }
         }
-        FNR == 1 { flush(); n = 0; indirect = 0; rel = substr(FILENAME, length(root) + 1) }
+        FNR == 1 { flush(); n = 0; indirect = 0; rel = FILENAME }
         { line[++n] = $0; if ($0 !~ /^[ \t]*#/ && $0 ~ /[$][{]![A-Za-z_]/) indirect = 1 }
-        END { flush(); for (p in first) printf "%s\t%s\n", p, first[p] }' \
+        END { flush(); for (p in first) printf "%s\t%s\n", p, first[p] }') \
         | LC_ALL=C sort -s -u -t$'\t' -k1,1 | while IFS=$'\t' read -r d s; do
             grep -qxF -- "$d" < <(grep -v '^#' "$tiers" | cut -f1) || printf '%s\t%s\n' "$d" "$s"
         done
@@ -507,6 +508,10 @@ scan_names() { tier_unrowed "$1" "$1/tiers.tsv" | cut -f1 | tr '\n' ' ' | sed 's
     assert_eq "RED 13074: an extensionless plugin hook is scanned" "HOOK_NEW_OK" "$(scan_names "$d")"
     assert_eq "RED 13074: the first read's path and line are reported" "NEW_OK	scripts/lib/a.sh:2" \
         "$(tier_unrowed "$(scan_fix f14 'echo hi' 'echo "${NEW_OK:-}"')" "$tmp/scan-f14/tiers.tsv")"
+    assert_eq "RED 13074: a -v test inside a compound [[ ]] is found" "NEW_OFF" "$(scan_names "$(scan_fix f15 '[[ -n "$t" && -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a quoted -v name is found" "NEW_OFF" "$(scan_names "$(scan_fix f16 '[ -v "NEW_OFF" ] && echo on')")"
+    assert_eq "RED 13074: a checkout path with a space is scanned" "NEW_OK" "$(scan_names "$(scan_fix 'sp ace' 'echo "${NEW_OK:-}"')")"
+    assert_eq "RED 13074: a checkout under a tests directory is scanned" "NEW_OK" "$(scan_names "$(scan_fix x/tests/h2 'echo "${NEW_OK:-}"')")"
 }
 echo "== 13074: the real tree has no unrowed switch read =="
 assert_eq "RED 13074: every switch the tree reads has a tier row" "" "$(tier_problems)"
