@@ -13,6 +13,7 @@ ROOT="$(tmpdir)" || exit 1
 trap 'rm -rf "$ROOT"' EXIT
 
 LR="$REPO/scripts/verify/live-receipt.sh"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_GLOBAL="$ROOT/gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --file "$GIT_CONFIG_GLOBAL" user.name tester
 git config --file "$GIT_CONFIG_GLOBAL" user.email tester@example.invalid
@@ -129,7 +130,7 @@ mkdir -p "$R/docs"
 printf 'from main\n' >"$R/docs/main.md"
 commit "main moves on"
 g switch -q "$BR"
-g merge -q --no-ff -m "merge main" side
+g merge -q --no-ff -m "merge main" side || fail "fixture: the merge of main did not complete"
 expect_ok "verify: merge of main after it" "$(g rev-parse HEAD)"
 
 fixture

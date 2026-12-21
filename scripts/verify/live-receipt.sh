@@ -81,7 +81,7 @@ compute_kept() {
     KEPT=""
     names="$(
         for c in $(git -C "$repo" rev-list --first-parent --no-merges "$base..$tip" 2>/dev/null); do
-            git -C "$repo" -c core.quotepath=off diff-tree -r --no-commit-id --name-only "$c"
+            git -C "$repo" -c core.quotepath=off diff-tree -r --no-commit-id --name-only "$c" || exit 1
         done | LC_ALL=C sort -u
     )" || return 1
     [ -n "$names" ] || return 0
