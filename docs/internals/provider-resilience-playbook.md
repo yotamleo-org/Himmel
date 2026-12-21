@@ -14,7 +14,7 @@ the lane inventory is `scripts/lanes/lanes.json`; the chains are in
   `native` (or `parent`) first, then `antigravity-t3`, `codex-t3`, `grok-t3`. A
   non-native lane is a fallback: it takes work only when the native bank is spent or the
   native provider is cooling.
-- The `chief` chain resolves to `claude-opus-5-5`, then `gemini-4-carbon`, then
+- The `chief` chain resolves to `claude-opus-5-6`, then `gemini-4-carbon`, then
   `gpt-6.2-sol`, then `grok-4.7`.
 - Within the eligible lanes, a lane with an open bank comes before a spent one.
 - `copilot-cli` is never a fallback. It is dormant and takes only the `harness-smoke` kind, by name.

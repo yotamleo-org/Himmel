@@ -68,7 +68,7 @@ template_version: 3
 > Sonnet worker returned the work as above its tier), or `operator-ruling` (a
 > standing operator ruling on model choice — the free text names the ruling,
 > its date and where it was given), e.g. `design: two interacting hooks` or
-> `operator-ruling: run only Opus 5.5 (operator 2026-09-22, chief A)`.
+> `operator-ruling: run only Opus 5.6 (operator 2026-12-21, chief A)`.
 > <Omit this line entirely for a Sonnet or Haiku worker — `headed-arm-worker.sh`
 > refuses to launch an Opus or Fable
 > model without it.>
@@ -449,7 +449,7 @@ Edit both together.
   (`guard-worker-context-handoff.sh`) is off by default;
   arm with `--context-guard compact|handoff` to turn it on. A native Sonnet 5.5 launch on
   `worker-impl` or `worker-eval` turns it on by default in compaction mode, at an
-  850000 ceiling; so does a native Opus 5.5 launch on any `worker-*` profile (compaction),
+  850000 ceiling; so does a native Opus 5.6 launch on any `worker-*` profile (compaction),
   at an 850000 ceiling with the deny at 740000 tokens. An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
   75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %

@@ -7,7 +7,7 @@ is on:** checkpoint or hand off. The guard (`guard-worker-context-handoff.sh`) i
 launched you with `--context-guard compact|handoff`, which sets
 `HIMMEL_WORKER_SESSION_CONTEXT_MODE`, or when your profile turns it on (a native Sonnet 5.5
 `worker-impl` or `worker-eval` launch compacts, at an 850000 ceiling; a native
-Opus 5.5 launch on any `worker-*` profile compacts, at an 850000 ceiling
+Opus 5.6 launch on any `worker-*` profile compacts, at an 850000 ceiling
 with the deny at 740000 tokens); you cannot
 change it in-session. The one reference is
 `docs/internals/worker-context-guard.md`. The threshold is 75 % of the ceiling by default

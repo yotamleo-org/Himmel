@@ -158,8 +158,8 @@ test("the baked-in default model is non-Fable (the whole point)", () => {
   expect(DEFAULT_MODEL.toLowerCase()).not.toContain("fable");
   expect(DEFAULT_MODEL.length).toBeGreaterThan(0);
 });
-test("the baked-in default is pinned to claude-opus-5-5, not an alias that can move", () => {
-  expect(DEFAULT_MODEL).toBe("claude-opus-5-5");
+test("the baked-in default is pinned to claude-opus-5-6, not an alias that can move", () => {
+  expect(DEFAULT_MODEL).toBe("claude-opus-5-6");
 });
 test("buildPrompt reports the SPAWN cwd (sessionCwd) but keeps the Jira path on repoCwd (cwd) — the decoupling", () => {
   const p = buildPrompt("__chat__", { inbox:"i", outbox:"o", context:"c", cwd:"/himmel", sessionCwd:"/vault" });
@@ -270,7 +270,7 @@ test("sessionEnv still strips TELEGRAM_OWN_POLLER when extraEnv is present", () 
 });
 test("spawnSpec pins the opus/sonnet tier aliases to the 5.5 ids, leaves other models alone", () => {
   const model = (s: { cmd: string[] }) => s.cmd[s.cmd.indexOf("--model") + 1];
-  expect(model(spawnSpec("p", undefined, undefined, "opus"))).toBe("claude-opus-5-5");
+  expect(model(spawnSpec("p", undefined, undefined, "opus"))).toBe("claude-opus-5-6");
   expect(model(spawnSpec("p", undefined, undefined, "sonnet"))).toBe("claude-sonnet-5-5");
   expect(model(spawnSpec("p", undefined, undefined, "haiku"))).toBe("haiku");
   expect(model(spawnSpec("p", undefined, undefined, "constructor"))).toBe("constructor");

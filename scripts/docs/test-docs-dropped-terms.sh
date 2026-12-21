@@ -164,7 +164,6 @@ docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,
 docs/internals/lane-calibration.md	| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; a `WORKER_SESSION_EFFORT` from the brief's `effort` field, which the launch script exports, overrides it (the Effort exception line is written only for Opus and Fable) — e.g. `WORKER_SESSION_EFFORT=high` for a multi-step or guard-grade worker; a `CLAUDE_CODE_EFFORT_LEVEL` inherited from the launching shell is ignored); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
-docs/internals/lane-calibration.md	| Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 docs/internals/lane-calibration.md	$2.50 above; Haiku 4.5 was $1 / $5), a tokenizer about 30 % heavier than 4.5, and
 docs/internals/lane-calibration.md	| Haiku 4.5 low | 1/4 | $0.706 | 432 | 3.00 / 4.50 / 2.00 / 3.00 |
 docs/internals/lane-calibration.md	Cost hypothesis ("about 75 % cheaper than Haiku 4.5"): measured **91 % cheaper**
@@ -185,7 +184,6 @@ docs/internals/lane-calibration.md	| `claude-haiku-4-5-20251001[1m]` | `claude-h
 docs/internals/lane-calibration.md	| `haiku[1m]` (alias) | `claude-haiku-4-5-20251001[1m]` | `Haiku 4.5 (1M context)` | yes |
 docs/internals/lane-calibration.md	| `claude-sonnet-5[1m]` | `claude-sonnet-5[1m]` | `Sonnet 5` | passed through (Sonnet 5 is natively 1M here) |
 docs/internals/lane-calibration.md	| `sonnet[1m]` (alias) | `claude-sonnet-5[1m]` | `Sonnet 5` | passed through |
-docs/internals/lane-calibration.md	`claude-opus-5-5`. The rows above were measured on Opus 5 and have **not** been
 docs/internals/lane-calibration.md	context window and no beta header. The Sonnet 5 rows above have **not** been
 docs/internals/lane-calibration.md	| `--model claude-opus-5` (plain) | 1000000 |
 docs/internals/lane-calibration.md	| `--model claude-sonnet-5` (plain) | 1000000 |
@@ -286,7 +284,6 @@ docs/hermes-runbook.md	  main-tier orchestrator (Codex / gpt-6.1-sol): a general
 docs/hermes-runbook.md	  only** (Codex / gpt-6.1-sol) with **no free fallback** (`fallback_providers: []`).
 docs/hermes-runbook.md	The live route is Codex via the `openai-codex` provider, today `gpt-6.1-sol` for
 docs/hermes-runbook.md	print(get_model_context_length('gpt-6.1-sol', provider='openai-codex',
-docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.5 rate for
 docs/internals/lane-calibration.md	already present at `high`. At `low` its scores sat close to Fable 5.1 at higher
 docs/internals/lane-calibration.md	`claude-fable-5-1`.
 docs/internals/lane-calibration.md	| `claude-fable-5-1[1m]` | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
@@ -308,7 +305,6 @@ docs/internals/lane-calibration.md	Pro, Max or Ultra plan a saved `claude-fable-
 docs/internals/lane-calibration.md	row. Fable 5.1 stays available as a legacy model.
 docs/internals/lane-calibration.md	than carry over a level tuned on Fable 5.1 or Opus 5.5. Most of the gain is
 docs/internals/lane-parity.md	| deny-guard | codex-direct | antigravity-t3 | hermes-main (gpt-6.1-sol) |
-docs/internals/prompt-cache.md	0.05× of base input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
 docs/internals/prompt-cache.md	  not independently verified here): on Fable 5.1, Opus 5.5, Sonnet 5.5 and
 docs/internals/safeguard-false-positives.md	above come from the Fable 5.1 guide. The Fable 5.2 guide does not repeat them
 docs/internals/safeguard-false-positives.md	Lean-invoke reference: three named mitigations, from Anthropic's Fable 5.1
@@ -325,6 +321,37 @@ docs/internals/api-lane.md	[OpenAI GPT-6.2 migration guide](https://developers.o
 docs/internals/lane-calibration.md	| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` and `gpt-6.3-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
 docs/internals/lane-calibration.md	[GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
 docs/internals/lane-calibration.md	| top | openai-codex | codex-t3 | gpt-6.2-astra | impl, think, chief, helper | medium, high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+docs/evals/README.md	| `claude:claude-opus-5-5` | 2026-10-19 to 2026-12-03 | **57.7%** | 52.7 to 62.6 | 47.1 to 67.8 | as of 2026-12-06, n = 376 ruled findings over 60 PRs |
+docs/evals/review-panel.md	| `claude:claude-opus-5-5` | 779 | 95 | 217 | 159 | 390 | 13 | 57.7% | 47.1–67.8 |
+docs/evals/review-panel.md	| `claude-opus-5-5` | 17 | 7 | 4 | 0 | 13 | 0 | 100.0% | 100.0–100.0 |
+docs/handover/afk-mode.md	[Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
+docs/handover/running-a-chief.md	at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
+docs/hermes-runbook.md	| **CR critic** | Independent model-family reviewer over a branch diff, wired into `/pr-check` (`scripts/cr/hermes-critic.sh` → `scripts/hermes/invoke.sh`; `critic-first-pass.sh` uses hermes only for rows on providers other than `openai-codex`, claude and gemini — the codex row runs `scripts/codex/dispatch-codex-exec.sh` review mode). No free critic is registered (`scripts/cr/critics.json`); the panel defaults straight to the paid `codex`/`gpt-6.2-sol` anchor — set `CR_PROFILE=none` for claude-only. There is no standing `claude` row. The `claude_floor` field of `critics.json` runs one Claude critic (`claude-opus-5-5`, effort `medium`, the official claude binary read-only, not hermes) only when codex ran out of quota, and the panel sends a loud alert each time; an adopter can re-add a `claude` row in `critics.local.json` (provider `claude-api`, per-token key through `scripts/api-lane/claude-api.sh`, or `claude-subscription`, behind usage-preflight and the native-auth pin). The API lane is used by the eval only, so a closed lane sends no refused alert for a critic. A missing key, closed lane, exhausted credit or non-PROCEED usage is a clean skip (`critic-first-pass.sh` exit 5), never a red panel. It is same-family, so it never counts toward `CR_REQUIRE_CROSS_MODEL`. Tune with `CR_CLAUDE_CRITIC_EFFORT` / `CR_CLAUDE_CRITIC_MAX_USD`; turn the floor off with `"claude_floor": null` in `critics.local.json`. Fail-closed verdict, fail-open transport. Routes + the proven invocation: [CR critic: routes + proven invocation](#cr-critic-routes--proven-invocation). | **Working — the production hermes lane today.** |
+docs/internals/enforcement.md	default (Opus 5.5 high measured ~2.7x cheaper per verdict, $8.23 vs $21.94,
+docs/internals/environment-gotchas.md	read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
+docs/internals/environment-gotchas.md	Sonnet 5.5 can't read Opus 5.5 or Fable blocks, and nothing reads Sonnet 5.5
+docs/internals/lane-calibration.md	($8 / $40, Google Cloud only for now). Opus 5.5 stays selectable on Antigravity, which serves only that Opus today,
+docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.6 rate for
+docs/internals/lane-calibration.md	and at writing copy, and slightly worse to talk to than Opus 5.5: read tone-sensitive output before it ships.
+docs/internals/lane-calibration.md	and test several levels, `low` included, because a level does not think as much as it does on Opus 5.5.
+docs/internals/lane-calibration.md	Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+docs/internals/lane-calibration.md	| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
+docs/internals/lane-calibration.md	| Benchmark | Carbon / Opus 5.5 | Neon / Opus 5.5 | Hydrogen / Sonnet 5.5 | Argon / Sonnet 5.5 / Opus 5.5 |
+docs/internals/lane-calibration.md	`claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
+docs/internals/lane-calibration.md	cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
+docs/internals/lane-calibration.md	| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | `deep` (`medium`, `high`), `top` (`high`) | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
+docs/internals/lane-calibration.md	| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
+docs/internals/lane-calibration.md	`high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
+docs/internals/lane-calibration.md	Opus 5.5, Anthropic reports 56 % on FrontierCode 2.0 at `medium` against 31 % for Opus 5.5, at a lower cost per rollout.
+docs/internals/lane-calibration.md	| opus | claude-opus-5-5 | ticket 13142 (superseded by claude-opus-5-6) |
+docs/internals/lane-calibration.md	or Opus 5.5 (Terminal-Bench 4.0: 39 % Haiku 5.5, 71 % Sonnet 5.5).
+docs/internals/lane-calibration.md	[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5#calibrate-effort)
+docs/internals/lane-calibration.md	read, $5 for a 5-minute write and $8 for a 1-hour write: the Opus 5.5 rate
+docs/internals/lane-calibration.md	- **Writing.** It writes more concisely than Opus 5.5 and is rarely too terse for detailed work such as a legal review;
+docs/internals/prompt-cache.md	0.05× of base input on Opus 5.6, Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
+docs/internals/prompt-cache.md	  on Opus 5.6, Opus 5.5 and Sonnet 5.5, 1.225 `P` on Fable, 1.15 `P` on Haiku 5.5); on
+docs/internals/prompt-cache.md	  Sonnet 5.5, Opus 5.5 and Opus 5.6). The `custom_id`
+docs/setup/updating.md	  (2.1.280, the first release with Opus 5.5 and `--autocompact`; one constant in
 EOF
 ALLOW="${ALLOW%$'\n'}"
 

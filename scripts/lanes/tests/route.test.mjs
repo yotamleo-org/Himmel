@@ -1567,14 +1567,14 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(v('ROUTE: build', 'gemini-helium', 'high', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity']).status, 0);
   assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
-  assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: design', 'claude-opus-5-6', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
 
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
   for (const e of ['max', 'persistent']) {
     assert.equal(v('ROUTE: chief', 'claude-fable-5-2', e).status, 1, `native Fable chief refuses ${e}`);
-    assert.equal(v('ROUTE: chief', 'claude-opus-5-5', e).status, 1, `native Opus chief refuses ${e}`);
+    assert.equal(v('ROUTE: chief', 'claude-opus-5-6', e).status, 1, `native Opus chief refuses ${e}`);
     assert.equal(v('ROUTE: spec', 'gpt-6.3-astra', e, ['--instance', 'codex']).status, 0, `Astra spec accepts ${e}`);
   }
   assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
@@ -1664,7 +1664,7 @@ test('explicit instance profiles verify against their driver catalog', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
   const verify = (instance, model, effort = 'medium') => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', effort, '--instance', instance], env));
   for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
-    assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
+    assert.equal(verify(instance, 'claude-opus-5-6').ok, false, instance);
   }
   assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
   assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
@@ -1673,8 +1673,8 @@ test('explicit instance profiles verify against their driver catalog', () => {
     assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3'], instance);
   }
   assert.equal(verify('openai-codex', 'gpt-6.2-sol', 'high').route.lane, 'codex-t3');
-  assert.equal(verify('anthropic', 'claude-opus-5-5').ok, true);
-  assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);
+  assert.equal(verify('anthropic', 'claude-opus-5-6').ok, true);
+  assert.equal(verify('claude_worker', 'claude-opus-5-6').ok, true);
   assert.equal(verify('anthropic', 'gemini-4-carbon').ok, false);
 });
 
@@ -1766,7 +1766,7 @@ test('Claude exhausted routes chief to antigravity-t3 gemini-4-carbon and impl a
 test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as each family is spent', () => {
   const table = loadTable();
   const lead = (spent) => decide(table, familySnap(spent), { kind: 'chief' });
-  assert.equal(lead([]).model, 'claude-opus-5-5');
+  assert.equal(lead([]).model, 'claude-opus-5-6');
   assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
   const codex = lead(['anthropic', 'google-antigravity']);
   assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.3-astra']);

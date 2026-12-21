@@ -487,14 +487,14 @@ pasted into the brief. Detail:
   unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
   (`worker-impl` and `worker-eval`: `850000`) and the profile's
   `sonnetContextGuard` as its default context guard (both: compaction). A
-  standard-context launch of an Opus 5.5 model on the
+  standard-context launch of an Opus 5.6 model on the
   native lane takes `opusAutocompact` (every `worker-*` profile: `850000`),
   `opusContextGuard` (compaction) and `opusContextShare`
   (`87`, a deny at 740000 tokens), so launch Opus workers **without**
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
   `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.5 or Sonnet 5.5).
+  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.5).
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
@@ -507,7 +507,7 @@ pasted into the brief. Detail:
   5.0 to 5.9 range, `worker-impl` or `worker-eval`), `ab_arm` is refused by the
   wrapper and up front by `gen-briefs`, so run the A/B arm on a profile without
   one, for example `worker-docs`. The wrapper also refuses it on a 1m context. On
-  an Opus 5.5 launch the A/B arm skips the Opus fields and runs at its own ceiling.
+  an Opus 5.6 launch the A/B arm skips the Opus fields and runs at its own ceiling.
 
 **Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
 a profiled worker's system prompt starts with a repo map: the files of
