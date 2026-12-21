@@ -9,6 +9,7 @@ LEASE="${HIMMEL_BVL_LEASE:-$HERE/vm-lease.sh}"
 GEXEC="${HIMMEL_BVL_GUEST_EXEC:-$HERE/guest-exec.sh}"
 TART="${HIMMEL_BVL_TART:-tart}"
 STATE_DIR="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}/builder-vm-loop"
+VMS_JSON="${HIMMEL_BVL_VMS_JSON:-$HERE/../lib/vms.json}"
 SSH_KEY="${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}"
 
 say() { printf 'builder-vm-loop: %s\n' "$*" >&2; }
@@ -34,14 +35,16 @@ g_ssh() {
         ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 -o BatchMode=yes "$user@$host" "$1"
     else
-        user="${HIMMEL_BVL_GUEST_USER:-${USER:-ubuntu}}"
+        user="${HIMMEL_BVL_GUEST_USER:-}"
+        [ -n "$user" ] || user="$(jq -r --arg v "$G_VM" '.[$v].user // empty' "$VMS_JSON" 2>/dev/null)"
+        [ -n "$user" ] || { say "no guest user for $G_VM in $VMS_JSON (set HIMMEL_BVL_GUEST_USER)"; return 1; }
         ssh -i "$SSH_KEY" -p "$G_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 -o ServerAliveInterval=30 -o BatchMode=yes "$user@127.0.0.1" "$1"
     fi
 }
 
 g_run() {
-    if [ "$G_TARGET" = tart ]; then g_ssh "$1"; else bash "$GEXEC" "$G_VM" -- bash -c "$1"; fi
+    if [ "$G_TARGET" = tart ]; then g_ssh "$1"; else bash "$GEXEC" "$G_VM" -- "$1"; fi
 }
 
 load_session() {
@@ -78,7 +81,7 @@ manifest() {
 }
 
 push_changes() {
-    local mode="${1:-delta}" new old changed gone g st
+    local mode="${1:-delta}" new old changed gone g st rmlist
     new="$STATE_DIR/$G_SESSION.manifest.new"; old="$STATE_DIR/$G_SESSION.manifest"
     changed="$STATE_DIR/$G_SESSION.changed"; gone="$STATE_DIR/$G_SESSION.gone"
     manifest "$G_WT" "$new" || { rm -f "$new"; die "cannot read the worktree files"; }
@@ -96,10 +99,13 @@ push_changes() {
             rm -f "$new" "$changed" "$gone"; die "the copy to the guest did not complete"
         fi
     fi
+    rmlist=""
     while IFS= read -r g; do
         [ -n "$g" ] || continue
-        g_ssh "rm -f -- \"\$HOME/himmel-bvl/$G_SESSION\"/$(printf '%q' "$g")" >/dev/null 2>&1 || true
+        case "$g" in /* | .. | ../* | */../* | */..) die "refusing to delete '$g' on the guest" ;; esac
+        rmlist="$rmlist $(printf '%q' "$g")"
     done < "$gone"
+    [ -z "$rmlist" ] || g_ssh "cd $G_DIR && rm -f --$rmlist" >/dev/null 2>&1 || true
     printf 'synced %s changed, %s removed\n' "$(wc -l < "$changed" | tr -d ' ')" "$(wc -l < "$gone" | tr -d ' ')"
     mv -f "$new" "$old" || die "cannot save the manifest"
     rm -f "$changed" "$gone"

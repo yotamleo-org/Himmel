@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: builder-vm-loop.sh takes one lease, stages an unpushed worktree (edits and untracked files, never secrets) into a kept-alive guest, re-syncs only the delta, runs a failing then a passing command with the exact exit codes, and drops the lease on stop or a staging failure; it refuses the primary checkout and a worktree on main.
-# mutate: scripts/vm/builder-vm-loop.sh:125
+# mutate: scripts/vm/builder-vm-loop.sh:131
 # not-shown: a real VirtualBox or Tart guest and the real vm-lease.sh, replaced by a fake lease, guest-exec and ssh that run the guest in a local folder (https://tart.run/).
 set -u
 

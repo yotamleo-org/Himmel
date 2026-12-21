@@ -28,7 +28,8 @@ cat > "$WORK/bin/gexec" <<'STUB'
 echo "gexec $1" >> "$BVL_LOG"
 shift
 [ "$1" = "--" ] && shift
-HOME="$BVL_GUEST" "$@"
+cmd="$*"
+cd "$BVL_GUEST" && HOME="$BVL_GUEST" bash -c "$cmd"
 STUB
 cat > "$WORK/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
@@ -39,14 +40,19 @@ while [ $# -gt 1 ]; do
         *) shift ;;
     esac
 done
+target="$1"
 shift
 echo "ssh" >> "$BVL_LOG"
+echo "sshuser ${target%@*}" >> "$BVL_LOG"
 if [ -n "${BVL_SSH_FAIL:-}" ]; then [ -t 0 ] || cat > /dev/null; exit 255; fi
-HOME="$BVL_GUEST" bash -c "$1"
+if [ -t 0 ]; then HOME="$BVL_GUEST" bash -c "$1"; else cat | HOME="$BVL_GUEST" bash -c "$1"; fi
 STUB
 chmod +x "$WORK/bin/lease" "$WORK/bin/gexec" "$WORK/bin/ssh"
 
 export BVL_LOG="$WORK/log" BVL_GUEST="$GUEST" HIMMEL_TMP_ROOT="$WORK/tmproot"
+printf '{"vm1": {"user": "himmel"}}\n' > "$WORK/vms.json"
+unset HIMMEL_BVL_GUEST_USER
+export HIMMEL_BVL_VMS_JSON="$WORK/vms.json"
 export HIMMEL_BVL_LEASE="$WORK/bin/lease" HIMMEL_BVL_GUEST_EXEC="$WORK/bin/gexec"
 export PATH="$WORK/bin:$PATH"
 : > "$BVL_LOG"
@@ -133,12 +139,20 @@ check "run returns the exact exit code (7)" rc_is 7
 out=$(loop run --session "$sess" -- printf '%s|%s' 'a b' "c'd"); rc=$?
 check "run keeps argument boundaries" test "$out" = "a b|c'd"
 check "run goes through guest-exec on vbox" test "$(count gexec)" -ge 3
+out=$(loop run --session "$sess" -- pwd); rc=$?
+check "run starts inside the staged checkout" test "$out" = "$G"
+check "the guest login user comes from vms.json, never the host user" test "$(grep -c '^sshuser himmel$' "$BVL_LOG")" -ge 1
+check "no ssh login used another user" test "$(grep '^sshuser ' "$BVL_LOG" | grep -vc '^sshuser himmel$')" = 0
 
 printf 'echo fixed\n' > "$WT/probe.sh"
-rm "$WT/keep.txt"
+printf 'a\n' > "$WT/gone1.txt"; printf 'b\n' > "$WT/gone2.txt"; printf 'c\n' > "$WT/gone3.txt"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync stages three files that are about to be deleted" test -f "$G/gone3.txt"
+rm "$WT/keep.txt" "$WT/gone1.txt" "$WT/gone2.txt" "$WT/gone3.txt"
 out=$(loop sync --session "$sess"); rc=$?
 check "sync succeeds" rc_is 0
-check "sync reports one changed, one removed" grep -q 'synced 1 changed, 1 removed' <<< "$out"
+check "sync reports one changed, four removed" grep -q 'synced 0 changed, 4 removed' <<< "$out"
+check "sync removes every deleted file, not just the first" test ! -e "$G/gone1.txt" -a ! -e "$G/gone2.txt" -a ! -e "$G/gone3.txt"
 check "sync stages the edit" has fixed "$G/probe.sh"
 check "sync removes a deleted file" missing "$G/keep.txt"
 out=$(loop sync --session "$sess"); rc=$?
