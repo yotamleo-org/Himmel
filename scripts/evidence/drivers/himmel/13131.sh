@@ -78,4 +78,5 @@ check("the next reserve that would pass the allowance is refused without a re-se
 process.exit(results.every(Boolean) ? 0 : 1);
 JS
 
-node "$w/check.mjs" "$w"
+node "$w/check.mjs" "$w" || fail "a claim above did not hold"
+echo "EVIDENCE-CLAIM holds"
