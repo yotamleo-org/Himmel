@@ -12,7 +12,7 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 T="$(himmel_tmp_mkdir gcp-worker-test)" || exit 1
-unset XENV NOW OLD STUB_SA STUB_SECRET STUB_VM STUB_LABEL STUB_FAIL
+unset XENV NOW OLD STUB_SA STUB_SECRET STUB_VM STUB_LABEL STUB_FAIL STUB_CREATE STUB_BIND
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 
@@ -35,6 +35,20 @@ for a in "$@"; do
     esac
 done
 case "$*" in
+    *"instances create"*)
+        sa_err="ERROR: (gcloud.compute.instances.create) Could not fetch resource:
+ - The resource 'hw-x@p.iam.gserviceaccount.com' of type 'serviceAccount' was not found."
+        case "${STUB_CREATE:-}" in
+            sa-once) [ "$(grep -c '^GCLOUD compute instances create' "$STUB_LOG")" -gt 1 ] || { echo "$sa_err" >&2; exit 1; } ;;
+            sa-always) echo "$sa_err" >&2; exit 1 ;;
+            quota) echo "ERROR: (gcloud.compute.instances.create) Quota 'CPUS' exceeded." >&2; exit 1 ;;
+        esac ;;
+    *"add-iam-policy-binding"*)
+        sa_err="ERROR: (gcloud.secrets.add-iam-policy-binding) INVALID_ARGUMENT: Service account hw-x@p.iam.gserviceaccount.com does not exist."
+        case "${STUB_BIND:-}" in
+            sa-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "$sa_err" >&2; exit 1; } ;;
+            denied) echo "ERROR: PERMISSION_DENIED: setIamPolicy" >&2; exit 1 ;;
+        esac ;;
     *"instances delete"*) [ "${STUB_FAIL:-}" = delete ] && { echo "ERROR: PERMISSION_DENIED: deletion protection" >&2; exit 1; } ;;
     *"remove-iam-policy-binding"*) [ "${STUB_FAIL:-}" = bindinggone ] && { echo "ERROR: Policy binding with the specified principal, role, and condition not found!" >&2; exit 1; } ;;
     *"instances describe"*"value(labels)"*) echo "$STUB_LABEL" ;;
@@ -56,7 +70,7 @@ sut() {
     : > "$T/log"
     # shellcheck disable=SC2086
     env -i PATH="$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" STUB_LOG="$T/log" \
-        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" STUB_FAIL="${STUB_FAIL:-}" STUB_LABEL="${STUB_LABEL:-himmel-worker=proofing}" ${XENV:-} \
+        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" STUB_FAIL="${STUB_FAIL:-}" STUB_CREATE="${STUB_CREATE:-}" STUB_BIND="${STUB_BIND:-}" STUB_LABEL="${STUB_LABEL:-himmel-worker=proofing}" ${XENV:-} \
         bash "$SUT" "$@" > "$T/out" 2> "$T/err"
     rc=$?
     out="$(cat "$T/out")"
@@ -370,6 +384,22 @@ sut "${N[@]}" "${P[@]}" --run-token 'Bad,Token' --dry-run up
 [ "$rc" = 2 ] && has "$err" "bad run token" && ok "a run token that is not label-safe is refused" || bad "unsafe run token accepted (rc=$rc)"
 sut "${N[@]}" "${P[@]}" down
 [ "$rc" = 2 ] && [ "$(calls)" = 0 ] && has "$err" "--nested applies to up only" && ok "--nested applies to up only" || bad "nested down accepted (rc=$rc)"
+
+creates() { grep -c '^GCLOUD compute instances create' "$T/log"; }
+STUB_CREATE=sa-once STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+[ "$rc" = 0 ] && [ "$(creates)" = 2 ] && has "$err" "retry 1 of 12 in 0s" && ok "up retries an instance create while the new service account propagates" || bad "SA retry: rc=$rc creates=$(creates) err=$err"
+STUB_CREATE=quota STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+[ "$rc" = 1 ] && [ "$(creates)" = 1 ] && has "$err" "Quota 'CPUS' exceeded" && ok "any other create error fails at once" || bad "quota error: rc=$rc creates=$(creates) err=$err"
+STUB_CREATE=sa-always STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0 GCP_WORKER_SA_RETRIES=2" sut "${P[@]}" up
+[ "$rc" = 1 ] && [ "$(creates)" = 3 ] && has "$err" "of type 'serviceAccount' was not found" && has "$err" "instances create failed" \
+    && ok "a service account that never appears fails after the retry limit" || bad "SA exhaustion: rc=$rc creates=$(creates) err=$err"
+STUB_CREATE=sa-always STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+[ "$rc" = 1 ] && [ "$(creates)" = 13 ] && ok "the default retry budget is 12" || bad "default budget: rc=$rc creates=$(creates)"
+binds() { grep -c '^GCLOUD secrets add-iam-policy-binding' "$T/log"; }
+STUB_BIND=sa-once STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+[ "$rc" = 0 ] && [ "$(binds)" = 2 ] && [ "$(creates)" = 1 ] && has "$err" "retry 1 of 12" && ok "up retries the secret binding while the new service account propagates" || bad "bind retry: rc=$rc binds=$(binds) err=$err"
+STUB_BIND=denied STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+[ "$rc" = 1 ] && [ "$(binds)" = 1 ] && [ "$(creates)" = 0 ] && has "$err" "secret binding failed" && ok "any other binding error fails at once" || bad "bind denied: rc=$rc binds=$(binds) err=$err"
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

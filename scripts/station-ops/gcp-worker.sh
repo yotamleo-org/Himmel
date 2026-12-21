@@ -399,8 +399,20 @@ show_bootstrap() {
     tailscale_cmd
 }
 
+retry_sa() {
+    if [ "$DRY" -eq 1 ]; then run "$@"; return; fi
+    local i o max="${GCP_WORKER_SA_RETRIES:-12}" pause="${GCP_WORKER_SA_SLEEP:-5}"
+    for ((i = 1; ; i++)); do
+        o="$("$GCLOUD" "$@" 2>&1)" && { printf '%s\n' "$o"; return 0; }
+        printf '%s\n' "$o" >&2
+        grep -Eq "of type 'serviceAccount' was not found|Service account [^ ]+ does not exist" <<< "$o" && [ "$i" -le "$max" ] || return 1
+        echo "gcp-worker: the service account has not propagated yet; retry $i of $max in ${pause}s" >&2
+        sleep "$pause"
+    done
+}
+
 bind_secret() {
-    run secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+    retry_sa secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
 }
 
 create_sa() {
@@ -413,7 +425,7 @@ create_vm() {
     local labels=himmel-worker=proofing extra=()
     [ -z "$RUN_TOKEN" ] || labels="$labels,himmel-run=$RUN_TOKEN"
     [ "$NESTED" -eq 0 ] || extra=(--enable-nested-virtualization --max-run-duration=12h --instance-termination-action=DELETE)
-    run compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
+    retry_sa compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
         --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
         --boot-disk-size="${DISK_GB}GB" --boot-disk-type=pd-balanced \
         --service-account="$SA" --scopes=https://www.googleapis.com/auth/cloud-platform \
