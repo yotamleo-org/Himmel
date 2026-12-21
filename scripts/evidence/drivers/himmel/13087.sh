@@ -13,7 +13,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 echo "1. bash scripts/lib/test-worktree-inuse.sh"
 out="$(bash scripts/lib/test-worktree-inuse.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(FAIL|PASS: T1[23]|Results)'
+printf '%s\n' "$out" | grep -E '^(FAIL|PASS: T1[23]|Results)' | sed "s#'/[^']*'#'<temp path>'#g"
 echo "   exit $rc"
 
 printf '%s\n' "$out" | grep -q '^PASS: T12: SIGTERM between the renames' || fail "the SIGTERM restore case did not run"
