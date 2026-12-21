@@ -679,6 +679,10 @@ Review ONLY the unified diff below."
 Review ONLY the unified diff in <diff></diff>."
     grok_intro="You are the first-pass code reviewer in an automated review pipeline.
 Review ONLY the unified diff in <diff></diff>."
+    if [ "$artifact_mode" -eq 1 ]; then
+        grok_intro="You are the first-pass code reviewer in an automated review pipeline.
+Review ONLY the artifact in <artifact></artifact>."
+    fi
 fi
 
 if [ "$artifact_mode" -eq 1 ]; then
@@ -736,7 +740,7 @@ Report only defects you can anchor to a cited line; a review with zero findings 
 Follow these numbered steps in order:
 1. Read only $grok_read.
 2. Report each defect $grok_shows. If the evidence is weaker than proof, still report it and say the confidence is low.
-3. Cite each finding as $open_cite_hint and re-check that it exists in $grok_where before you write it.
+3. Cite each finding as $open_cite_hint and re-check that the line or heading it names exists in $grok_where before you write it.
 4. Drop any finding whose citation you cannot confirm.
 5. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences.
 <output_format>

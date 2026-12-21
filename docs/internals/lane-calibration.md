@@ -691,7 +691,8 @@ is `proposed` until it has a recorded run.
 | `composer-2.5` | none — `proposed`, unranked | None recorded yet | `fastMode: false` |
 
 **Rules for every Grok Build brief:**
-- Pass `reasoning_effort` for `grok-4.7` and `effort` for `grok-4.6`. Claude
+- Pass `reasoning_effort` for `grok-4.7` and `effort` for `grok-4.6`, the live
+  Cursor Grok model ids. Claude
   models offered by Cursor also take `effort`.
   `composer-2.5` takes `fastMode: false`, set explicitly.
 - Refuse the `default` (Auto) model: it picks its own model and cannot be routed.
