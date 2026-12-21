@@ -281,6 +281,10 @@ cat > "$WORK/tickets.json" <<'JSON'
  {"key":"ACME-10","labels":["docs"]},{"key":"ACME-11","labels":["cost"]}]
 JSON
 export_tracks() { bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/tickets.json"; }
+bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "" >/dev/null 2>&1
+check "tracks: reject an explicitly empty ticket path" 1 "$?"
+bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" >/dev/null
+check "tracks: ticket snapshot is optional" 0 "$?"
 export_tracks > "$WORK/legacy"
 python3 -I - "$WORK/legacy" "$WORK/c2e.json" <<'PY'
 import json, sys

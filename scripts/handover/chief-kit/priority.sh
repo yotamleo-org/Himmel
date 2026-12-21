@@ -10,7 +10,7 @@
 # HIMMEL_FILL_ORDER overriding it. A reader takes the path from a chief doc's `fill-order:` line, a flag, or this `path`.
 # fill_order.py is the only parser: `propose` prints the read-back and a 12-hex code, writes nothing; `apply` appends the
 # revision with the operator's words, his yes and a decision number, then commits the record in its state repo.
-# Exit: 0 ok; 1 invalid candidate; 2 usage; 3 the code does not match; 4 the line landed but the commit or doc step failed;
+# Exit: 0 ok; 1 invalid candidate or ticket snapshot; 2 usage; 3 the code does not match; 4 the line landed but the commit or doc step failed;
 # 5 the record is stale or unreadable.
 # PLATFORM GUARD: the chief kit is Linux-only.
 set -u

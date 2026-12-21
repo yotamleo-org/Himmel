@@ -11,14 +11,14 @@ A bucket is {"id", "title", "waves": [[KEY, ...], ...], "hold": wake | [wake, ..
 a new revision) or `bucket:<id>` (fires when every key of that bucket is done by the caller's done rule).
 
 Library: load(path, done) returns an Order (rev, rank, parked, overlay, plan, warn, state). It is the only reader.
-Optional tracks are an ordered array of {id, title, kind: ordered|parallel,
+Optional tracks are a nonempty ordered array of {id, title, kind: ordered|parallel,
 rank?: nonnegative integer, keys?: [...], epics?: [...], sectors?: [...],
 labels?: [...], default?: true}. Rank is for display, independent of bucket rank.
 CLI: show, propose, apply, export-json [--tickets-json FILE]. Supply an array
 of {key, epic?, sector?, labels?: [...]} for the desired open-ticket snapshot.
 Placements map keys to track IDs or null for uncovered tickets.
 
-Exit: 0 ok; 1 invalid candidate; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
+Exit: 0 ok; 1 invalid candidate or ticket snapshot; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
 (commit, doc); 5 the record is stale or unreadable.
 """
 import argparse
@@ -479,7 +479,7 @@ def refuse_unless_ok(o):
 def cmd_export(args, done):
     order = load(args.path, done)
     refuse_unless_ok(order)
-    tickets = read_candidate(args.tickets_json) if args.tickets_json else []
+    tickets = read_candidate(args.tickets_json) if args.tickets_json is not None else []
     try:
         placements = resolve_tracks(order, tickets)
     except ValueError as e:
