@@ -1933,7 +1933,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
 
         MERGED_SCRATCH_OK=0
-        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ]; then MERGED_SCRATCH_OK=1; fi
+        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && tier_a_proven; then MERGED_SCRATCH_OK=1; fi
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
