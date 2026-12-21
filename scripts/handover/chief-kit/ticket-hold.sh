@@ -37,7 +37,10 @@
 set -u
 
 usage() {
-    echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>]" >&2
+    echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>] [--park-worker]" >&2
+    echo "       --park-worker: a hold on a ticket with a live or idle worker is refused (exit 3, no label) unless it is given;" >&2
+    echo "       with it the worker is told to stop and its record is set to parked before the label, and a park that fails is exit 1 with no hold" >&2
+    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh), called as <cmd> <worker leg> <text>" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
     echo "       ticket-hold.sh <KEY> --release [--owner <who>]" >&2
     echo "       ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <text> --owner <who>" >&2
@@ -46,10 +49,11 @@ usage() {
 [ "$#" -ge 2 ] || usage
 KEY="$1"
 shift
-REASON="" OWNER="" UNTIL="" KIND="" ON="" THREAD="" RELEASE=0 CLOUD="" CLOUD_SET=0
+REASON="" OWNER="" UNTIL="" KIND="" ON="" THREAD="" RELEASE=0 CLOUD="" CLOUD_SET=0 PARK=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --release) RELEASE=1; shift ;;
+        --park-worker) PARK=1; shift ;;
         --reason | --owner | --until | --kind | --on | --thread | --cloud-session)
             [ "$#" -ge 2 ] || usage
             case "$1" in
@@ -76,6 +80,7 @@ else
     [ -z "$REASON$UNTIL$KIND$ON$THREAD" ] || usage
 fi
 [ "$CLOUD_SET" -eq 0 ] || [ "$RELEASE" -eq 1 ] || usage
+[ "$PARK" -eq 0 ] || [ "$RELEASE" -eq 0 ] || usage
 case "$KIND" in "" | chain-order | gate | file-collision | operator | date) ;; *) usage ;; esac
 [ "$KIND" != date ] || [ -n "$UNTIL" ] || usage
 [ -z "$ON" ] || [[ "$ON" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
@@ -129,6 +134,35 @@ chain_log() {
         echo "WARN chain-log-unwritable: $log" >&2
     fi
 }
+
+park_worker() {
+    local rstate leg doc wstate msg parkcmd
+    ts_record_read "$KEY" || return 0
+    rstate=$(jq -r '.state // ""' <<<"$TS_REC")
+    case "$rstate" in live | idle) ;; *) return 0 ;; esac
+    leg=$(jq -r '.leg // ""' <<<"$TS_REC")
+    doc=$(jq -r '.doc // ""' <<<"$TS_REC")
+    if [ -n "$doc" ]; then
+        wstate=$(ts_worker_state "$doc")
+        case "$wstate" in wrapped | unknown | none) return 0 ;; esac
+    fi
+    if [ "$PARK" -eq 0 ]; then
+        row result=refused stage=worker
+        echo "ticket-hold: $KEY: refused: worker ${leg:-?} is $rstate and would keep changing the branch; re-run with --park-worker to stop it first" >&2
+        exit 3
+    fi
+    msg="HOLD on $KEY by $OWNER: stop work now, commit nothing more and do not push; wait for the hold to be released. Reason: $ROWREASON"
+    parkcmd="${TICKET_HOLD_PARK_CMD:-bash $HERE/inbox-send.sh}"
+    # shellcheck disable=SC2086  # the seam is a command line
+    if [ -z "$leg" ] || ! $parkcmd "$leg" "$msg" >/dev/null 2>&1 || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
+        row result=miss stage=park
+        echo "ticket-hold: $KEY: the worker ${leg:-?} could not be parked; no hold was placed" >&2
+        exit 1
+    fi
+    status_event event=worker-park key="$KEY" leg="$leg" owner="$OWNER" result=parked
+    echo "ticket-hold: $KEY: worker $leg parked"
+}
+if [ "$RELEASE" -eq 0 ]; then park_worker; fi
 
 if ! ts_jira edit "$KEY" "$FLAG" held >/dev/null 2>&1; then
     row result=miss stage=edit
