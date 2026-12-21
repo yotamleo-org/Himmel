@@ -1751,7 +1751,7 @@ class Closure:
             return None
 
         def cwd_option(toks):
-            return any(a[1] == "cwd" and b[1] == ":" for a, b in zip(toks, toks[1:]))
+            return any(a[1] == "cwd" and b[1] == ":" and c[1] not in ("undefined", "null") for a, b, c in zip(toks, toks[1:], toks[2:]))
 
         def shell_option(toks):
             return any(a[1] == "shell" and b[1] == ":" and c[1] != "false" for a, b, c in zip(toks, toks[1:], toks[2:]))
@@ -1845,7 +1845,7 @@ class Closure:
                 continue
             shell = module == "os" or name in ("getoutput", "getstatusoutput") or any(
                 k.arg == "shell" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in node.keywords)
-            moved = any(k.arg == "cwd" for k in node.keywords)
+            moved = any(k.arg == "cwd" and not (isinstance(k.value, ast.Constant) and k.value.value is None) for k in node.keywords)
             if shell:
                 code = scalar(first)
                 if code is None:
