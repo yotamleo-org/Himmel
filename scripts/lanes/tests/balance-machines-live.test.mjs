@@ -46,6 +46,7 @@ test('malformed thread snapshots name the field', () => {
     [[{ status: 'running' }], /threads\[0\]: environmentId/], [[{ environmentId: 'e' }], /threads\[0\]: status/],
     [[th('e', 'running', { settled: 'no' })], /settled/],
     [{ threads: [], environments: {} }, /environments must be an array/],
+    [{ threads: [], environments: null }, /environments must be an array/],
     [{ threads: [], environments: [{ environmentId: 'env-linux' }] }, /environments\[0\]: connected/],
   ];
   for (const [doc, re] of cases) {
@@ -77,6 +78,7 @@ test('CLI --threads-file feeds pick, status and audit; bad input exits 2 with em
 test('registry accepts sshAlias and the init-example template validates', () => {
   assert.deepEqual(validateMachines([m('a', { sshAlias: 'box' })]).errors, []);
   assert.match(validateMachines([m('a', { sshAlias: '' })]).errors.join(), /sshAlias/);
+  assert.match(validateMachines([m('a'), m('b', { environmentId: 'env-a', enabled: false })]).errors.join(), /duplicate environmentId/);
   assert.deepEqual(validateMachines(EXAMPLE_REGISTRY).errors, []);
   const r = spawnSync('node', [CLI, 'init-example'], { encoding: 'utf8' });
   assert.equal(r.status, 0);

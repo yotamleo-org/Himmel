@@ -26,6 +26,7 @@ export function validateMachines(doc) {
   if (!Array.isArray(list)) return { machines: [], errors: ['config must be an array or {"machines":[...]}'] };
   if (list.length === 0) errors.push('machines list is empty');
   const seen = new Set();
+  const seenEnv = new Set();
   list.forEach((m, i) => {
     const at = `machines[${i}]${m && typeof m.id === 'string' ? ` (${m.id})` : ''}`;
     if (!m || typeof m !== 'object' || Array.isArray(m)) return errors.push(`${at}: must be an object`);
@@ -37,6 +38,10 @@ export function validateMachines(doc) {
     if (typeof m.id === 'string') {
       if (seen.has(m.id)) errors.push(`${at}: duplicate id`);
       seen.add(m.id);
+    }
+    if (typeof m.environmentId === 'string') {
+      if (seenEnv.has(m.environmentId)) errors.push(`${at}: duplicate environmentId`);
+      seenEnv.add(m.environmentId);
     }
     if (!OSES.includes(m.os)) errors.push(`${at}: os must be one of ${OSES.join('|')}`);
     if (!ARCHES.includes(m.arch)) errors.push(`${at}: arch must be one of ${ARCHES.join('|')}`);
@@ -87,7 +92,7 @@ export const EXAMPLE_REGISTRY = {
 export function occupancyFromThreads(machines, doc) {
   const errors = [];
   const threads = Array.isArray(doc) ? doc : doc?.threads;
-  const envs = Array.isArray(doc) ? [] : doc?.environments ?? [];
+  const envs = Array.isArray(doc) || doc?.environments === undefined ? [] : doc?.environments;
   const defaultEnv = Array.isArray(doc) ? undefined : doc?.environmentId;
   if (!Array.isArray(threads)) return { occupancy: {}, errors: ['threads snapshot must be an array or {"threads":[...]}'] };
   if (!Array.isArray(envs)) errors.push('environments must be an array');

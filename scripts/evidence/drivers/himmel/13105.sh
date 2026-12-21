@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: balance-machines.mjs rejects a malformed machine registry, picks the idle secondary machine over a busier primary, refuses when every machine is full, and route.mjs machine turns a T3 thread listing into occupancy and refuses a malformed one with exit 2 and empty stdout.
 # verify: feature
-# mutate: scripts/lanes/balance-machines.mjs:102
+# mutate: scripts/lanes/balance-machines.mjs:109
 # not-shown: a live T3 thread listing from a running fleet (https://github.com/yotamleo-org/Himmel), which a caller pipes into --threads-file
 set -u
 
