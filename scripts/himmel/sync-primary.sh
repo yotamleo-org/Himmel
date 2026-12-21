@@ -26,7 +26,7 @@ primary=$(bash "$HERE/station-record.sh" show | awk -F= '$1 == "primary" { print
 [ -n "$primary" ] && [ -d "$primary" ] || die "the station record names no primary checkout"
 
 recorded_origin=$(bash "$HERE/station-record.sh" show | awk -F= '$1 == "origin" { print substr($0, 8); exit }')
-[ "$(git -C "$primary" remote get-url origin 2>/dev/null)" = "$recorded_origin" ] || die "origin differs from the station record; nothing fetched"
+[ "$(git -C "$primary" remote get-url origin 2>/dev/null)" = "$recorded_origin" ] || { echo "sync-primary: origin differs from the station record; nothing fetched" >&2; exit 4; }
 git -C "$primary" fetch --quiet origin || die "fetch from origin failed; HEAD untouched"
 [ -n "$rev" ] || rev=refs/remotes/origin/main
 full=$(git -C "$primary" rev-parse --verify --quiet "$rev^{commit}") || die "unknown revision $rev"
@@ -38,7 +38,8 @@ sync_locked() {
     ! git -C "$primary" rev-parse --verify --quiet HEAD >/dev/null || git -C "$primary" merge-base --is-ancestor HEAD "$full" || die "cannot fast-forward $primary to $full (it is behind or diverged); HEAD and the active runtime are untouched"
     tmp="$(tmpdir)" || die "cannot create a scratch directory"
     trap 'rm -rf "$tmp"' EXIT
-    if [ -n "$(git -C "$primary" ls-tree "$full" -- scripts/himmel/runtime.pointer 2>/dev/null)" ]; then
+    entry=$(git -C "$primary" ls-tree --full-tree "$full" -- scripts/himmel/runtime.pointer 2>/dev/null) || die "cannot read the tree of $full; HEAD and the active runtime are untouched"
+    if [ -n "$entry" ]; then
         git -C "$primary" show "$full:scripts/himmel/runtime.pointer" > "$tmp/pointer" 2>/dev/null || die "cannot read the pointer at $full; HEAD and the active runtime are untouched"
     fi
     if [ -f "$tmp/pointer" ] && grep -qx 'locked=1' "$tmp/pointer"; then

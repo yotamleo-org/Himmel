@@ -76,6 +76,9 @@ got=$(sha256_of "$bin")
 publish() {
     local dest="$home/store/$want" prev
     mkdir -p "$dest" "$home/provenance" || return 1
+    [ ! -d "$home/active" ] || return 1
+    if [ -L "$dest/himmel" ]; then rm -f "$dest/himmel" || return 1; fi
+    [ ! -d "$dest/himmel" ] || return 1
     if [ -f "$dest/himmel" ] && [ ! -L "$dest/himmel" ] && [ "$(sha256_of "$dest/himmel")" = "$want" ]; then
         chmod 755 "$dest/himmel" || return 1
     else
@@ -87,7 +90,6 @@ publish() {
     if [ -n "$prev" ] && [ "$prev" != "$dest/himmel" ]; then
         ln -s "$prev" "$home/.previous.$$" && mv -f "$home/.previous.$$" "$home/previous" || return 1
     fi
-    [ ! -d "$home/active" ] || return 1
     ln -s "$dest/himmel" "$home/.active.$$" && mv -f "$home/.active.$$" "$home/active"
 }
 with_lock "$home/.install.lock" publish || die "publish failed"
