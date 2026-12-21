@@ -111,6 +111,13 @@ HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "allowlisting production does not lift the refusal" || bad "allowlisted production: exit $rc"
 
 echo "== review regressions"
+SIB="$WORK/sib"; mkdir -p "$SIB/a"
+(cd "$SIB/a" && bash "$TR" init-local ../scratch.git >/dev/null 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ -f "$SIB/scratch.git/.himmel-test-repo" ] && ok "init-local accepts a sibling-relative path outside the checkout" || bad "sibling init: exit $rc"
+WT="$WORK/wtgit"; mkdir -p "$WT/objects"; : > "$WT/HEAD"; printf 'himmel-test-repo\n' > "$WT/.himmel-test-repo"
+git config --file "$WT/config" core.bare false
+bash "$TR" reset-local "$WT" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ -f "$WT/HEAD" ] && ok "reset-local refuses a marked git dir that is not bare" || bad "non-bare git dir reset: exit $rc"
 CL="$WORK/wc"; git clone -q "$BARE" "$CL" 2>/dev/null; echo mine > "$CL/work.txt"
 [ -f "$CL/.himmel-test-repo" ] && ok "a working clone carries the sentinel" || bad "clone lacks the sentinel"
 bash "$TR" reset-local "$CL" >/dev/null 2>&1; rc=$?

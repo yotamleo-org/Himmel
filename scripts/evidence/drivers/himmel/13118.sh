@@ -22,11 +22,11 @@ done
 
 trs init-local "$d/bare.git" >/dev/null || fail init-local
 compgen -G "$d/bare.git/.*test-repo" >/dev/null || fail no-sentinel
-seed="$(git -C "$d/bare.git" rev-parse --verify main)" || fail no-seed
+seed="$(git -C "$d/bare.git" rev-parse --verify refs/heads/main)" || fail no-seed
 git clone -q "$d/bare.git" "$d/c" 2>/dev/null || fail clone
 (cd "$d/c" && echo x >x && git add x && git -c user.name=t -c user.email=t@example.invalid commit -q -m x && git push -q origin HEAD:refs/heads/feat) || fail push
 trs reset-local "$d/bare.git" >/dev/null || fail reset
-[ -n "$seed" ] && [ "$(git -C "$d/bare.git" rev-parse main)" = "$seed" ] || fail main-not-at-seed
+[ -n "$seed" ] && [ "$(git -C "$d/bare.git" rev-parse --verify refs/heads/main)" = "$seed" ] || fail main-not-at-seed
 git -C "$d/bare.git" rev-parse -q --verify refs/heads/feat >/dev/null && fail branch-survived-reset
 mkdir "$d/plain"
 trs reset-local "$d/plain" >/dev/null 2>&1

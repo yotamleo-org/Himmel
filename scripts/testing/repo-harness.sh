@@ -46,7 +46,7 @@ host_ok() {
 
 abs_path() {
   local d="$1" rest="" b
-  while [ ! -d "$d" ]; do b=$(basename "$d"); rest="/$b$rest"; d=$(dirname "$d"); done
+  while [ ! -d "$d" ]; do b=$(basename "$d"); [ "$b" != .. ] || return 1; rest="/$b$rest"; d=$(dirname "$d"); done
   printf '%s%s' "$(cd "$d" && pwd -P)" "$rest"
 }
 
@@ -129,7 +129,7 @@ seed_bare() {
 wipe_marked() {
   local dir="$1" e
   is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
-  { [ -f "$dir/HEAD" ] && [ -d "$dir/objects" ] && [ ! -e "$dir/.git" ]; } || die "refusing: $dir is not a bare repo" 2
+  [ "$(git --git-dir="$dir" config --bool core.bare 2>/dev/null)" = true ] || die "refusing: $dir is not a bare repo" 2
   for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     rm -rf "$e" || die "cannot remove $e" 2
@@ -149,12 +149,12 @@ initseed() {
 }
 
 cmd_init() {
-  local dir="${1:-}" p
+  local dir="${1:-}" p ap
   [ -n "$dir" ] || die "init-local needs <dir>" 2
-  case "/$dir/" in */../*) die "refusing: $dir contains .." 2 ;; esac
   p=$(primary_checkout)
   if [ -n "$p" ]; then
-    case "$(abs_path "$dir")/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
+    ap=$(abs_path "$dir") || die "refusing: cannot resolve $dir (.. through a missing directory)" 2
+    case "$ap/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
   fi
   mkdir -p "$dir" || die "cannot create $dir"
   dir=$(cd "$dir" && pwd -P)
