@@ -61,6 +61,13 @@ done
 check "last line is the newest" "$(tail -n 1 "$root/seq-sh/deep/er/x.log")" "twelve"
 [ ! -e "$root/seq-sh/deep/er/x.log.lock" ] && ok || bad "lock left behind"
 
+echo "== a log named with a leading dash, capped, appended twice"
+for impl in sh mjs py; do
+    mkdir -p "$root/dash-$impl"
+    (cd "$root/dash-$impl" && run "$impl" --max-bytes 1000 -- -events.log one && run "$impl" --max-bytes 1000 -- -events.log two) || bad "$impl dash-named append rc"
+    check "$impl dash-named log" "$(tr '\n' ,  < "$root/dash-$impl/-events.log")" "one,two,"
+done
+
 echo "== no cap, no rotation"
 for impl in sh mjs py; do
     for l in "${LINES[@]}"; do run "$impl" "$root/nocap-$impl.log" "$l"; done

@@ -49,13 +49,17 @@ trap 'exit 143' TERM
 deadline=$((SECONDS + 30))
 nopid=0
 errs=0
-while ! (umask 077; mkdir -- "$lock") 2>/dev/null; do
+while ! mkerr=$( (umask 077; mkdir -- "$lock") 2>&1 ); do
     if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -d "$lock" ]; }; then refuse "$lock"; fi
     if [ ! -e "$lock" ]; then
-        errs=$((errs + 1))
-        [ "$errs" -le 5 ] || { echo "log-append: cannot create lock $lock" >&2; exit 1; }
+        case "$mkerr" in
+            *'File exists'*) ;;
+            *)
+                errs=$((errs + 1))
+                [ "$errs" -le 5 ] || { echo "log-append: cannot create lock $lock" >&2; exit 1; }
+                ;;
+        esac
     else
-        errs=0
         owner=''
         [ -r "$lock/pid" ] && owner=$(cat -- "$lock/pid" 2>/dev/null)
         stale=0
@@ -84,7 +88,7 @@ done
 
 size=0
 if [ "$max" -gt 0 ] && [ -f "$file" ]; then
-    size=$(stat -c %s "$file" 2>/dev/null || stat -f %z "$file" 2>/dev/null) || { echo "log-append: cannot stat $file" >&2; exit 1; }
+    size=$(stat -c %s -- "$file" 2>/dev/null || stat -f %z -- "$file" 2>/dev/null) || { echo "log-append: cannot stat $file" >&2; exit 1; }
 fi
 size=$((10#$size))
 need=$(( ${#line} + 1 ))
