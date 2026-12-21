@@ -317,7 +317,7 @@ if ! { [ -r "$SCRIPT_DIR/../lib/review-merge-gate.sh" ] && . "$SCRIPT_DIR/../lib
     _deny "cannot load scripts/lib/review-merge-gate.sh — refusing (the CR gate must fail closed, not silently no-op)"
 fi
 
-gate_err=$(mktemp "${TMPDIR:-/tmp}/block-unresolved-cr-merge-gerr.XXXXXX") || _deny "cannot create a temp file to read the CR and CI gates' diagnostics — refusing (GATE INTEGRITY)"
+gate_err=$(mktemp -t block-unresolved-cr-merge-gerr.XXXXXX) || _deny "cannot create a temp file to read the CR and CI gates' diagnostics — refusing (GATE INTEGRITY)"
 trap 'rm -f "$go_tmp" "$gh_to_flag" "${trust_tmp:-}" "$gate_err"' EXIT
 _strict_degrade() {
     local line
