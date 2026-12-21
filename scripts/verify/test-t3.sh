@@ -218,6 +218,8 @@ if command -v jq >/dev/null 2>&1; then
     check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
     echo '{"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
     check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    rm "$TMP/sk/.claude/settings.json" "$TMP/sk/.t3-harness/seed-settings.json"
+    check "settings compare fails when neither settings file is readable" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
 fi
 if command -v zsh >/dev/null 2>&1; then
     mkdir -p "$TMP/zhome"

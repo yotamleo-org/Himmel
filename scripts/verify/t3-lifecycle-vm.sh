@@ -443,7 +443,7 @@ EOF
 seed_adopter() { vexec "$(seed_script)"; }
 
 # shellcheck disable=SC2016
-seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; diff <(jq -S "$q" "$HOME/.claude/settings.json") <(jq -S "$q" "$HOME/.t3-harness/seed-settings.json")'; }
+seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; a=$(jq -S "$q" "$HOME/.claude/settings.json") && b=$(jq -S "$q" "$HOME/.t3-harness/seed-settings.json") && [ -n "$a" ] && diff <(echo "$a") <(echo "$b")'; }
 
 # shellcheck disable=SC2016
 seed_file_kept() { vexec 'grep -q "^adopter file:" "$HOME/t3-adopter-keep.txt"'; }
