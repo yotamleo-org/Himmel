@@ -78,6 +78,7 @@ test('validateGlossary rejects malformed data naming the field', () => {
   assert.throws(() => validateGlossary({ ...ok, steps: [{ internal: 5, ui: 'x' }] }), /steps\[0\]\.internal/);
   assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'c', ui: 'd' }, { internal: 'c', ui: 'e' }] }), /duplicate/);
   assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'c, d', ui: 'x' }, { internal: 'd', ui: 'y' }] }), /duplicate/);
+  assert.doesNotThrow(() => validateGlossary({ ...ok, steps: [{ internal: 'a, b', ui: 'x' }, { internal: 'a, c', ui: 'y' }] }));
   assert.throws(() => validateGlossary({ ...ok, words: ['str'] }), /words\[0\] must be an object/);
   assert.throws(() => validateGlossary({ ...ok, words: [{ internal: 'c', ui: 'd', note: 3 }] }), /words\[0\]\.note/);
 });
@@ -129,4 +130,11 @@ test('CLI', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('importing from a script piped on stdin does not run the CLI or throw', () => {
+  const src = `import { uiWordName } from ${JSON.stringify(new URL('../ui-names.mjs', import.meta.url).href)}; console.log(uiWordName('worker'));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-'], { input: src, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'assigned agent');
 });

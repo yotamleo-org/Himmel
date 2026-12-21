@@ -25,8 +25,8 @@ function checkRows(data, field) {
     if (row.note !== undefined && typeof row.note !== 'string') {
       throw new Error(`glossary ${at}.note must be a string when present`);
     }
-    if (aliases(row.internal).some((a) => seen.has(a))) throw new Error(`glossary ${at}.internal "${row.internal}" is a duplicate`);
-    aliases(row.internal).forEach((a) => seen.add(a));
+    if (namesOf(field, row.internal).some((a) => seen.has(a))) throw new Error(`glossary ${at}.internal "${row.internal}" is a duplicate`);
+    namesOf(field, row.internal).forEach((a) => seen.add(a));
   });
 }
 
@@ -50,6 +50,7 @@ export function loadGlossary(path = DEFAULT_GLOSSARY_PATH) {
 }
 
 const aliases = (internal) => internal.split(',').map((s) => s.trim());
+const namesOf = (field, internal) => (field === 'words' ? aliases(internal) : [internal]);
 
 export function uiStepName(internal, glossary = loadGlossary()) {
   const row = glossary.steps.find((r) => r.internal === internal);
@@ -91,7 +92,15 @@ function cli(argv) {
   return { err: `ui-names: unknown ${cmd} "${key}"`, code: 1 };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+const isMain = () => {
+  try {
+    return fileURLToPath(import.meta.url) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+};
+
+if (process.argv[1] && isMain()) {
   try {
     const r = cli(process.argv.slice(2));
     if (r.out !== undefined) console.log(r.out);
