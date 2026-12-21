@@ -89,7 +89,7 @@ CLASSES='contract|merge-skew|platform|guard|flake'
 sec1="$WORK/sec1"; sec2="$WORK/sec2"
 : > "$WORK/fb"; : > "$WORK/cls"; : > "$WORK/unlabelled"; : > "$WORK/done"; : > "$WORK/gaps"
 bugs_ok=0
-if "${JIRA[@]}" list --jql "project = $JIRA_PROJECT_KEY AND issuetype = Bug AND created >= \"$SINCE\"" --labels --limit "$LIST_LIMIT" > "$WORK/bugs.tsv" 2> "$WORK/jira.err"; then
+if "${JIRA[@]}" list --jql "project = \"$JIRA_PROJECT_KEY\" AND issuetype = Bug AND created >= \"$SINCE\"" --labels --limit "$LIST_LIMIT" > "$WORK/bugs.tsv" 2> "$WORK/jira.err"; then
   bugs_ok=1
   while IFS=$'\t' read -r key _type status title labels; do
     [ -n "$key" ] || continue

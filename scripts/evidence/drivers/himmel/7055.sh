@@ -49,5 +49,6 @@ FX="$F/fx" PATH="$F/bin:$PATH" ESCAPE_JIRA_CMD="$F/bin/jira" ESCAPE_REPORT_DATE=
     bash "$src/scripts/ci/escape-report.sh" --since 2026-10-15 --out "$out" >/dev/null 2>"$F/err" || true
 [ -s "$out" ] || fail "no report written: $(head -c 200 "$F/err")"
 grep -E '^(Catches|Failed without a fixing next push):' "$out"
+! grep -q "^UNAVAILABLE" "$out" || fail "the fixture job lookup failed: $(grep -m1 "^UNAVAILABLE" "$out")"
 grep -qxF 'Catches: 0 (of 1 failed PR runs)' "$out" || fail "a skipped matrix variant was credited as fixed"
 echo "EVIDENCE-CLAIM holds"

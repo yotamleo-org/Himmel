@@ -263,11 +263,11 @@ has "spec.ts and test_*.py count as a test in the fix" "$TMP/r17.md" "- ACME-900
 scenario s18
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 JIRA_PROJECT_KEY=ACME report --since 2026-10-15 --out "$TMP/r18.md"
-if grep -q 'project = ACME AND' "$FX/jira-calls"; then ok "the Bug query reads the configured project key"; else bad "JQL ignores JIRA_PROJECT_KEY"; fi
+if grep -q 'project = "ACME" AND' "$FX/jira-calls"; then ok "the Bug query reads the configured project key"; else bad "JQL ignores JIRA_PROJECT_KEY"; fi
 scenario s18b
 cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 ( unset JIRA_PROJECT_KEY; report --since 2026-10-15 --out "$TMP/r18b.md" )
-if grep -q 'project = HIMMEL AND' "$FX/jira-calls"; then ok "the Bug query defaults to HIMMEL"; else bad "JQL default project"; fi
+if grep -q 'project = "HIMMEL" AND' "$FX/jira-calls"; then ok "the Bug query defaults to HIMMEL"; else bad "JQL default project"; fi
 JIRA_PROJECT_KEY='A B;' report --since 2026-10-15 --out "$TMP/r18c.md"
 is "a malformed project key exits 2" 2 "$rc"
 
