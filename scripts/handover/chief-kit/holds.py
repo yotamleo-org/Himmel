@@ -2308,7 +2308,7 @@ def op_narrow(a):
             continue
         name = escape(rel) + tree_tag(repo, tree)
         required.add(name)
-        if name != escape(rel):
+        if name != escape(rel) and read_row(os.path.join(slug_dir(repo), escape(rel)))[0] != 'gone':
             faulted = not retag_row(repo, rel, a.key, a.label, a.doc, pr) or faulted
         st, row = read_row(os.path.join(slug_dir(repo), name))
         if st == 'ok' and (row[0] == a.key or (row[3] == 'pr' and row[2] == '' and row[4] == pr and row[0] == 'PR-' + pr)):

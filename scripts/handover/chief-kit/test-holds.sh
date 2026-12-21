@@ -1976,6 +1976,36 @@ put_row scripts/kl2.sh PROJ-9842 lab "" pr 7100 "$RL2"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RL2"
 same "10373 gc: ... and goes when no writer holds either directory" "$RC/$(gone_or_row "$(rowf scripts/kl2.sh "$RL2").grant.PROJ-9841")" "0/none"
 
+RP5="$W/repo-p5" RP5O="$W/repo-p5-origin.git" RP5W="$W/repo-p5-wt"
+git init -q --bare "$RP5O"
+git init -q -b main "$RP5"
+git -C "$RP5" remote add origin "$RP5O"
+mkdir -p "$RP5/scripts/lib"
+: > "$RP5/scripts/lib/rename-aliases.tsv"
+echo base > "$RP5/scripts/fresh.sh"
+git -C "$RP5" add -A
+git -C "$RP5" commit -q -m base
+git -C "$RP5" push -q origin main
+git -C "$RP5" worktree add -q "$RP5W" -b feat/p5-park origin/main
+cat > "$W/bin/gh-p5" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    *"--json number"*) echo 441 ;;
+    *"--json baseRefName"*) echo main ;;
+    *) echo OPEN ;;
+esac
+STUB
+chmod +x "$W/bin/gh-p5"
+DP5="$(mkdoc PROJ-9951-N1-fresh.md '> **Writes:** scripts/fresh.sh')"
+lock_hold "$DP5" "sess-p5-9951-$$"
+echo edit1 >> "$RP5W/scripts/fresh.sh"
+git -C "$RP5W" add -A
+git -C "$RP5W" commit -q -m c1
+P5BASE=$(git -C "$RP5W" rev-parse origin/main)
+P5HEAD=$(git -C "$RP5W" rev-parse HEAD)
+run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9951 --label N1 --doc "$3" --repo "$4" --base main --pr 441 --expected-base "$5" --expected-head "$6"' _ "$RP5" "$W/bin/gh-p5" "$SUT" "$DP5" "$RP5W" "$P5BASE" "$P5HEAD"
+same "P5: park from a linked worktree with no register directory registers the PR" "$RC/$OUT" "0/PR-PARK-REGISTERED 441"
+
 RP4="$W/repo-p4" RP4O="$W/repo-p4-origin.git" RP4W="$W/repo-p4-wt" RP4R="$W/repo-p4-rival"
 git init -q --bare "$RP4O"
 git init -q -b main "$RP4"
