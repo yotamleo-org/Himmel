@@ -252,19 +252,19 @@ F0=$FAIL
 worker_merge 17 "c: the PR head moved past the GO" "$STALE" -- --go "$GO_FILE"
 harness_row "$F0" "c: merge-on-green.sh refuses a GO for another head (exit 17)"
 no_merge "c: the stale head made no merge call"
-contains "c: the refusal is audited as a missing GO for that head" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-go repo="
+contains "c: the refusal is audited as a missing GO for that head" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-go repo=" # read-sink-ok: the suite's own scratch audit log
 contains "c: the refusal names the GO path of the moved head" "$LAST_ERR" "has no chief GO ($HANDOVER_DIR/.locks/go/77.$STALE)"
 F0=$FAIL
 worker_merge 17 "e: a worker without --go" "$SHA"
 harness_row "$F0" "e: merge-on-green.sh refuses a worker with no --go (exit 17)"
 no_merge "e: the worker without --go made no merge call"
-contains "e: the refusal is audited as a missing --go flag" "$(cat "$LAST_AUDIT" 2>/dev/null)" "phase=chief-go-flag"
+contains "e: the refusal is audited as a missing --go flag" "$(cat "$LAST_AUDIT" 2>/dev/null)" "phase=chief-go-flag" # read-sink-ok: the suite's own scratch audit log
 F0=$FAIL
 worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
 harness_row "$F0" "happy: merge-on-green.sh merges over go.sh's GO (exit 0)"
 contains "happy: the merge call pins the certified head" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--match-head-commit $SHA"
 contains "happy: the merge is a squash" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--squash"
-contains "happy: MERGED is audited" "$(cat "$LAST_AUDIT" 2>/dev/null)" "MERGED repo="
+contains "happy: MERGED is audited" "$(cat "$LAST_AUDIT" 2>/dev/null)" "MERGED repo=" # read-sink-ok: the suite's own scratch audit log
 contains "happy: the verified GO evidence is printed" "$LAST_ERR" "GO evidence: file=$GO_FILE pr=77 head=$SHA"
 
 echo
