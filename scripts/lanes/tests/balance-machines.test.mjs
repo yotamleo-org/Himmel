@@ -75,7 +75,9 @@ test('CLI exit codes', () => {
   assert.equal(run('pick', '--config', cfg, '--capability', 'node', '--occupancy-json', nul).status, 2);
   assert.equal(run('status', '--config', cfg, '--json', '--audit-imbalance', '--occupancy-json', join(dir, 'none-busy.json')).status, 2);
   writeFileSync(join(dir, 'none-busy.json'), '{}');
-  assert.deepEqual(JSON.parse(run('status', '--config', cfg, '--json', '--audit-imbalance', '--occupancy-json', join(dir, 'none-busy.json')).stdout), { balanced: true });
+  const bal = run('status', '--config', cfg, '--json', '--audit-imbalance', '--occupancy-json', join(dir, 'none-busy.json'));
+  assert.equal(bal.status, 0);
+  assert.deepEqual(JSON.parse(bal.stdout), { balanced: true });
   writeFileSync(cfg, '[{"id":1}]');
   assert.equal(run('validate', '--config', cfg).status, 2);
   assert.equal(run('validate', '--config', join(dir, 'nope.json')).status, 2);

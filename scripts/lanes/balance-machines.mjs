@@ -10,7 +10,7 @@ export const FULL_RATIO = 0.75;
 
 const USAGE = [
   'usage: balance-machines.mjs validate [--config <path>]',
-  '       balance-machines.mjs pick --capability <c>... [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
+  '       balance-machines.mjs pick --capability <c>... (required unless --audit-imbalance) [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
   '       balance-machines.mjs status [--occupancy-json <f|->] [--json] [--audit-imbalance]',
   'exit: 0 ok, 2 invalid config or usage, 3 nothing to pick, 4 imbalance',
 ].join('\n');
