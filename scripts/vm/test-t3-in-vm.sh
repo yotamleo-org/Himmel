@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-t3-in-vm.sh - hermetic coverage for scripts/vm/t3-in-vm.sh: the exec seam runs the real guest program locally under a scratch HOME against a fake t3 (no VM, network or ssh). Usage: bash scripts/vm/test-t3-in-vm.sh
+# Promise: a T3-in-VM run that uses a non-isolated userdata dir, drops the worker markers, or leaves a guest T3 process or scratch dir behind fails.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
