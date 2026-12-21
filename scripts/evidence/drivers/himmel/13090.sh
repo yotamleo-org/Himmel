@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: poc.sh takes --billed as the billed opt-in with HIMMEL_BILLED_OK unset, still refuses a run with neither, and the registry defines a worker-gcp profile that carries no bypass variable.
 # verify: fix
-# mutate: scripts/vm/microvm/poc.sh:1159
+# mutate: scripts/vm/microvm/poc.sh::HIMMEL_BILLED_OK=1; export HIMMEL_BILLED_OK
 # not-shown: a real gcloud call, billed GCP spend, a booted microVM and a T3 thread launched on the worker-gcp profile; gcloud is a missing stub (https://cloud.google.com/sdk/gcloud)
 set -u
 
