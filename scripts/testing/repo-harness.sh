@@ -6,7 +6,7 @@ set -uo pipefail
 
 SENTINEL=".himmel-test-repo"
 SEED_TAG="himmel-test-seed"
-PROD_SLUGS="yotamleo-org/himmel yotamleo/himmel"
+PROD_SLUGS="yotamleo-org/himmel yotamleo/himmel" # env-literal-ok: the production slugs this guard exists to refuse
 
 die() { echo "test-repo: $*" >&2; exit "${2:-1}"; }
 refuse() { echo "test-repo: REFUSED: $1" >&2; exit 2; }
