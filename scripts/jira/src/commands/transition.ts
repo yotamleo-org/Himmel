@@ -22,10 +22,12 @@ type TargetedTransition = JiraTransition & { to?: { name?: string } };
 export function findTransition(
   transitions: JiraTransition[],
   name: string,
+  destinationOnly = false,
 ): JiraTransition | undefined {
   const target = name.toLowerCase();
-  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target)
-    ?? transitions.find((t) => t.name.toLowerCase() === target);
+  const action = transitions.find((t) => t.name.toLowerCase() === target);
+  if (!destinationOnly && action) return action;
+  return transitions.find((t: TargetedTransition) => (t.to?.name ?? t.name).toLowerCase() === target);
 }
 
 export class TransitionNotFound extends Error {
@@ -131,14 +133,14 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
+  options: { version: boolean; destinationOnly?: boolean; beforePost?: () => Promise<void>; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
   const before = options.recover ? await readStatus() : undefined;
   const already = before?.fields?.status?.name?.toLowerCase() === status.toLowerCase();
   const { transitions } = await req<{ transitions: JiraTransition[] }>('GET', `/issue/${key}/transitions`);
-  const match = findTransition(transitions, status) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
+  const match = findTransition(transitions, status, options.destinationOnly) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
   if (!match) throw new TransitionNotFound(status, transitions.map((t) => t.name));
   refuseOpenProof(key, match.name, already || Boolean(options.proofBound));
   const drop = isDropClose(match);
@@ -185,6 +187,7 @@ export async function transitionIssue(
   let lost: Error | undefined;
   if (!already) {
     try {
+      await options.beforePost?.();
       await req('POST', `/issue/${key}/transitions`, { transition: { id: match.id } });
     } catch (e) {
       if (!options.recover || !isAmbiguous(e)) throw e;

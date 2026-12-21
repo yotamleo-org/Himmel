@@ -1028,6 +1028,13 @@ describe('rmRun with the door', () => {
     expect(state(ctx()).requests).toMatchObject({ open: [b.req], claimed: [] });
   });
 
+  it('reports pending placement when the port cannot transition', async () => {
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+    mirror([{ key: 'K-2', fixVersions: [] }]);
+    ask('K-2');
+    expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING .*Backlog placement on K-2/));
+  });
+
   it('a door ruling that leaves no version places Backlog and an ADMIT advances to To Do (I6)', async () => {
     declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
     mirror([{ key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [], priority: 'High' }]);

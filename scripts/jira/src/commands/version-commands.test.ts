@@ -130,6 +130,15 @@ describe('version commands + fix-version', () => {
     expect(console.log).toHaveBeenCalledWith('Moved version v2 after v1');
   });
 
+  it('checks To Do availability before writing the version', async () => {
+    const { placeBacklog } = await import('../backlog.js');
+    mockRequest.mockResolvedValue(VERSIONS);
+    vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('no To Do'));
+    await expect(run(['fix-version', 'HIM-9', '--add', 'v2'])).rejects.toThrow('no To Do');
+    expect(placeBacklog).toHaveBeenCalledWith('HIM-9', 'To Do', false);
+    expect(mockRequest.mock.calls.some(([method]) => method === 'PUT')).toBe(false);
+  });
+
   it('fix-version --add: PUT update.fixVersions add, breadcrumb, line', async () => {
     mockRequest.mockImplementation(async (_m: string, path: string) =>
       path.endsWith('/versions') ? VERSIONS : { fields: { fixVersions: [{ name: 'v2' }] } });

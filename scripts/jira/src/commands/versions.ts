@@ -279,6 +279,7 @@ export async function addFixVersionGated(
     gate: o.gate,
     override: overrideReason !== undefined,
   });
+  await placeBacklog(key, 'To Do', false);
   const line = await setFixVersion(key, 'add', name);
   try {
     if (overrideReason !== undefined) appendAdmission({ version: name, key, kind: 'override', reason: overrideReason });

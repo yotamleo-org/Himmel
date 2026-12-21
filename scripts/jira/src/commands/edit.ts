@@ -477,6 +477,7 @@ export function registerEdit(program: Command): void {
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
+        if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
       }
@@ -522,8 +523,8 @@ export function registerEdit(program: Command): void {
         if (mismatches.length > 0) throw new Error(mismatches.join('\n'));
       }
       if (dropFixVersions.length > 0) {
-        await placeBacklog(key, 'Backlog');
         queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+        await placeBacklog(key, 'Backlog');
       }
       writeJiraBreadcrumb(key);
       console.log(`${key} edited`);

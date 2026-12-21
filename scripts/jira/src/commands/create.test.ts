@@ -2461,10 +2461,14 @@ describe('create — a test project is not work (I13)', () => {
   const postedLabels = () => (posts()[0]![2] as { fields: { labels?: string[] } }).fields.labels;
 
   it('control: the same Task in ACME is placed by the rules (status Backlog), where the test project gets none', async () => {
+    const { placeBacklog } = await import('../backlog.js');
+    vi.mocked(placeBacklog).mockClear();
     await file('HTEST', '--desc', PLAIN);
+    expect(placeBacklog).not.toHaveBeenCalled();
     expect(postedLabels()).toBeUndefined();
     mockRequest.mockClear();
     await file('ACME', '--desc', PLAIN, ...HOME);
+    expect(placeBacklog).toHaveBeenCalledWith(expect.any(String), 'filing');
     expect(postedLabels() ?? []).not.toContain('backlog');
   });
 

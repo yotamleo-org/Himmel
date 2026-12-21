@@ -62,7 +62,7 @@ describe('runCreate', () => {
   it('files --backlog by status and drops an explicit legacy label', async () => {
     await runCreate(task({ labels: 'standalone,backlog' }));
     expect(mutations()[0][2].fields.labels).toEqual(['standalone']);
-    expect(placeBacklog).toHaveBeenCalledWith('ACME-1', 'Backlog');
+    expect(placeBacklog).toHaveBeenCalledWith('ACME-1', 'filing');
   });
 
   it('reports the created key when Backlog is unavailable', async () => {

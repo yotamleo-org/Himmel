@@ -451,7 +451,7 @@ function afterCreateSteps(
   const parentKey = options.residualOf ?? options.followUpOf;
   const steps: Step[] = [];
   if (!o.arrival.versions.length && (options.backlog || rules?.placement.target === null)) {
-    steps.push(['transition to Backlog', () => placeBacklog(key, 'Backlog')]);
+    steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   let record: string | undefined;
   if (words) steps.push(['writing the operator record', () => { record = recordWords(words, key, o.wordsInto); }]);

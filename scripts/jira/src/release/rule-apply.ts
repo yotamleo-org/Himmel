@@ -388,6 +388,7 @@ type Applied = { phase: RulingRow['phase']; line: string; note?: string };
 type Settled = { verb: Verb; kind: Op['kind']; cls: PlacementClass; key: string; readback: string | undefined };
 
 export async function apply(ctx: Ctx, id: string): Promise<Applied> {
+  let note: string | undefined;
   const { settled, ...done } = await lockedAsync(ctx, async (l): Promise<Applied & { settled?: Settled }> => {
     const lease = rmFence(ctx, l);
     const rows = readChain<RulingRow>(f(ctx, 'rulings.jsonl'), l.k);
@@ -477,7 +478,7 @@ export async function apply(ctx: Ctx, id: string): Promise<Applied> {
         }
       }
       if (last.verb === 'INTAKE') await clearProposedLabels(ctx.jira, last.key);
-      if (!superseded) await placeWorkflow(ctx.jira, last);
+      if (!superseded) note = await placeWorkflow(ctx.jira, last);
       const marker = `[release-ruling ${id}]`;
       const authority = last.authority.kind === 'rm' ? 'rm' : `${last.authority.kind} ${last.authority.ref}`;
       const commentId = await ctx.jira.findComment(last.key, marker)
@@ -485,7 +486,7 @@ export async function apply(ctx: Ctx, id: string): Promise<Applied> {
       last = appendChain<RulingRow>(rulingsPath, l.k, phaseRow(ctx, last, 'receipted', { comment_id: commentId }));
     }
     return {
-      phase: last.phase, line: rulingLine(last),
+      phase: last.phase, line: rulingLine(last), ...(note ? { note } : {}),
       settled: { verb: last.verb, kind: last.op.kind, cls: classOf(l.decl, last.op), key: last.key, readback: last.readback },
     };
   });
@@ -526,11 +527,12 @@ export type DoorJiraPort = JiraPort & {
   issue?(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null>;
 };
 
-async function placeWorkflow(jira: JiraPort, r: RulingRow): Promise<void> {
+async function placeWorkflow(jira: JiraPort, r: RulingRow): Promise<string | undefined> {
   const versioned = r.op.kind === 'add' || r.op.kind === 'move';
   if (!versioned && r.op.kind !== 'remove' && r.outcome !== 'BACKLOG') return;
   if (jira.placeBacklog) await jira.placeBacklog(r.key, versioned ? 'To Do' : 'Backlog');
-  else if (versioned && (await jira.labels(r.key)).includes('backlog')) await jira.removeLabels(r.key, ['backlog']);
+  else if (!versioned) return `Backlog placement on ${r.key}: this Jira port cannot transition issues`;
+  else if ((await jira.labels(r.key)).includes('backlog')) await jira.removeLabels(r.key, ['backlog']);
 }
 
 function duplicateOf(evidence: unknown): string | undefined {

@@ -1,3 +1,5 @@
+// Promise: repair never moves admitted work into Backlog or strips a marker after a refused transition.
+import { findTransition } from './commands/transition.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
 import { request } from './client.js';
@@ -16,6 +18,30 @@ afterEach(() => {
 });
 
 describe('workflow backlog', () => {
+  it('prefers an explicit action but placement requires the destination', () => {
+    const choices = [{ id: '1', name: 'Move', to: { name: 'Backlog' } }, { id: '2', name: 'Backlog', to: { name: 'Open' } }];
+    expect(findTransition(choices, 'Backlog')?.id).toBe('2');
+    expect(findTransition(choices, 'Backlog', true)?.id).toBe('1');
+  });
+
+  it('refuses repair if admission intervenes before POST', async () => {
+    req.mockResolvedValueOnce(issue('To Do')).mockResolvedValueOnce({ transitions: [{ name: 'Backlog', id: '7' }] })
+      .mockResolvedValueOnce(issue('To Do', ['v1']));
+    await expect(placeBacklog('K-1', 'repair')).rejects.toThrow(/changed/);
+    expect(req.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+  });
+
+  it('leaves a new issue already in Backlog there', async () => {
+    req.mockResolvedValue({ fields: { ...issue('Backlog').fields, labels: [] } });
+    await placeBacklog('K-1', 'filing');
+    expect(req).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a blocked preview', async () => {
+    req.mockResolvedValueOnce(issue('To Do')).mockResolvedValueOnce({ transitions: [] });
+    expect(await placeBacklog('K-1', 'repair', false)).toMatch(/^BLOCKED K-1/);
+  });
+
   it.each(['Done', 'Closed', "Won't Do", 'In Review', 'IN CI', 'In Progress'])('only strips stale labels on %s', async (status) => {
     expect(isBacklog(status, ['backlog'])).toBe(false);
     req.mockResolvedValue(issue(status));
@@ -25,7 +51,7 @@ describe('workflow backlog', () => {
 
   it('previews explicit keys with no writes, including stale and already versioned work', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    req.mockResolvedValueOnce(issue('to DO')).mockResolvedValueOnce(issue('Done')).mockResolvedValueOnce(issue('To Do', ['v1']));
+    req.mockResolvedValueOnce(issue('to DO')).mockResolvedValueOnce({ transitions: [{ name: 'Backlog', id: '7' }] }).mockResolvedValueOnce(issue('Done')).mockResolvedValueOnce(issue('To Do', ['v1']));
     const program = new Command();
     registerRelease(program);
     await program.parseAsync(['node', 'jira', 'release', 'repair-backlog', 'K-1', 'K-2', 'K-3']);
@@ -34,13 +60,14 @@ describe('workflow backlog', () => {
       'DRY-RUN K-2 Done remove label backlog',
       'DRY-RUN K-3 To Do remove label backlog',
     ]);
-    expect(req.mock.calls.map(([method]) => method)).toEqual(['GET', 'GET', 'GET']);
+    expect(req.mock.calls.map(([method]) => method)).toEqual(['GET', 'GET', 'GET', 'GET']);
   });
 
-  it.each([['repair', 'To Do', 'Backlog'], ['To Do', 'BACKLOG', 'To Do'], ['Backlog', 'to do', 'Backlog']] as const)(
+  it.each([['filing', 'Open', 'Backlog'], ['repair', 'To Do', 'Backlog'], ['To Do', 'BACKLOG', 'To Do'], ['Backlog', 'to do', 'Backlog']] as const)(
     '%s moves %s to %s before stripping the label', async (placement, from, to) => {
-      req.mockResolvedValueOnce(issue(from)).mockResolvedValueOnce({ transitions: [{ id: '7', name: 'Move', to: { name: to } }] })
-        .mockResolvedValueOnce({}).mockResolvedValueOnce(issue(to));
+      req.mockResolvedValueOnce(issue(from)).mockResolvedValueOnce({ transitions: [{ id: '7', name: 'Move', to: { name: to } }] });
+      if (placement === 'repair') req.mockResolvedValueOnce(issue(from));
+      req.mockResolvedValueOnce({}).mockResolvedValueOnce(issue(to));
       await placeBacklog('K-1', placement);
       expect(req.mock.calls.filter(([method]) => method !== 'GET')).toEqual([
         ['POST', '/issue/K-1/transitions', { transition: { id: '7' } }],

@@ -855,7 +855,7 @@ describe('edit --residual-of', () => {
     expect(put.body.update?.['fixVersions']).toBeUndefined();
   });
 
-  it('a residual dropped to the backlog queues an INTAKE under a declared release', async () => {
+  it.each([true, false])('queues residual INTAKE even on refusal (refused=%s)', async (refused) => {
     const root = mkdtempSync(join(tmpdir(), 'edit-intake-'));
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
@@ -873,7 +873,11 @@ describe('edit --residual-of', () => {
       await rp.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
       issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
       issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
-      await run('ACME-901', '--residual-of', 'ACME-900');
+      if (refused) {
+        const { placeBacklog } = await import('../backlog.js');
+        vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('refused'));
+        await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow('refused');
+      } else await run('ACME-901', '--residual-of', 'ACME-900');
       expect(errs.some((e) => /REQ Q-R1-0001/.test(e))).toBe(true);
     } finally {
       vi.unstubAllEnvs();
