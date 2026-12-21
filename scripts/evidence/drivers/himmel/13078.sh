@@ -28,7 +28,7 @@ scope() {
 }
 
 echo "1. a batch cgroup over memory.high with 2 GiB in swap and full avg60=32.50, beside a healthy one"
-scope "$w/fs/user.slice/user-1000.slice/user@1000.service/himmel.slice/himmel-batch.slice/himmel-batch-suite-1-1.scope" $((6 * gib + 262144000)) $((2 * gib)) 32.50
+scope "$w/fs/user.slice/user-7.slice/user@7.service/himmel.slice/himmel-batch.slice/himmel-batch-suite-1-1.scope" $((6 * gib + 262144000)) $((2 * gib)) 32.50
 scope "$w/fs/user.slice/himmel-batch-suite-2-2.scope" $((2 * gib)) 0 0.00
 printf '{"ts":"%s","cause":"cgroup-thrash","unit":"himmel-batch-suite-9-9.scope","ticket":"ABC-7"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$w/ledger.jsonl"
 (
