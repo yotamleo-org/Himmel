@@ -31,7 +31,7 @@ echo "   profiles enabling archify@himmel: ${inprof:-none}"
 [ "$inprof" = "creative,design-diagram" ] || bad="$bad profiles"
 
 echo "3. settings template default"
-dflt="$(jq -r '.enabledPlugins["archify@himmel"]' "$st" 2>/dev/null)"
+dflt="$(jq -c '.enabledPlugins["archify@himmel"]' "$st" 2>/dev/null)"
 echo "   enabledPlugins[archify@himmel]: ${dflt:-none}"
 [ "$dflt" = "false" ] || bad="$bad template-default"
 

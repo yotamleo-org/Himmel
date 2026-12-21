@@ -102,7 +102,8 @@ mirrors it for the over-install test.
 `scripts/t3/antigravity-profiles.json` caps a profile at 22 skills. Count
 before adding: a profile at 22 of 22 takes a new skill only by swapping one
 out, which is an operator call, so default to Claude-only and note the swap in
-the ADR. If it fits, add the skill name to `skillAllow` and update the table in
+the ADR. A Claude-only package that a capped profile would inherit through
+`fromProfiles` goes in that profile's `excludePlugins`. If it fits, add the skill name to `skillAllow` and update the table in
 `docs/internals/t3-antigravity-profiles.md`. Codex mirrors are described in
 `docs/internals/codex-profiles.md`.
 
