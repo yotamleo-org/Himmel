@@ -3,6 +3,7 @@
 # standalone-cli: operator — run by hand to record or check the primary checkout; sync-primary.sh reads it before it moves HEAD.
 # Usage: station-record.sh set --primary <path> [--origin <url>] | show | check-rev <rev> [--approve-off-anchor <sha>]. Platform guard: POSIX bash 3.2+.
 set -uo pipefail
+export GIT_NO_REPLACE_OBJECTS=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/prim.sh
@@ -29,7 +30,7 @@ case "$cmd" in
         done
         [ -n "$primary" ] || usage
         primary=$(cd -P "$primary" 2>/dev/null && pwd) || die "no such directory"
-        git -C "$primary" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$primary is not a git work tree"
+        [ "$(git -C "$primary" rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || die "$primary is not a git work tree"
         have=$(git -C "$primary" remote get-url origin 2>/dev/null) || die "$primary has no origin remote"
         [ -n "$origin" ] || origin=$have
         [ "$origin" = "$have" ] || die "origin $origin is not the checkout's origin $have"

@@ -14,10 +14,12 @@ for tool in git tar jq; do command -v "$tool" >/dev/null 2>&1 || fail "no $tool"
 step() {
     local n=$1 suite=$2
     echo "$n. $suite"
-    bash "scripts/himmel/$suite" >/dev/null 2>&1
-    local rc=$?
+    local out rc
+    out=$(bash "scripts/himmel/$suite" 2>&1)
+    rc=$?
     echo "   exit $rc"
     [ "$rc" -eq 0 ] || fail "$suite failed"
+    printf '%s\n' "$out" | grep -Eq '^passes=[1-9][0-9]* fails=0$' || fail "$suite ran no passing case"
 }
 
 step 1 test-runtime-install.sh

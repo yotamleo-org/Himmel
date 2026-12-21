@@ -25,8 +25,10 @@ case "$cmd" in
         [ -f "$sums" ] || die "no checksum file at $sums"
         body="locked=1
 version=$version"
-        for triple in linux-amd64 linux-arm64 darwin-arm64; do
+        for triple in linux-amd64 linux-arm64 darwin-arm64 darwin-amd64; do
             digest=$(awk -v n="himmel-$triple" '$2 == n { print $1; exit }' "$sums")
+            [ -n "$digest" ] || [ "$triple" = darwin-amd64 ] || die "$sums has no digest for himmel-$triple"
+            [ -n "$digest" ] || continue
             case "$digest" in ''|*[!0-9a-f]*) die "$sums has no digest for himmel-$triple" ;; esac
             [ "${#digest}" -eq 64 ] || die "digest for himmel-$triple is not 64 hex characters"
             body="$body

@@ -33,6 +33,7 @@ case "${STUB_MODE:-ok}" in
     cut) printf '{"decision":"de'; exit 42 ;;
     empty) exit 42 ;;
     array) printf '[1]\n'; exit 42 ;;
+    multi) printf '1\n{"decision":"allow"}\n'; exit 42 ;;
     crash) printf 'partial output'; exit 3 ;;
     usage) exit 2 ;;
     sig) kill -9 $$ ;;
@@ -86,6 +87,8 @@ run empty PreToolUse hook pre
 check "exit 42 with no decision: replaced by a complete deny" "$(printf '%s' "$out" | jq -r .decision)" "deny"
 run array PreToolUse hook pre
 check "exit 42 with a non-object decision: replaced by a complete deny" "$(printf '%s' "$out" | jq -r .decision)" "deny"
+run multi PreToolUse hook pre
+check "exit 42 with several JSON values: replaced by a complete deny" "$(printf '%s' "$out" | jq -r .decision)" "deny"
 run cut PostToolUse hook post
 check "cut-off decision on a non-blocking event: allowed" "$rc" "0"
 

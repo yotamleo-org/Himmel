@@ -100,6 +100,11 @@ check "unlocked tip: HEAD advanced to origin/main" "$(head_of)" "$c_unlocked"
 check "unlocked tip: install said to be skipped" "$(printf '%s' "$out" | grep -c 'install skipped')" "1"
 check "unlocked tip: the runtime is untouched" "$(active_hash)" "$d2"
 
+bash "$SYNC" --rev "$base" >/dev/null 2>&1; rc=$?
+check "an older ancestor: sync refused" "$rc" "1"
+check "an older ancestor: HEAD did not move" "$(head_of)" "$c_unlocked"
+check "an older ancestor: the runtime is untouched" "$(active_hash)" "$d2"
+
 g checkout -q -b side
 g commit -q --allow-empty -m off-anchor
 g push -q origin side 2>/dev/null
