@@ -59,14 +59,16 @@ run_case() {
 
 bad=""
 
-for ref in "$head_sha" "$shifted_sha"; do
-    echo "text target 'mod.sh::echo new' at ${ref:0:7}"
+for label in topic shifted; do
+    ref="$head_sha"
+    [ "$label" = shifted ] && ref="$shifted_sha"
+    echo "text target 'mod.sh::echo new' at the $label head"
     run_case "$ref" "mod.sh::echo new" || exit 2
     echo "   rc: $CASE_RC | out: (${CASE_OUT:-ok})"
     if [ "$CASE_RC" -eq 0 ] && ! grep -q 'echo new' "$w/run/work/mod.sh" && grep -q 'echo keep' "$w/run/work/mod.sh"; then
         echo "   resolved to its one line and blanked it"
     else
-        bad="$bad text-target-${ref:0:7}-not-resolved"
+        bad="$bad text-target-${label}-not-resolved"
     fi
 done
 
