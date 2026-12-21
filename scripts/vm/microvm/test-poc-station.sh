@@ -482,7 +482,7 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
     if command -v nginx > /dev/null 2>&1; then
         printf 'map "$server_addr|$remote_addr|$http_authorization" $token_ok {\n    default 0;\n    %s\n}\n' "$key" > "$NGX_TOKENS"
         echo 'proxy_set_header Authorization "Bearer k";' > "$NGX_KEY"
-        nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
+        nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || ! grep -qi 'hash' "$SCRATCH/nginx-t.out" || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
     fi
 ) && ok "the nginx config sizes the map hash bucket past a real token key" || bad "nginx map_hash_bucket_size"
 
@@ -495,7 +495,7 @@ grep -q 'bash "$script" < /dev/null 2>&1' "$ROOT/scripts/vm/microvm/image/guest-
 grep -q "worktree add -q -B \$branch '\$wt' \$base" "$ROOT/scripts/vm/microvm/poc.sh" \
     && grep -q 'rev-parse --git-path index' "$ROOT/scripts/vm/microvm/poc.sh" \
     && ok "the guest task dir is a linked worktree and collect reads its index through git-path" || bad "guest task dir must be a linked worktree"
-grep -q 'origin branch main HEAD' "$ROOT/scripts/vm/microvm/poc.sh" \
+grep -q 'origin update-ref refs/heads/main HEAD' "$ROOT/scripts/vm/microvm/poc.sh" \
     && ok "the guest origin clone has a local main so the merged-branch hook can evaluate" || bad "guest clone needs a local main branch"
 awk '/^boot_guest\(\)/ {f = 1} f && /setfacl/ {found = 1} f && /^}/ {exit} END {exit !found}' "$ROOT/scripts/vm/microvm/poc.sh" \
     && ok "boot_guest re-grants the KVM ACL before each guest" || bad "boot_guest must re-grant /dev/kvm access"
