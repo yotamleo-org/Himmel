@@ -11,7 +11,9 @@ for f in scripts/t3/keepalive.sh scripts/t3/test-keepalive.sh; do
   [ -e "$src/$f" ] && fail "$f still exists"
   echo "absent: $f"
 done
-hits="$(git -C "$src" grep -n -E 't3/keepalive\.sh|test-keepalive\.sh' -- . ':!scripts/ci/fixtures' ':!scripts/evidence/drivers/himmel/13128.sh' || true)"
+hits="$(git -C "$src" grep -n -E 't3/keepalive\.sh|test-keepalive\.sh' -- . ':!scripts/ci/fixtures' ':!scripts/evidence/drivers/himmel/13128.sh')"
+rc=$?
+[ "$rc" -le 1 ] || fail "git grep failed (rc $rc), references not checked"
 [ -z "$hits" ] || { echo "$hits"; fail "a live file still names the deleted script"; }
 echo "no live reference to the deleted script"
 echo "EVIDENCE-CLAIM holds"
