@@ -58,22 +58,23 @@ load_session() {
 secret_path() {
     case "${1##*/}" in
         .env.example) return 1 ;;
-        .env | .env.* | *.local.json) return 0 ;;
+        .env | .env.* | .envrc | .npmrc | .netrc | .pypirc | *.local.json) return 0 ;;
     esac
     return 1
 }
 
 manifest() {
     local wt="$1" out="$2" p
-    git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z | tr '\0' '\n' | while IFS= read -r p; do
+    git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z > "$out.z" || { rm -f "$out.z"; return 1; }
+    tr '\0' '\n' < "$out.z" | while IFS= read -r p; do
         [ -n "$p" ] || continue
         [ -f "$wt/$p" ] || [ -L "$wt/$p" ] || continue
         secret_path "$p" && continue
         printf '%s\n' "$p"
     done > "$out.paths"
-    ( cd "$wt" && git hash-object --stdin-paths < "$out.paths" ) > "$out.shas" || return 1
+    ( cd "$wt" && git hash-object --stdin-paths < "$out.paths" ) > "$out.shas" || { rm -f "$out.z" "$out.paths" "$out.shas"; return 1; }
     paste "$out.shas" "$out.paths" > "$out"
-    rm -f "$out.paths" "$out.shas"
+    rm -f "$out.z" "$out.paths" "$out.shas"
 }
 
 push_changes() {
@@ -89,9 +90,9 @@ push_changes() {
     rm -f "$old.s" "$new.s" "$old.p" "$new.p"
     g_ssh "mkdir -p $G_DIR" || { rm -f "$new" "$changed" "$gone"; die "cannot reach the guest"; }
     if [ -s "$changed" ]; then
-        tar -C "$G_WT" -cf - -T "$changed" | g_ssh "tar -C $G_DIR -xf -"
+        sed 's|^|./|' "$changed" | tar -C "$G_WT" -cf - -T - | g_ssh "tar -C $G_DIR -xf -"
         st=("${PIPESTATUS[@]}")
-        if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then
+        if [ "${st[1]}" -ne 0 ] || [ "${st[2]}" -ne 0 ]; then
             rm -f "$new" "$changed" "$gone"; die "the copy to the guest did not complete"
         fi
     fi
@@ -100,7 +101,8 @@ push_changes() {
         g_ssh "rm -f -- \"\$HOME/himmel-bvl/$G_SESSION\"/$(printf '%q' "$g")" >/dev/null 2>&1 || true
     done < "$gone"
     printf 'synced %s changed, %s removed\n' "$(wc -l < "$changed" | tr -d ' ')" "$(wc -l < "$gone" | tr -d ' ')"
-    mv -f "$new" "$old"; rm -f "$changed" "$gone"
+    mv -f "$new" "$old" || die "cannot save the manifest"
+    rm -f "$changed" "$gone"
 }
 
 cmd_start() {
@@ -136,9 +138,15 @@ cmd_start() {
     else
         lease=none
     fi
-    state_write "$session" "$vm" "$target" "$wt" "$lease" "$port"
+    state_write "$session" "$vm" "$target" "$wt" "$lease" "$port" || {
+        [ "$lease" != held ] || bash "$LEASE" drop "$vm" >/dev/null 2>&1
+        die "cannot write the session state"
+    }
     load_session "$session"
-    (push_changes full >&2) || { cmd_stop --session "$session" >/dev/null 2>&1; die "staging failed; lease dropped"; }
+    (push_changes full >&2) || {
+        cmd_stop --session "$session" >/dev/null 2>&1 || die "staging failed; the lease drop failed too, session $session kept for stop"
+        die "staging failed; lease dropped"
+    }
     g_ssh "cd $G_DIR && { git init -q . && git add -A && git -c user.name=bvl -c user.email=bvl@localhost commit -qm baseline; } >/dev/null 2>&1 || true" || true
     printf '%s\n' "$session"
 }
@@ -179,7 +187,7 @@ cmd_stop() {
     if [ "$G_LEASE" = held ]; then
         bash "$LEASE" drop "$G_VM" >/dev/null || { say "lease drop $G_VM failed"; rc=1; }
     fi
-    rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
+    [ "$rc" -ne 0 ] || rm -f "$STATE_DIR/$G_SESSION.json" "$STATE_DIR/$G_SESSION.manifest"
     return "$rc"
 }
 

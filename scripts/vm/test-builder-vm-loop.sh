@@ -18,6 +18,7 @@ cat > "$WORK/bin/lease" <<'STUB'
 echo "$*" >> "$BVL_LOG"
 case "$1" in
     take) exit "${BVL_TAKE_RC:-0}" ;;
+    drop) exit "${BVL_DROP_RC:-0}" ;;
     port) echo 2222 ;;
 esac
 exit 0
@@ -106,6 +107,8 @@ check "a missing worktree path is refused (3)" rc_is 3
 printf 'echo new-untracked\n' > "$WT/fresh.sh"
 printf 'SECRET=1\n' > "$WT/.env"
 printf '{}\n' > "$WT/x.local.json"
+printf 'TOKEN=1\n' > "$WT/.npmrc"
+printf 'dash\n' > "$WT/-n"
 printf 'exit 1\n' > "$WT/probe.sh"
 sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
 check "start succeeds on a feature worktree" rc_is 0
@@ -118,6 +121,8 @@ check "an untracked file is staged" test -f "$G/fresh.sh"
 check "an uncommitted edit is staged" has 'exit 1' "$G/probe.sh"
 check "a gitignored secret is not staged" missing "$G/.env"
 check "a *.local.json file is not staged" missing "$G/x.local.json"
+check "an .npmrc token file is not staged" missing "$G/.npmrc"
+check "a file named like a tar option is staged as a file" test -f "$G/-n"
 
 out=$(loop run --session "$sess" -- bash probe.sh); rc=$?
 check "run returns the failing exit code" rc_is 1
@@ -162,6 +167,15 @@ out=$(BVL_SSH_FAIL=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
 check "an unreachable guest fails start" rc_is 1
 check "a staging failure drops the lease" count_is drop 1
 check "a staging failure leaves no state file" test -z "$(ls "$HIMMEL_TMP_ROOT/builder-vm-loop"/*.json 2>/dev/null)"
+
+: > "$BVL_LOG"
+sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
+out=$(BVL_DROP_RC=1 loop stop --session "$sess" 2>&1); rc=$?
+check "a failed lease drop fails stop" rc_is 1
+check "a failed lease drop keeps the session for a retry" test -f "$HIMMEL_TMP_ROOT/builder-vm-loop/$sess.json"
+loop stop --session "$sess"; rc=$?
+check "a retried stop succeeds and removes the session" rc_is 0
+check "the retried stop removed the state file" missing "$HIMMEL_TMP_ROOT/builder-vm-loop/$sess.json"
 
 : > "$BVL_LOG"
 printf '#!/usr/bin/env bash\necho 127.0.0.1\n' > "$WORK/bin/tart"
