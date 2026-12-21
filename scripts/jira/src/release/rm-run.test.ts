@@ -1059,9 +1059,12 @@ describe('rmRun with the door', () => {
     expect(added).toEqual(['K-2']);
   });
 
-  it('rm-run hands the judge no required parent for a child a later applied operator removal took out (13082)', async () => {
+  it.each([
+    ['operator', {}],
+    ['rm', { 'C-1': 'P-1' }],
+  ] as const)('rm-run hands the judge the required parent after a later applied %s removal only when no operator ruled it (13082)', async (by, afterRemoval) => {
     declared2();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }, { key: 'C-2', fixVersions: [] }]);
     const evidence = { follow_up_of: 'P-1', parent_status: 'In Progress', parent_version: 'v1', remainder: true };
     const seenParents: Array<Record<string, string>> = [];
     const spy: Judge = async (input) => {
@@ -1074,20 +1077,24 @@ describe('rmRun with the door', () => {
 
     const removal = ask('C-1', { verb: 'REVERSION', from_v: 'v1', to_v: null, why: 'operator removal' });
     leaseAcquire(ctx(rmEnv), { expectEpoch: 1, doc: DOC, session: 'rm-1' });
+    const dec = by === 'operator'
+      ? operatorDecision(ctx(), { decision: '777', keys: ['C-1'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' })
+      : null;
     claim(ctx(rmEnv));
     const r = rule(ctx(rmEnv), {
       req: removal.req, outcome: 'MOVE', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer',
-      reason: 'operator removed C-1', supersedes: [], authority: { kind: 'rm', ref: null },
+      reason: 'removed C-1', supersedes: [], authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
     });
     jira.fv.set('C-1', ['v1']);
     await apply(ctx(rmEnv), r.id);
     leaseRelease(ctx(rmEnv));
 
+    ask('C-2');
     seenParents.length = 0;
     const before = seenParents.length;
     await rmRun(ctx(), spy);
     expect(seenParents.length).toBeGreaterThan(before);
-    expect(seenParents.at(-1)).toEqual({});
+    expect(seenParents.at(-1)).toEqual(afterRemoval);
   });
 
   it('rule() writes the door\'s op, outcome, authority and supersedes, but for the named exception (I14)', async () => {

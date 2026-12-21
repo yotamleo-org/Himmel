@@ -530,12 +530,18 @@ describe('a ruled-away operator ask wakes the chief', () => {
     const conflictsOf = () => state(ctx()).remainder_conflicts.map((c) => `${c.parent}>${c.child}:${c.phase}`);
 
     const intakeWith = (key: string) => request(at(), { verb: 'INTAKE', key, from_v: null, to_v: 'v1', why: 'w', evidence: REQ_EVIDENCE, from: 'console' });
-    const removeFrom = async (key: string) => {
-      const q = request(at(), { verb: 'REVERSION', key, from_v: 'v1', to_v: null, why: 'operator removal', evidence: {}, from: 'console' });
+    let decisionNo = 700;
+    const removeFrom = async (key: string, o: { by?: 'operator' | 'rm'; to?: string | null } = {}) => {
+      const to = o.to === undefined ? null : o.to;
+      const kind = to === null ? 'remove' : 'move';
+      const q = request(at(), { verb: 'REVERSION', key, from_v: 'v1', to_v: to, why: 'operator removal', evidence: {}, from: 'console' });
+      const dec = (o.by ?? 'operator') === 'operator'
+        ? operatorDecision(at(), { decision: String(decisionNo++), keys: [key], op: kind, from_v: 'v1', to_v: to, verbatim: 'x' })
+        : null;
       claim(at(rmEnv));
       const r = rule(at(rmEnv), {
-        req: q.req, outcome: 'MOVE', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer',
-        reason: `operator removed ${key}`, supersedes: [], authority: { kind: 'rm', ref: null },
+        req: q.req, outcome: 'MOVE', op: { kind, from_v: 'v1', to_v: to }, sector: 'Planning & tracking', ground: 'defer',
+        reason: `removed ${key}`, supersedes: [], authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
       });
       jira.fv.set(key, ['v1']);
       await apply(at(rmEnv), r.id);
@@ -552,6 +558,18 @@ describe('a ruled-away operator ask wakes the chief', () => {
       await removeFrom('C-1');
       expect(conflictsOf()).toEqual([]);
       expect(parents()).toEqual({});
+    });
+
+    it.each([
+      ['an rm removal', { by: 'rm' as const, to: null }],
+      ['an rm move out of the version', { by: 'rm' as const, to: 'v2' }],
+    ])('%s without an operator record keeps the required parent and the conflict', async (_n, o) => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+      intakeWith('C-1');
+      await removeFrom('C-1', o);
+      expect(conflictsOf()).toEqual(['P-1>C-1:claimed']);
+      expect(parents()).toEqual({ 'C-1': 'P-1' });
     });
 
     it('with no later removal the conflict still fires', async () => {
