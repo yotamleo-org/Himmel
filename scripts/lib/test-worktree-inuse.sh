@@ -384,7 +384,7 @@ unset -f mv
 
 # shellcheck disable=SC2016  # the child shell expands these, not this one
 sig_child='
-. "$1"
+. "$1" # read-sink-ok: the library path under test, passed by this suite
 n=0
 sig=$3
 mv() {
@@ -427,7 +427,7 @@ done
 
 # shellcheck disable=SC2016  # the child shell expands these, not this one
 trap_child='
-. "$1"
+. "$1" # read-sink-ok: the library path under test, passed by this suite
 if [ "$3" = "with" ]; then
     trap "echo exit-trap" EXIT
     trap "echo term-trap" TERM
