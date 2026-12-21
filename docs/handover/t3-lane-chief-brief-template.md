@@ -81,7 +81,7 @@ write `OPERATOR-ASK untransferred-approvals`. Detail: `{{HIMMEL_DIR}}/docs/inter
 
 ## What goes up
 
-Only what is the operator's alone, as one Results line
+Beyond a shard `BLOCKED` line to the main chief, only what is the operator's alone, as one Results line
 `OPERATOR-ASK <KEY> <what> <recommended answer>`: a spend grant, a ToS or account change, public policy,
 reversing an operator ruling, a spec marked for the operator to sign, relaxing a guard or hook, a change to
 a `CLAUDE.md` rule, an operator-route write hold (`settings`, `.github/`), or a hard-floor refusal (disk

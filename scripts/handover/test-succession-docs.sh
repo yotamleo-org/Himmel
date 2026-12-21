@@ -515,11 +515,11 @@ before 'merges: the record comes before the span and the brief' "$gorule" 'worke
 contains 'preface: a probe quoting the current token is answered, any other ignored' "$(flat "$(cat "$PREFACE")")" 'A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.'
 
 shard="$(flat "$(awk '/^## 3c\. Sub-chief shard ownership/ { f = 1; next } f && /^## / { exit } f' "$RETASK")")"
-contains 'retask 3c: the shard owns workers, capacity, checkpoint' "$shard" 'its workers, its capacity (live-worker count'
+contains 'retask 3c: the shard owns workers, capacity, checkpoint' "$shard" "its workers, its capacity (live-worker count against the lane's slots), its checkpoint (the \`HIMMEL-<provider>-lane-chief-HANDOFF\` file and its Results lines)"
 contains 'retask 3c: the shard owns its waiter' "$shard" 'and its waiter'
 contains 'retask 3c: one shard retiring touches no other' "$shard" "One shard's retirement never touches another's"
 contains 'retask 3c: the successor resumes the shard alone from the checkpoint' "$shard" 'resumes that shard alone, from the checkpoint'
-contains 'retask 3c: a stale checkpoint is BLOCKED, not rebuilt' "$shard" 'never rebuilt from memory'
+contains 'retask 3c: a stale checkpoint is BLOCKED, not rebuilt' "$shard" "a missing or stale checkpoint is \`BLOCKED\`, never rebuilt from memory"
 contains 'retask 3c: escalation goes one step up only' "$shard" 'one step up only'
 contains 'retask 3c: main-fleet GO and merge stay with the main chief' "$shard" 'main-fleet GO and the merge stay with the main chief'
 contains 'retask 3c: provider lane authority is retained' "$shard" 'Provider lane authority is retained'
