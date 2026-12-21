@@ -330,7 +330,9 @@ nojq_t no-jq-git-status-allows 0 "git status"
 nojq_t no-jq-git-merge-allows 0 "git merge main"
 nojq_t no-jq-ghc-merge-allows 0 "ghc pr merge 42"
 GH_STUB_MODE=clean GH_STUB_PRVIEW=numfail t explicit-number-failed-lookup-not-reanchored 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-if grep -q "^pr view trunk" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; then fail=$((fail+1)); echo "FAIL explicit-number-failed-lookup-not-reanchored: the hook looked up the current branch's PR"; else pass=$((pass+1)); echo "ok   explicit-number-never-reads-the-cwd-branch-pr"; fi
+grep -q "^pr view 42" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; looked_up=$?
+grep -q "^pr view trunk" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; reanchored=$?
+if [ "$looked_up" = 0 ] && [ "$reanchored" = 1 ]; then pass=$((pass+1)); echo "ok   explicit-number-never-reads-the-cwd-branch-pr"; else fail=$((fail+1)); echo "FAIL explicit-number-failed-lookup-not-reanchored: lookup of 42 rc=$looked_up (want 0), lookup of the cwd branch rc=$reanchored (want 1)"; fi
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t lookup-fail-selector-and-reanchor-denies 2 Bash "gh pr merge 42 --squash"
 grep -q "cannot resolve the PR" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny names no lookup reason"; fail=$((fail+1)); }
 grep -q "merge-on-green.sh" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny does not name merge-on-green.sh"; fail=$((fail+1)); }
