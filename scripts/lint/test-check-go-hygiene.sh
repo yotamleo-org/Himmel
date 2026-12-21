@@ -14,7 +14,8 @@ if [ ! -f "$CHECK" ]; then
     exit 1
 fi
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/go-hygiene-test.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+. "$SELF_DIR/../lib/prim.sh" || exit 1
+T="$(tmpdir)" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 OUT=""; ERR=""; RC=0
