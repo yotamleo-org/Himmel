@@ -209,6 +209,15 @@ clone_poweroff() {
     vbox_py 'vbox.power_off(sys.argv[1])' "$1"
 }
 
+under_link() {
+    local d="$2"
+    while case "$d" in */*) true ;; *) false ;; esac; do
+        d="${d%/*}"
+        [ ! -L "$1/$d" ] || return 0
+    done
+    return 1
+}
+
 manifest() {
     local wt="$1" out="$2" p kind secret bad=0 mode
     rm -f "$out" "$out".*
@@ -219,6 +228,7 @@ manifest() {
     while IFS= read -r -d '' p; do
         [ -n "$p" ] || continue
         case "$p" in *$'\n'*) printf '%q\n' "$p" >> "$out.nl"; continue ;; esac
+        if under_link "$wt" "$p"; then continue; fi
         if [ -L "$wt/$p" ]; then kind=l; elif [ -f "$wt/$p" ]; then kind=f; else continue; fi
         secret=0
         if vm_guest_loop_refused_name "$p"; then
@@ -414,8 +424,8 @@ cmd_start() {
         # shellcheck disable=SC2034  # read by the sourced vm-clone.sh
         CLONE_NAME="$vm"
         G_CLONE=1; G_VM="$vm"
-        vm_clone_ensure "$SNAPSHOT"
-        vm_restore "$SNAPSHOT"
+        vm_clone_ensure "$SNAPSHOT" >&2
+        vm_restore "$SNAPSHOT" >&2
         R_BOOT=1
         vm_boot
         # shellcheck disable=SC2153  # PORT is set by vm_restore of the sourced vm-clone.sh

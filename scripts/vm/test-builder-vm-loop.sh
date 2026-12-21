@@ -100,13 +100,14 @@ case "${1:-}" in
         done
         is_registered "$source" || { echo "clonevm: source $source not registered" >&2; exit 1; }
         echo "$name" >> "$reg_file"; echo poweroff > "$(state_file "$name")"; : > "$(fwd_file "$name")"; : > "$(snap_file "$name")"
-        [ -n "$snap" ] && echo "$snap" >> "$(snap_file "$name")" ;;
+        [ -n "$snap" ] && echo "$snap" >> "$(snap_file "$name")"
+        echo "Machine has been successfully cloned as \"$name\"" ;;
     snapshot)
         vm="$2"; op="$3"; name="${4:-}"
         is_registered "$vm" || { echo "snapshot: $vm not registered" >&2; exit 1; }
         case "$op" in
-            take) echo "$name" >> "$(snap_file "$vm")" ;;
-            restore) grep -qxF "$name" "$(snap_file "$vm")" 2>/dev/null || { echo "restore: '$name' not found on $vm" >&2; exit 1; } ;;
+            take) echo "$name" >> "$(snap_file "$vm")"; echo "Snapshot taken. UUID: $name-uuid" ;;
+            restore) grep -qxF "$name" "$(snap_file "$vm")" 2>/dev/null || { echo "restore: '$name' not found on $vm" >&2; exit 1; }; echo "Restoring snapshot '$name'" ;;
             list)
                 i=0
                 while IFS= read -r sname; do
@@ -538,6 +539,7 @@ check "a tart stop releases the slot" test -z "$(slot_session tvm)"
 : > "$BVL_LOG"
 sess=$(loop start --worktree "$WT"); rc=$?
 check "start: a clone start succeeds" rc_is 0
+check "start: a clone start prints only the session id" test "$sess" = "$(basename "$sess")" -a "$(printf '%s\n' "$sess" | wc -l)" = 1 -a "${sess#bvl-}" != "$sess"
 check "start: the first clone is himmel-bvl-1" test "$(state_of "$sess" vm)" = himmel-bvl-1
 check "start: the clone state records backend vbox and clone 1" test "$(state_of "$sess" backend)" = vbox -a "$(state_of "$sess" clone)" = 1
 check "start: the clone is made from ubuntu_new at the suite snapshot" has 'clonevm ubuntu_new --snapshot suite-ready-v4' "$BVL_LOG"
@@ -718,6 +720,37 @@ out=$(loop sync --session "$sess" 2>&1); rc=$?
 check "sync: the next sync works once the plan can be written" rc_is 0
 loop stop --session "$sess" >/dev/null
 
+sess=$(loop start --worktree "$WT")
+G="$GUEST/himmel-bvl/$sess"
+mkdir -p "$WORK/failbin"
+printf '#!/bin/sh\ncase "$*" in *-13*) exit 1 ;; esac\nexec /usr/bin/comm "$@"\n' > "$WORK/failbin/comm"
+chmod +x "$WORK/failbin/comm"
+printf 'late\n' > "$WT/pipefail-late.txt"
+MANI_BEFORE="$(cksum < "$SDIR/$sess.manifest")"
+PATH="$WORK/failbin:$PATH" bash -c '. "$1"; load_session "$2"; push_changes delta' _ "$SCRIPT" "$sess" >/dev/null 2>&1; rc=$?
+check "lib: a failed comm fails the plan when the loop is sourced without pipefail" rc_is 1
+check "lib: a failed plan keeps the manifest" test "$(cksum < "$SDIR/$sess.manifest")" = "$MANI_BEFORE"
+check "lib: a failed plan sends nothing" test ! -e "$G/pipefail-late.txt"
+rm -f "$WT/pipefail-late.txt"
+loop stop --session "$sess" >/dev/null
+
+mkdir -p "$WT/lk" "$WORK/outside"
+printf 'inside\n' > "$WT/lk/inner.txt"
+git -C "$WT" add -f lk/inner.txt
+rm -rf "$WT/lk"
+printf 'FROM-OUTSIDE\n' > "$WORK/outside/inner.txt"
+ln -s "$WORK/outside" "$WT/lk"
+sess=$(loop start --worktree "$WT"); rc=$?
+G="$GUEST/himmel-bvl/$sess"
+check "start: a tracked directory swapped for a link starts" rc_is 0
+bash -c '. "$1"; manifest "$2" "$3"' _ "$SCRIPT" "$WT" "$WORK/swap.manifest" >/dev/null 2>&1; rc=$?
+check "start: the manifest of a swapped link builds" rc_is 0
+check "start: nothing under a swapped link is listed for sending" test -z "$(grep -F 'lk/inner.txt' "$WORK/swap.manifest")"
+check "start: the swapped link itself is still sent as a link" test "$(readlink "$G/lk")" = "$WORK/outside"
+loop stop --session "$sess" >/dev/null
+rm -f "$WT/lk"
+git -C "$WT" rm -q -f --cached lk/inner.txt
+
 for v in start sync run prove stop; do
     : > "$BVL_LOG"
     out=$(LIVE_VM=guest1 loop "$v" 2>&1); rc=$?
@@ -736,7 +769,7 @@ LIBWT="$WORK/libwt"; mkdir -p "$LIBWT" "$WORK/libguest"
 git -C "$LIBWT" init -q
 printf 'one\n' > "$LIBWT/f1"; printf 'two\n' > "$LIBWT/f2"; printf 'three\n' > "$LIBWT/f3"
 git -C "$LIBWT" add -A
-out=$(HIMMEL_TMP_ROOT="$WORK/libtmp" bash -c '
+out=$(HIMMEL_TMP_ROOT="$WORK/libtmp" bash -c ' # read-sink-ok: argv 1 is the SCRIPT path of this suite, never a host-supplied file
     . "$1"; mkdir -p "$STATE_DIR"
     G_SESSION=libcheck; G_WT="$2"; G_TARGET=vbox; G_VM=vm1; G_PORT=2222; G_DIR="\$HOME/himmel-bvl/libcheck"
     ( push_changes full >/dev/null ) || exit 11
