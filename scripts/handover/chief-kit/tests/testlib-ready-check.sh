@@ -460,6 +460,10 @@ run() {
         done
     fi
     [ -n "$cache" ] || cache=$(mktemp -d "$tmp/cache.XXXXXX") || return 1  # prim-ok: the suite scratch dir, removed by its EXIT trap
+    if [ -z "${RUN_LAUNCH_CACHE:-}" ] && [ -n "${STUB_PR_BRANCH-feat/${kpl}-100-thing}" ]; then
+        mkdir -p "$tmp/launch-cache/launch-logs"
+        printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=worker session=stamp session_id=s0 branch=%s repo=tp-anchor launched=2026-11-28T10:00:00Z\n' "${STUB_PR_BRANCH-feat/${kpl}-100-thing}" > "$tmp/launch-cache/launch-logs/$KP-100-stamp.log"
+    fi
     # shellcheck disable=SC2086  # RUN_FLAGS is a fixed word list the suite sets
     case "${RUN_MODE:-}" in
         outside) set -- ${RUN_OUTSIDE_FLAGS:-} --outside "$PR" ;;

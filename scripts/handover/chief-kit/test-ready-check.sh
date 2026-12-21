@@ -1530,7 +1530,7 @@ TS_DOC="$TS_ROOT/u/himmel/$TS_STEM.md"; TS_LOG="$TS_CACHE/launch-logs/$TS_STEM.l
 mkdir -p "$TS_ROOT/u/himmel" "$TS_CACHE/launch-logs"
 ts_fixture() {
     printf '# brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — started\n' > "$TS_DOC"
-    printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=%s launched=2026-11-24T10:00:00Z\n' "$TS_STEM" > "$TS_LOG"
+    printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=%s branch=feat/%s-100-thing repo=tp-anchor launched=2026-11-24T10:00:00Z\n' "$TS_STEM" "$kpl" > "$TS_LOG"
 }
 cat > "$tmp/bin/jira-comments-stub" <<'STUB'
 #!/usr/bin/env bash
@@ -1588,9 +1588,10 @@ check "21: a worker status comment and a release-ruling audit copy need no line:
 
 reset_stubs; ts_fixture; rm -f "$TS_LOG"
 ts_run "$TS_NEW"
-check "21: no launch record says so and does not fail on that alone: exit 0" "$rc" "0"
-contains "21: no launch record is a WARN naming it" "$out" "[WARN] 21."
+check "21: no launch record fails closed: exit 1" "$rc" "1"
+contains "21: no launch record is a FAIL naming it" "$out" "[FAIL] 21."
 contains "21: no launch record is named" "$out" "no launch record"
+notcontains "21: no launch record is no longer a WARN" "$out" "[WARN] 21."
 
 reset_stubs; ts_fixture; rm -f "$TS_DOC"
 ts_run "$TS_NEW"

@@ -60,6 +60,7 @@ git -C "$ANCHOR" fetch -q origin
 git -C "$ANCHOR" remote set-head origin main >/dev/null
 export READY_GO_ANCHOR="$ANCHOR"
 export READY_CHECK_ANCHOR="$ANCHOR"
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$ANCHOR" b
 
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
@@ -327,6 +328,7 @@ unset RG_SCRIPT
 
 ANCHOR_INT="$tmp/anchor-int"
 cp -R "$ANCHOR" "$ANCHOR_INT"
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$ANCHOR_INT" b
 cp "$HERE/../../lib/interaction-gate.sh" "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
 mkdir -p "$ANCHOR_INT/scripts/handover/chief-kit"
 : > "$ANCHOR_INT/scripts/handover/chief-kit/go.sh"

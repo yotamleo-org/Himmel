@@ -234,7 +234,7 @@
 #      line in the worker's handover doc (<handover root>/*/*/<KEY>-N*.md, read through
 #      `jira comments <KEY> --json`), else FAIL naming the comment and the doc. A worker status
 #      comment, a release-ruling audit copy, a merge notice and a polish-noted comment need none. No
-#      ticket key, no doc, no launch record or an unreadable comment list WARNs, never FAILs.
+#      ticket key, no doc or an unreadable comment list WARNs, never FAILs; a doc with no launch record FAILs (fail closed).
 #      Part of `--only 7`.
 #
 # 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
@@ -246,8 +246,8 @@
 #      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <head> and every
 #      GO record for <head> there carries the signed header lines `lane-rubric: R1-R4` and
 #      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
-#      merge-trust reader reads under `<go root>/lane/`). No matching line PASSes as
-#      Claude-built, saying so; an unreadable launch-logs dir, an unloadable classifier,
+#      merge-trust reader reads under `<go root>/lane/`). A branch with no matching line and no
+#      signed lineage row FAILs (unknown builder); an unreadable launch-logs dir, an unloadable classifier,
 #      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
 #      library is loaded. Not part of `--only 7`.
 #
@@ -4238,7 +4238,8 @@ check_ticket_comments() {
 $docs
 EOF
     if [ -z "$launched" ]; then
-        echo "[WARN] 21. ticket comments of $key not checked: no launch record (launched=) under $cache/launch-logs for ${args[0]##*/}"
+        echo "[FAIL] 21. ticket comments of $key cannot be checked: no launch record (launched=) under $cache/launch-logs for ${args[0]##*/}; stamp the worker's launch before READY"
+        mark_fail
         return 0
     fi
     cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
@@ -4474,9 +4475,11 @@ check_lane_gate() {
                     *)
                         if [ -n "$c22_lin_fams" ]; then
                             echo "[PASS] 22. lane gate: not owed — signed lineage for branch $b names family $c22_lin_fams$rnote"
-                        else
-                            echo "[PASS] 22. lane gate: not owed — no worker launch record names branch $b, so it reads as Claude-built$rnote"
+                            return 0
                         fi
+                        echo "[FAIL] 22. lane gate: branch $b has no producer lineage — no worker launch record names it and no signed author lineage row covers it, so its builder is unknown$rnote"
+                        echo "       stamp it (a headed-arm-worker launch record naming this branch, or a signed lineage row) or give it a signed cross-family lane verdict"
+                        mark_fail
                         return 0 ;;
                 esac ;;
         esac

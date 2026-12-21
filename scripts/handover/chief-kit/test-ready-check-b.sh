@@ -702,7 +702,7 @@ if [ "$(id -u)" = 0 ] || [ -r "$L_CACHE" ]; then
     echo "SKIP B-C5: a search-only cache dir is still readable here (e.g. root)"
 else
     STUB_PR_BRANCH=feat/x l_run
-    contains "B-C5 a search-only cache dir with no launch-logs dir: not owed" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch feat/x"
+    contains "B-C5 a search-only cache dir with no launch-logs dir: fails closed" "$out" "[FAIL] 22. lane gate: branch feat/x has no producer lineage"
 fi
 chmod 755 "$L_CACHE"
 l_reset; rm -rf "$L_CACHE"; : > "$L_CACHE"
@@ -724,7 +724,7 @@ check "B-R10 a Codex line and no classifier to load: exit 1" "$rc" "1"
 contains "B-R10 ...item 22 names the classifier" "$out" "[FAIL] 22. lane gate: cannot load the lane classifier"
 l_reset
 RUN_SCRIPT="$L_T/scripts/handover/chief-kit/ready-check.sh" l_run
-contains "B-C2 no launch record, in the tree with no classifier: not owed (nothing was loaded)" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch $L_BR, so it reads as Claude-built"
+contains "B-C2 no launch record, in the tree with no classifier: fails closed (nothing was loaded)" "$out" "[FAIL] 22. lane gate: branch $L_BR has no producer lineage"
 
 l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
 L_SLUG='../x' l_run
@@ -737,18 +737,31 @@ L_HD="$tmp/l22-not-a-dir" l_run
 check "B-R12 a go root that is a regular file: exit 1" "$rc" "1"
 contains "B-R12 ...item 22 names the go root" "$out" "$L_FAIL and the go root cannot be resolved"
 
+L_UNSTAMPED="[FAIL] 22. lane gate: branch $L_BR has no producer lineage"
 l_reset
-l_run; rc0=$rc; out0=$(grep -v '^\[PASS\] 22\. ' <<< "$out")
+l_run
+check "B-13106a an unstamped branch (no launch record, no lineage row) fails closed: exit 1" "$rc" "1"
+contains "B-13106a ...item 22 names the missing producer lineage" "$out" "$L_UNSTAMPED"
+contains "B-13106a ...and the way out" "$out" "stamp it (a headed-arm-worker launch record naming this branch"
+notcontains "B-13106a ...it no longer reads as Claude-built" "$out" "reads as Claude-built"
 l_reset; l_line "$L_LOG" "${L_CODEX/lane=claudex/lane=native}"
 l_run
-check "B-C1 a native launch line for the branch: the exit is the no-log run's" "$rc" "$rc0"
-contains "B-C1 ...item 22 is not owed and names the lane" "$out" "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $L_BR name lane(s) native"
-check "B-C1 ...every other line is the no-log run's" "$(grep -v '^\[PASS\] 22\. ' <<< "$out")" "$out0"
+check "B-13106b a properly stamped Claude (native) branch passes: exit 0" "$rc" "0"
+contains "B-13106b ...item 22 is not owed and names the lane" "$out" "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $L_BR name lane(s) native"
+check "B-13106b ...and no row fails" "$(grep -c '^\[FAIL\]' <<< "$out")" "0"
+l_reset; l_line "$L_LOG" "$L_CODEX"
+l_run
+check "B-13106c a Codex-built branch with no signed cross-family verdict fails: exit 1" "$rc" "1"
+contains "B-13106c ...item 22 asks for the lane verdict" "$out" "$L_FAIL"
+notcontains "B-13106c ...and is not the unstamped line" "$out" "has no producer lineage"
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
+l_run
+check "B-13106d the same Codex branch with a signed lane GO passes: exit 0" "$rc" "0"
 
 l_c3() {
     l_reset; l_line "$L_LOG" "$2"
     l_run
-    contains "B-C3 $1: not owed" "$out" "[PASS] 22. lane gate: not owed"
+    contains "B-C3 $1: no stamp for the branch, so it fails closed" "$out" "$L_UNSTAMPED"
 }
 l_c3 "a longer branch (prefix)" "${L_CODEX/branch=$L_BR/branch=$L_BR-2}"
 l_c3 "a role=judge line" "${L_CODEX/role=worker/role=judge}"

@@ -20,7 +20,10 @@ cp "$REPO_ROOT/scripts/lib/outside-contributors.sh" "$own/scripts/lib/outside-co
 cp "$REPO_ROOT/scripts/ci/ticket-id-internal-authors.txt" "$own/scripts/ci/ticket-id-internal-authors.txt"
 mkdir -p "$own/scripts/cr"
 cp "$REPO_ROOT/scripts/cr/clear-review-marker.sh" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$REPO_ROOT/scripts/cr/ledger-amend-auth.js" "$REPO_ROOT/scripts/cr/review-round.sh" "$own/scripts/cr/"
-cp "$REPO_ROOT/scripts/cr/claude-floor.mjs" "$own/scripts/cr/"
+cp "$REPO_ROOT/scripts/cr/claude-floor.mjs" "$REPO_ROOT/scripts/cr/lane-classify.sh" "$own/scripts/cr/"
+D_CACHE="$tmp/d-launch-cache"
+mkdir -p "$D_CACHE/launch-logs"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=worker session=s session_id=s0 branch=feat/%s-100-thing repo=tp-anchor launched=2026-11-28T10:00:00Z\n' "$kpl" > "$D_CACHE/launch-logs/$KP-100-N1.log"
 cp "$REPO_ROOT/scripts/lib/station-id.cjs" "$REPO_ROOT/scripts/lib/policy-home.cjs" "$own/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$own/scripts/lib/chokepoint-seam-guard.sh"
 cp "$REPO_ROOT/scripts/lib/git-clean.sh" "$REPO_ROOT/scripts/lib/gate-repo-resolver.sh" "$own/scripts/lib/"
@@ -37,7 +40,7 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_COMMITS="$STUB_COMMITS" STUB_FILES="$GREEN_FILES" \
     STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
+    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" HIMMELCTL_CACHE_DIR="$D_CACHE" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 OWN_C25="[FAIL] 25. evidence: unread (no ticket-status.sh or jira-project.sh at $own/scripts/lib)"
 OWN_C25E="[FAIL] 25e. unread keys"
@@ -58,7 +61,7 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_COMMITS="$STUB_COMMITS" STUB_FILES="$GREEN_FILES" \
     STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
+    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" HIMMELCTL_CACHE_DIR="$D_CACHE" \
     bash "$own_nohelper/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 contains "helper missing: check 5 fails closed" "$out" "[FAIL] 5. cannot evaluate"
 contains "helper missing: check 13 fails closed" "$out" "[FAIL] 13. cannot classify the PR files"
@@ -606,7 +609,7 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_COMMITS="$GREEN_COMMITS" STUB_FILES="$GREEN_FILES" \
     STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
+    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" HIMMELCTL_CACHE_DIR="$D_CACHE" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 check "bug-origin partial copy: only checks 19 (no timeout lib), 23 and 25 (no ticket-status lib) fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "bug-origin partial copy: not checked" "$out" "$BO_NOTCHECKED"
@@ -619,7 +622,7 @@ rc=0; out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_COMMITS="$GREEN_COMMITS" STUB_FILES="$GREEN_FILES" \
     STUB_SUMMARY="$DEFAULT_SUMMARY" STUB_BODY="$GREEN_BODY" STUB_RED="$GREEN_RED" STUB_PR_BRANCH=feat/"$kpl"-100-thing JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" STUB_PR_TITLE="$BO_BUG" \
-    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
+    PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" HIMMELCTL_CACHE_DIR="$D_CACHE" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
 check "bug-origin broken lib: the only FAILs are the unread lib rows of items 23 and 25" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "[FAIL] 23. core: unread (cannot read the title's keys with $own/scripts/lib/ticket-status.sh)
 $OWN_C25
