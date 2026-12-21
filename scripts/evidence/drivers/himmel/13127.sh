@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: rerun-drivers.sh re-runs a merged driver in its own scratch and sorts it as holds, broken, timeout or obsolete-target, exits 0 when every driver holds and 1 otherwise, and leaves the checkout unchanged.
 # verify: feature
-# mutate: scripts/evidence/rerun-drivers.sh:116
+# mutate: scripts/evidence/rerun-drivers.sh:119
 # not-shown: a sweep over the real driver directory, whose drivers need tools and time outside this sandbox (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 

@@ -89,6 +89,25 @@ out=$(GIT_DIR="$scratch/decoy/.git" GIT_WORK_TREE="$scratch/decoy" bash "$RUN" -
 case "$out" in *"holds=1 "*) ok "ambient GIT_DIR does not stop the sweep" ;; *) bad "GIT_DIR run: $out" ;; esac
 check "ambient GIT_DIR does not redirect the cleanup" "$(cat "$scratch/decoy/f.txt" "$scratch/decoy/stray.txt" 2>&1 | tr '\n' ' ')" "edited stray "
 
+mkdir -p "$scratch/empty"
+bash "$RUN" --dir "$scratch/empty" > /dev/null 2>&1; check "an empty driver dir exits 2, not a vacuous pass" "$?" 2
+
+top=$PWD
+mkdir -p "$scratch/rel"
+out=$(cd "$scratch" && TMPDIR=rel bash "$top/$RUN" --driver "$scratch/d/01-holds.sh" 2>&1)
+case "$out" in *"holds=1 "*) ok "a relative TMPDIR still scratches" ;; *) bad "relative TMPDIR: $out" ;; esac
+
+fx="$scratch/fx"
+mkdir -p "$fx/scripts/evidence/drivers/himmel"
+cp "$RUN" "$fx/scripts/evidence/rerun-drivers.sh"
+cp "$scratch/d/01-holds.sh" "$fx/scripts/evidence/drivers/himmel/a.sh"
+git -C "$fx" init -q
+git -C "$fx" add -A
+git -C "$fx" -c user.name=t -c user.email=t@invalid commit -q -m fixture
+printf '#!/usr/bin/env bash\n# evidence: dirty\necho "EVIDENCE-CLAIM fails: dirty"; exit 1\n' > "$fx/scripts/evidence/drivers/himmel/a.sh"
+out=$(bash "$fx/scripts/evidence/rerun-drivers.sh" --report-only 2>&1)
+case "$out" in *"holds=1 "*) ok "an uncommitted driver edit does not change the HEAD verdict" ;; *) bad "dirty driver: $out" ;; esac
+
 bash "$RUN" --bogus > /dev/null 2>&1; check "unknown flag exits 2" "$?" 2
 bash "$RUN" --limit abc > /dev/null 2>&1; check "bad --limit exits 2" "$?" 2
 bash "$RUN" --timeout 0 > /dev/null 2>&1; check "bad --timeout exits 2" "$?" 2

@@ -38,6 +38,7 @@ else
     drivers=()
     while IFS= read -r f; do drivers+=("$f"); done < <(find "$dir/" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)  # gnu-ok: BSD find supports -maxdepth
 fi
+[ "${#drivers[@]}" -gt 0 ] || { echo "rerun-drivers: no drivers found" >&2; exit 2; }
 [ "$limit" -eq 0 ] || [ "${#drivers[@]}" -le "$limit" ] || drivers=("${drivers[@]:0:$limit}")
 
 TIMEOUT=""
@@ -45,6 +46,7 @@ for t in timeout gtimeout; do TIMEOUT="$(command -v "$t" 2>/dev/null)" && break;
 [ -n "$TIMEOUT" ] || { echo "rerun-drivers: no timeout or gtimeout on PATH" >&2; exit 2; }
 
 scratch="$(mktemp -d "${TMPDIR:-${HOME:-.}}/rerun-drivers.XXXXXX")" || { echo "rerun-drivers: no scratch dir" >&2; exit 2; } # prim-ok: operator CLI, no shared lib
+scratch="$(cd "$scratch" && pwd -P)"
 trap 'rm -rf "$scratch"' EXIT
 clone="$scratch/repo"
 head_sha=""
@@ -80,16 +82,17 @@ for drv in "${drivers[@]}"; do
     if [ ! -r "$drv" ]; then
         emit "$name" broken "unreadable driver"; c_broken=$((c_broken + 1)); continue
     fi
-    if ! grep -q '^# evidence:' "$drv" 2>/dev/null; then
+    drv_abs="$(cd "$(dirname "$drv")" && pwd -P)/$(basename "$drv")"
+    case "$drv_abs" in "$ROOT"/*) [ ! -f "$clone/${drv_abs#"$ROOT"/}" ] || drv_abs="$clone/${drv_abs#"$ROOT"/}" ;; esac
+    if ! grep -q '^# evidence:' "$drv_abs" 2>/dev/null; then
         emit "$name" skipped "no # evidence: header"; c_skipped=$((c_skipped + 1)); continue
     fi
-    target="$(sed -n 's/^# mutate:[[:space:]]*//p' "$drv" | head -n1 | tr -d '\r')"
+    target="$(sed -n 's/^# mutate:[[:space:]]*//p' "$drv_abs" | head -n1 | tr -d '\r')"
     if [ -n "$target" ] && ! target_ok "$target"; then
         emit "$name" obsolete-target "$target"; c_obsolete=$((c_obsolete + 1)); continue
     fi
     wd="$scratch/run.$n"
     mkdir -p "$wd/tmp" "$wd/home"
-    drv_abs="$(cd "$(dirname "$drv")" && pwd -P)/$(basename "$drv")"
     out="$wd/out"
     (cd "$clone" && env TMPDIR="$wd/tmp" HOME="$wd/home" EVIDENCE_REPO="$clone" EVIDENCE_SIDE=after \
         GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
