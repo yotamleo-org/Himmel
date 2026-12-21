@@ -402,7 +402,7 @@ imports() {
         mkdir -p "$SCRATCH/jobs/j/in" "$I/gtmp-$1"
         wt="$I/wt-$1" guest="$I/guest-$1"
         git -C "$I/host" worktree add -q "$wt" -b "b$1" main
-        git clone -q "$I/host" "$guest" && git -C "$guest" checkout -q -B "b$1" "origin/main"
+        git clone -q --no-checkout "$I/host" "$guest-origin" && git -C "$guest-origin" worktree add -q -B "b$1" "$guest" origin/main && [ -f "$guest/.git" ]
         g_run() { sed -e "s|cd '$wt'|cd '$guest'|" -e "s|/tmp/|$I/gtmp-${wt##*-}/|g" | bash; }
         g_pull() { cp "$I/gtmp-${wt##*-}/${2##*/}" "$3" 2> /dev/null || : > "$3"; }
         old="$(git -C "$wt" rev-parse HEAD)" prev="$(git -C "$wt" rev-parse 'HEAD^{tree}')"
@@ -492,6 +492,9 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
 grep -q 'bash "$script" < /dev/null 2>&1' "$ROOT/scripts/vm/microvm/image/guest-dispatch.sh" \
     && ok "the guest worker script reads no stdin" || bad "guest-dispatch must redirect the script's stdin from /dev/null"
 
+grep -q "worktree add -q -B \$branch '\$wt' \$base" "$ROOT/scripts/vm/microvm/poc.sh" \
+    && grep -q 'rev-parse --git-path index' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && ok "the guest task dir is a linked worktree and collect reads its index through git-path" || bad "guest task dir must be a linked worktree"
 grep -qx 'ln -snf /proc/self/fd /dev/fd' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
     && grep -qx 'ln -snf /proc/self/fd/0 /dev/stdin' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
     && ok "the guest agent creates /dev/fd and the std links (process substitution works)" || bad "guest-agent must create /dev/fd, /dev/stdin"

@@ -711,11 +711,12 @@ SCRIPT
 set -e
 git config --global user.name poc && git config --global user.email poc@example.invalid
 git config --global --add safe.directory '*'
-git clone -q --template= /opt/himmel '$wt'
+git clone -q --template= --no-checkout /opt/himmel '$wt-origin'
+git -C '$wt-origin' remote remove origin
+if [ -e ~/.himmel-run/in.bundle ]; then git -C '$wt-origin' fetch -q ~/.himmel-run/in.bundle refs/heads/$branch; fi
+rmdir '$wt'
+git -C '$wt-origin' worktree add -q -B $branch '$wt' $base
 cd '$wt'
-git remote remove origin
-if [ -e ~/.himmel-run/in.bundle ]; then git fetch -q ~/.himmel-run/in.bundle refs/heads/$branch; fi
-git checkout -q -B $branch $base
 [ "\$(git rev-parse HEAD)" = $base ]
 now=\$(python3 -c '
 import yaml
@@ -750,7 +751,7 @@ set -e
 cd '$wt'
 rm -f /tmp/result.bundle /tmp/snap.bundle /tmp/snap.index
 [ "\$(git rev-parse refs/heads/$branch)" = $old ] || git bundle create -q /tmp/result.bundle $old..refs/heads/$branch
-cp .git/index /tmp/snap.index
+cp "\$(git rev-parse --git-path index)" /tmp/snap.index
 tree=\$(GIT_INDEX_FILE=/tmp/snap.index sh -c 'git add -A && git write-tree')
 git update-ref refs/poc/snap \$(git commit-tree \$tree -p HEAD -m snapshot)
 git bundle create -q /tmp/snap.bundle HEAD..refs/poc/snap
