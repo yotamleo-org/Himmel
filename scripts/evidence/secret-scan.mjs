@@ -35,7 +35,7 @@ const rules = [
     { c: 'jwt', re: rx(B + 'eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}'), r4: rx('eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}', 'g') },
     { c: 'auth-header', re: rx('authorization:\\s*(?:bearer|basic|token)\\s+["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('authorization:(?:bearer|basic|token)["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
     { c: 'auth-header', re: rx('x-api-key:\\s*["\']?[^\\s"\',;}{()\\[\\]<>]+', 'i'), r4: rx('x-api-key:["\']?[^\\s"\',;}{()\\[\\]<>]+', 'ig') },
-    { c: 'url-credential', behind: 1, re: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
+    { c: 'url-credential', behind: 1, re: rx('(?=:\\/\\/)(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/\\s:@"\'()<>\\[\\]]+:[^\\/\\s@"\'()<>\\[\\]]+@', 'i'), r4: rx('(?=:\\/\\/)(?<=[a-z][a-z0-9+.-]*):\\/\\/[^\\/:@"\'()<>\\[\\]]+:[^\\/@"\'()<>\\[\\]]+@', 'ig') },
     { c: 'secret-query', re: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&\\s"\'()<>\\[\\]]{8,}', 'i'), r4: rx('[?&](?:token|key|api_key|apikey|access_token|secret|password|sig|signature)=[^&"\'()<>\\[\\]]{8,}', 'ig') },
     { c: 'secret-assignment', re: rx(B + '[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },
     { c: 'secret-assignment', re: rx(B + '[a-z0-9_]*_(?:key|token|secret|password)["\']?\\s*[=:]\\s*["\']?[^\\s"\',;}{]{8,}'), lb: 'w', r4: rx('[a-z0-9_]*_(?:key|token|secret|password)["\']?[=:]["\']?[^\\s"\',;}{]{8,}', 'g') },

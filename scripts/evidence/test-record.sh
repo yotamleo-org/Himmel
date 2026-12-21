@@ -77,7 +77,7 @@ set_driver() {
     mkdir -p "$d"
     { printf '# evidence: fixture claim\n# not-shown: nothing else\n'; [ -n "${SIZE_LINE:-}" ] && printf '%s\n' "$SIZE_LINE"; printf '%s\n' "$1"; } > "$d/$n.sh"
     printf 'v%s\n' "$RANDOM" > "$FIX/app.txt"
-    printf 'head\n' > "$FIX/head-marker"
+    printf 'head\n' > "$FIX/head-marker.txt"
     fg add -A && fg commit -q -m "drv $RANDOM"
     HEAD_SHA="$(fg rev-parse HEAD)"
     mkpr OPEN false ""
@@ -88,7 +88,7 @@ mkpr() {
     printf '{"state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":%s}\n' "$1" "$2" "$BASE_SHA" "$HEAD_SHA" "$merge" > "$GHF/pr.json"
     rm -f "$GHF/calls.jsonl"
 }
-BOTH='if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+BOTH='if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
 
 outd() { OUTD="$SUITE/out/$1"; rm -rf "$OUTD"; }
@@ -312,7 +312,7 @@ mk_try "$SUITE/g5"; ln -s "$SUITE/g5" "$SUITE/g5-link"; TRY_DIR="$SUITE/g5-link"
 
 fh_dir; mkpr OPEN false ""
 set_driver 'echo "benign line"
-if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
+if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: x"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
 mkpr OPEN false ""
 
@@ -745,7 +745,7 @@ fi
 if [ "${EVIDENCE_LIVE:-}" = 1 ]; then
     seed
     set_driver '. ./lib.sh
-if [ ! -e head-marker ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
+if [ ! -e head-marker.txt ]; then echo "EVIDENCE-CLAIM fails: fixture"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"'
     outd lv1; vrec before fails; rb=$RC; rbo="$ROUT"
     outd lv1a; vrec after holds
