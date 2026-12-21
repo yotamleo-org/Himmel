@@ -735,7 +735,7 @@ golden() {
     inventory_of "$G" || return
     GOLDEN_NAMES="$NAMES"
     if [ "$TEST" = 1 ]; then url=https://example.invalid/himmel.git
-    else url="$(cd "$REPO_ROOT" && . scripts/lib/forge.sh && forge_repo_nwo)" || return 5
+    else url="$(cd "$REPO_ROOT" && . scripts/lib/forge.sh && forge_repo_nwo "$REPO_ROOT")" || return 5
         url="https://github.com/$url.git"; fi
     guest "$G" recipe "$(boat_guest_command recipe "$(cfg .run_commit)" "$url" "$HERE/golden-recipe.sh")" 600 || return
     log_event manifest "$(jq -cn --arg s "$(boat_digest "$GUEST_OUT")" '{golden_sha256: $s}')"

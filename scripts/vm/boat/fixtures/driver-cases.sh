@@ -449,7 +449,7 @@ admission)
     adm . "$T0" '{"minute": 99}'; ok "override-only-tightens control" rc_is 0
     for i in 1 2 3 4; do boat_start_record "a$i" 60; boat_start_result "a$i" ok; done
     export BOAT_NOW=$((T0 + 119)); refuses . local-window-minute $((T0 + 119))
-    export BOAT_NOW=$((T0 + 120)); adm . $((T0 + 120)); ok "window-minute-boundary-trial" rc_is 0
+    export BOAT_NOW=$((T0 + 120)); adm "." "$BOAT_NOW"; ok "window-minute-boundary-trial" rc_is 0
     export BOAT_NOW=$T0
     boat_start_record a5 60
     refuses '.starts.minute.used = 3' remote-window-minute ;;
@@ -572,6 +572,32 @@ matrix-oc1-withdrawn)
     boat recover
     ok "exit 6" rc_is 6
     ok "zero calls" no_requests ;;
+gate-oc1-both-withdrawal-refused)
+    seed_live true
+    gate later oc1 both no 2026-12-20T09:00:00Z
+    boat preflight
+    ok "preflight: exit 2" rc_is 2
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "run: exit 2" rc_is 2
+    boat recover
+    ok "recover: exit 6" rc_is 6
+    ok "zero calls" no_requests ;;
+gate-withdrawal-without-account-refused)
+    gate golive go-live both yes 2026-12-19T09:00:00Z
+    gate withdrawn go-live both no 2026-12-20T09:00:00Z '{"account_id": null}'
+    boat preflight
+    ok "a null account_id refuses" rc_is 2
+    gate withdrawn go-live both no 2026-12-20T09:00:00Z
+    jq -c 'del(.account_id)' "$CASE/evidence/gates/withdrawn.json" >"$CASE/w.tmp" && mv "$CASE/w.tmp" "$CASE/evidence/gates/withdrawn.json"
+    boat preflight
+    ok "a missing account_id refuses" rc_is 2 ;;
+gate-two-records-in-one-file-refused)
+    gate golive go-live both yes 2026-12-19T09:00:00Z
+    boat preflight
+    ok "control" rc_is 0
+    jq -cn --arg a "$ACCT" '{gate: "go-live", decision: "no", account_id: $a, plan: "both", date: "2026-12-20T09:00:00Z", recorded_by: "operator"}' >>"$CASE/evidence/gates/golive.json"
+    boat preflight
+    ok "two records in one file refuse" rc_is 2 ;;
 withdrawal-before-delete)
     seed_live true
     gate later oc1 trial no 2026-12-20T09:00:00Z
