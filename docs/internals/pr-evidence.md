@@ -153,7 +153,7 @@ Unit tests or a test suite passing is not a class, so a line that offers only th
 
 `scripts/evidence/rerun-drivers.sh` re-runs merged drivers against the current HEAD, so a driver that rotted after its PR merged shows up.
 
-```
+```bash
 bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]
 ```
 

@@ -33,7 +33,7 @@ if [ -n "$one" ]; then
 else
     [ -d "$dir" ] || { echo "rerun-drivers: no such driver dir: $dir" >&2; exit 2; }
     drivers=()
-    while IFS= read -r f; do drivers+=("$f"); done < <(find "$dir" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)
+    while IFS= read -r f; do drivers+=("$f"); done < <(find "$dir" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)  # gnu-ok: BSD find supports -maxdepth
 fi
 [ "$limit" -eq 0 ] || [ "${#drivers[@]}" -le "$limit" ] || drivers=("${drivers[@]:0:$limit}")
 
