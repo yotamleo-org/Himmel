@@ -145,6 +145,24 @@ check "the symlink target is intact" "$(cat "$WORK/outside/data" 2>/dev/null)" p
 
 apply_all() { bash "$TOOL" run --apply --copy-confirmed --keep-recent 0 >/dev/null 2>&1; }
 build "$HOMES"
+log="$h/brain/old-a/.system_generated/logs/transcript.jsonl"
+printf 'fresh work\n' >> "$log"
+out="$(bash "$TOOL" run --keep-recent 0)" || fail "fresh work preview"
+[[ $out != *old-a* ]] || fail "preview would remove fresh work"
+apply_all || fail "fresh work apply"
+check "fresh nested work protects a 90-day-old database" "$(yn "$h/conversations/old-a.db")" yes
+check "fresh work protects the WAL" "$(yn "$h/conversations/old-a.db-wal")" yes
+check "fresh nested work survives apply" "$(tail -1 "$log" 2>/dev/null)" "fresh work"
+check "unrelated old database still removed" "$(yn "$h/conversations/old-b.db")" no
+
+build "$HOMES"
+age_touch 35 "$log"
+out="$(bash "$TOOL" run --keep-recent 0)" || fail "work age preview"
+[[ $out == *"old-a  "*'  35d'* ]] || fail "preview uses newest work timestamp"
+bash "$TOOL" run --apply --copy-confirmed --keep-recent 3 >/dev/null || fail "work age ranking"
+check "newest work counts toward keep-recent" "$(yn "$h/conversations/old-a.db")" yes
+
+build "$HOMES"
 mv "$h/brain" "$WORK/external"
 ln -s "$WORK/external" "$h/brain"
 apply_all || fail "linked brain root"
@@ -154,8 +172,13 @@ before="$(listing "$HOMES")"
 AGYCLEAN_PS=/bin/false apply_all
 check "failed process inventory stops cleanup" "$?" 1
 check "failed ps preserves inventory" "$(listing "$HOMES")" "$before"
+AGYCLEAN_PS=/bin/true apply_all
+check "empty process inventory stops cleanup" "$?" 1
+check "empty ps preserves inventory" "$(listing "$HOMES")" "$before"
+build "$HOMES"
 cat > "$SHIM/resume" <<'EOF'
 #!/usr/bin/env bash
+echo /usr/bin/bash
 if [ -e "$HOME/checked" ]; then echo "agy old-a"; fi
 touch "$HOME/checked"
 EOF
@@ -165,14 +188,18 @@ check "resumed database stays" "$(yn "$h/conversations/old-a.db")" yes
 check "resumed work stays" "$(yn "$h/brain/old-a/.system_generated")" yes
 build "$HOMES"
 before="$(listing "$HOMES")"
-chmod 000 "$h/conversations"
-bash "$TOOL" run >/dev/null 2>&1
-check "incomplete preview fails" "$?" 1
-apply_all
-check "incomplete inventory blocks apply" "$?" 1
-chmod 700 "$h/conversations"
-check "unreadable inventory preserves work" "$(listing "$HOMES")" "$before"
-touch "$WORK/precious" "$h/brain/old-a/"$'line\nprecious'
+for dir in "$HOMES" "$HOMES/h2" "$h" "$h/conversations"; do
+    chmod 000 "$dir"
+    out="$(bash "$TOOL" run 2>&1)"
+    check "incomplete preview fails for $dir" "$?" 1
+    [[ $out == *"cannot inventory $dir"* ]] || fail "missing inventory error for $dir"
+    apply_all
+    check "incomplete inventory blocks apply for $dir" "$?" 1
+    chmod 700 "$dir"
+    check "unreadable inventory preserves work" "$(listing "$HOMES")" "$before"
+done
+touch "$WORK/precious"
+age_touch 90 "$h/brain/old-a/"$'line\nprecious' "$h/brain/old-a"
 (cd "$WORK" && apply_all) || fail "newline cleanup"
 check "newline stays one operand" "$(yn "$WORK/precious")" yes
 check "newline entry removed" "$(yn "$h/brain/old-a/"$'line\nprecious')" no

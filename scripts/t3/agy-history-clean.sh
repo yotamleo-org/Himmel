@@ -53,18 +53,39 @@ if [ "$APPLY" -eq 1 ] && [ "$CONFIRMED" -eq 0 ]; then
     die "--apply needs --copy-confirmed: take and verify the history copy first (docs/setup/session-history.md), then clean"
 fi
 
-mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+stat_time=(-c %Y)
+stat "${stat_time[@]}" "$HERE" >/dev/null 2>&1 || stat_time=(-f %m)
+
 newest_of() {
-    local f m best=0
-    for f in "$@"; do
-        [ -e "$f" ] || continue
-        m="$(mtime_of "$f")" || return 1
-        [ "$m" -le "$best" ] || best="$m"
-    done
-    printf '%s' "$best"
+    local work="$1" f
+    shift
+    {
+        for f in "$@"; do
+            [[ -e $f && ! -L $f ]] || continue
+            stat "${stat_time[@]}" "$f" || exit 1
+        done
+        if [[ -d $work && ! -L $work ]]; then
+            find "$work" ! -type l -exec stat "${stat_time[@]}" {} +
+        fi
+    } | awk 'BEGIN { best = 0 } $1 > best { best = $1 } END { print best }'
+}
+
+check_inventory() {
+    [[ -d $1 && -r $1 && -x $1 ]] || die "cannot inventory $1" 1
+    find "$1" -maxdepth 1 -print >/dev/null ||
+        die "cannot inventory $1" 1
 }
 kib_of() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
-ps_args() { if [ -n "${AGYCLEAN_PS:-}" ]; then "$AGYCLEAN_PS"; else ps -axo args= 2>/dev/null; fi; }
+ps_args() {
+    local args
+    if [ -n "${AGYCLEAN_PS:-}" ]; then
+        args="$("$AGYCLEAN_PS")" || return 1
+    else
+        args="$(ps -axo args= 2>/dev/null)" || return 1
+    fi
+    [[ $args =~ [^[:space:]] ]] || return 1
+    printf '%s\n' "$args"
+}
 
 is_live() {
     local id="$1" PS_OUT
@@ -115,21 +136,19 @@ take_entries() {
 }
 
 clean_home() {
-    local acp="$1" cutoff="$2" now="$3" db id m rank=0 age p convs recent
+    local acp="$1" cutoff="$2" now="$3" db id m rank=0 age p convs current
     local conversations="$acp/conversations" brain="$acp/brain"
     [[ ! -L $conversations && ! -L $brain ]] || return 0
     for p in "$conversations" "$brain"; do
         [[ -e $p ]] || continue
-        [[ -d $p && -r $p && -x $p ]] || die "cannot inventory $p" 1
-        find "$p" -maxdepth 1 -print >/dev/null ||
-            die "cannot inventory $p" 1
+        check_inventory "$p"
     done
     convs="$(
         for db in "$conversations"/*.db; do
             [[ -f $db && ! -L $db ]] || continue
             id=${db##*/}; id=${id%.db}
             [[ $id =~ ^[a-zA-Z0-9_-]+$ ]] || continue
-            m="$(newest_of "$db" "$db-wal" "$db-shm")" || exit 1
+            m="$(newest_of "$brain/$id" "$db" "$db-wal" "$db-shm")" || exit 1
             printf '%s\t%s\n' "$m" "$id"
         done | LC_ALL=C sort -rn
     )" || die "cannot rank conversations" 1
@@ -146,7 +165,8 @@ clean_home() {
         for p in "$db" "$db-wal" "$db-shm"; do
             [[ ! -L $p && ( ! -e $p || -f $p ) ]] || continue 2
         done
-        [[ -f $db && $(newest_of "$db" "$db-wal" "$db-shm") == "$m" ]] || continue
+        current="$(newest_of "$brain/$id" "$db" "$db-wal" "$db-shm")" || die "cannot inventory $id" 1
+        [[ -f $db && $current == "$m" ]] || continue
         age=$(((now - m) / 86400))
         take conv "$id" "$age" "$db" "$db" "$db-wal" "$db-shm" || continue
         take_entries "$brain/$id" "$id" "$age" "$db"
@@ -157,9 +177,8 @@ clean_home() {
         [[ $id =~ ^[a-zA-Z0-9_-]+$ ]] || continue
         db="$conversations/$id.db"
         [[ ! -e $db && ! -L $db && ! -e $db-wal && ! -e $db-shm ]] || continue
-        recent="$(find "$p" -mtime "-$DAYS" -print -quit)" || die "cannot inventory $p" 1
-        [ -z "$recent" ] || continue
-        m="$(mtime_of "$p")" || die "cannot stat $p" 1
+        m="$(newest_of "$p")" || die "cannot inventory $p" 1
+        [ "$m" -lt "$cutoff" ] || continue
         take_entries "$p" "$id" "$(((now - m) / 86400))" "$db"
     done
 }
@@ -175,6 +194,14 @@ cmd_run() {
         echo "agy-history-clean: DRY RUN, nothing is deleted (older than $DAYS days, newest $KEEP conversations per home kept)"
     fi
     if [ -d "$PROV" ] && [ ! -L "$PROV" ]; then
+        check_inventory "$PROV"
+        for home in "$PROV"/*; do
+            [[ -d $home && ! -L $home ]] || continue
+            check_inventory "$home"
+            acp="$home/antigravity-acp"
+            [[ -d $acp && ! -L $acp ]] || continue
+            check_inventory "$acp"
+        done
         for home in "$PROV"/*; do
             acp="$home/antigravity-acp"
             [ -d "$home" ] && [ ! -L "$home" ] && [ -d "$acp" ] && [ ! -L "$acp" ] || continue
