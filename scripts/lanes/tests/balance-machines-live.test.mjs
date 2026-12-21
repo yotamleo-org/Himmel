@@ -1,8 +1,8 @@
 // Promise: a live T3 thread listing is miscounted into machine occupancy, a malformed snapshot or registry is accepted, or route.mjs machine changes how route.mjs behaves without it.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,8 +13,11 @@ const ROUTE = fileURLToPath(new URL('../route.mjs', import.meta.url));
 const m = (id, over = {}) => ({ id, environmentId: `env-${id}`, os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['node', 'shell'], quotaPool: `pool-${id}`, enabled: true, ...over });
 const fleet = () => [m('linux'), m('mac', { os: 'macos', arch: 'arm64', capabilities: ['node', 'shell', 'macos-tart'] })];
 const th = (env, status = 'running', extra = {}) => ({ environmentId: env, status, ...extra });
+const dirs = [];
+after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const scratch = (cfg, files = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  dirs.push(dir);
   const paths = { cfg: join(dir, 'm.json') };
   writeFileSync(paths.cfg, JSON.stringify(cfg));
   for (const [k, v] of Object.entries(files)) { paths[k] = join(dir, `${k}.json`); writeFileSync(paths[k], typeof v === 'string' ? v : JSON.stringify(v)); }
@@ -45,6 +48,7 @@ test('malformed thread snapshots name the field', () => {
     [{}, /threads snapshot/], [null, /threads snapshot/], [[null], /threads\[0\]: must be an object/],
     [[{ status: 'running' }], /threads\[0\]: environmentId/], [[{ environmentId: 'e' }], /threads\[0\]: status/],
     [[th('e', 'running', { settled: 'no' })], /settled/],
+    [[th(' ')], /threads\[0\]: environmentId/], [[th('e', ' ')], /threads\[0\]: status/],
     [{ threads: [], environments: {} }, /environments must be an array/],
     [{ threads: [], environments: null }, /environments must be an array/],
     [{ threads: [], environments: [{ environmentId: 'env-linux' }] }, /environments\[0\]: connected/],
@@ -108,7 +112,7 @@ test('route.mjs machine picks through the registry and fails closed', () => {
 });
 
 test('route.mjs without the machine command ignores the registry', () => {
-  const env = { ...process.env, HIMMEL_MACHINES_CONFIG: join(tmpdir(), 'bm-absent', 'machines.json') };
+  const env = { ...process.env, HIMMEL_ROUTE_TABLE: '', HIMMEL_MACHINES_CONFIG: join(tmpdir(), 'bm-absent', 'machines.json') };
   const r = spawnSync('node', [ROUTE, 'bogus'], { encoding: 'utf8', env });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage: route\.mjs <ask\|verify/);

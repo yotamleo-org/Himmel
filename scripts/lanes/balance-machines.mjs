@@ -102,8 +102,8 @@ export function occupancyFromThreads(machines, doc) {
     const at = `threads[${i}]`;
     if (!t || typeof t !== 'object' || Array.isArray(t)) return errors.push(`${at}: must be an object`);
     const env = t.environmentId ?? defaultEnv;
-    if (typeof env !== 'string' || !env) errors.push(`${at}: environmentId must be a non-empty string`);
-    if (typeof t.status !== 'string' || !t.status) errors.push(`${at}: status must be a non-empty string`);
+    if (typeof env !== 'string' || !env.trim()) errors.push(`${at}: environmentId must be a non-empty string`);
+    if (typeof t.status !== 'string' || !t.status.trim()) errors.push(`${at}: status must be a non-empty string`);
     if (t.settled !== undefined && typeof t.settled !== 'boolean') errors.push(`${at}: settled must be a boolean`);
     const id = byEnv.get(env);
     if (id && ACTIVE_STATUSES.includes(t.status) && t.settled !== true) occupancy[id].activeSlots += 1;
