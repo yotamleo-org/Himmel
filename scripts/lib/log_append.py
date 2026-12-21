@@ -124,6 +124,7 @@ def acquire(lock):
     mine_p = os.path.join(lock, "p.%d" % os.getpid())
     deadline = time.monotonic() + 30
     nopid = 0
+    stale = 0
     errs = 0
     while time.monotonic() < deadline:
         made = False
@@ -159,14 +160,8 @@ def acquire(lock):
                 if nopid > 150:
                     nopid = 0
                     if not quietly(os.rmdir, lock):
-                        try:
-                            names = os.listdir(lock)
-                        except OSError:
-                            names = []
-                        for n in names:
-                            if not (n.startswith("p.") and n[2:].isascii() and n[2:].isdigit()):
-                                quietly(os.unlink, os.path.join(lock, n))
-                        quietly(os.rmdir, lock)
+                        stale += 1
+                        quietly(os.rename, lock, "%s.stale.%d.%d" % (lock, os.getpid(), stale))
                     continue
             else:
                 nopid = 0
@@ -176,6 +171,18 @@ def acquire(lock):
                     continue
         time.sleep(0.02)
     fail("timed out on lock %s" % lock)
+
+
+NO_LINK = (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOSYS)
+
+
+def place(src, dst):
+    try:
+        os.link(src, dst)
+    except OSError as e:
+        if e.errno not in NO_LINK or lstat(dst):
+            raise
+        os.rename(src, dst)
 
 
 def write_all(fd, body):
@@ -227,7 +234,7 @@ def main():
             kept = lstat(rot) is not None
             if kept:
                 try:
-                    os.link(rot, bak)
+                    place(rot, bak)
                 except OSError as e:
                     fail("cannot keep the archive %s: %s" % (rot, e))
             try:
@@ -236,9 +243,9 @@ def main():
                 quietly(os.unlink, bak)
                 fail("cannot rotate %s: %s" % (file, e))
             try:
-                os.link(tmp, file)
+                place(tmp, file)
             except OSError as e:
-                if quietly(os.link, rot, file):
+                if quietly(place, rot, file):
                     if kept:
                         quietly(os.rename, bak, rot)
                     else:

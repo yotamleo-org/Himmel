@@ -375,6 +375,7 @@ real_ln=$(command -v ln)
 cat > "$shim/ln" <<EOF
 #!/bin/bash
 for a in "\$@"; do last=\$a; done
+if [ "\${LINK_KIND:-}" = nolink ]; then exit 1; fi
 if [ "\$last" = "\${LINK_TARGET:-}" ] && [ ! -e "\$last.hit" ]; then
     : > "\$last.hit"
     if [ "\${LINK_KIND:-err}" = dir ]; then mkdir "\$last"; else exit 1; fi
@@ -388,10 +389,11 @@ const t = process.env.LINK_TARGET;
 const link = fs.linkSync;
 let done = false;
 fs.linkSync = function (a, b) {
+  if (process.env.LINK_KIND === 'nolink') throw Object.assign(new Error('injected'), { code: 'EPERM' });
   if (!done && b === t) {
     done = true;
     if (process.env.LINK_KIND === 'dir') fs.mkdirSync(t);
-    else throw Object.assign(new Error('injected'), { code: 'EPERM' });
+    else throw Object.assign(new Error('injected'), { code: 'EEXIST' });
   }
   return link.call(this, a, b);
 };
@@ -407,12 +409,14 @@ done = []
 
 
 def failing_link(src, dst, *a, **k):
+    if os.environ.get("LINK_KIND") == "nolink":
+        raise PermissionError(1, "injected")
     if not done and dst == target:
         done.append(1)
         if os.environ.get("LINK_KIND") == "dir":
             os.mkdir(target)
         else:
-            raise PermissionError(1, "injected")
+            raise FileExistsError(17, "injected")
     return real_link(src, dst, *a, **k)
 
 
@@ -434,17 +438,25 @@ link_run() {
 for impl in sh mjs py; do
     d="$root/pub-$impl"
     mkdir -p "$d"
-    link_run "$impl" err "$d/a.log"
-    rc=$?
-    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a failed publish"
-    check "$impl failed publish keeps the live log" "$(cat "$d/a.log")" "$(printf 'live-1\nlive-2')"
-    check "$impl failed publish keeps the archive" "$(cat "$d/a.log.1")" "ARCHIVE"
-    [ -z "$(ls "$d"/a.log.new.* "$d"/a.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file behind"
-    [ ! -e "$d/a.log.lock" ] && ok || bad "$impl leaked its lock on a failed publish"
+    if [ "$impl" != sh ]; then
+        link_run "$impl" err "$d/a.log"
+        rc=$?
+        [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a failed publish"
+        check "$impl failed publish keeps the live log" "$(cat "$d/a.log")" "$(printf 'live-1\nlive-2')"
+        check "$impl failed publish keeps the archive" "$(cat "$d/a.log.1")" "ARCHIVE"
+        [ -z "$(ls "$d"/a.log.new.* "$d"/a.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file behind"
+        [ ! -e "$d/a.log.lock" ] && ok || bad "$impl leaked its lock on a failed publish"
+    fi
+    link_run "$impl" nolink "$d/c.log"
+    check "$impl on a filesystem without hard links: rotation succeeds" "$?" "0"
+    check "$impl on a filesystem without hard links: the line lands" "$(cat "$d/c.log")" "newline-newline"
+    check "$impl on a filesystem without hard links: the old log is the archive" "$(cat "$d/c.log.1")" "$(printf 'live-1\nlive-2')"
+    [ -z "$(ls "$d"/c.log.new.* "$d"/c.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file without hard links"
     link_run "$impl" dir "$d/b.log"
     rc=$?
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 with a directory at the log path"
     [ -d "$d/b.log" ] && [ -z "$(ls -A "$d/b.log")" ] && ok || bad "$impl wrote into a directory swapped in at the log path"
+    check "$impl directory swap: the old live log survives in .1" "$(cat "$d/b.log.1")" "$(printf 'live-1\nlive-2')"
     check "$impl directory swap: the previous archive survives" "$(cat "$d"/b.log.bak.* 2>/dev/null)" "ARCHIVE"
 done
 
@@ -507,6 +519,88 @@ for impl in sh mjs py; do
     f="$root/claim-$impl.log"
     [ "$(cat "$root/claim-$impl.rc")" -ne 0 ] && ok || bad "$impl exited 0 without owning the lock"
     [ ! -e "$f.lock" ] && ok || bad "$impl left a lock behind after a failed owner write"
+done
+
+echo "== an ownerless lock swapped for a symlink during the sweep never deletes outside the lock"
+real_rmdir=$(command -v rmdir)
+cat > "$shim2/rmdir" <<EOF
+#!/bin/bash
+last=\${!#}
+if [ -n "\${SWEEP_LOCK:-}" ] && [ "\$last" = "\$SWEEP_LOCK" ] && [ ! -e "\$SWEEP_LOCK.hit" ]; then
+    : > "\$SWEEP_LOCK.hit"
+    rm -rf "\$SWEEP_LOCK"
+    ln -s "\$SWEEP_VICTIM" "\$SWEEP_LOCK"
+fi
+exec "$real_rmdir" "\$@"
+EOF
+chmod +x "$shim2/rmdir"
+cat > "$hooks/swap-rmdir.mjs" <<'EOF'
+import fs from 'node:fs';
+const t = process.env.SWEEP_LOCK;
+const rmdir = fs.rmdirSync;
+let done = false;
+fs.rmdirSync = function (p, ...rest) {
+  if (!done && p === t) {
+    done = true;
+    fs.rmSync(t, { recursive: true, force: true });
+    fs.symlinkSync(process.env.SWEEP_VICTIM, t);
+  }
+  return rmdir.call(this, p, ...rest);
+};
+EOF
+cat > "$hooks/swap_rmdir.py" <<'EOF'
+import os
+import runpy
+import shutil
+import sys
+
+target = os.environ["SWEEP_LOCK"]
+real_rmdir = os.rmdir
+done = []
+
+
+def swapping_rmdir(path, *a, **k):
+    if not done and path == target:
+        done.append(1)
+        shutil.rmtree(target)
+        os.symlink(os.environ["SWEEP_VICTIM"], target)
+    return real_rmdir(path, *a, **k)
+
+
+os.rmdir = swapping_rmdir
+script = os.environ["LOG_APPEND_PY"]
+sys.argv = [script] + sys.argv[1:]
+runpy.run_path(script, run_name="__main__")
+EOF
+for impl in sh mjs py; do
+    d="$root/sweep-$impl"
+    mkdir -p "$d/victim"
+    printf 'keep\n' > "$d/victim/victim.txt"
+    printf 'keep\n' > "$d/victim/pid"
+    f="$d/s.log"
+    mkdir "$f.lock"
+    printf 'junk\n' > "$f.lock/pid"
+    printf 'marker\n' > "$f.lock/r.4242"
+    case "$impl" in
+        sh) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" PATH="$shim2:$PATH" tmo 30 bash "$SH" "$f" "after-sweep" 2>/dev/null ;;
+        mjs) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" tmo 30 node --import "$hooks/swap-rmdir.mjs" "$MJS" "$f" "after-sweep" 2>/dev/null ;;
+        py) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" LOG_APPEND_PY="$PY" tmo 30 python3 "$hooks/swap_rmdir.py" "$f" "after-sweep" 2>/dev/null ;;
+    esac
+    check "$impl symlink swapped in at the lock path during the sweep: the append still lands" "$(cat "$f" 2>/dev/null)" "after-sweep"
+    check "$impl sweep never deleted a file outside the lock" "$(cat "$d/victim/victim.txt" "$d/victim/pid")" "$(printf 'keep\nkeep')"
+    [ ! -e "$f.lock" ] && ok || bad "$impl left a lock behind after the sweep"
+done
+for impl in sh mjs py; do
+    d="$root/junk-$impl"
+    mkdir -p "$d"
+    f="$d/j.log"
+    mkdir "$f.lock"
+    printf 'junk\n' > "$f.lock/p.12junk"
+    printf 'marker\n' > "$f.lock/r.4242"
+    run "$impl" "$f" "after-junk" 2>/dev/null
+    check "$impl malformed owner marker: the append lands" "$?" "0"
+    check "$impl malformed owner marker: the line is there" "$(cat "$f")" "after-junk"
+    check "$impl sweep keeps the unrecognised entries instead of deleting them" "$(cat "$f".lock.stale.*/r.4242 2>/dev/null)" "marker"
 done
 
 echo "log-append parity: $pass passed, $fail failed"

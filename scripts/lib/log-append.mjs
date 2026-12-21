@@ -58,6 +58,7 @@ process.on('SIGXFSZ', () => {});
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const deadline = Date.now() + 30000;
 let nopid = 0;
+let stale = 0;
 let errs = 0;
 for (;;) {
   if (Date.now() >= deadline) fail(`timed out on lock ${lock}`);
@@ -87,10 +88,8 @@ for (;;) {
       if (nopid > 150) {
         nopid = 0;
         if (!quietly(() => fs.rmdirSync(lock))) {
-          let names = [];
-          try { names = fs.readdirSync(lock); } catch { names = []; }
-          for (const n of names) if (!/^p\.[0-9]+$/.test(n)) quietly(() => fs.rmSync(`${lock}/${n}`, { force: true }));
-          quietly(() => fs.rmdirSync(lock));
+          stale += 1;
+          quietly(() => fs.renameSync(lock, `${lock}.stale.${process.pid}.${stale}`));
         }
         continue;
       }
@@ -105,6 +104,13 @@ for (;;) {
   sleep(20);
 }
 
+const NO_LINK = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'ENOSYS']);
+const place = (src, dst) => {
+  try { fs.linkSync(src, dst); } catch (e) {
+    if (!NO_LINK.has(e.code) || lstat(dst)) throw e;
+    fs.renameSync(src, dst);
+  }
+};
 const stillLocked = () => { if (!lstat(mineP)) fail(`lost lock ${lock}`); };
 const writeAll = (fd, body) => {
   let off = 0;
@@ -130,11 +136,11 @@ if (maxBytes > 0 && size > 0 && size + body.length > maxBytes) {
   stillLocked();
   const kept = lstat(rot) !== null;
   if (kept) {
-    try { fs.linkSync(rot, bak); } catch (e) { fail(`cannot keep the archive ${rot}: ${e.message}`); }
+    try { place(rot, bak); } catch (e) { fail(`cannot keep the archive ${rot}: ${e.message}`); }
   }
   try { fs.renameSync(file, rot); } catch (e) { fs.rmSync(bak, { force: true }); fail(`cannot rotate ${file}: ${e.message}`); }
-  try { fs.linkSync(tmp, file); } catch (e) {
-    if (quietly(() => fs.linkSync(rot, file))) {
+  try { place(tmp, file); } catch (e) {
+    if (quietly(() => place(rot, file))) {
       if (kept) quietly(() => fs.renameSync(bak, rot)); else fs.rmSync(rot, { force: true });
     }
     fail(`cannot replace ${file}: ${e.message}`);

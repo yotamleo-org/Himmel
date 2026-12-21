@@ -72,6 +72,7 @@ alive() {
 
 deadline=$((SECONDS + 30))
 nopid=0
+stale=0
 errs=0
 while :; do
     [ "$SECONDS" -lt "$deadline" ] || fail "timed out on lock $lock"
@@ -111,12 +112,10 @@ while :; do
             nopid=$((nopid + 1))
             if [ "$nopid" -gt 150 ]; then
                 nopid=0
-                rmdir -- "$lock" 2>/dev/null || {
-                    for f in "$lock"/*; do
-                        case "${f##*/}" in p.[0-9]*) ;; *) rm -f -- "$f" 2>/dev/null ;; esac
-                    done
-                    rmdir -- "$lock" 2>/dev/null
-                }
+                if ! rmdir -- "$lock" 2>/dev/null; then
+                    stale=$((stale + 1))
+                    mv -- "$lock" "$lock.stale.$$.$stale" 2>/dev/null
+                fi
                 continue
             fi
         else
@@ -166,7 +165,10 @@ append_through_one_fd() {
 }
 
 link_into_place() {
-    ln -- "$1" "$file" 2>/dev/null || return 1
+    if ! ln -- "$1" "$file" 2>/dev/null; then
+        [ ! -e "$file" ] && [ ! -L "$file" ] || return 1
+        mv -- "$1" "$file" 2>/dev/null || return 1
+    fi
     [ -f "$file" ] && [ ! -L "$file" ] && return 0
     rm -f -- "$file/${1##*/}" 2>/dev/null
     return 1
@@ -190,7 +192,7 @@ if [ "$max" -gt 0 ] && [ "$size" -gt 0 ] && [ $((size + need)) -gt "$max" ]; the
     still_locked
     kept=0
     if [ -e "$rot" ]; then
-        ln -- "$rot" "$bak" 2>/dev/null || fail "cannot keep the archive $rot"
+        ln -- "$rot" "$bak" 2>/dev/null || mv -- "$rot" "$bak" 2>/dev/null || fail "cannot keep the archive $rot"
         kept=1
     fi
     mv -f -- "$file" "$rot" || { rm -f -- "$bak"; fail "cannot rotate $file"; }
