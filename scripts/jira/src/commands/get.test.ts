@@ -695,6 +695,34 @@ describe('get slices', () => {
     expect(out).toContain('  ACME-3\tTo Do\tsecond');
   });
 
+  it('keeps every embedded Sub-task and its fields when the search has not indexed one yet', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) {
+        return { issues: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } }] };
+      }
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+          subtasks: [
+            { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, priority: { name: 'High' } } },
+            { key: 'ACME-3', fields: { summary: 'new', status: { name: 'To Do' }, priority: { name: 'Low' } } },
+          ],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out).toContain('Slices: 2');
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out).toContain('  ACME-3\tTo Do\tnew');
+    logSpy.mockClear();
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--json']);
+    const json = JSON.parse(String(logSpy.mock.calls[0][0]));
+    expect(json.fields.subtasks.map((s: { fields: { priority: { name: string } } }) => s.fields.priority.name)).toEqual(['High', 'Low']);
+  });
+
   it('prints no Slices line for a ticket without Sub-tasks', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     mockRequest.mockResolvedValue({

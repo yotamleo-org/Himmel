@@ -2,7 +2,7 @@
 # evidence: `jira get <KEY>` prints the ticket's newest comments (the last 10, with the omitted count) by default, even when the issue's embedded comment page is cut short; `--no-comments` and `--json` do not ask for them.
 # not-shown: a live Jira read (the command is fed a stand-in request layer for https://developer.atlassian.com/cloud/jira/platform/), the batch framing with comments, and the build of dist/.
 # verify: feature
-# mutate: scripts/jira/src/commands/get.ts:139
+# mutate: scripts/jira/src/commands/get.ts:141
 # billed-exempt: hermetic Check 25 driver; runs the real get.ts under node's type stripping with a stand-in request layer, no model call and no network
 set -uo pipefail
 

@@ -91,7 +91,9 @@ async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {
     );
     if (mode.comments) await completeComments(issue, key, mode);
     if ((issue.fields.subtasks?.length ?? 0) > 0) {
-      issue.fields.subtasks = await childSubtasks(key, request).catch(() => issue.fields.subtasks);
+      const found = await childSubtasks(key, request).catch(() => []);
+      const labels = new Map(found.map((c) => [c.key, c.fields.labels]));
+      issue.fields.subtasks = issue.fields.subtasks?.map((s) => ({ ...s, fields: { ...s.fields, labels: labels.get(s.key) ?? s.fields?.labels } }));
     }
     return { issue };
   } catch (err) {
