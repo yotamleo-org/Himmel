@@ -1500,7 +1500,6 @@ scripts/luna/test-post-merge-refresh.sh	33
 scripts/remote-setup/test-remote-setup-guide.sh	2
 scripts/station-ops/test-bypass-service.sh	14
 scripts/t3/test-chief-threads-check.sh	0
-scripts/t3/test-keepalive.sh	10
 scripts/t3/test-provider-instances.sh	21
 scripts/t3/test-relay-bind.sh	108
 scripts/t3/test-t3-guard-conformance.sh	48

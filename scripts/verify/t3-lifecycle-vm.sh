@@ -443,7 +443,7 @@ EOF
 seed_adopter() { vexec "$(seed_script)"; }
 
 # shellcheck disable=SC2016
-seed_settings_kept() { vexec 'diff <(jq -S . "$HOME/.claude/settings.json") "$HOME/.t3-harness/seed-settings.json"'; }
+seed_settings_kept() { vexec 'q="del(.enabledPlugins | select(. == {})) | del(.extraKnownMarketplaces | select(. == {}))"; a=$(jq -S "$q" "$HOME/.claude/settings.json") && b=$(jq -S "$q" "$HOME/.t3-harness/seed-settings.json") && [ -n "$a" ] && diff <(echo "$a") <(echo "$b")'; }
 
 # shellcheck disable=SC2016
 seed_file_kept() { vexec 'grep -q "^adopter file:" "$HOME/t3-adopter-keep.txt"'; }
@@ -495,8 +495,10 @@ inv_offenders() {
 }
 
 mac_leftovers() {
+    local scan
     # shellcheck disable=SC2016
-    vmux 'for p in "$HOME/.claude/himmel" "$HOME"/Library/LaunchAgents/*himmel* "$HOME"/.local/bin/himmel*; do [ -e "$p" ] && echo "$p"; done; command -v himmelctl; true'
+    scan='for p in "$HOME/.claude/himmel" "$HOME"/Library/LaunchAgents/*himmel* "$HOME"/.local/bin/himmel*; do [ -e "$p" ] && echo "$p"; done; command -v himmelctl; true'
+    vmux "bash -c $(printf '%q' "$scan")"
 }
 
 os_release() {
