@@ -482,7 +482,7 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
     if command -v nginx > /dev/null 2>&1; then
         printf 'map "$server_addr|$remote_addr|$http_authorization" $token_ok {\n    default 0;\n    %s\n}\n' "$key" > "$NGX_TOKENS"
         echo 'proxy_set_header Authorization "Bearer k";' > "$NGX_KEY"
-        nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || ! grep -qi 'hash' "$SCRATCH/nginx-t.out" || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
+        nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || grep -q 'bind() to' "$SCRATCH/nginx-t.out" || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
     fi
 ) && ok "the nginx config sizes the map hash bucket past a real token key" || bad "nginx map_hash_bucket_size"
 
