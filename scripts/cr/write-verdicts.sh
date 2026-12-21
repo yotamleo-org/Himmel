@@ -187,6 +187,7 @@ target="$git_dir/$subdir/$branch"
 
 verdict_re='^VERDICT \[[^]]+\] = (agreed|disproved|conflict|unaddressed)$'
 deferred_re='^VERDICT \[[^]]+\] = deferred -> [A-Z][A-Z0-9]*-[0-9]+$'
+pushback_re="^VERDICT \[[^]]+\] = pushback :: evidence=.*([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+|\`[^\`]{3,}\`)"
 sweep_re='^SWEEP \[[^]@]+@[0-9a-f]{7,64}\] class=[^[:space:]].* :: (sites=[^,]*[^[:space:],][^,]*(,[^,]*[^[:space:],][^,]*)+|single-site search=[^[:space:]].*)$'
 
 lines=""
@@ -200,8 +201,8 @@ while IFS= read -r line || [ -n "$line" ]; do
       echo "write-verdicts.sh: malformed sweep line at line $nr (want 'SWEEP [<id>@<head>] class=<text> :: sites=<site>, <site>[, ...]' or 'SWEEP [<id>@<head>] class=<text> :: single-site search=<command>') — refusing the whole write" >&2
       exit 2
     fi
-  elif ! grep -qE "$verdict_re" <<< "$line" && ! grep -qE "$deferred_re" <<< "$line"; then
-    echo "write-verdicts.sh: malformed verdict line at line $nr (want 'VERDICT [<id>] = agreed|disproved|conflict|unaddressed' or 'VERDICT [<id>] = deferred -> <TICKET>') — refusing the whole write" >&2
+  elif ! grep -qE "$verdict_re" <<< "$line" && ! grep -qE "$deferred_re" <<< "$line" && ! grep -qE "$pushback_re" <<< "$line"; then
+    echo "write-verdicts.sh: malformed verdict line at line $nr (want 'VERDICT [<id>] = agreed|disproved|conflict|unaddressed', 'VERDICT [<id>] = deferred -> <TICKET>' or 'VERDICT [<id>] = pushback :: evidence=<file:line or \`command\`>') — refusing the whole write" >&2
     exit 2
   fi
   lines="$lines$line"$'\n'

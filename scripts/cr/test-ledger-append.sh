@@ -2208,4 +2208,26 @@ reset_ov; imp "$tmp/A.bundle"; f="$(find "$ov_dir/cr-station" -name '*.json' | h
 rowscheck "$H40" b; check "C a damaged stored bundle (cause 3)" "$?:$(grep -c 'stored bundle refused' "$tmp/rc.out")" "1:1"
 rowscheck "$H40" b >/dev/null; rm -f "$OS_"; rowscheck "$H40" b; check "C an unreadable ledger exits 2" "$?" "2"
 
+PB="$tmp/pushback.jsonl"; : > "$PB"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-1 --severity imp --file f --line 3 --verdict pushback --reason-code wrong --reason "scripts/cr/x.sh:42 already guards the null case" 2>/dev/null
+check "pushback with a file:line counter-proof is recorded" "$?:$(grep -c '"verdict":"pushback"' "$PB")" "0:1"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-2 --severity crit --file f --line 4 --verdict pushback --reason-code wrong --reason 'ran `bash t.sh` and it exits 0' 2>/dev/null
+check "pushback with a backticked command is recorded" "$?:$(grep -c '"verdict":"pushback"' "$PB")" "0:2"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-3 --severity imp --file f --line 5 --verdict pushback --reason-code wrong --reason "this is simply wrong" 2>"$tmp/pb3.err"
+check "hand-wavy pushback is refused and writes nothing" "$?:$(grep -c '"verdict":"pushback"' "$PB"):$(grep -c 'concrete counter-evidence' "$tmp/pb3.err")" "2:2:1"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-4 --severity imp --file f --line 6 --verdict pushback --reason-code wrong 2>/dev/null
+check "pushback with no reason is refused" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-5 --severity imp --file f --line 7 --verdict pushback --reason-code polish --reason "scripts/cr/x.sh:42" 2>/dev/null
+check "pushback with a reason_code it does not allow is refused" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" finding --branch b --head PB1 --model m --id pb-6 --severity imp --file f --line 8 --verdict agreed 2>/dev/null
+CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --reason "by inspection" 2>/dev/null
+check "amend to pushback without evidence is refused" "$?" "2"
+CR_LEDGER="$PB" bash "$LA" amend --branch b --head PB1 --id pb-6 --set verdict=pushback --set reason_code=wrong --reason 'rg -n guard shows `scripts/cr/x.sh:42`' 2>/dev/null
+check "amend to pushback with evidence is accepted" "$?" "0"
+PBB="$tmp/pushback-batch-rows.jsonl"
+PBH=$(printf 'b%.0s' $(seq 1 40))
+printf '{"branch":"b","head":"%s","model":"m","id":"pb-7","severity":"imp","file":"f","line":1,"verdict":"pushback","reason_code":"wrong","reason":"no evidence here"}\n{"branch":"b","head":"%s","model":"m","id":"pb-8","severity":"imp","file":"f","line":2,"verdict":"pushback","reason_code":"wrong","reason":"see scripts/cr/x.sh:42"}\n' "$PBH" "$PBH" > "$PBB"
+CR_LEDGER="$PB" bash "$LA" finding --batch-file "$PBB" 2>"$tmp/pbb.err"
+check "batch pushback: the evidence-free row is refused, the evidenced row written" "$(grep -c '"finding_id":"pb-7"' "$PB"):$(grep -c '"finding_id":"pb-8"' "$PB"):$(grep -c 'batch row pb-7: a pushback verdict must carry' "$tmp/pbb.err")" "0:1:1"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

@@ -285,4 +285,15 @@ git -C "$repo" checkout -q main || { echo "FAIL: T23e could not return to main";
 snap_after="$(cd "$git_dir" && find cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps -type f -exec sha256sum {} + | sort)" || { echo "FAIL: T23e snapshot"; fail=1; }
 check "$snap_after" "$snap_before" "T23e a detached batch wrote no file"
 
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=scripts/cr/x.sh:42 guards it\nVERDICT [x-2] = pushback :: evidence=ran %sbash t.sh%s, rc 0\n' '`' '`' | bash "$SCRIPT" aggregate --branch pb1 )
+check "$?" "0" "pushback with file:line and with a backticked command is accepted"
+check "$(wc -l < "$git_dir/cr-aggregate-verdicts/pb1" | tr -d ' ')" "2" "pushback lines recorded"
+
+printf 'SENTINEL' >"$git_dir/cr-aggregate-verdicts/pb2"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=this is wrong\n' | bash "$SCRIPT" aggregate --branch pb2 ) 2>/dev/null
+check "$?" "2" "pushback with no concrete evidence is refused"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback\n' | bash "$SCRIPT" aggregate --branch pb2 ) 2>/dev/null
+check "$?" "2" "a bare pushback is refused"
+check "$(cat "$git_dir/cr-aggregate-verdicts/pb2")" "SENTINEL" "a refused pushback leaves the target untouched"
+
 [ "$fail" -eq 0 ] && echo "PASS test-write-verdicts" || exit 1
