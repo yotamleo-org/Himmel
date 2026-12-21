@@ -1069,7 +1069,7 @@ describe('rmRun with the door', () => {
     const seenParents: Array<Record<string, string>> = [];
     const spy: Judge = async (input) => {
       seenParents.push(input.required_parent);
-      return input.requests.map((q) => ({ req: q.req, outcome: 'HOLD' as const, reason: 'wait' }));
+      return input.requests.map((q) => (seenParents.length === 1 && q.key === 'C-1' && q.verb === 'INTAKE' ? { req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Planning & tracking', ground: 'g', reason: 'r', supersedes: [], authority: 'rm', ref: null } as Decision : { req: q.req, outcome: 'HOLD' as const, reason: 'wait' }));
     };
     ask('C-1', { evidence });
     await rmRun(ctx(), spy);
@@ -1083,7 +1083,7 @@ describe('rmRun with the door', () => {
     claim(ctx(rmEnv));
     const r = rule(ctx(rmEnv), {
       req: removal.req, outcome: 'MOVE', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer',
-      reason: 'removed C-1', supersedes: [], authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
+      reason: 'removed C-1', supersedes: state(ctx()).records.filter((x) => x.key === 'C-1' && x.version === 'v1' && x.ruling).map((x) => x.ruling as string), authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
     });
     jira.fv.set('C-1', ['v1']);
     await apply(ctx(rmEnv), r.id);

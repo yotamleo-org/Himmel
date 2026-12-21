@@ -541,7 +541,7 @@ describe('a ruled-away operator ask wakes the chief', () => {
       claim(at(rmEnv));
       const r = rule(at(rmEnv), {
         req: q.req, outcome: 'MOVE', op: { kind, from_v: 'v1', to_v: to }, sector: 'Planning & tracking', ground: 'defer',
-        reason: `removed ${key}`, supersedes: [], authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
+        reason: `removed ${key}`, supersedes: state(ctx()).records.filter((x) => x.key === key && x.version === 'v1' && x.ruling).map((x) => x.ruling as string), authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
       });
       jira.fv.set(key, ['v1']);
       await apply(at(rmEnv), r.id);
@@ -552,8 +552,12 @@ describe('a ruled-away operator ask wakes the chief', () => {
     it('a later applied operator removal drops the required parent and the conflict', async () => {
       await setup();
       mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
-      intakeWith('C-1');
+      const q0 = intakeWith('C-1');
       expect(conflictsOf()).toEqual(['P-1>C-1:open']);
+      claim(at(rmEnv));
+      const a0 = rule(at(rmEnv), { req: q0.req, outcome: 'ADMIT', op: { kind: 'add', from_v: null, to_v: 'v1' }, sector: 'Planning & tracking', ground: 'g', reason: 'r', supersedes: [], authority: { kind: 'rm', ref: null } });
+      await apply(at(rmEnv), a0.id);
+      expect(conflictsOf()).toEqual(['P-1>C-1:ruled']);
       expect(parents()).toEqual({ 'C-1': 'P-1' });
       await removeFrom('C-1');
       expect(conflictsOf()).toEqual([]);
