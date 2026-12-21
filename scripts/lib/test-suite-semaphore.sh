@@ -1447,14 +1447,15 @@ sq15() {
     printf 'pid=%s\nidentity=%s\n' "$live" "$lident" >"$QD/t.0.0000000005.liveold-1-1"
     touch -t "$old" "$QD/t.0.0000000001.deadold-1-1" "$QD/t.0.0000000003.junkold-1-1" "$QD/t.0.0000000005.liveold-1-1"
     rq_hold
-    rq_start W 9
-    rq_until rq_ticket_exists W
-    rq_until test ! -e "$QD/t.0.0000000001.deadold-1-1" -a ! -e "$QD/t.0.0000000003.junkold-1-1"
+    rq_start W 9 SQ_POINTS=enqueued
+    rq_wait_visit W enqueued 1
     rq_check 'dead old ticket reaped' test ! -e "$QD/t.0.0000000001.deadold-1-1"
     rq_check 'ownerless old ticket reaped' test ! -e "$QD/t.0.0000000003.junkold-1-1"
     rq_check 'dead fresh ticket kept' test -e "$QD/t.0.0000000002.deadnew-1-1"
     rq_check 'ownerless fresh ticket kept' test -e "$QD/t.0.0000000004.junknew-1-1"
     rq_check 'live old ticket kept' test -e "$QD/t.0.0000000005.liveold-1-1"
+    rq_go W enqueued 1
+    rq_open W enqueued 1
     rq_end
 }
 

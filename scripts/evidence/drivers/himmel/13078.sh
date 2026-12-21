@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/lib/suite-semaphore.sh:531
 # not-shown: a real systemd scope under memory reclaim, live queue contention and macOS; the cgroup files are fixtures (kernel docs https://docs.kernel.org/)
-# shellcheck disable=SC2329,SC2034,SC2030,SC2031  # emit is called by the sourced check; CR_* are read by the sourced cgroup-run.sh
+# shellcheck disable=SC2329,SC2034  # emit is called by the sourced check; CR_* are read by the sourced cgroup-run.sh
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
@@ -73,10 +73,9 @@ old="$_SQ_QUEUE/t.0.0000000002.old"
 fresh="$_SQ_QUEUE/t.0.0000000003.fresh"
 true & pid=$!
 wait "$pid"
-printf 'pid=%s\nidentity=exited\n' "$pid" > "$dead"
+printf 'pid=%s\nidentity=exited\n' "$pid" > "$dead" || bad="$bad fixture"
 touch -t 202001010000 "$dead" "$old" || bad="$bad backdate"
 touch "$fresh" || bad="$bad fixture"
-grep -q '^pid=' "$dead" || bad="$bad fixture"
 if declare -F _suite_sem_sweep_dead >/dev/null; then
     _suite_sem_sweep_dead
 fi
