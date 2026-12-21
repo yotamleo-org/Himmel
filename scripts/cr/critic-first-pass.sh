@@ -726,8 +726,8 @@ Report only defects you can anchor to a cited line; a review with zero findings 
         role_prompt="$grok_intro
 Follow these numbered steps in order:
 1. Read only the content in $fence_open$fence_close.
-2. Report only defects you can prove from it; never speculate.
-3. Cite each finding as $open_cite_hint and re-check that the line exists in the diff before you write it.
+2. Report each defect the diff shows. If the evidence is weaker than proof, still report it and say the confidence is low.
+3. Cite each finding as $open_cite_hint and re-check that the line exists in the diff or the supplied context before you write it.
 4. Drop any finding whose citation you cannot confirm.
 5. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences.
 <output_format>
