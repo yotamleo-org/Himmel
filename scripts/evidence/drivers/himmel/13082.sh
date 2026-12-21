@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: A required-parent remainder conflict and the required parent of a child both drop once a later applied operator removal took the child out of the version, while a child with no later removal keeps its conflict and a removal filed before a newer re-intake leaves that intake in force.
-# verify: feature
 # not-shown: a live release run against a real Jira project (https://bun.sh/docs/cli/test)
 # mutate: scripts/jira/src/release/release-state.ts:218
+# tools: bun
 # billed-exempt: runs the local release-state suite; no model call is made
 set -u
 
