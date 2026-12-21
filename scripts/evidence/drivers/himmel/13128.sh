@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: scripts/t3/keepalive.sh and its test are gone, no live file names either, and only the keepalive row left suite-durations.tsv
+# evidence: the keepalive script and its test are gone with no live reference, and only its row left the durations list
 # verify: fix
 # mutate: scripts/ci/suite-durations.tsv:1503
 # not-shown: a run of the deleted script, which no relay or chief contract starts any more (https://github.com/yotamleo-org/Himmel)
