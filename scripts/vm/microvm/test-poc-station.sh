@@ -469,6 +469,23 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
     ! verify_generation "$SCRATCH/g" > /dev/null 2>&1 || exit 3
 ) && ok "a generation boots only with the approved lock and matching artifacts" || bad "verify_generation"
 
+(
+    # shellcheck source=poc.sh
+    . "$real"
+    SCRATCH="$T/ngx" NGX_TOKENS="$T/ngx/tokens.conf" NGX_KEY="$T/ngx/key.conf"
+    mkdir -p "$SCRATCH"
+    key="\"$(slot_host 0)|$(slot_guest 0)|Bearer hmv-step4-0123456789abcdef0123456789abcdef\" 1;"
+    [ "${#key}" -gt 64 ] || exit 1
+    nginx_conf https://api.example.invalid api.example.invalid > "$SCRATCH/nginx.conf"
+    size="$(awk '/^http \{/{h=1} h && $1=="map_hash_bucket_size"{gsub(";","",$2); print $2; exit}' "$SCRATCH/nginx.conf")"
+    [[ "$size" =~ ^[0-9]+$ ]] && [ "$size" -ge 128 ] && [ "$size" -gt "${#key}" ] || exit 2
+    if command -v nginx > /dev/null 2>&1; then
+        printf 'map "$server_addr|$remote_addr|$http_authorization" $token_ok {\n    default 0;\n    %s\n}\n' "$key" > "$NGX_TOKENS"
+        echo 'proxy_set_header Authorization "Bearer k";' > "$NGX_KEY"
+        nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
+    fi
+) && ok "the nginx config sizes the map hash bucket past a real token key" || bad "nginx map_hash_bucket_size"
+
 if command -v shellcheck > /dev/null 2>&1; then
     (cd "$ROOT/scripts/vm/microvm" && shellcheck -x poc.sh image/*.sh) > "$T/sc.out" 2>&1 && ok "shellcheck clean" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }
 fi

@@ -413,6 +413,8 @@ events {}
 http {
     log_format poc '\$remote_addr "\$request" \$status';
     access_log $SCRATCH/gateway.log poc;
+    map_hash_bucket_size 256;
+    map_hash_max_size 2048;
     include $NGX_TOKENS;
     server {
         listen $POC_NET.1:8080;
