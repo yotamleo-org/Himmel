@@ -12,6 +12,8 @@ const USAGE = [
   'usage: balance-machines.mjs validate [--config <path>]',
   '       balance-machines.mjs pick --capability <c>... (required unless --audit-imbalance) [--occupancy-json <f|->] [--quota-json <f|->] [--pin <id>] [--json] [--audit-imbalance]',
   '       balance-machines.mjs status [--occupancy-json <f|->] [--json] [--audit-imbalance]',
+  '       balance-machines.mjs init-example',
+  'live occupancy: --threads-file <f|-> replaces --occupancy-json; {"threads":[{"environmentId":"..","status":"running"}],"environments":[{"environmentId":"..","connected":false}]} or a bare thread array',
   'occupancy: {"<id>":{"activeSlots":<int>=0,"offline":<bool>}}; quota: {"<pool>":<number>=0}; a malformed entry exits 2',
   'exit: 0 ok, 2 invalid config, input or usage, 3 nothing to pick, 4 imbalance',
 ].join('\n');
@@ -31,7 +33,7 @@ export function validateMachines(doc) {
       if (m[k] === undefined && optional) return;
       if (typeof m[k] !== 'string' || !m[k].trim()) errors.push(`${at}: ${k} must be a non-empty string`);
     };
-    str('id'); str('environmentId'); str('quotaPool'); str('projectId', true); str('sshHost', true);
+    str('id'); str('environmentId'); str('quotaPool'); str('projectId', true); str('sshHost', true); str('sshAlias', true);
     if (typeof m.id === 'string') {
       if (seen.has(m.id)) errors.push(`${at}: duplicate id`);
       seen.add(m.id);
@@ -71,6 +73,43 @@ export function validateInputs(occupancy, quota) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errors.push(`quota ${pool}: must be a non-negative number`);
   }
   return errors;
+}
+
+export const ACTIVE_STATUSES = ['running', 'starting', 'working'];
+
+export const EXAMPLE_REGISTRY = {
+  machines: [
+    { id: 'linux-1', environmentId: 'env-linux-1', projectId: 'proj-1', sshAlias: 'linux-1', os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['linux-bwrap', 'node', 'shell', 'gcp'], quotaPool: 'pool-a', enabled: true },
+    { id: 'mac-1', environmentId: 'env-mac-1', projectId: 'proj-1', sshAlias: 'mac-1', os: 'macos', arch: 'arm64', maxSlots: 3, capabilities: ['macos-tart', 'node', 'shell', 'boat'], quotaPool: 'pool-b', enabled: true },
+  ],
+};
+
+export function occupancyFromThreads(machines, doc) {
+  const errors = [];
+  const threads = Array.isArray(doc) ? doc : doc?.threads;
+  const envs = Array.isArray(doc) ? [] : doc?.environments ?? [];
+  if (!Array.isArray(threads)) return { occupancy: {}, errors: ['threads snapshot must be an array or {"threads":[...]}'] };
+  if (!Array.isArray(envs)) errors.push('environments must be an array');
+  const byEnv = new Map(machines.map((m) => [m.environmentId, m.id]));
+  const occupancy = Object.fromEntries(machines.map((m) => [m.id, { activeSlots: 0 }]));
+  threads.forEach((t, i) => {
+    const at = `threads[${i}]`;
+    if (!t || typeof t !== 'object' || Array.isArray(t)) return errors.push(`${at}: must be an object`);
+    if (typeof t.environmentId !== 'string' || !t.environmentId) errors.push(`${at}: environmentId must be a non-empty string`);
+    if (typeof t.status !== 'string' || !t.status) errors.push(`${at}: status must be a non-empty string`);
+    if (t.archived !== undefined && typeof t.archived !== 'boolean') errors.push(`${at}: archived must be a boolean`);
+    const id = byEnv.get(t.environmentId);
+    if (id && ACTIVE_STATUSES.includes(t.status) && t.archived !== true) occupancy[id].activeSlots += 1;
+  });
+  if (Array.isArray(envs)) envs.forEach((e, i) => {
+    const at = `environments[${i}]`;
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return errors.push(`${at}: must be an object`);
+    if (typeof e.environmentId !== 'string' || !e.environmentId) errors.push(`${at}: environmentId must be a non-empty string`);
+    if (typeof e.connected !== 'boolean') errors.push(`${at}: connected must be a boolean`);
+    const id = byEnv.get(e.environmentId);
+    if (id && e.connected === false) occupancy[id].offline = true;
+  });
+  return { occupancy: errors.length ? {} : occupancy, errors };
 }
 
 export function rows(machines, occ = {}, quota = {}) {
@@ -116,7 +155,7 @@ export function parseArgs(argv) {
   const o = { capabilities: [], flags: new Set() };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (['--config', '--occupancy-json', '--quota-json', '--pin', '--capability'].includes(a)) {
+    if (['--config', '--occupancy-json', '--threads-file', '--quota-json', '--pin', '--capability'].includes(a)) {
       if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
       const v = argv[++i];
       if (a === '--capability') o.capabilities.push(v); else o[a.slice(2)] = v;
@@ -130,13 +169,24 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
   const [cmd, ...rest] = argv;
   let o;
   try { o = parseArgs(rest); } catch (e) { err(e.message); return 2; }
+  if (cmd === 'init-example') { out(JSON.stringify(EXAMPLE_REGISTRY, null, 2)); return 0; }
   if (!['validate', 'pick', 'status'].includes(cmd)) { err(USAGE); return 2; }
   const cfg = o.config || defaultConfigPath();
   const { machines, errors } = loadMachines(cfg);
   if (errors.length) { for (const e of errors) err(`invalid machine registry: ${e}`); return 2; }
   if (cmd === 'validate') { out(`ok: ${machines.length} machines (${cfg})`); return 0; }
   let occupancy, quota;
-  try { occupancy = readJsonArg(o['occupancy-json']); quota = readJsonArg(o['quota-json']); } catch (e) { err(`bad input json: ${e.message}`); return 2; }
+  if (o['threads-file'] !== undefined && o['occupancy-json'] !== undefined) { err('bad input json: --threads-file and --occupancy-json are mutually exclusive'); return 2; }
+  if ([o['threads-file'], o['occupancy-json'], o['quota-json']].filter((v) => v === '-').length > 1) { err('bad input json: only one input may read stdin'); return 2; }
+  let threadErrors = [];
+  try {
+    if (o['threads-file'] !== undefined) {
+      const doc = JSON.parse(readFileSync(o['threads-file'] === '-' ? 0 : o['threads-file'], 'utf8'));
+      ({ occupancy, errors: threadErrors } = occupancyFromThreads(machines, doc));
+    } else occupancy = readJsonArg(o['occupancy-json']);
+    quota = readJsonArg(o['quota-json']);
+  } catch (e) { err(`bad input json: ${e.message}`); return 2; }
+  if (threadErrors.length) { for (const e of threadErrors) err(`bad input json: ${e}`); return 2; }
   const bad = validateInputs(occupancy, quota);
   if (bad.length) { for (const e of bad) err(`bad input json: ${e}`); return 2; }
   for (const c of o.capabilities) if (!CAPABILITIES.includes(c)) { err(`unknown capability ${c}`); return 2; }
