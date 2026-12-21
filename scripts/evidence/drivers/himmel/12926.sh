@@ -19,7 +19,7 @@ rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the recorder did not pass the command's exit status through"
 
-echo "2. node scripts/evidence/render.mjs --extract-payload"
+echo "2. read the recording back through the renderer"
 node scripts/evidence/render.mjs --raw "$w/raw" --timing "$w/timing" --extract-payload "$w/payload" || fail "the renderer refused the recording"
 got="$(tr -d '\r' < "$w/payload")"
 printf '%s\n' "$got"
