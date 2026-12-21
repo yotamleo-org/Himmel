@@ -55,8 +55,7 @@ _worktree_inuse_lsof_scan() {
         ticks=$((ticks + 1))
     done
     if kill -0 "$lsof_pid" 2>/dev/null; then
-        kill "$lsof_pid" 2>/dev/null
-        wait "$lsof_pid" 2>/dev/null
+        kill -9 "$lsof_pid" 2>/dev/null
         rm -f "$out"
         return 1
     fi
