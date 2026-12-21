@@ -100,6 +100,10 @@ first="$(ss_run)"
 second="$(ss_run)"
 echo "first failing sync: $(printf '%s\n' "$first" | grep -c '^ALERT usage_store') alert lines"
 printf '%s\n' "$second" | grep '^ALERT usage_store' | sed 's/ diag=.*//'
+if printf '%s\n' "$first" | grep -q '^ALERT usage_store'; then
+    echo "EVIDENCE-CLAIM fails: a first failing usage_compute run already raised an ALERT"
+    exit 1
+fi
 if ! printf '%s\n' "$second" | grep -q '^ALERT usage_store .*consecutive_failures=2 last_rc=3'; then
     echo "EVIDENCE-CLAIM fails: two failing usage_compute runs raised no ALERT"
     exit 1
