@@ -2146,7 +2146,7 @@ def build_gate(l, ctx):
 
     def trigger(f):
         ph = phase_of(f['labels'])
-        ph = '' if ph == '?' else ph
+        ph = '' if ph in ('?', 'waiting') else ph
         return (ph == 'design' or (ph == '' and design_step(f['body']))) and f['has_partial'] is False
     spec, groups = {}, {}
     for k in keys:
