@@ -80,7 +80,7 @@ export function pick(machines, { capabilities = [], occupancy = {}, quota = {}, 
 
 export function auditImbalance(machines, { capabilities = [], occupancy = {}, quota = {} } = {}) {
   const all = rows(machines, occupancy, quota).filter((r) => r.enabled && !r.offline);
-  for (const full of all.filter((r) => r.ratio >= FULL_RATIO)) {
+  for (const full of all.filter((r) => r.ratio >= FULL_RATIO && capabilities.every((c) => r.capabilities.includes(c)))) {
     const need = capabilities.length ? capabilities : full.capabilities;
     const idle = all.find((r) => r.id !== full.id && r.activeSlots === 0 && need.every((c) => r.capabilities.includes(c)));
     if (idle) return `imbalance: ${full.id} is ${full.activeSlots}/${full.maxSlots} full while capable machine ${idle.id} sits idle at 0/${idle.maxSlots}`;
@@ -90,7 +90,9 @@ export function auditImbalance(machines, { capabilities = [], occupancy = {}, qu
 
 function readJsonArg(v) {
   if (v === undefined) return {};
-  return JSON.parse(readFileSync(v === '-' ? 0 : v, 'utf8'));
+  const doc = JSON.parse(readFileSync(v === '-' ? 0 : v, 'utf8'));
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('must be a JSON object keyed by machine id or pool');
+  return doc;
 }
 
 export function parseArgs(argv) {
@@ -123,7 +125,7 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
   if (o.flags.has('--audit-imbalance')) {
     const msg = auditImbalance(machines, { capabilities: o.capabilities, occupancy, quota });
     if (msg) { err(msg); return 4; }
-    out('balanced');
+    out(json ? JSON.stringify({ balanced: true }) : 'balanced');
     return 0;
   }
   if (cmd === 'status') {
@@ -132,6 +134,7 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
     else for (const m of r) out(`${m.id}\t${m.os}/${m.arch}\t${m.enabled ? (m.offline ? 'offline' : 'up') : 'disabled'}\t${m.activeSlots}/${m.maxSlots}\tquota ${m.quotaPct}%\t${m.capabilities.join(',')}`);
     return 0;
   }
+  if (!o.capabilities.length) { err('pick needs at least one --capability'); return 2; }
   const res = pick(machines, { capabilities: o.capabilities, occupancy, quota, pin: o.pin });
   if (res.error) { err(res.error); return 3; }
   out(json ? JSON.stringify(res.machine) : res.machine.id);

@@ -53,6 +53,8 @@ test('audit-imbalance names the idle machine', () => {
   assert.match(msg, /linux is 3\/4 full while capable machine mac sits idle/);
   assert.equal(auditImbalance(fleet(), { occupancy: { linux: { activeSlots: 2 } } }), null);
   assert.equal(auditImbalance(fleet(), { occupancy: { linux: { activeSlots: 3 }, mac: { offline: true } } }), null);
+  const split = [{ ...fleet()[0], capabilities: ['linux-bwrap'] }, { ...fleet()[1], capabilities: ['node'] }];
+  assert.equal(auditImbalance(split, { capabilities: ['node'], occupancy: { linux: { activeSlots: 3 } } }), null);
 });
 
 test('CLI exit codes', () => {
@@ -67,6 +69,13 @@ test('CLI exit codes', () => {
   assert.equal(p.stdout.trim(), 'mac');
   assert.equal(run('pick', '--config', cfg, '--audit-imbalance', '--occupancy-json', occ).status, 4);
   assert.equal(run('status', '--config', cfg, '--occupancy-json', occ).status, 0);
+  assert.equal(run('pick', '--config', cfg, '--occupancy-json', occ).status, 2);
+  const nul = join(dir, 'null.json');
+  writeFileSync(nul, 'null');
+  assert.equal(run('pick', '--config', cfg, '--capability', 'node', '--occupancy-json', nul).status, 2);
+  assert.equal(run('status', '--config', cfg, '--json', '--audit-imbalance', '--occupancy-json', join(dir, 'none-busy.json')).status, 2);
+  writeFileSync(join(dir, 'none-busy.json'), '{}');
+  assert.deepEqual(JSON.parse(run('status', '--config', cfg, '--json', '--audit-imbalance', '--occupancy-json', join(dir, 'none-busy.json')).stdout), { balanced: true });
   writeFileSync(cfg, '[{"id":1}]');
   assert.equal(run('validate', '--config', cfg).status, 2);
   assert.equal(run('validate', '--config', join(dir, 'nope.json')).status, 2);
