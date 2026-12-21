@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/evidence/verify.py ] || fail "no verifier at this ref"
 
-echo "1. which config-ui paths verify.py exempts from the UI class"
+echo "1. which config-ui paths verify.py exempts from the UI path test"
 out="$(python3 -I - <<'PY' 2>&1
 import importlib.util
 spec = importlib.util.spec_from_file_location('verify', 'scripts/evidence/verify.py')
