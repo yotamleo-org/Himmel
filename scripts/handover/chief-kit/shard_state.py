@@ -16,10 +16,11 @@ import sys
 
 PAUSE_AT = 3
 BULLET = re.compile(r'^- (?:[0-9]{1,2}:[0-9]{2}\s+)?(.*)$')
-RETIRING = re.compile(r'^SUBCHIEF-RETIRING\s+shard=(\S+)\s+handoff=(\S+)')
-STARTED = re.compile(r'^SUBCHIEF-STARTED(?:\s+\S+)*?\s+shard=(\S+)')
-APPROVAL = re.compile(r'^SHARD-APPROVAL\s+shard=(\S+)\s+pr=(\S+)')
-TAKEN = re.compile(r'^SHARD-APPROVAL-TAKEN\s+shard=(\S+)\s+pr=(\S+)')
+ID = r'([\w.-]+)'
+RETIRING = re.compile(r'^SUBCHIEF-RETIRING\s+shard=' + ID + r'\s+handoff=([\w./@+-]+)(?:\s|$)')
+STARTED = re.compile(r'^SUBCHIEF-STARTED(?:\s+\S+)*?\s+shard=' + ID + r'(?:\s|$)')
+APPROVAL = re.compile(r'^SHARD-APPROVAL\s+shard=' + ID + r'\s+pr=([0-9]+)(?:\s|$)')
+TAKEN = re.compile(r'^SHARD-APPROVAL-TAKEN\s+shard=' + ID + r'\s+pr=([0-9]+)(?:\s|$)')
 
 
 def parse(text):
@@ -29,7 +30,8 @@ def parse(text):
     def of(name):
         return shards.setdefault(name, {'retiring': False, 'attempts': 0, 'handoff': '', 'pending': set()})
 
-    for raw in text.splitlines():
+    results = re.search(r'^## Results\b.*?(?=^## (?!Results\b)|\Z)', text, re.M | re.S)
+    for raw in (results.group(0) if results else '').splitlines():
         b = BULLET.match(raw)
         if not b:
             continue

@@ -1190,6 +1190,23 @@ sweep
 check "shard: a successor titled for shard b does not clear shard a" "1 0" "$(sh_rows a) $(sh_rows b)"
 world; sc_chief "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s9 chief-sc10-subchief)"; sweep
 check "shard: shard sc1 is not cleared by a thread titled for sc10" "1" "$(sh_rows sc1)"
+world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a thread titled for sc1-east does not clear shard sc1" "1 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s8 chief-sc1-subchief),$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a running successor for sc1 clears it beside sc1-east" "0 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+SH_U="$WORK/frühdienst.md"; printf 'h\n' > "$SH_U"; touch_at "$((NOW - 600))" "$SH_U"
+world; sc_chief "$(sh_ret a "$SH_U")"; sweep
+check "shard: a handoff path with non-ASCII letters still raises the row" "1" "$(sh_rows a)"
+world; sc_chief "$(sh_ret a "$SH_A")
+## Notes
+- 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
+check "shard: a bullet under a later heading never closes the duty" "1" "$(sh_rows a)"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; printf '0\n' > "$STUB/t3-list.rc"; printf 'not json\n' > "$STUB/t3-list.out"; sweep
+has "shard: a missing checkpoint escalates when the thread list is malformed" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; printf '2\n' > "$STUB/t3-list.rc"; sweep
+has "shard: a missing checkpoint still escalates when the thread list is unreadable" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "/x;touch\$IFS/y")"; sweep
+hasnt "shard: a handoff path with shell syntax raises no row" "shard-succession-owed" "$OUT"
 world; sc_chief "$(sh_ret a "$SH_A")"; sweep
 has "shard: first stall says retry" ":: next: retry" "$OUT"
 world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep

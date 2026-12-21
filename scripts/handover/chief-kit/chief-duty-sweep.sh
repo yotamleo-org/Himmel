@@ -596,11 +596,14 @@ while IFS=$'\t' read -r sh_id sh_ret sh_att sh_hand sh_pend; do
     [ -n "$sh_id" ] || continue
     if [ "$sh_ret" = 1 ]; then
         sh_live=""
-        if [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
+        if [ ! -f "$sh_hand" ]; then
+            sh_live=0
+        elif [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
             [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "shard-$sh_id-threads"
         else
+            sh_longer=$(printf '%s\n' "$shard_rows" | awk -F'\t' -v id="$sh_id" 'length($1) > length(id) && index($1, id) { printf "%s\"%s\"", sep, $1; sep = "," }')
             sh_since=$(stat -c %Y "$sh_hand" 2>/dev/null || stat -f %m "$sh_hand" 2>/dev/null) || sh_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: a missing checkpoint predates no thread, so only a STARTED bullet clears the duty
-            sh_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --arg id "$sh_id" --argjson since "$sh_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and (.title | test("(^|[^a-z0-9])" + ($id | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i")) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sh_live=""  # swallow-ok: an unparseable list adds no row
+            sh_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --arg id "$sh_id" --argjson longer "[$sh_longer]" --argjson since "$sh_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and (.title | test("(^|[^a-z0-9])" + ($id | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i")) and (.title as $t | [$longer[] | . as $l | select($t | test("(^|[^a-z0-9])" + ($l | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i"))] | length == 0) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sh_live=""  # swallow-ok: an unparseable list adds no row
         fi
         if [ "$sh_live" = 0 ]; then
             if [ ! -f "$sh_hand" ] || [ "$sh_att" -ge 3 ]; then

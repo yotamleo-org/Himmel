@@ -712,7 +712,7 @@ ff_reset_state; ff_fleet 10; ff_slots 5 4
 printf '{"schema":1,"shard":"sc9","workers":[]}\n' > "$FF_SCMAN"
 SHARD_RUN
 check "P-shard-manifest: a matching shard id fills as before" "2" "$(ff_picks)"
-ap() { printf -- '- 10:0%s SHARD-APPROVAL shard=%s pr=%s' "$1" "$2" "$1"; }
+ap() { printf -- '## Results\n- 10:0%s SHARD-APPROVAL shard=%s pr=%s' "$1" "$2" "$1"; }
 ff_reset_state; ff_fleet 10; ff_slots 5 4
 ff_doc_plain "subchief: sc9 slots=6 doc=$FF_SCDOC" "$(ap 1 sc9)" "$(ap 2 sc9)"
 SHARD_RUN
