@@ -2,7 +2,7 @@
 # evidence: A confirmed fill-order revision exports a parallel cost ticket and an unmatched ticket on its default ordered track.
 # verify: fix
 # mutate: scripts/handover/chief-kit/fill_order.py:344
-# not-shown: live Jira coverage or status page rendering (https://yotamleo.atlassian.net/jira/software/projects/HIMMEL/issues)
+# not-shown: live Jira coverage or status page rendering (https://www.atlassian.com/software/jira)
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
