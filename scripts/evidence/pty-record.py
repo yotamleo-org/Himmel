@@ -92,7 +92,7 @@ def main():
 
     last = time.monotonic()
     try:
-        while True:
+        while True:  # t13b-ok: ends when the pty closes or the recorder is stopped
             ready, _, _ = select.select([master], [], [], 0.5)
             if not ready:
                 continue
