@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: the production-repo refusal or the local seed/reset behavior of test-repo.sh regresses unnoticed.
 # Suite for scripts/testing/test-repo.sh: local disposable repo and the production-repo hard refusal.
 # shellcheck disable=SC2015,SC2337
 set -uo pipefail
