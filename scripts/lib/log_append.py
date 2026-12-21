@@ -94,7 +94,7 @@ def acquire(lock):
     deadline = time.monotonic() + 30
     nopid = 0
     errs = 0
-    while True:
+    while time.monotonic() < deadline:
         old = os.umask(0o077)
         try:
             os.mkdir(lock, 0o700)
@@ -135,9 +135,8 @@ def acquire(lock):
                 nopid = 0
                 if broke:
                     continue
-        if time.monotonic() >= deadline:
-            fail("timed out on lock %s" % lock)
         time.sleep(0.02)
+    fail("timed out on lock %s" % lock)
 
 
 def main():
