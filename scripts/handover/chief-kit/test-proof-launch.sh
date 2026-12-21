@@ -175,7 +175,9 @@ check "11532-lock-second-run-exits: runs once the lock is free" "1" "$(arms)"
 
 scenario 3
 o1=$(woken_row now 'run it on a fresh test VM')
-o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof","due":"2026-11-20"}')
+o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof"}')
+jq -c --arg id "$o2" 'if .id == $id then del(.proof_wake) | .due = "2099-12-31" else . end' "$B/owed.jsonl" > "$B/legacy"
+mv "$B/legacy" "$B/owed.jsonl"
 launch >/dev/null
 check "11532-staged-row-not-launched: a vm-staged row is never launched" "0" "$(arms)"
 check "11532-legacy-due-notifies-not-launches: a row with neither wake nor source_pr is not launched" "0" "$(arms)"
@@ -196,10 +198,10 @@ check "11532-date-fake-clock: once the clock passes it" "1" "$(arms)"
 scenario 6
 o1=$(add_row 'KEEP next step: re-run the check' "$KEY" '{"actor":"proof","action":"next-step","due":"2026-12-02","source_pr":9001}')
 launch >/dev/null
-check "11532-keep-step-carries-source-pr-and-launches: not before its due" "0" "$(arms)"
+check "11532-keep-step-carries-source-pr-and-launches: launches immediately" "1" "$(arms)"
 later 172800
 launch >/dev/null
-check "11532-keep-step-carries-source-pr-and-launches: launches at its due" "1" "$(arms)"
+check "11532-keep-step-carries-source-pr-and-launches: stays launched across the former due date" "1" "$(arms)"
 contains "11532-keep-step-carries-source-pr-and-launches: the brief names the merged PR" "$(cat "$(brief)")" "#9001"
 
 scenario 7

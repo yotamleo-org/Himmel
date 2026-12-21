@@ -250,14 +250,14 @@ Closed, In Public, Wont Do, Won't Do, Wont Fix or Won't Fix (straight or curly a
 A ticket on several fixVersions counts in each.
 
 close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither is in chief-wait's action key
-(wake-rules.tsv), so a count moving, or overdue-proofs rolling over at UTC midnight, wakes no one. Compact line only;
+(wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
 no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
-overdue-proofs counts open owe-ledger rows of kind proof whose due date is before today (UTC), from owe.sh list;
+overdue-proofs is the compatibility name for all open proofs (plain proof or proof-owned step) from owe.sh list;
 it too is a lower bound on the overdue-proof total next-dispatchable.sh prints, which also reads PR-body proofs.
 Absent: close-tracks with no Jira mirror (overdue-proofs with no console document). 0 is a real zero, always
 printed. ? means the source could not be read (unread PR list, unreadable main ref, a cited mirror ticket or the
@@ -3314,7 +3314,7 @@ print(stalled)
 fi
 if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
     if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
-        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e --arg today "$(date -u +%F)" '[.[] | select(.kind == "proof" and (.due | type == "string") and .due < $today)] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
+        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and (.action | not)) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
         overdue_summary='?'
     fi
 fi

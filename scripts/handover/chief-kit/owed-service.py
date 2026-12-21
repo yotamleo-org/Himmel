@@ -9,6 +9,8 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import proof_wake
 
 
 def owe(bucket, *args):
@@ -30,8 +32,13 @@ def run(inbox, doc, chief):
     rows = json.loads(result.stdout)
     notes, chief_ids = [], []
     attempted = False
+    ready = {r['id'] for r in proof_wake.open_proof_rows(rows)
+             if r.get('key') and (proof_wake.valid_wake(r) or {}).get('kind') in (None, 'now')
+             and not proof_wake.staged_needs(r)}
     for row in rows:
-        if row.get('action') == 'validate-proof' and row.get('validation') == 'pending':
+        if row['id'] in ready:
+            notes.append(row['id'] + ' proof-pending ' + row['text'])
+        elif row.get('action') == 'validate-proof' and row.get('validation') == 'pending':
             notes.append(row['id'] + ' proof-validation-pending ' + row['text'])
         elif row.get('action') == 'notify' and row.get('actor') == 'chief':
             chief_ids.append(row['id'])
