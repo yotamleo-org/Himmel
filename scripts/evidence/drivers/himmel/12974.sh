@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A frozen-version proposal stays a proposal that queues an INTAKE, and an agent session cannot add the operator-directed label without the operator's verified words (https://github.com/yotamleo-org/Himmel).
-# verify: guard
+# verify: fix
 # mutate: scripts/jira/src/release/filing-rules.ts::return `the operator-directed label
 # tools: bun
 # not-shown: https://github.com/yotamleo-org/Himmel
