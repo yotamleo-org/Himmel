@@ -630,6 +630,11 @@ check "disableAllHooks is cleared" test -z "$(grep disableAllHooks "$SETTINGS")"
 check "the fence is the first PreToolUse entry" test "$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(JSON.stringify(j.hooks.PreToolUse[0]).includes("openrouter-read-fence.sh"))' "$SETTINGS")" = true
 check "still one fence entry" test "$(fence_entries)" = 1
 
+printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"bash /old/guardrails/openrouter-read-fence.sh"},{"type":"command","command":"echo sibling-hook"}]}]}}' > "$SETTINGS"
+t "launch over a matcher group that shares the fence with a user hook" 0
+check "the sibling hook in a shared matcher group survives" grep -q "echo sibling-hook" "$SETTINGS"
+check "the stale fence entry is replaced, one fence remains" test "$(fence_entries)" = 1
+
 printf '{broken' > "$SETTINGS"
 rm -f "$WORK/child-env.txt"
 t "an unparseable settings.json refuses the launch (exit 4)" 4
@@ -650,5 +655,9 @@ fenced "{\"tool_name\":\"Read\",\"cwd\":\"$WORK/code\",\"tool_input\":{\"file_pa
 check "the seeded fence command allows handovers" test "$rc" -eq 0
 fenced '{broken'; rc=$?
 check "the seeded fence command fails closed on malformed input" test "$rc" -eq 2
+
+MOVED_CMD="${FENCE_CMD//openrouter-read-fence.sh/gone-fence.sh}"
+printf '{}' | ( cd "$WORK/code" && HOME="$FAKEHOME" bash -c "$MOVED_CMD" >/dev/null 2>&1 ); rc=$?
+check "a moved fence script denies (exit 2) instead of failing open" test "$rc" -eq 2
 
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

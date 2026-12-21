@@ -136,6 +136,13 @@ printf '%s' "$(call Read "{\"file_path\":\"$R/src/a.txt\"}")" | ( cd "$R" && HOM
 rc=$?
 if [ "$rc" -eq 2 ]; then PASSES=$((PASSES + 1)); echo "ok: missing node fails closed"; else FAILS=$((FAILS + 1)); echo "FAIL: missing node allowed (exit $rc)"; fi
 
+H2="$W/home-root"
+mkdir -p "$H2/.config/claude-glm"
+printf '/\n' > "$H2/.config/claude-glm/phi-roots"
+printf '%s' "$(call Read "{\"file_path\":\"$R/src/a.txt\"}")" | ( cd "$R" && HOME="$H2" bash "$FENCE" >/dev/null 2>&1 )
+rc=$?
+if [ "$rc" -eq 2 ]; then PASSES=$((PASSES + 1)); echo "ok: a / phi-roots entry denies every path"; else FAILS=$((FAILS + 1)); echo "FAIL: a / phi-roots entry was discarded (exit $rc)"; fi
+
 expect "the deny reason names the fence on stderr" 2 "$(call Read "{\"file_path\":\"$V/Personal/diary/e.md\"}")"
 grep -q "openrouter-read-fence: DENIED" "$W/err.txt" || { FAILS=$((FAILS + 1)); echo "FAIL: deny reason missing from stderr"; }
 

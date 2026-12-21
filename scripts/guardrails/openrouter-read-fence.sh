@@ -67,7 +67,7 @@ function main() {
     if (!st.isFile()) deny("guard config " + file + " is not a readable file");
     let text;
     try { text = fs.readFileSync(file, "utf8"); } catch (_) { return deny("guard config " + file + " is unreadable"); }
-    return text.split(/\r?\n/).map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean).map((s) => abs(expand(s), "/"));
+    return text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\/+$/, "") || "/").map((s) => abs(expand(s), "/"));
   }
   const cfg = path.join(home, ".config", "claude-glm");
   const phi = readRoots(path.join(cfg, "phi-roots"));
