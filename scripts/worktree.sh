@@ -698,7 +698,7 @@ ignorable_artifact() {
         .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
         .commit-msg-*.tmp)                     return 4 ;;
         panel-stdout*.log|panel-stderr*.log)   return 4 ;;
-        base-suites.sh|*.log)                  return 7 ;;
+        base-suites.sh|base-suites*.log|prepublish*.log) return 7 ;;
         .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
     esac
     return 1
@@ -1976,9 +1976,9 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             echo "KEEP clean-garden: $br ($wt): T3 worktree without an exact-head merged-PR proof" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
-        if [ "$tier_b" -eq 0 ] && t3_tree "$wt" && ! superseded_ignored_ok "$wt"; then
+        if [ "$tier_b" -eq 0 ] && { t3_tree "$wt" || [ "$unlock_pending" -eq 1 ]; } && ! superseded_ignored_ok "$wt"; then
             keep_class "$wt" dirty
-            echo "KEEP clean-garden: $br ($wt): T3 worktree holding ignored files that may be user data" >&2
+            echo "KEEP clean-garden: $br ($wt): worktree holding ignored files that may be user data" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
         if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then

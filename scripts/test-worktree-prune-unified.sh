@@ -41,7 +41,8 @@ git -C "$REPO" config user.email t@test.com
 git -C "$REPO" config user.name t
 git -C "$REPO" config maintenance.auto false
 printf 'base\n' > "$REPO/README"
-git -C "$REPO" add README
+printf '/ign.local\n' > "$REPO/.gitignore"
+git -C "$REPO" add README .gitignore
 git -C "$REPO" commit -q -m base
 git -C "$REPO" remote add origin https://github.com/owner/repo.git
 git -C "$REPO" update-ref refs/remotes/origin/main main
@@ -102,15 +103,18 @@ W_LOCK_NOPR="$TMP_ROOT/wt-lock-n";     mk_wt "$W_LOCK_NOPR" feat/lock-n
 W_LOCK_REASON="$TMP_ROOT/wt-lock-r";    mk_wt "$W_LOCK_REASON" feat/lock-r
 W_LOCK_DEAD="$TMP_ROOT/wt-lock-d";      mk_wt "$W_LOCK_DEAD" feat/lock-d
 W_LOCK_LIVE="$TMP_ROOT/wt-lock-l";      mk_wt "$W_LOCK_LIVE" feat/lock-l
+W_IGN_DEAD="$TMP_ROOT/wt-ign-d";  mk_wt "$W_IGN_DEAD" feat/ign-d
+W_IGN_BARE="$TMP_ROOT/wt-ign-b";  mk_wt "$W_IGN_BARE" feat/ign-b
+W_MERGED_LOG="$TMP_ROOT/wt-mlog"; mk_wt "$W_MERGED_LOG" feat/mlog
 
-for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR" "$W_LOCK_REASON" "$W_LOCK_DEAD" "$W_LOCK_LIVE"; do
+for w in "$W_T3_MERGED" "$W_T3_OPEN" "$W_T3_PID" "$W_T3_FRESH" "$W_T3_DIRTY" "$W_T3_NM" "$W_T3_SRC" "$W_TMPDIR" "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR" "$W_LOCK_REASON" "$W_LOCK_DEAD" "$W_LOCK_LIVE" "$W_IGN_DEAD" "$W_IGN_BARE" "$W_MERGED_LOG"; do
     printf 'x\n' > "$w/work.txt"; commit_in "$w" "work in $(basename "$w")"
 done
 printf 'edit\n' >> "$W_T3_DIRTY/README"
 mkdir -p "$TMP_ROOT/nm-target"
 ln -s "$TMP_ROOT/nm-target" "$W_T3_NM/node_modules"
 printf 'echo\n' > "$W_T3_NM/base-suites.sh"
-printf 'log\n' > "$W_T3_NM/run.log"
+printf 'log\n' > "$W_T3_NM/base-suites.log"
 printf 'real source\n' > "$W_T3_SRC/new-module.js"
 ln -s "$TMP_ROOT/nm-target" "$W_TMPDIR/node_modules"
 for w in "$W_LOCK_A" "$W_LOCK_MISMATCH" "$W_LOCK_OPEN" "$W_LOCK_NOPR"; do git -C "$REPO" worktree lock "$w"; done
@@ -124,6 +128,11 @@ doc="$TMP_ROOT/handover/doc-fresh.md"
 printf -- '---\nresume_cwd: %s\ntemplate_version: 3\n---\n\n# fixture\n' "$W_T3_FRESH" > "$doc"
 HANDOVER_DIR="$TMP_ROOT/handover" bash "$QUEUE_LOCK" acquire "$doc" "fixture-fresh-$$" >/dev/null 2>&1 || bad "queue-lock acquire"
 
+printf 'keep\n' > "$W_IGN_DEAD/ign.local"
+printf 'keep\n' > "$W_IGN_BARE/ign.local"
+printf 'my notes\n' > "$W_MERGED_LOG/investigation.log"
+git -C "$REPO" worktree lock --reason "claude agent x (pid $dead_pid)" "$W_IGN_DEAD"
+git -C "$REPO" worktree lock "$W_IGN_BARE"
 ( cd "$W_T3_PID" && exec sleep 300 ) & SLEEPERS+=("$!")
 
 cat > "$STATES" <<'EOF'
@@ -141,6 +150,9 @@ feat/lock-o open
 feat/lock-r merged
 feat/lock-d merged
 feat/lock-l merged
+feat/ign-d merged
+feat/ign-b merged
+feat/mlog merged
 EOF
 
 snapshot() { { git -C "$REPO" worktree list --porcelain; git -C "$REPO" for-each-ref; } | cksum; }
@@ -182,6 +194,10 @@ expect "3: lock without a PR kept" "$out" is_dir "$W_LOCK_NOPR"
 expect "3: lock carrying a reason kept despite an exact merged head" "$out" is_dir "$W_LOCK_REASON"
 expect "3: lock naming a dead agent pid released and pruned" "$out" is_gone "$W_LOCK_DEAD"
 expect "3: lock naming a live agent pid kept" "$out" is_dir "$W_LOCK_LIVE"
+expect "3: dead-pid lock with ignored user data kept" "$out" is_dir "$W_IGN_DEAD"
+expect "3: reasonless lock with ignored user data kept" "$out" is_dir "$W_IGN_BARE"
+expect "3: ignored user file survives" "$out" grep -q keep "$W_IGN_DEAD/ign.local"
+expect "3: merged tree with a hand-written log kept" "$out" is_dir "$W_MERGED_LOG"
 expect "3: mismatch lock is still locked" "$out" locked_in_list "$W_LOCK_MISMATCH"
 expect "3: no remote-orphan dump" "$out" hasnt "$out" "full accounting — remote orphans"
 
