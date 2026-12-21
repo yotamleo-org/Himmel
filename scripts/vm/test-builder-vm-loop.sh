@@ -708,6 +708,16 @@ kill "$OTHERVERB"; wait "$OTHERVERB" 2>/dev/null
 loop stop --session "$sess"; rc=$?
 check "stop: once the other verb is gone stop finishes" test "$rc" -eq 0 -a ! -e "$SDIR/$sess.json"
 
+sess=$(loop start --worktree "$WT")
+mkdir "$SDIR/$sess.manifest.s"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a sync plan that cannot be written fails" rc_is 1
+check "sync: a failed plan write names the state directory" grep -q 'cannot write the sync plan' <<< "$out"
+rmdir "$SDIR/$sess.manifest.s"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: the next sync works once the plan can be written" rc_is 0
+loop stop --session "$sess" >/dev/null
+
 for v in start sync run prove stop; do
     : > "$BVL_LOG"
     out=$(LIVE_VM=guest1 loop "$v" 2>&1); rc=$?
