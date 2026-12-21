@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The macOS terminal recorder writes a transcript and timing log that the evidence renderer reads back to the exact bytes the recorded command printed.
-# verify: fix
+# verify: feature
 # mutate: scripts/evidence/pty-record.py::timing.write(('O
 # not-shown: sandbox-exec (https://www.manpagez.com/man/1/sandbox-exec/), the Seatbelt profile around a recorded driver, which test-record.sh proves on the Mac
 set -u
