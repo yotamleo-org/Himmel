@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # scripts/eval/lane-quality/test-disjoint-graders.sh - hermetic suite for vendor-disjoint grader selection and the openai-api and gemini-api grader lanes; no model call.
+# Promise: --auto-graders picks two graders of a vendor other than the subject's and an explicit same-vendor grader exits 64; if either breaks, a model grades its own vendor's work.
 # shellcheck disable=SC2016,SC2034
 set -u
 export HIMMEL_BILLED_OK=1

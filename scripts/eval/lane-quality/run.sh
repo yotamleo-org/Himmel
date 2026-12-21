@@ -285,7 +285,7 @@ judge_call_api() {
     [ -z "${LQ_GEMINI_API_BIN:-}" ] || cmd=("$LQ_GEMINI_API_BIN")
   fi
   {
-    cat "$packet"
+    cat "$packet" # read-sink-ok: the packet file this runner wrote under its own scratch dir
     printf '\n\nAnswer with one JSON object that matches this JSON schema and nothing else:\n%s\n' "$schema"
   } | timeout "$TIMEOUT" "${cmd[@]}" -p --model "$model" ${effort:+--effort "$effort"} --max-budget-usd "$budget" \
     --output-format json ${extra[@]+"${extra[@]}"} >"$out" 2>"$err"

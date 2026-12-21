@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # scripts/eval/review-panel/test-disjoint-subject.sh - hermetic suite for run.sh --subject: the critic roster is vendor-disjoint from the substrate under test; no model call.
+# Promise: --subject drops same-vendor critics from the default roster and an explicit same-vendor --critics exits 64; if either breaks, a vendor reviews its own substrate.
 # shellcheck disable=SC2034,SC2153,SC2154  # state and helpers are shared through the sourced lib
 set -u
 # shellcheck source=test_review_panel_lib.sh
