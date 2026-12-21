@@ -94,7 +94,7 @@ function darwinPaths(paths) {
   for (const line of tsv.split('\n')) {
     const [cls, ere, ...extra] = line.replace(/\r$/, '').split('\t');
     if (cls !== 'darwin') {
-      if (cls.startsWith('darwin')) fail(4, `paths.tsv: a darwin row is not tab separated: ${line}`);
+      if (cls.trim().toLowerCase().startsWith('darwin')) fail(4, `paths.tsv: a darwin row is not tab separated: ${line}`);
       continue;
     }
     if (!ere || extra.length) fail(4, `paths.tsv: a darwin row is not two columns: ${line}`);

@@ -287,6 +287,12 @@ new_tree
 sed 's/^darwin	/darwin    /' "$REPO/scripts/verify/paths.tsv" >"$T/scripts/verify/paths.tsv"
 run_router route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --json
 check "paths.tsv: a darwin row without its tab exits 4" "$RC [$OUT]" "4 []"
+check "paths.tsv: that refusal names the row" "$(grep -c 'darwin row is not tab separated' "$T/err")" "1"
+
+new_tree
+sed 's/^darwin	/ darwin	/' "$REPO/scripts/verify/paths.tsv" >"$T/scripts/verify/paths.tsv"
+run_router route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --json
+check "paths.tsv: a darwin row with a leading space exits 4" "$RC [$OUT]" "4 []"
 
 if [ "$(id -u)" != 0 ]; then
     new_tree
