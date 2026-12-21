@@ -72,9 +72,7 @@ cmd_validate() {
       refuse "a local path is not a GitHub test target: $raw" ;;
   esac
   slug=$(normalize "$raw")
-  for p in $PROD_SLUGS; do
-    [ "$slug" = "$p" ] && refuse "production repository: $raw"
-  done
+  case " $PROD_SLUGS " in *" $slug "*) refuse "production repository: $raw" ;; esac
   case "$slug" in ""|*[!a-z0-9._/-]*|*/*/*|/*) refuse "malformed slug: $raw" ;; esac
   owner="${slug%%/*}"; name="${slug#*/}"
   { [ "$owner" != "$slug" ] && [ -n "$owner" ] && [ -n "$name" ]; } || refuse "malformed slug (want owner/repo): $raw"
@@ -90,7 +88,7 @@ is_marked() { [ -f "$1/$SENTINEL" ]; }
 
 seed_bare() {
   local dir="$1" seed
-  seed=$(mktemp -d "${TMPDIR:-/var/tmp}/test-repo-seed.XXXXXX") || return 1
+  seed=$(mktemp -d "$(dirname "$dir")/.test-repo-seed.XXXXXX") || return 1
   git init -q --bare -b main "$dir" || { rm -rf "$seed"; return 1; }
   (
     cd "$seed" && git init -q -b main . \

@@ -9,7 +9,7 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
 
-WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/test-test-repo.XXXXXX") || exit 1
+WORK=$(mktemp -d "${TMPDIR:?}/test-test-repo.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_TEST_REPOS_JSON="$WORK/none.json"
 unset HIMMEL_TEST_GITHUB_REPO HIMMEL_TEST_LOCAL_REPO
