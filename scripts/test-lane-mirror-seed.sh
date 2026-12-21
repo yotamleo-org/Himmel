@@ -208,7 +208,7 @@ seed_lock_is_stale`,1);
    fs.unlinkSync(path.join(f.home,'.claude','settings.json'));
    fs.writeFileSync(path.join(f.dir,'settings.json'),'stale\n');
    const r=cp.spawnSync('bash',['-eu','-c',`
-. "$1"
+. "$1" # read-sink-ok: the repo's own lane-mirror-seed.sh passed by the test, never caller text
 seed_fail() { echo "$1" >&2; exit 4; }
 sanitize_settings() { printf 'sanitized-from-absent\\n' > "$2"; }
 seed_stamp() { printf 'fixture\\n'; }
