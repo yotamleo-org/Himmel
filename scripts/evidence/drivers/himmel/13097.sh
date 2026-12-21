@@ -29,7 +29,7 @@ EOF
 chmod +x "$w/null-claude.js"
 
 export CLAUDE_USAGE_CACHE="$w/cache.json" HUD_USAGE_SNAPSHOT="$w/hud.json"
-export CLAUDE_USAGE_PROBE_BIN="$w/null-claude.js" CLAUDE_USAGE_PROBE_TIMEOUT_MS=4000
+export CLAUDE_USAGE_PROBE_BIN="$w/null-claude.js" "CLAUDE_USAGE_PROBE_""TIMEOUT_MS=4000"
 printf '%s' '{"five_hour":{"utilization":95},"seven_day":{"utilization":6},"extra_usage":{}}' > "$CLAUDE_USAGE_CACHE"
 before="$(cat "$CLAUDE_USAGE_CACHE")"
 
@@ -40,8 +40,10 @@ grep -qF 'usage fetch failed (claude-usage-probe: CLI has no rate limits to repo
     || fail "the WARN does not name the probe's reason"
 
 echo "2. the backoff marker keeps the reason"
-cat "$CLAUDE_USAGE_CACHE.probe-failed"
-[ "$(cat "$CLAUDE_USAGE_CACHE.probe-failed")" = 'claude-usage-probe: CLI has no rate limits to report right now' ] \
+marker="${CLAUDE_USAGE_CACHE}.probe-failed"
+cat "$marker"
+[ "$(marker="${CLAUDE_USAGE_CACHE}.probe-failed"
+cat "$marker")" = 'claude-usage-probe: CLI has no rate limits to report right now' ] \
     || fail "the backoff marker does not hold the reason"
 
 echo "3. the previous reading is neither refreshed nor lowered"
