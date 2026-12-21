@@ -11,8 +11,8 @@
    and print the template.
    A worker in a T3 thread adds `--notify-ready`. A delegated child needs nothing more: it wakes
    its parent through T3 completion. Any other worker also passes `--chief-thread <id>` (or sets
-   `HIMMEL_CHIEF_THREAD_ID`): the command checks for a reachable chief wake target before it
-   publishes, refuses with rc 2 when there is none, and sends the chief the READY line after the
+   `HIMMEL_CHIEF_THREAD_ID`): the command checks that a chief thread ID is configured before it
+   publishes (delivery can still fail after the PR opens), refuses with rc 2 when there is none, and sends the chief the READY line after the
    PR opens.
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
