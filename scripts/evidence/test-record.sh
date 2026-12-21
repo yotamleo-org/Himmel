@@ -53,7 +53,7 @@ GHF="$SUITE/ghfixture"
 BIN="$SUITE/bin"
 mkdir -p "$BIN" "$GHF"
 fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
-TFILES="scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh
+TFILES="scripts/evidence/record.sh scripts/evidence/mutate-resolve.awk scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh
 scripts/evidence/opened-trace.py
 scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh
 scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml"
@@ -693,6 +693,33 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"
     printf 'echo keep\necho tail\n' > "$FIX/mod.sh"
     set_driver 'echo "EVIDENCE-CLAIM fails: x"; exit 1'
     mut x8 mod.sh:1; mut_ok "(R-v4) a lines-removed-only PR may mutate any line of a modified file"
+
+    seed
+    printf 'echo keep\necho new\necho tail\n' > "$FIX/mod.sh"
+    printf 'echo twice\necho twice\n' > "$FIX/dup.sh"
+    printf '%s\n' 'echo '"'"'a\nb $x'"'"' | cat' > "$FIX/bs.sh"
+    printf 'if true; then\n  :\nfi\n' > "$FIX/blk.sh"
+    printf 'if true; then\n  echo ok\nfi\n' > "$FIX/syn.sh"
+    ln -s mod.sh "$FIX/link.sh"
+    set_driver 'out="$(bash mod.sh) $(bash bs.sh)"
+case "$out" in *new*"a\nb"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    mut t1 'mod.sh::echo new'; mut_ok "mutant: text form is blanked and the mutant fails"
+    mut t2 'mod.sh::echo keep::+1'; mut_ok "mutant: text with an offset resolves to the line below"
+    mut t3 'bs.sh::echo '"'"'a\nb $x'"'"' | cat'; mut_ok "mutant: text with a backslash and a dollar matches literally"
+    mut t4 'dup.sh::echo twice'; vrefused "mutant: ambiguous text refuses" mutate-invalid
+    mut t5 'mod.sh::echo nowhere'; vrefused "mutant: no-match refuses" mutate-invalid
+    mut t6 'mod.sh::echo tail::+1'; vrefused "mutant: past-end refuses" mutate-invalid
+    mut t7 'mod.sh::'; vrefused "mutant: empty refuses" mutate-invalid
+    mut t8 'mod.sh::echo new::+31'; vrefused "mutant: an offset above 30 refuses" mutate-invalid
+    mut t9 'mod.sh::echo keep'; vrefused "mutant: text outside the new-side hunk refuses" mutate-invalid
+    mut t10 'blk.sh::fi'; vrefused "mutant: text on a block keyword refuses" mutate-invalid
+    mut t11 'syn.sh::if true; then'; vrefused "mutant: text breaks syntax refuses" mutate-invalid
+    mkdir -p "$SUITE/awklog"
+    printf '#!/usr/bin/env bash\ncase "$*" in *mutate-resolve*) echo called >> "%s/awk.log" ;; esac\nexec %s "$@"\n' "$SUITE/awklog" "$(command -v awk)" > "$SUITE/awklog/awk"; chmod +x "$SUITE/awklog/awk"
+    rm -f "$SUITE/awklog/awk.log"
+    PATH="$SUITE/awklog:$PATH" mut t12 'link.sh::echo new'
+    if [ ! -e "$SUITE/awklog/awk.log" ]; then vrefused "mutant: text on a symlink refuses before the resolver" mutate-invalid; else bad "mutant: text on a symlink refuses before the resolver (awk ran)"; fi
+    mut t13 'mod.sh:2'; mut_ok "mutant: the line form of the same target still works"
 
     shm=""
     for m in $(findmnt -rn -t tmpfs -o TARGET 2>/dev/null); do

@@ -15,7 +15,7 @@ refuse() {
 }
 usage() {
     if [ "$mode" = verify ]; then
-        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
+        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
     printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
@@ -369,11 +369,12 @@ cols="${size%x*}" rows="${size#*x}"
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
 apply_mutant() {
-    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat has_runtime=""
-    [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
+    local path="${mutate%%:*}" line entry status body bun numstat has_runtime=""
+    [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
     [ "${entry#*$'\t'}" = "$path" ] && [ -f "$run/work/$path" ] && [ ! -L "$run/work/$path" ] || refuse "mutate-invalid"
+    line="$(MUT_VALUE="$mutate" awk -f "$HERE/mutate-resolve.awk" "$run/work/$path")" || refuse "mutate-invalid"
     status="$(git -C "$ROOT" -c core.quotePath=false diff --name-status -M "$base" "$ref" 2>/dev/null \
         | awk -F'\t' -v p="$path" '$NF == p { print substr($1, 1, 1) }')"
     case "$status" in

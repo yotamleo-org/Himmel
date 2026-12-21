@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: apply_mutant accepts a changed .cjs line that still passes node --check while refusing a .cjs blank that breaks syntax and unknown extensions
 # not-shown: record.sh --mode verify end-to-end orchestration and nested bwrap sandboxing (proved by test-record.sh); macOS
-# mutate: scripts/evidence/record.sh:404
+# mutate: scripts/evidence/record.sh:405
 set -uo pipefail
 
 # shellcheck source=../../../lib/prim.sh

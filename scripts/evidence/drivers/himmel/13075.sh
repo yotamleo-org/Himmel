@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The evidence verifier treats the two config-ui backend data modules as non-UI paths, so a pull request that changes them with a driver is judged, while a page-serving module and a real UI file stay on the unread list.
 # verify: fix
-# mutate: scripts/evidence/verify.py:1035
+# mutate: scripts/evidence/verify.py:1066
 # not-shown: the full verifier run on a real pull request, which needs nested bubblewrap (https://github.com/containers/bubblewrap) and is proven by scripts/verify/test-check26.sh
 set -u
 

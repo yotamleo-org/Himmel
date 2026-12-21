@@ -4127,6 +4127,55 @@ px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
 
+MT="$(fixture_mktemp_dir)" || exit 1
+(
+    fixture_enter_git_init_dir "$MT" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+MT_SUITE=scripts/evidence/test-mutate-targets.sh
+mt_mk() { mkdir -p "$MT/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$MT/$1"; }
+mt_mk "$MT_SUITE" '# fixture: names no scanned file'
+mt_mk scripts/evidence/drivers/himmel/1.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/targ.sh:2\necho x'
+mt_mk scripts/evidence/drivers/himmel/2.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/textt.sh::echo target: a, b\necho x'
+mt_mk scripts/evidence/drivers/himmel/3.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/old.sh:2\necho x'
+mt_mk scripts/tools/targ.sh $'# t\necho target'
+mt_mk scripts/tools/textt.sh $'# t\necho target: a, b'
+mt_mk scripts/tools/old.sh $'# t\necho renamed target'
+mt_mk scripts/tools/other.sh $'# t\necho other'
+git -C "$MT" add -A
+git -C "$MT" commit -q -m "chore: base"
+mt_commit() {
+    git -C "$MT" add -A || return 1
+    git -C "$MT" commit -q -m "fix: $1" || return 1
+    mt_range="$(git -C "$MT" rev-parse HEAD~1)..$(git -C "$MT" rev-parse HEAD)"
+}
+mt_change() { printf '# changed\n' >> "$MT/$1" && mt_commit "change $1"; }
+mt_is() { ( cd "$MT" && bash "$IS" "$@" 2>/dev/null ); }
+
+mt_change scripts/tools/targ.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: plain selects test-mutate-targets.sh for a line-form target edit"; else fail "mutate target: plain: $out"; fi
+out="$(mt_is "$mt_range" --shell)"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: --shell selects test-mutate-targets.sh"; else fail "mutate target: --shell: $out"; fi
+printf '%s\n' scripts/tools/targ.sh > "$MT/mt-paths.txt"
+out="$( cd "$MT" && bash "$IS" --paths-file "$MT/mt-paths.txt" "$mt_range" 2>/dev/null )"
+if grepq "$out" -Fx "scripts/tools/targ.sh	$MT_SUITE"; then pass "mutate target: --paths-file pairs the target with test-mutate-targets.sh"; else fail "mutate target: --paths-file: $out"; fi
+mt_change scripts/tools/textt.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: a text-form target whose text holds a comma and a colon is read by its path"; else fail "mutate target: text form: $out"; fi
+git -C "$MT" mv scripts/tools/old.sh scripts/tools/new.sh && mt_commit "rename old.sh"
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: rename old name selects test-mutate-targets.sh"; else fail "mutate target: rename old name: $out"; fi
+mt_change scripts/evidence/drivers/himmel/1.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: driver edited selects test-mutate-targets.sh"; else fail "mutate target: driver edited: $out"; fi
+mt_change scripts/tools/other.sh
+out="$(mt_is "$mt_range")"
+if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
+rm -rf "$MT"
+
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $failures case(s) failed"
