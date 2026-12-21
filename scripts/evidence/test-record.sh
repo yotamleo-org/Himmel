@@ -168,7 +168,7 @@ case "$out" in *new*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fai
         outd mv-m; mvrec mutant fails --base "$BASE_SHA" --mutate 'mod.sh::echo new'; rm_=$RC; grep -q '"side": "mutant"' "$OUTD/side.json" 2>/dev/null || rm_=99
         if [ "$rb" -eq 0 ] && [ "$ra" -eq 0 ] && [ "$rm_" -eq 0 ]; then pass "mac-verify-before-after-mutant"; else bad "mac-verify-before-after-mutant (rc=$rb/$ra/$rm_; last: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
         if grep -q '"platform": "darwin"' "$OUTD/side.json" && grep -q '"trace": "deferred-linux"' "$OUTD/side.json" && grep -q '"sandbox": "sandbox-exec"' "$OUTD/side.json" && [ ! -e "$OUTD/opened.txt" ] && ! grep -q opened_sha256 "$OUTD/side.json"; then pass "darwin-side-records-deferred-linux"; else bad "darwin-side-records-deferred-linux ($(cat "$OUTD/side.json" 2>/dev/null | tr '\n' ' ' | head -c 300))"; fi
-        if ! printf '%s\n' "$ROUT" | grep -Eq 'systemd-run|bwrap|Linux only|inotify'; then pass "(I10) no Linux-only refusal on Darwin"; else bad "(I10) refusal: $ROUT"; fi
+        if ! grep -Eq 'systemd-run|bwrap|Linux only|inotify' <<< "$ROUT"; then pass "(I10) no Linux-only refusal on Darwin"; else bad "(I10) refusal: $ROUT"; fi
 
         build_fixture
         for g in /opt/homebrew/bin/git /opt/homebrew/bin/python3; do [ -x "$g" ] || { H_OK=0; break; }; H_OK=1; done

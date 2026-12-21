@@ -41,12 +41,12 @@ fi
 [ -s "$W/plain.out" ] && bad "the recorder wrote to its own stdout" || pass "the recorder keeps its own stdout empty"
 [ -s "$W/plain.err" ] && bad "the recorder wrote to stderr: $(cat "$W/plain.err")" || pass "the recorder keeps stderr empty on success"
 
-head -c 15 "$W/plain.raw" | grep -q '^Script started' && pass "the raw log opens with a one-line header" || bad "raw header"
+grep -q '^Script started' <<< "$(head -c 15 "$W/plain.raw")" && pass "the raw log opens with a one-line header" || bad "raw header"
 grep -qE '^O [0-9]+\.[0-9]{6} [0-9]+$' "$W/plain.timing" && ! grep -qvE '^O [0-9]+\.[0-9]{6} [0-9]+$' "$W/plain.timing" && pass "every timing line is O <delay> <bytes>" || bad "timing format: $(cat "$W/plain.timing")"
 total="$(awk '{ n += $3 } END { print n + 0 }' "$W/plain.timing")"
 [ "$total" -eq 10 ] && pass "the timing byte counts add up to the 10 bytes the command printed through the terminal" || bad "timing total $total"
 
-if command -v script >/dev/null 2>&1 && script --help 2>&1 | grep -q log-timing; then
+if command -v script >/dev/null 2>&1 && grep -q log-timing <<< "$(script --help 2>&1)"; then
     script -q -e -E never --log-out "$W/ref.raw" --log-timing "$W/ref.timing" -c "printf 'one\\ntwo\\n'" </dev/null >/dev/null 2>&1
     if payload ref && cmp -s "$W/ref.payload" "$W/plain.payload"; then pass "util-linux script gives the same payload as pty-record.py"; else bad "script payload differs"; fi
 else
