@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: launch checks fail closed on an existing unreadable or corrupt Codex bank cache or denial page record, and a clean fresh start (no record) still launches
 # verify: fix
-# mutate: scripts/t3/launch-preflight.sh:228
+# mutate: scripts/t3/launch-preflight.sh:226
 # not-shown: a real operator bank cache or denial-acks directory and macOS; the records are synthetic and built in the bwrap sandbox (https://github.com/containers/bubblewrap)
 set -u
 
@@ -12,7 +12,7 @@ trap 'chmod -R u+rwx "$w" 2>/dev/null; rm -rf "$w"' EXIT
 mkdir -p "$w/repo" "$w/home"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/lint.sh"
 printf '# launch brief\nROUTE: build\n\n> **Writes:** scripts/t3/x.sh\n' > "$w/brief.md"
-export HOME="$w/home"
+export HOME="$w/home" UNGUARDED_LAUNCH_OK=1
 
 pf() {
     CODEX_USAGE_CACHE="$w/bank.json" LAUNCH_PREFLIGHT_LINT="$w/lint.sh" LAUNCH_PREFLIGHT_NO_FETCH=1 \
