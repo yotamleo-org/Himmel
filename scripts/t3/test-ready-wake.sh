@@ -28,6 +28,7 @@ unset T3_DELEGATED_CHILD T3_PARENT_THREAD_ID HIMMEL_CHIEF_THREAD_ID
 export T3_DELEGATED_CHILD=1 READY_WAKE_SEND_CMD="$T/send-fail"
 expect_rc "delegated child wakes by completion" 0 bash "$SUT" send --pr 5
 expect_in "delegated child names its mode" "READY-WAKE mode=delegated-completion" "$T/out"
+expect_rc "delegated child with a malformed chief id still refuses" 2 bash "$SUT" check --chief-thread --pr-park
 unset T3_DELEGATED_CHILD
 T3_PARENT_THREAD_ID=parent-1 expect_rc "parent thread id counts as delegated" 0 bash "$SUT" send
 

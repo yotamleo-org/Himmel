@@ -25,6 +25,15 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+valid_target() {
+    case "$target" in
+        *[!A-Za-z0-9._:-]*|[!A-Za-z0-9]*)
+            echo "READY-WAKE REFUSED: no chief wake target reachable (invalid chief thread id)" >&2
+            exit 2 ;;
+    esac
+}
+
+[ -z "$target" ] || valid_target
 if [ "${T3_DELEGATED_CHILD:-}" = "1" ] || [ -n "${T3_PARENT_THREAD_ID:-}" ]; then
     echo "READY-WAKE mode=delegated-completion"
     exit 0
@@ -35,11 +44,7 @@ if [ -z "$target" ]; then
     echo "READY-WAKE REFUSED: no chief wake target reachable (not a delegated child; pass --chief-thread <id> or set HIMMEL_CHIEF_THREAD_ID)" >&2
     exit 2
 fi
-case "$target" in
-    *[!A-Za-z0-9._:-]*|[!A-Za-z0-9]*)
-        echo "READY-WAKE REFUSED: no chief wake target reachable (invalid chief thread id)" >&2
-        exit 2 ;;
-esac
+valid_target
 
 if [ "$mode" = check ]; then
     echo "READY-WAKE mode=chief-send target=$target (checked, not sent)"
@@ -48,7 +53,7 @@ fi
 
 msg="$(mktemp "${TMPDIR:?}/ready-wake-msg.XXXXXX")" || { echo "READY-WAKE FAILED: cannot make a message file" >&2; exit 1; }
 trap 'rm -f "$msg"' EXIT
-printf 'READY pr=%s url=%s head=%s\n' "${pr:-unknown}" "${url:-unknown}" "${head:-unknown}" > "$msg"
+printf 'READY pr=%s url=%s head=%s\n' "${pr:-unknown}" "${url:-unknown}" "${head:-unknown}" > "$msg" || { echo "READY-WAKE FAILED: cannot write the message file" >&2; exit 1; }
 send_cmd="${READY_WAKE_SEND_CMD:-$HERE/t3-send.sh}"
 rc=0
 "$send_cmd" "$target" "$msg" >/dev/null || rc=$?

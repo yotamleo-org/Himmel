@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/t3/ready-wake.sh:36
+# mutate: scripts/t3/ready-wake.sh:45
 # evidence: A worker's READY wake fails loud: with no delegated parent and no chief thread ready-wake.sh refuses with rc 2 and a no-chief-wake-target message, a chief send that fails exits non-zero naming the target and rc, a delegated child and a working send both succeed (https://github.com/yotamleo-org/Himmel).
 # not-shown: a live chief thread receiving the wake through the real T3 send, which needs the operator's running T3 server (https://github.com/yotamleo-org/Himmel)
 set -u
