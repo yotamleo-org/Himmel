@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: log-append.sh appends to a size-capped log and rotates it to a single .1 generation without losing a line, refuses a symlinked target with exit 2, and the ledger registry renders from its four registry.d fragments and fails its drift check once a fragment changes without a re-render.
-# mutate: scripts/lib/log-append.sh:88
+# mutate: scripts/lib/log-append.sh::(umask 077; printf
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
