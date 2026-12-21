@@ -32,7 +32,7 @@ def run(inbox, doc, chief):
     rows = json.loads(result.stdout)
     notes, chief_ids = [], []
     attempted = False
-    os.environ.setdefault('PROOF_WAKE_BUDGET', '2')
+    os.environ.setdefault('PROOF_WAKE_GH_TIMEOUT', '2')
     held = proof_wake.validation_hold(rows)
     today = proof_wake.today_of(proof_wake.now_epoch())
     ready = set()
