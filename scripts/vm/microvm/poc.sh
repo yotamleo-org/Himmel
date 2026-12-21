@@ -708,7 +708,7 @@ SCRIPT
         || fail "guest $job: push failed"
     [ ! -e "$dir/in.bundle" ] || g_push "$job" "$dir/in.bundle" .himmel-run/in.bundle || fail "guest $job: bundle push failed"
     g_run "$job" <<SCRIPT || fail "guest $job: clone failed"
-set -e
+set -ex
 git config --global user.name poc && git config --global user.email poc@example.invalid
 git config --global --add safe.directory '*'
 git clone -q --template= /opt/himmel '$wt'
