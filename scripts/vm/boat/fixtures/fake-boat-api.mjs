@@ -27,7 +27,7 @@ const readBody = async (req) => {
 function guest(s, name, args) {
   const config = () => JSON.parse(fs.readFileSync(file("state/config.json"), "utf8"));
   const list = () => fs.readFileSync(file("inputs/poc-suites.txt"), "utf8").split("\n").filter(Boolean);
-  if (name === "inventory") return { stdout: "env PATH\nenv HOME\nenv BOAT_ID\nenv ASCII_TOKEN\nclaude-dir present\n" };
+  if (name === "inventory") return { stdout: "env PATH\nenv HOME\nenv BOAT_ID\nenv ASCII_TOKEN\nenv XAUTHORITY\nclaude-dir present\n" };
   if (name === "preflight") {
     const c = config();
     const run = list().map((x) => "[RUN ] " + x).join("\n");
@@ -97,6 +97,7 @@ function route(s, method, url, headers, body) {
       createdByApiKey: { id: s.key_id },
       ip: "203.0.113." + s.seq,
       ipv6: "2001:db8::" + s.seq,
+      ...(source && s.fork_hydrating ? { hydrating: s.fork_hydrating } : {}),
       ...(s.create_overrides || {}),
     };
     (s.sandboxes ||= []).push(box);
@@ -106,7 +107,10 @@ function route(s, method, url, headers, body) {
   if ((m = /^\/sandboxes\/([^/]+)$/.exec(p))) {
     const box = sandbox(m[1]);
     if (!box) return reply(404, { error: { code: "not_found" } });
-    if (method === "GET") return reply(200, { ok: true, type: "sandbox.info", sandbox: box });
+    if (method === "GET") {
+      if (box.hydrating > 0) box.hydrating -= 1;
+      return reply(200, { ok: true, type: "sandbox.info", sandbox: { ...box, hydrated: !box.hydrating } });
+    }
     if (method === "DELETE") {
       if (headers["x-ascii-confirm-delete"] !== box.id) return reply(409, { error: { code: "confirm_required" } });
       box.deleted = true;
@@ -118,6 +122,7 @@ function route(s, method, url, headers, body) {
   }
   if (method === "GET" && (m = /^\/deletion-operations\/([^/]+)$/.exec(p))) {
     const op = (s.operations || {})[m[1]];
+    if (op && (s.delete_statuses || []).length) op.status = s.delete_statuses.shift();
     return op ? reply(200, { ok: true, type: "deletion.operation", operation: op }) : reply(404, { error: { code: "not_found" } });
   }
   if (method === "GET" && (m = /^\/sandboxes\/([^/]+)\/usage$/.exec(p))) {
@@ -127,6 +132,7 @@ function route(s, method, url, headers, body) {
   if (method === "POST" && (m = /^\/sandboxes\/([^/]+)\/commands$/.exec(p))) {
     const box = sandbox(m[1]);
     if (!box) return reply(404, { error: { code: "not_found" } });
+    if (box.hydrating) s.command_before_hydrated = true;
     const sent = JSON.parse(body);
     const [name, ...args] = sent.command.split("\n")[0].replace("# himmel:", "").split(" ");
     if ((s.real_guest || []).includes(name)) {
