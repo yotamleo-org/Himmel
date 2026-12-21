@@ -10,6 +10,28 @@ HERE = Path(__file__).resolve().parent
 
 
 class ProofService(unittest.TestCase):
+    def test_workflow_wake_uses_independent_read_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bucket = Path(tmp)
+            doc = bucket / 'chief.md'
+            doc.touch()
+            gh = bucket / 'gh'
+            gh.write_text('#!/bin/sh\ntest "$PROOF_WAKE_GH_TIMEOUT" = 2 || exit 1\n'
+                          'test -z "$PROOF_WAKE_BUDGET" || exit 1\n'
+                          'echo \'[{"headSha":"' + 'b' * 40 + '"}]\'\n')
+            gh.chmod(0o700)
+            ts = '2000-01-01T00:00:00Z'
+            wake = dict(kind='run', arg='checks.yml', reason='retry', attempt=1, origin_ts=ts,
+                        since=dict(sha='a' * 40, ts=ts), expires='2000-01-15')
+            row = dict(op='add', id='o1', kind='proof', key='ACME-1', text='workflow', proof_wake=wake)
+            (bucket / 'owed.jsonl').write_text(json.dumps(row) + '\n')
+            env = dict(os.environ, PROOF_WAKE_NOW='946944000', PROOF_WAKE_GH=str(gh), PROOF_WAKE_GIT='true')
+            env.pop('PROOF_WAKE_GH_TIMEOUT', None)
+            env.pop('PROOF_WAKE_BUDGET', None)
+            out = subprocess.check_output(['python3', '-I', str(HERE / 'owed-service.py'), '--doc', str(doc),
+                                           '--inbox', str(bucket / 'inbox'), '--chief', 'c'], text=True, env=env)
+            self.assertEqual(out.splitlines()[2:], ['o1 proof-pending workflow'])
+
     def test_open_proofs_ignore_legacy_dates_and_remain_open(self):
         with tempfile.TemporaryDirectory() as tmp:
             bucket = Path(tmp)

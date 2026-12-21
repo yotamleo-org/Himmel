@@ -176,8 +176,8 @@ check "11532-lock-second-run-exits: runs once the lock is free" "1" "$(arms)"
 scenario 3
 o1=$(woken_row now 'run it on a fresh test VM')
 o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof"}')
-jq -c --arg id "$o2" 'if .id == $id then del(.proof_wake) | .due = "2099-12-31" else . end' "$B/owed.jsonl" > "$B/legacy"
-mv "$B/legacy" "$B/owed.jsonl"
+jq -c --arg id "$o2" 'if .id == $id then del(.proof_wake) | .due = "2099-12-31" else . end' "$B/owed.jsonl" > "$B/legacy" || exit 1
+mv "$B/legacy" "$B/owed.jsonl" || exit 1
 launch >/dev/null
 check "11532-staged-row-not-launched: a vm-staged row is never launched" "0" "$(arms)"
 check "11532-legacy-due-notifies-not-launches: a row with neither wake nor source_pr is not launched" "0" "$(arms)"

@@ -150,7 +150,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(self.decide('--settle', status='To Do').returncode, 0)
         self.assertEqual(len(self.rows()), 3)
 
-    def test_keep_failed_next_append_retains_validation(self):
+    def test_keep_empty_wake_retains_validation(self):
         self.change_decision(verdict='KEEP', next={'actor': 'proof', 'capability': 'worker',
             'text': 'retry control', 'wake': ''})
         r = self.decide('--settle', status='To Do')

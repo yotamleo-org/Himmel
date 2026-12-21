@@ -1361,6 +1361,7 @@ ct_tick() { STUB_PR_ROWS="$ct_pr" NEXT_DISPATCH_MIRROR="$ct_m" NEXT_DISPATCH_GIT
 ct_f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 ct_owe() { bash "$HERE/owe.sh" "$@" --bucket "$ct_b"; }
 ct_owe add --chief chief --kind proof --key "$KP-12010" --text 'open live check' > /dev/null
+jq -c '.action = ""' "$ct_b/owed.jsonl" > "$ct_b/legacy" && mv "$ct_b/legacy" "$ct_b/owed.jsonl" || exit 1
 ct_owe add --chief chief --kind proof --key "$KP-12011" --text 'another overdue check' --metadata '{"due":"2020-02-02"}' > /dev/null
 ct_owe add --chief chief --kind proof --key "$KP-12012" --text 'not due yet' --metadata '{"due":"2099-01-01"}' > /dev/null
 ct_owe add --chief chief --kind ticket --key "$KP-12013" --text 'not a proof row' > /dev/null

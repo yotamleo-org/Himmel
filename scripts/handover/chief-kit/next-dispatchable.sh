@@ -3020,14 +3020,19 @@ def key_order(k):
 
 def dispatch_truth():
     overdue, track = [], []
+    closed_proofs, open_proofs = set(), set()
     for a in owed_actions:
+        key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
+        proof = (a.get('kind') == 'proof' and not a.get('action')) or (a.get('kind') == 'step' and a.get('actor') == 'proof')
+        if proof and a.get('source_pr') is not None:
+            (closed_proofs if a.get('closed') else open_proofs).add((key, str(a['source_pr'])))
         if a.get('closed'):
             continue
-        key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
-        if (a.get('kind') == 'proof' and not a.get('action')) or (a.get('kind') == 'step' and a.get('actor') == 'proof'):
+        if proof:
             overdue.append(('-', key, 'owed:%s' % a.get('id', '?'), tidy(a.get('text', ''), 120)))
         if 'proof-failed-on-done' in (a.get('kind'), a.get('action')):
             track.append(('PROOF-FAILED-ON-DONE', key, tidy(a.get('text', ''), 120)))
+    settled_proofs = closed_proofs - open_proofs
     if not (pr_unknown or owners_unknown or rate_limited or timed_out):
         wanted = [(pr, k) for k, prs in partials.items() if k in issues and issues[k]['status'] in OPEN_WORK and not done_key(k) for pr in prs
                   if (pr, k) not in remainder_cache and (pr, k) not in git_answers]
@@ -3045,7 +3050,8 @@ def dispatch_truth():
             if i.get('owed_next') or not parts or any(p['kind'] == 'none' for p in parts):
                 continue
             hold = bool(i.get('owed_wait')) or k in disposition_gates or k in readiness_gates()
-            proofs = [(p['handed'][1], p['pr']) for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']
+            proofs = [p for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof'
+                      and (k, str(p['pr'])) not in settled_proofs]
             if all(p['kind'] == 'handed-off' for p in parts):
                 for t, st in lost_targets([t for p in parts for t in p['handed']]):
                     track.append(('LOST-DEFERRAL', k, '%s -> %s (%s)' % (k, t, tidy(st, 40))))
@@ -3054,7 +3060,7 @@ def dispatch_truth():
                 pr = next(p['pr'] for p in parts if p['kind'] == 'remaining')
                 track.append(('PARTIAL-TODO' if i['status'] == 'To Do' else 'IN-PROGRESS', k, 'partial PR #%s: %s' % (pr, tidy(text, 80))))
             elif proofs:
-                _, pr = proofs[0]
+                pr = proofs[0]['pr']
                 track.append(('MERGED-PROOF-OWED', k, 'merged PR #%s, proof open' % pr))
                 if not hold and not any(r[1] == k for r in overdue):
                     overdue.append(('-', k, 'pr:#%s' % pr, tidy(next((p['text'] for p in parts if p['pr'] == pr), ''), 120)))

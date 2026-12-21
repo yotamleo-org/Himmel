@@ -620,7 +620,11 @@ class Readers(Fixture):
         self.assertIn('read-failed %s' % rid, err)
 
     def test_invalid_calendar_due_isolated(self):
-        bad = self.row(text='a due that is no calendar day', due='2026-02-30')
+        bad = self.row(text='a due that is no calendar day')
+        ledger = self.bucket / 'owed.jsonl'
+        row = json.loads(ledger.read_text())
+        row['due'] = '2026-02-30'
+        ledger.write_text(json.dumps(row) + '\n')
         good = self.wake_row('now')
         groups, err = self.fired()
         self.assertEqual(self.ids(groups), [bad, good])

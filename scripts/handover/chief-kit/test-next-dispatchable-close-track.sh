@@ -238,6 +238,11 @@ out3="$(run --top 20)"
 has "I16 with no owed row the proof-only partial ticket is the one overdue row, by its merged PR" "$out3" "# overdue-proof total=1 listed=1 cut=0"
 has "I16 its row names the PR" "$out3" "# overdue-proof${TAB}${KP}-40${TAB}-${TAB}pr:#101${TAB}"
 check "I23 with no flag and no line the absent default record is named by the last line" "# fill-order absent $FO_PATH" "$(printf '%s\n' "$out3" | tail -n 1)"
+printf '{"op":"add","id":"o1","kind":"step","actor":"proof","key":"%s-40","source_pr":101,"text":"settled"}\n{"op":"close","ref":"o1","key":"validated:o2"}\n' "$KP" > "$OWEB/owed.jsonl" || exit 1
+settled="$(run --top 20)" || exit 1
+lacks "a settled ledger proof stays out of the PR fallback" "$settled" "pr:#101"
+lacks "a settled ledger proof stays out of close-track" "$settled" "MERGED-PROOF-OWED${TAB}${KP}-40"
+rm -f "$OWEB/owed.jsonl"
 case "$FO_PATH" in
     "$HANDOVER_DIR"/tester/*)
         pass "I23 the path comes from priority.sh path under the fixture handover root and slug"
