@@ -177,7 +177,8 @@ loop stop --session "$sess"; rc=$?
 check "a tart stop drops no lease" count_is drop 0
 
 check "the script has no literal tmp path" test -z "$(grep -nE '(^|[^A-Za-z0-9_./}])/(tmp|var/tmp)([^A-Za-z0-9_-]|$)' "$SCRIPT")"
-if [ -x /bin/bash ] && /bin/bash --version 2>/dev/null | head -n 1 | grep -q 'version 3'; then
+sys_bash_ver="$(/bin/bash --version 2>/dev/null | head -n 1)"
+if [ -x /bin/bash ] && [[ "$sys_bash_ver" == *'version 3'* ]]; then
     check "the script parses under bash 3.2" /bin/bash -n "$SCRIPT"
 else
     check "the script parses under bash" bash -n "$SCRIPT"
