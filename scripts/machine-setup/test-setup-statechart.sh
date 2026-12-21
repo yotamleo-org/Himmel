@@ -96,7 +96,19 @@ EOF
 if [ "${1:-}" = "-s" ]; then echo "${STUB_UNAME:-Linux}"; exit 0; fi
 exec "$REAL_UNAME" "$@"
 EOF
-  chmod +x "$1/curl" "$1/sha256sum" "$1/uname"
+  cat > "$1/npm" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_LOG/npm-args"
+[ "${NPM_MODE:-ok}" = fail ] && exit 1
+prefix=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--prefix" ]; then prefix="$2"; shift; fi
+  shift
+done
+mkdir -p "$prefix/node_modules/pele"
+printf '{\n  "name": "pele",\n  "version": "%s"\n}\n' "${NPM_PELE_VERSION:-1.13.0}" > "$prefix/node_modules/pele/package.json"
+EOF
+  chmod +x "$1/curl" "$1/sha256sum" "$1/uname" "$1/npm"
 }
 
 write_java() {
@@ -111,6 +123,8 @@ new_case() {
   CASE="$TMP_ROOT/$1"
   C_HOME="$CASE/home"; C_XDG="$CASE/xdg"; C_BIN="$CASE/bin"; C_LOG="$CASE/log"
   mkdir -p "$C_HOME" "$C_BIN" "$C_LOG"
+  C_SITE="$CASE/site"; mkdir -p "$C_SITE"
+  printf '{\n  "devDependencies": {\n    "pele": "1.13.0"\n  }\n}\n' > "$C_SITE/package.json"
   write_stubs "$C_BIN"
   if [ "$2" = yes ]; then write_java "$C_BIN"; fi
 }
@@ -121,6 +135,7 @@ invoke() {
     unset JAVA XDG_DATA_HOME
     if [ -n "${C_XDG_SET:-}" ]; then export XDG_DATA_HOME="$C_XDG"; fi
     export HOME="$C_HOME" PATH="$C_BIN:$TOOLS" CURL_MODE="$curl_mode"
+    export HIMMEL_SITE_DIR="$C_SITE" NPM_MODE="${NPM_MODE:-ok}" NPM_PELE_VERSION="${NPM_PELE_VERSION:-1.13.0}"
     export STUB_LOG="$C_LOG" STUB_UNAME="$uname_s" STUB_JAVA_VERSION="$java_ver"
     "$BASH_BIN" "$SUT" "$mode" 2>&1
   )"
@@ -165,6 +180,8 @@ assert_rc "--check passes after a valid install" 0 "$RC"
 assert_contains "--check reports the java path and version" "java: $C_BIN/java (version 21.0.12)" "$OUT"
 assert_contains "--check reports the jar sha256" "sha256 $PIN" "$OUT"
 assert_contains "--check reports ready" "statechart: ready" "$OUT"
+assert_contains "--install ran npm ci --ignore-scripts on the site" "ci --ignore-scripts" "$(cat "$C_LOG/npm-args")"
+assert_contains "--check names the matching Pele version" "pele: 1.13.0" "$OUT"
 if [ ! -e "$C_LOG/curl-called" ]; then pass "--check after install performs no network"; else fail "--check after install performs no network"; fi
 
 echo "setup-statechart: --check is non-mutating and performs no network"
@@ -260,6 +277,43 @@ else
   assert_contains "--check names the unreadable env file" "env: unreadable" "$OUT"
 fi
 chmod 600 "$(ENV_OF "$C_XDG")" 2>/dev/null || true
+
+echo "setup-statechart: Pele renderer"
+new_case pele-missing yes
+JAR_P="$(JAR_OF "$C_XDG")"; mkdir -p "$(dirname "$JAR_P")"; cp "$GOOD_JAR" "$JAR_P"
+mkdir -p "$C_XDG/himmel/statechart"
+printf "JAVA='%s'\nTLA2TOOLS='%s'\n" "$C_BIN/java" "$JAR_P" > "$(ENV_OF "$C_XDG")"
+C_XDG_SET=yes invoke --check never
+assert_nonzero "--check fails when Java and the jar are fine but Pele is absent" "$RC"
+assert_contains "--check names the missing Pele and the pin" "pele: not installed (pinned 1.13.0" "$OUT"
+assert_not_contains "a missing Pele never reads ready" "statechart: ready" "$OUT"
+if [ ! -e "$C_SITE/node_modules" ]; then pass "--check installs nothing"; else fail "--check installs nothing"; fi
+if [ ! -e "$C_LOG/npm-args" ]; then pass "--check never calls npm"; else fail "--check never calls npm"; fi
+
+mkdir -p "$C_SITE/node_modules/pele"
+printf '{\n  "name": "pele",\n  "version": "1.10.0"\n}\n' > "$C_SITE/node_modules/pele/package.json"
+C_XDG_SET=yes invoke --check never
+assert_nonzero "--check fails on a Pele older than the pin" "$RC"
+assert_contains "--check names both versions" "installed 1.10.0 but site/package.json pins 1.13.0" "$OUT"
+assert_not_contains "a mismatched Pele never reads ready" "statechart: ready" "$OUT"
+
+printf '{\n  "name": "pele",\n  "version": "1.13.0"\n}\n' > "$C_SITE/node_modules/pele/package.json"
+C_XDG_SET=yes invoke --check never
+assert_rc "--check passes with the pinned Pele installed" 0 "$RC"
+assert_contains "--check reports ready with the pinned Pele" "statechart: ready" "$OUT"
+
+new_case pele-no-npm yes
+rm -f "$C_BIN/npm"
+C_XDG_SET=yes invoke --install ok
+assert_nonzero "--install refuses without npm" "$RC"
+assert_contains "missing npm is explained with the manual command" "npm is required to install the Pele renderer" "$OUT"
+assert_not_contains "missing npm never reports ready" "statechart: ready" "$OUT"
+
+new_case pele-npm-fails yes
+NPM_MODE=fail C_XDG_SET=yes invoke --install ok
+assert_nonzero "--install fails when npm ci fails" "$RC"
+assert_contains "a failed npm ci is named" "npm ci failed" "$OUT"
+assert_not_contains "a failed npm ci never reports ready" "statechart: ready" "$OUT"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

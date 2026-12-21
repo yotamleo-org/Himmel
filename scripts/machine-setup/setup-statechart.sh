@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# setup-statechart.sh — the opt-in installer for the pstack statechart check (Java 11+ and the pinned TLC jar).
+# setup-statechart.sh — the opt-in installer for the pstack statechart check (Java 11+, the pinned TLC jar and the pinned Pele renderer in site/node_modules).
 # Usage: bash setup-statechart.sh [--check|--install]
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=installer-pins.sh
 . "$here/installer-pins.sh"
+# shellcheck source=../lib/statechart-renderer.sh
+. "$here/../lib/statechart-renderer.sh"
+
+SITE_DIR="${HIMMEL_SITE_DIR:-$here/../../site}"
 
 TLA2TOOLS_URL="https://github.com/tlaplus/tlaplus/releases/download/v${TLA2TOOLS_VERSION}/tla2tools.jar"
 DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/himmel/statechart"
@@ -102,6 +106,16 @@ check_all() {
       ok=1
     fi
   fi
+  if statechart_pele_state "$SITE_DIR"; then
+    echo "pele: $PELE_INSTALLED in $SITE_DIR/node_modules (matches the pin in site/package.json)"
+  else
+    case "$PELE_STATE" in
+      missing) echo "pele: not installed (pinned $PELE_PINNED; no $SITE_DIR/node_modules/pele): statecharts cannot render (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
+      mismatch) echo "pele: installed $PELE_INSTALLED but site/package.json pins $PELE_PINNED (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
+      *) echo "pele: no pele pin in $SITE_DIR/package.json" ;;
+    esac
+    ok=1
+  fi
   if [ "$ok" -eq 0 ]; then
     echo "statechart: ready"
   fi
@@ -146,6 +160,17 @@ write_env() {
   fi
 }
 
+install_pele() {
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "statechart: npm is required to install the Pele renderer and is not on PATH. Install Node.js with npm (macOS 'brew install node'; Ubuntu 'sudo apt install nodejs npm'), then re-run --install, or run: npm --prefix $SITE_DIR ci --ignore-scripts" >&2
+    return 1
+  fi
+  if ! npm --prefix "$SITE_DIR" ci --ignore-scripts; then
+    echo "statechart: npm ci failed for $SITE_DIR; Pele is not installed" >&2
+    return 1
+  fi
+}
+
 install_all() {
   java_resolve || return 1
   mkdir -p "$JAR_DIR" || {
@@ -158,6 +183,7 @@ install_all() {
     fetch_jar || return 1
   fi
   write_env || return 1
+  install_pele || return 1
   check_all
 }
 
