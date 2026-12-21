@@ -1,31 +1,42 @@
 #!/usr/bin/env bash
-# evidence: Ticket proof metadata persists the live model requirement, defaults to sandbox and separates container proofs in a migrated SQLite database.
+# evidence: After enable, proof set and list work without an ingest lease on schema v1, default to sandbox and distinguish container proofs that need a live model.
 # verify: fix
-# mutate: scripts/state/reducers.mjs:102
+# mutate: scripts/state/reducers.mjs:103
 # not-shown: dispatcher and status page integration or actual model and VM execution (https://nodejs.org/api/sqlite.html)
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as D from './scripts/state/db.mjs';
-const db = new DatabaseSync(':memory:');
-D.migrate(db);
-const actor = { actor: 'proof', actor_role: 'worker', trust: 'claim' };
-D.write(db, [{ ...actor, kind: 'state.enable', subject: 'state', body: { generation: 1 } }], { lifecycle: true });
-D.acquireLease(db, 'proof');
-const opts = { ...actor, fence: { generation: 1, run: 'proof' } };
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-'));
+const env = { HOME: path.join(root, 'home'), HIMMEL_TMP_ROOT: root, HIMMEL_STATE_DB_DIR: path.join(root, 'state') };
+fs.mkdirSync(env.HOME, { mode: 0o700 });
+function cli(...args) {
+  const r = spawnSync(process.execPath, ['scripts/state/himmel-state.mjs', ...args], { env, encoding: 'utf8' });
+  console.log(args.join(' '), r.stdout.trim());
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
 try {
-  D.setTicketProofMeta(db, { ticket: 'T-1', needs_model_call: false }, opts);
-  D.setTicketProofMeta(db, { ticket: 'T-2', needs_model_call: true, proof_target: 'container' }, opts);
-  const rows = D.ticketProofMeta(db);
-  console.log(JSON.stringify(rows));
+  cli('enable');
+  cli('proof', 'set', 'T-1', 'false');
+  cli('proof', 'set', 'T-2', 'true', 'container');
+  const rows = JSON.parse(cli('proof', 'list'));
   assert.deepEqual(rows.map(r => [r.ticket, r.needs_model_call, r.proof_target]), [['T-1', 0, 'sandbox'], ['T-2', 1, 'container']]);
-  assert.deepEqual(D.ticketProofMeta(db, { needs_model_call: true, proof_target: 'container' }), [rows[1]]);
+  const db = D.openReader(path.join(env.HIMMEL_STATE_DB_DIR, 'himmel-state.db'));
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '1');
+  assert.deepEqual(D.ticketProofMeta(db, { needs_model_call: true, proof_target: 'container' }).map(r => r.ticket), ['T-2']);
+  db.close();
   console.log('EVIDENCE-CLAIM holds');
 } catch (e) {
   console.log('EVIDENCE-CLAIM fails: ' + e.message);
   process.exitCode = 1;
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
 }
 JS

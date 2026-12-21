@@ -19,6 +19,7 @@ const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'mal
 const ARRS = new Set(['scopes', 'covers', 'flags']);
 const OBJS = new Set(['witness']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
+export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
 const DEFAULT_CAP = 1024;
 
@@ -96,7 +97,7 @@ export function validateBody(kind, body) {
   }
   for (const k of sp.req) if (out[k] === undefined) throw new StateDbError('bad-body', `${kind}: missing ${k}`);
   if (kind === 'ticket.proof_meta.set') {
-    if (body.proof_target !== undefined && !['sandbox', 'container', 'microvm', 'full_vm'].includes(body.proof_target)) {
+    if (body.proof_target !== undefined && !PROOF_TARGETS.includes(body.proof_target)) {
       throw new StateDbError('bad-body', 'invalid proof_target');
     }
     out.proof_target ??= 'sandbox';
@@ -233,11 +234,7 @@ export const reducers = {
       lock_seen=excluded.lock_seen, lock_gone_sweeps=excluded.lock_gone_sweeps, record_present=excluded.record_present, event_id=excluded.event_id`,
     [b.key, b.leg ?? null, b.doc ?? null, b.state, b.raw_state ?? null, b.malformed ?? 0, b.lock_seen ?? null, b.lock_gone_sweeps ?? null, b.record_present, row.id]);
   },
-  'ticket.proof_meta.set'(tx, row) {
-    tx.run(`INSERT INTO ticket_proof_meta(ticket,needs_model_call,proof_target,event_id) VALUES (?,?,?,?)
-      ON CONFLICT(ticket) DO UPDATE SET needs_model_call=excluded.needs_model_call, proof_target=excluded.proof_target, event_id=excluded.event_id`,
-    [row.subject, Number(row.body.needs_model_call), row.body.proof_target, row.id]);
-  },
+  'ticket.proof_meta.set'() {},
   'ticket.held': foldHolds,
   'ticket.hold-released': foldHolds,
   'pr.seen'(tx, row) {

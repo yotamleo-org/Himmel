@@ -166,15 +166,17 @@ function cmdProof([, op, ...args]) {
     out(JSON.stringify(D.ticketProofMeta(db, { ticket: args[0] })));
     return 0;
   }
-  const [generation, run, key, value, proof_target, ...rest] = args;
-  if (op !== 'set' || !/^\d+$/.test(generation) || !run || !key || !['true', 'false'].includes(value) || rest.length) {
-    usage('proof list [ticket] | proof set <generation> <run> <ticket> <true|false> [proof_target]');
+  const [ticket, value, proof_target, ...rest] = args;
+  if (op !== 'set' || !ticket || !['true', 'false'].includes(value) || rest.length) {
+    usage('proof list [ticket] | proof set <ticket> <true|false> [proof_target]');
   }
-  const { db } = open(false);
+  const { R, db } = open(false);
   if (!db) throw new StateDbError('missing', 'no database');
-  const result = D.setTicketProofMeta(db, { ticket: key, needs_model_call: value === 'true', proof_target },
-    { ...OPR, fence: { generation: Number(generation), run } });
-  if (result.skipped) throw new StateDbError('skipped', result.skipped);
+  const result = life(db, (tx) => {
+    if (txMeta(tx).enabled !== '1') throw new StateDbError('disabled', 'state is disabled');
+    D.setTicketProofMeta(tx, { ticket, needs_model_call: value === 'true', proof_target }, OPR);
+  });
+  reconcileHint(R, db);
   out(JSON.stringify({ event_id: result.ids[0] }));
   return 0;
 }

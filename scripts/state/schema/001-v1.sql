@@ -134,6 +134,7 @@ INSERT INTO event_kinds(kind, since_schema, owner, doc) VALUES
   ('state.migrate', 1, 'state', 'one schema migration applied'),
   ('state.cache-reset', 1, 'state', 'every cache table emptied'),
   ('ticket.record', 1, 'state', 'worker record transition'),
+  ('ticket.proof_meta.set', 1, 'state', 'live model requirement and proof execution target'),
   ('ticket.held', 1, 'state', 'hold row from the status log'),
   ('ticket.hold-released', 1, 'state', 'hold-release row from the status log'),
   ('pr.seen', 1, 'state', 'open PR first seen or changed'),
