@@ -112,17 +112,21 @@ HIMMEL_TEST_REPOS_JSON="$CFG" bash "$TR" status >/dev/null 2>&1; rc=$?
 
 echo "== review regressions"
 CL="$WORK/wc"; git clone -q "$BARE" "$CL" 2>/dev/null; echo mine > "$CL/work.txt"
+[ -f "$CL/.himmel-test-repo" ] && ok "a working clone carries the sentinel" || bad "clone lacks the sentinel"
 bash "$TR" reset-local "$CL" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && [ -f "$CL/work.txt" ] && [ -d "$CL/.git" ] && ok "reset-local refuses a working clone that carries the sentinel" || bad "reset on a clone: exit $rc"
 bash "$TR" init-local "$CL" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && [ -f "$CL/work.txt" ] && ok "init-local refuses a working clone that carries the sentinel" || bad "init on a clone: exit $rc"
+bash "$TR" init-local "$WORK/missing-dir/../escaped.git" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$WORK/escaped.git" ] && ok "init-local refuses a path with .." || bad "dotdot init: exit $rc"
 if [ -n "$PRIMARY" ]; then
   (cd "$HERE" && bash "$TR" init-local "$PRIMARY/.probe-a/.probe-b" >/dev/null 2>&1); rc=$?
   [ "$rc" -eq 2 ] && [ ! -e "$PRIMARY/.probe-a" ] && ok "init-local refuses a nested new dir inside the primary checkout" || bad "nested init under primary: exit $rc"
 fi
-err=$(bash "$TR" validate-target "https://tok:s3cretpass@github.com/yotamleo-org/Himmel" 2>&1 >/dev/null)
+err=$(bash "$TR" validate-target "https://tok:s3cretpass@github.com/yotamleo-org/Himmel" 2>&1 >/dev/null); rc=$?
+[ "$rc" -eq 2 ] || bad "credential URL not refused: exit $rc"
 case "$err" in *s3cretpass*|*tok:*) bad "refusal echoed the credential" ;; *) ok "refusal does not echo URL credentials" ;; esac
-for v in "file:///fixtures/test-repo" "https://example.com/acme/test-repo" "git@example.com:acme/test-repo.git"; do
+for v in " git@example.com:acme/test-repo.git" "file:///fixtures/test-repo" "https://example.com/acme/test-repo" "git@example.com:acme/test-repo.git"; do
   bash "$TR" validate-target "$v" >/dev/null 2>&1; rc=$?
   [ "$rc" -eq 2 ] && ok "refused non-github target [$v]" || bad "non-github target accepted: [$v] exit $rc"
 done

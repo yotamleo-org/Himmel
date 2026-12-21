@@ -83,6 +83,7 @@ cmd_validate() {
   if [ -n "${1:-}" ]; then raw="$1"
   elif [ -n "${HIMMEL_TEST_GITHUB_REPO:-}" ]; then raw="$HIMMEL_TEST_GITHUB_REPO"
   else raw=$(json_get "$(cfg_file)" github_repo | head -n 1); fi
+  raw="${raw#"${raw%%[![:space:]]*}"}"
   [ -n "${raw//[[:space:]]/}" ] || refuse "no test repository given (arg, HIMMEL_TEST_GITHUB_REPO or $(cfg_file))"
   case "$raw" in
     /*|./*|../*|"~"*)
@@ -128,7 +129,7 @@ seed_bare() {
 wipe_marked() {
   local dir="$1" e
   is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
-  [ "$(git -C "$dir" rev-parse --is-bare-repository 2>/dev/null)" = true ] || die "refusing: $dir is not a bare repo" 2
+  { [ -f "$dir/HEAD" ] && [ -d "$dir/objects" ] && [ ! -e "$dir/.git" ]; } || die "refusing: $dir is not a bare repo" 2
   for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     rm -rf "$e" || die "cannot remove $e" 2
@@ -139,27 +140,31 @@ reseed() {
   wipe_marked "$1" && { seed_bare "$1" || die "reseeding $1 failed"; }
 }
 
+initseed() {
+  if [ -n "$(ls -A "$1" 2>/dev/null)" ]; then
+    is_marked "$1" || die "refusing: $1 is non-empty and has no $SENTINEL" 2
+    wipe_marked "$1" || exit $?
+  fi
+  seed_bare "$1" || die "seeding $1 failed"
+}
+
 cmd_init() {
   local dir="${1:-}" p
   [ -n "$dir" ] || die "init-local needs <dir>" 2
+  case "/$dir/" in */../*) die "refusing: $dir contains .." 2 ;; esac
   p=$(primary_checkout)
   if [ -n "$p" ]; then
     case "$(abs_path "$dir")/" in "$p"/*) die "refusing: $dir is inside the primary checkout" 2 ;; esac
   fi
   mkdir -p "$dir" || die "cannot create $dir"
   dir=$(cd "$dir" && pwd -P)
-  if [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
-    is_marked "$dir" || die "refusing: $dir is non-empty and has no $SENTINEL" 2
-    wipe_marked "$dir"
-  fi
-  seed_bare "$dir" || die "seeding $dir failed"
+  with_lock "$dir.reset-lock" initseed "$dir" || exit $?
   printf '%s\n' "$dir"
 }
 
 cmd_reset() {
   local dir="${1:-}"
   [ -n "$dir" ] && [ -d "$dir" ] || die "reset-local needs an existing <dir>" 2
-  is_marked "$dir" || die "refusing: $dir has no $SENTINEL" 2
   dir=$(cd "$dir" && pwd -P)
   with_lock "$dir.reset-lock" reseed "$dir" || exit $?
   printf '%s\n' "$dir"

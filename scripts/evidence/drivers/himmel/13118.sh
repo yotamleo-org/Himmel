@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: repo-harness.sh seeds a disposable local test repo that a builder can push and branch in and reset to its seed, and hard-refuses with exit 2 every spelling of the production repository (slug, https, ssh, .git, userinfo, query, case) as a target while accepting a test-named repo.
 # verify: feature
-# mutate: scripts/testing/repo-harness.sh:96
+# mutate: scripts/testing/repo-harness.sh:97
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -22,7 +22,7 @@ done
 
 trs init-local "$d/bare.git" >/dev/null || fail init-local
 compgen -G "$d/bare.git/.*test-repo" >/dev/null || fail no-sentinel
-seed="$(git -C "$d/bare.git" rev-parse main)"
+seed="$(git -C "$d/bare.git" rev-parse --verify main)" || fail no-seed
 git clone -q "$d/bare.git" "$d/c" 2>/dev/null || fail clone
 (cd "$d/c" && echo x >x && git add x && git -c user.name=t -c user.email=t@example.invalid commit -q -m x && git push -q origin HEAD:refs/heads/feat) || fail push
 trs reset-local "$d/bare.git" >/dev/null || fail reset
