@@ -30,10 +30,11 @@ const CHORE = [/^\.github\/dependabot\.yml$/, /(^|\/)bun\.lock$/, /(^|\/)package
 const POLICY = [/^scripts\/verify\/e2e-proofs\.tsv$/, /^scripts\/verify\/e2e-active$/];
 const exempt = (p) => {
     if (DOCS_ROOT.test(p)) return true;
+    if (/^scripts\/evidence\/drivers\//.test(p)) return true;
     if (/^docs\//.test(p) && !STEERS.some((r) => r.test(p))) return true;
     return [...TESTS, ...CHORE, ...POLICY].some((r) => r.test(p));
 };
-const isRuntime = (p) => !exempt(p) && !/^\.github\//.test(p) && !/^scripts\/evidence\/drivers\//.test(p)
+const isRuntime = (p) => !exempt(p) && !/^\.github\//.test(p)
     && (!/\.(md|txt)$/.test(p) || STEERS.some((r) => r.test(p)));
 
 const ANY = () => true;
