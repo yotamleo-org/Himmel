@@ -5948,7 +5948,7 @@ function cmdConfigMigrate(args) {
       if (state === 'conflict') {
         throw Object.assign(new Error(`${item.dotted} changed while migrating; keep one, then re-run`), { code: 'EINVALID_CONFIG' });
       }
-      if (state === 'set') setLeaf(doc, item.keys, item.value);
+      if (state === 'set' && item.action === 'set') setLeaf(doc, item.keys, item.value);
     }
   };
   if (!args.apply) {
