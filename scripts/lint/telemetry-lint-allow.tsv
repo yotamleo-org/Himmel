@@ -364,6 +364,9 @@ gate-edge	scripts/lib/himmel-secrets	"$@"	-	variable or substitution in command 
 gate-edge	scripts/lib/himmel-secrets	"$_hs_opbin"	-	variable or substitution in command position
 gate-edge	scripts/lib/himmel-secrets	${!_hs_n}	-	indirect expansion
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-secrets-helpers.sh"	scripts/lib/himmel-secrets-helpers.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	${_hs_henv[@]+"${_hs_henv[@]}"}	-	variable or substitution in command position
+gate-edge	scripts/lib/himmel-secrets-helpers.sh	node -e "$_hs_reg_js"	-	non-literal inline code
 gate-edge	scripts/lib/himmel-secrets	bash "$_hs_dir/test-run-guard"	scripts/lib/test-run-guard	unresolved word
 gate-edge	scripts/lib/interaction-call.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/interaction-gate.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 60}	-	variable or substitution in command position
