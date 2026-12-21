@@ -8,6 +8,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 CK="$HERE/chief-kit"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 if [ -z "${CHAIN_E2E_GITIFIED:-}" ] && ! [ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ]; then
     GITIFIED=$(mktemp -d "${TMPDIR:-/tmp}/chain-e2e-repo.XXXXXX") || exit 1
