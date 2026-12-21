@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ticket-hold.sh --park-worker with a --thread the thread list lacks exits 1 and places no hold and sends nothing, a thread recorded as t3_thread is found with no --thread and sent the stop notice, and a thread the list shows settled still places the hold.
 # verify: fix
-# mutate: scripts/handover/chief-kit/ticket-hold.sh::[ "$PARK" -eq 1 ] && [ -n "$THREAD" ] && [ "$(t3_thread_state "$THREAD")" = absent ] && typo=1
+# mutate: scripts/handover/chief-kit/ticket-hold.sh::[ "$PARK" -eq 1 ] && [ -n "$THREAD" ] && given=$(t3_thread_state "$THREAD")
 # not-shown: relay-bind.sh attach writing t3_thread to the worker record, which test-relay-bind.sh covers on a Linux station (https://github.com/yotamleo-org/Himmel)
 set -u
 

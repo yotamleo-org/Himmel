@@ -156,7 +156,7 @@ park_worker() {
     if ! ts_record_read "$KEY"; then
         [ -z "$given" ] || [ "$given" = settled ] || {
             row result=miss stage=record
-            echo "ticket-hold: $KEY: --thread $THREAD is running but the ticket has no worker record to park; no hold was placed" >&2
+            echo "ticket-hold: $KEY: --thread $THREAD is not shown settled and the ticket has no readable worker record to park; no hold was placed" >&2
             exit 1
         }
         return 0
