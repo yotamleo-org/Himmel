@@ -6,7 +6,7 @@
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/gostep2.XXXXXX") || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
+ROOT=$(mktemp -d "${TMPDIR:?}/gostep2.XXXXXX") || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/home"; chmod 700 "$ROOT/home"
 export HOME="$ROOT/home" HIMMEL_TMP_ROOT="$ROOT" HIMMEL_STATE_DB_DIR="$ROOT/state" HIMMEL_STATE_NOW=2026-12-01T10:00:00.000Z
