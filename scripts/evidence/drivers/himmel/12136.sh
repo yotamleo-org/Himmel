@@ -8,6 +8,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+for s in scripts/eval/lane-quality/test-disjoint-graders.sh scripts/eval/review-panel/test-disjoint-subject.sh; do
+    [ -f "$s" ] || fail "no suite $s at this ref"
+done
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
     git init -q . || fail "cannot seed a checkout for the review-panel stamp"
     git add -A || fail "cannot seed a checkout for the review-panel stamp"
