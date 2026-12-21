@@ -78,7 +78,11 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--json') flags.json = true;
     else if (a === '--since') flags.since = argv[++i];
-    else if (a === '--source-key') flags.sourceKey = argv[++i];
+    else if (a === '--source-key') {
+      const v = argv[++i];
+      if (v === undefined || !v.trim()) usage('--source-key needs a non-empty value');
+      flags.sourceKey = v;
+    }
     else pos.push(a);
   }
   return { pos, flags };
