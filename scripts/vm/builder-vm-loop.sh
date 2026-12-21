@@ -173,11 +173,15 @@ check_limit() {
     fi
 }
 
+slot_must_be_mine() {
+    [ "$(slot_session "$G_VM")" = "$G_SESSION" ] || die "the slot of $G_VM was taken by another session; only stop works: builder-vm-loop.sh stop --session $G_SESSION" 3
+}
+
 session_guard() {
-    local s; s="$(slot_session "$G_VM")"
-    [ "$s" = "$G_SESSION" ] || die "the slot of $G_VM was taken by another session; only stop works: builder-vm-loop.sh stop --session $G_SESSION" 3
+    slot_must_be_mine
     check_limit
     lock_try "$G_VM" "$G_SESSION" || die "a verb of this session or another still holds the slot lock of $G_VM (pid $(kv "$(slot_dir "$G_VM")/verb.lock" pid))" 1
+    slot_must_be_mine
 }
 
 bvl_clone_init() {
