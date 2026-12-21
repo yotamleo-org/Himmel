@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# evidence: scripts/t3/keepalive.sh and its test are gone and no live file names either of them
+# verify: hygiene
+# not-shown: a run of the deleted script, which no relay or chief contract starts any more (https://github.com/yotamleo-org/Himmel)
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+src="$PWD"
+for f in scripts/t3/keepalive.sh scripts/t3/test-keepalive.sh; do
+  [ -e "$src/$f" ] && fail "$f still exists"
+  echo "absent: $f"
+done
+hits="$(git -C "$src" grep -n -E 't3/keepalive\.sh|test-keepalive\.sh' -- . ':!scripts/ci/fixtures' ':!scripts/evidence/drivers/himmel/13128.sh' || true)"
+[ -z "$hits" ] || { echo "$hits"; fail "a live file still names the deleted script"; }
+echo "no live reference to the deleted script"
+echo "EVIDENCE-CLAIM holds"
