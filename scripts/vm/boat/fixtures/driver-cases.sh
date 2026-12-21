@@ -122,11 +122,11 @@ seed_intent() {
 }
 SKEY="boat""_successor0123456789abcdef"
 successor() {
-    local filter="${1:-.}" proof sha
+    local filter="${1:-.}" sexp="${2:-2027-03-01T00:00:00Z}" proof sha
     sha="$(printf %s "$SKEY" | sha256sum | cut -d' ' -f1)"
     proof="$(jq -cn '{account_id: "acct_1", original_key_id: "key_1", successor_key_id: "key_2", ref: "support#1"}' | jq -c "$filter")"
     gate oc1 oc1 trial yes 2026-12-19T09:00:00Z "$(oc1_extra | jq -c '.expires_at = "2026-12-20T11:00:00Z"')"
-    gate inv oc1 trial yes 2026-12-20T09:00:00Z "$(jq -cn --arg s "$sha" --argjson p "$proof" '{purpose: "inventory", original_key_id: "key_1", key_id: "key_2", key_sha256: $s, expires_at: "2027-03-01T00:00:00Z", visibility_proof: $p}')"
+    gate inv oc1 trial yes 2026-12-20T09:00:00Z "$(jq -cn --arg s "$sha" --argjson p "$proof" --arg e "$sexp" '{purpose: "inventory", original_key_id: "key_1", key_id: "key_2", key_sha256: $s, expires_at: $e, visibility_proof: $p}')"
     printf %s "$SKEY" >"$CASE/keyring/user.BOAT_API_KEY_SUCCESSOR"
     fake ".key_sha256 = \"$sha\" | .key_id = \"key_2\""
 }
@@ -1476,6 +1476,36 @@ recover-uses-each-runs-own-key)
     ok "run1 reads with the successor and is held read-only" jq -e '.entries[0].state == "held" and .entries[0].cause == "no-authority"' "$CASE/state/runs/run1.json"
     ok "run2 is not bound to run1's successor key" jq -es 'any(.[]; .bearer_ok == false)' "$CASE/requests.jsonl"
     ok "run2 is not held read-only" jq -e '.entries[0].cause != "no-authority"' "$CASE/state/runs/run2.json" ;;
+run-leftover-unreadable-key-fails-closed)
+    run_setup
+    lib
+    boat_append run "$(jq -cn --argjson d $((T0 + 7200)) '{run_id: "run1", plan: "trial", account_id: "acct_1", key_id: "key_1", cap_deadline: $d, opt_in: "flag",
+        grant: {cleanup_survives_withdrawal: true}, entries: [{op: "create", role: "golden", state: "live", id: "sbx_000001", ttl: 3600, reservation: {wall: 3600, weighted: 1800, hours: 0.5, usd: 0.018}}]}')"
+    fake '.sandboxes = [{id: "sbx_000001", labels: {"himmel-run": "run1", "himmel-role": "golden"}, createdByApiKey: {id: "key_1"}}]'
+    paid20_config
+    successor . 2026-12-20T11:30:00Z
+    fake ".key_sha256 = \"$KEY_SHA\" | .key_id = \"key_1\""
+    : >"$CASE/requests.jsonl"
+    boat run --plan paid20 --waves 2 --billed --log "$CASE/run2.log"
+    ok "fails closed: exit 6" rc_is 6
+    ok "no start of any kind" test "$(count_req POST)" = 0
+    ok "the trial sandbox is not deleted" test "$(count_req DELETE)" = 0
+    ok "said why" said "no readable key" ;;
+recover-unreadable-first-run-does-not-skip-the-next)
+    seed_live true
+    lib
+    paid20_config
+    boat_append run "$(jq -c '.run_id = "run2" | .plan = "paid20" | .entries[0].id = "sbx_000002"' "$CASE/state/runs/run1.json")"
+    fake '.sandboxes += [{id: "sbx_000002", labels: {"himmel-run": "run2", "himmel-role": "golden"}, createdByApiKey: {id: "key_1"}}] | .usage.sbx_000002 = .usage.sbx_000001'
+    successor . 2026-12-20T11:30:00Z
+    fake ".key_sha256 = \"$KEY_SHA\" | .key_id = \"key_1\""
+    : >"$CASE/requests.jsonl"
+    boat recover
+    ok "exit 6: the unreadable run is not called clean" rc_is 6
+    ok "the readable paid20 run is torn down" jq -e '.entries[0].state == "settled"' "$CASE/state/runs/run2.json"
+    ok "its sandbox is deleted" test "$(count_req 'DELETE /sandboxes/sbx_000002')" = 1
+    ok "the unreadable run stays open" jq -e '.entries[0].state == "live"' "$CASE/state/runs/run1.json"
+    ok "nothing is sent for it" test "$(count_req 'DELETE /sandboxes/sbx_000001')" = 0 ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"

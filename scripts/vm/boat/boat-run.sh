@@ -504,7 +504,7 @@ rebind_run_key() {
 }
 
 cmd_cleanup() {
-    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd run_plan first_bound
+    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd run_plan first_bound unreadable=""
     LOCKED=" "
     load_config
     run_plan="$PLAN"
@@ -532,24 +532,22 @@ cmd_cleanup() {
         [ "$remain" = 0 ] && die 2 "nothing to clean"
         die 6 "entries in scope have no cleanup authority or a live owner"
     fi
+    first_bound=""
     if [ "$mode" = run ]; then
         bind_oc1 || die 2 "oc1 names no key digest and id"
-    else
-        PLAN="$(jq -r .plan "$BOAT_STATE/runs/${work[0]}.json")"
-        bind_key "$(jq -r .key_id "$BOAT_STATE/runs/${work[0]}.json")" || die 6 "oc1 names no key digest and id"
-    fi
-    identity
-    rc=$?
-    if [ "$rc" != 0 ]; then
-        [ "$remain" = 0 ] && die "$rc" "account identity check failed"
-        die 6 "account identity check failed ($rc); entries stay open"
+        identity
+        rc=$?
+        if [ "$rc" != 0 ]; then
+            [ "$remain" = 0 ] && die "$rc" "account identity check failed"
+            die 6 "account identity check failed ($rc); entries stay open"
+        fi
+        first_bound="$KEY_NAME:$KEY_ID"
     fi
     remain=0
-    first_bound="$KEY_NAME:$KEY_ID"
     BOUND="$first_bound"
     for id in "${work[@]}"; do
         RUN="$(cat "$BOAT_STATE/runs/$id.json")"
-        rebind_run_key || { remain=1; continue; }
+        rebind_run_key || { remain=1; unreadable="$unreadable $id"; continue; }
         for i in $(open_entries); do
             now
             boat_cleanup_authority "$(jq -r .plan <<<"$RUN")" "$(jq -c .grant <<<"$RUN")" || continue
@@ -567,11 +565,12 @@ cmd_cleanup() {
         [ "$(jq -r '.inventory // empty' <<<"$RUN")" != clear ] || continue
         case " ${work[*]} " in
             *" $id "*)
-                if rebind_run_key; then AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN=""; else remain=1; fi ;;
+                if rebind_run_key; then AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN=""; else remain=1; unreadable="$unreadable $id"; fi ;;
             *) remain=1 ;;
         esac
     done
     if [ "$mode" = run ]; then
+        [ -z "$unreadable" ] || die 6 "no readable key for run(s)$unreadable; nothing was started"
         PLAN="$run_plan"
         bind_oc1 || die 2 "oc1 names no key digest and id"
         [ "$KEY_NAME:$KEY_ID" = "$first_bound" ] || identity || die 6 "account identity check failed after recovery"
