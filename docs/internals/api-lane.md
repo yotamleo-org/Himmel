@@ -774,8 +774,10 @@ cleared, since jobs still held by other accounts are already booked.
   anchor is a row count and the last row id, so an operator chain restored to an
   older state and then grown past the stored count is not told apart from the
   real one; the ledger trusts what the launcher reads from the signed chain.
-- `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the reader only under a non-default
-  credit roster (`HIMMEL_API_CREDIT_CONFIG`); with the default roster it is ignored.
+- `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the reader only under a fixture
+  credit roster (`HIMMEL_API_CREDIT_CONFIG`) whose `ledger_path` lies outside the
+  real state directory; the default roster, a copy or a link of it, and a config
+  that is missing or has no `ledger_path` all ignore it.
 - `HIMMEL_API_PROOF`, `HIMMEL_API_PROOF_CHIEF` and that seam are removed from the
   spawned `claude` and by `strip-env.sh`.
 
@@ -783,7 +785,7 @@ cleared, since jobs still held by other accounts are already booked.
 
 - `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the allowance reader (called as
   `<path> release allowance-status --version <v> --json`), honoured only under a
-  non-default `HIMMEL_API_CREDIT_CONFIG`.
+  `HIMMEL_API_CREDIT_CONFIG` whose `ledger_path` is outside the real state directory.
 - `HIMMEL_API_ALERT_CMD=<path>` replaces the Telegram sender. Every test that
   can reach the failure path sets a stub, so no test sends a real message.
 - `HIMMEL_API_ALERT_DIR=<dir>` moves the rate-limit stamps.

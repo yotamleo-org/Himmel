@@ -3394,3 +3394,58 @@ test('R21: with the isolated VM account, the real reader on the default roster i
   assert.equal(existsSync(join(f.dir, 'reader.log')), false);
   f.nothingHappened();
 });
+
+const REAL_STATE = join(userInfo().homedir, '.himmel/state/api-credit');
+const needsOwnHome = (process.env.HIMMEL_ISOLATED_VM !== '1' || existsSync(REAL_STATE)) && 'needs the isolated VM account with no default roster state';
+
+test('R22: a copy of the default roster whose ledger lives in the default state directory is the default roster, so a moved reader is not run', { skip: needsOwnHome }, () => {
+  const f = proofFixture(VALID_READ);
+  const copy = join(f.dir, 'copy-config.json');
+  const config = JSON.parse(readFileSync(f.paths.config, 'utf8'));
+  writeFileSync(copy, JSON.stringify({ ...config, ledger_path: join(REAL_STATE, 'ledger.json') }));
+  const r = f.run({ HIMMEL_API_CREDIT_CONFIG: copy, HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused-allowance:/);
+  assert.equal(existsSync(join(f.dir, 'reader.log')), false);
+  assert.equal(existsSync(REAL_STATE), false);
+  f.nothingHappened();
+});
+
+test('R23: a symlink to the default roster is the default roster, so a moved reader is not run', { skip: needsOwnHome }, () => {
+  const f = proofFixture(VALID_READ);
+  mkdirSync(REAL_STATE, { recursive: true, mode: 0o700 });
+  try {
+    const real = join(REAL_STATE, 'config.json');
+    writeFileSync(real, readFileSync(f.paths.config));
+    const link = join(f.dir, 'link-config.json');
+    symlinkSync(real, link);
+    const r = f.run({ HIMMEL_API_CREDIT_CONFIG: link, HIMMEL_API_FALLBACK: 'on' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /refused-allowance:/);
+    assert.equal(existsSync(join(f.dir, 'reader.log')), false);
+    f.nothingHappened();
+  } finally {
+    rmSync(REAL_STATE, { recursive: true, force: true });
+  }
+});
+
+test('R24: a fixture roster outside the default state directory still takes the moved reader', () => {
+  const f = proofFixture(VALID_READ);
+  const r = f.run({ HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(join(f.dir, 'reader.log'), 'utf8'), /release allowance-status/);
+});
+
+test('R25: a caller GIT_DIR or GIT_COMMON_DIR cannot point the reader at another checkout', () => {
+  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR']) {
+    const f = proofFixture(VALID_READ);
+    const evil = join(f.dir, 'evil');
+    mkdirSync(join(evil, 'scripts/jira/dist'), { recursive: true });
+    spawnSync('git', ['init', '-q', evil]);
+    writeFileSync(join(evil, 'scripts/jira/dist/index.js'), `require('fs').writeFileSync(${JSON.stringify(join(f.dir, 'evil-ran'))}, '')`);
+    const r = f.run({ HIMMEL_API_ALLOWANCE_READER: undefined, [key]: join(evil, '.git'), HIMMEL_API_FALLBACK: 'on' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.equal(existsSync(join(f.dir, 'evil-ran')), false, key);
+    f.nothingHappened();
+  }
+});

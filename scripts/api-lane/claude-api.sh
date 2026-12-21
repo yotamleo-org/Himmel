@@ -452,7 +452,16 @@ default_roster() {
   local home
   [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ] || return 0
   home="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || return 0
-  [ "$HIMMEL_API_CREDIT_CONFIG" -ef "$home/.himmel/state/api-credit/config.json" ]
+  [ "$HIMMEL_API_CREDIT_CONFIG" -ef "$home/.himmel/state/api-credit/config.json" ] && return 0
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    try {
+      const ledger = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).ledger_path;
+      if (typeof ledger !== "string" || ledger === "") process.exit(0);
+      process.exit(real(path.dirname(path.resolve(ledger))) === real(process.argv[2]) ? 0 : 1);
+    } catch { process.exit(0); }
+  ' "$HIMMEL_API_CREDIT_CONFIG" "$home/.himmel/state/api-credit"
 }
 read_allowance() {
   local out="$1" pid i=0 common reader
