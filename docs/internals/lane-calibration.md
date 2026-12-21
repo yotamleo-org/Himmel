@@ -671,7 +671,8 @@ either model here, so every tier below is `proposed` until one is.
 **Rules for every Grok 4.7 brief:**
 - Write short numbered imperatives, one action per line.
 - For a review, end with a citation check: re-check every `file:line` against the
-  diff and drop a finding whose cite cannot be confirmed. The critic scaffold in
+  diff or the supplied context and drop a finding whose cite cannot be
+  confirmed. The critic scaffold in
   `scripts/cr/critic-first-pass.sh` already does this.
 - Name the output format once and ask for nothing else.
 - Set `reasoningEffort` from the table above. Do not step above the proposed row.
