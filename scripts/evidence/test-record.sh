@@ -510,6 +510,10 @@ printf '# x\n' >> "$FIX/.gitleaks.toml"
 outd v1b; rec after --no-sandbox --no-media
 if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main .gitleaks.toml'; then pass "(v1) a changed .gitleaks.toml gives toolchain-not-main"; else bad "(v1) gitleaks config (rc=$RC; got: $ROUT)"; fi
 fg checkout -q -- .gitleaks.toml
+printf '# x\n' >> "$FIX/scripts/evidence/mutate-resolve.awk"
+outd v1c; rec after --no-sandbox --no-media
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/mutate-resolve.awk'; then pass "(v1) a changed mutate-resolve.awk gives toolchain-not-main"; else bad "(v1) resolver (rc=$RC; got: $ROUT)"; fi
+fg checkout -q -- scripts/evidence/mutate-resolve.awk
 outd v1c
 ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
 { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main'; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"

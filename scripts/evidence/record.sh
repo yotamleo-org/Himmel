@@ -125,7 +125,7 @@ pin_commit="$(git -C "$ROOT" rev-parse "$pin^{commit}")"
 for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh \
     scripts/evidence/compose.mjs scripts/evidence/publish.sh scripts/evidence/prove.sh \
     scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh \
-    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py .gitleaks.toml; do
+    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py scripts/evidence/mutate-resolve.awk .gitleaks.toml; do
     here_has=0
     [ -e "$ROOT/$p" ] && here_has=1
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
