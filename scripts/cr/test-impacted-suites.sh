@@ -4157,6 +4157,14 @@ mt_is() { ( cd "$MT" && bash "$IS" "$@" 2>/dev/null ); }
 mt_change scripts/tools/targ.sh
 out="$(mt_is "$mt_range")"
 if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: plain selects test-mutate-targets.sh for a line-form target edit"; else fail "mutate target: plain: $out"; fi
+mt_shim="$MT/.git/shim"
+mkdir -p "$mt_shim"
+printf '%s\n' '#!/bin/sh' 'if [ "$1" = -v ] && [ "$2" = "^$" ]; then exit 2; fi' 'exec /usr/bin/grep "$@"' > "$mt_shim/grep"
+chmod +x "$mt_shim/grep"
+mt_err="$( cd "$MT" && PATH="$mt_shim:$PATH" bash "$IS" "$mt_range" 2>&1 >/dev/null )"
+mt_rc=0
+( cd "$MT" && PATH="$mt_shim:$PATH" bash "$IS" "$mt_range" >/dev/null 2>&1 ) || mt_rc=$?
+if [ "$mt_rc" -eq 2 ] && grepq "$mt_err" -F "listing the mutation target paths failed"; then pass "mutate target: a failing path-list stage stops with io_fail, not an empty list"; else fail "mutate target: path-list failure: rc=$mt_rc err=$mt_err"; fi
 out="$(mt_is "$mt_range" --shell)"
 if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: --shell selects test-mutate-targets.sh"; else fail "mutate target: --shell: $out"; fi
 printf '%s\n' scripts/tools/targ.sh > "$MT/mt-paths.txt"
