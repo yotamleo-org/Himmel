@@ -464,8 +464,8 @@ fix_sides
 run
 has "26p3: a config-ui module not on the backend allowlist is still unread even with a driver" "$OUT" "unread ui-not-judged"
 
-EVSCR="/tmp/claude-$(id -u)"
-[ -d "$EVSCR" ] || mkdir -m 700 "$EVSCR" || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }
+EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
+[ -d "$EVSCR" ] || { mkdir -p "$EVSCR" && chmod 700 "$EVSCR"; } || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }
 EVD="$(mktemp -d "$EVSCR/test-check26.XXXXXX")" || { echo "FAIL - no evidence scratch" >&2; exit 1; }
 trap 'chmod -R u+rwX "$SUITE" 2>/dev/null; rm -rf "$SUITE" "$EVD"' EXIT
 KIT="$SUITE/k/repo"
@@ -540,9 +540,13 @@ rm -rf "${HANDOVER_DIR:?}"/*
 ui_verdict "$HEAD" ui1 GO "$UI_OK"
 ui_verdict "$HEAD" ui3 NO-GO $'class: other\nclass-reason: fixture\nplaywright-e2e: fail'
 chmod 000 "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md
-run
+if [ "$(id -u)" -eq 0 ]; then
+    pass "26p10: skipped, root reads a mode-000 file so the fixture cannot be made unreadable"
+else
+    run
+    has "26p10: an unreadable verdict file makes the scan fail closed, never a partial clear" "$OUT" "unread ui-not-judged"
+fi
 chmod 600 "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md
-has "26p10: an unreadable verdict file makes the scan fail closed, never a partial clear" "$OUT" "unread ui-not-judged"
 
 rm -rf "${HANDOVER_DIR:?}"/*
 ui_verdict "$C0" ui1 GO "$UI_OK"

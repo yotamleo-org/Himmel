@@ -68,4 +68,3 @@
 ^scripts/vm/microvm/image/guest-agent\.sh$	^mount -t tmpfs |^mkdir -p /dev/pts /dev/shm	guest VM init mounts its own RAM filesystems
 ^scripts/vm/microvm/image/guest-dispatch\.sh$	mktemp /tmp/run\.	runs inside the throwaway guest VM, not on the host
 ^scripts/vm/microvm/test-poc-station\.sh$	s\|/tmp/\|	rewrites the guest script paths into the suite sandbox
-^scripts/verify/test-check26\.sh$	EVSCR="/tmp/claude-	write-verdict.sh takes an evidence file only under /tmp/claude-<uid>/
