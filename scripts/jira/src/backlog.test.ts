@@ -102,6 +102,14 @@ describe('workflow backlog', () => {
       ]);
     });
 
+  it('fails placement if the legacy marker cannot be removed after the transition', async () => {
+    req.mockResolvedValueOnce(issue('Backlog'))
+      .mockResolvedValueOnce({ transitions: [{ id: '7', name: 'Move', to: { name: 'To Do' } }] })
+      .mockResolvedValueOnce({}).mockResolvedValueOnce(issue('To Do'))
+      .mockRejectedValueOnce(new Error('HTTP 400 labels'));
+    await expect(placeBacklog('K-1', 'To Do')).rejects.toThrow('HTTP 400 labels');
+  });
+
   it('keeps the legacy marker when no transition is available', async () => {
     req.mockResolvedValueOnce(issue('To Do')).mockResolvedValueOnce({ transitions: [] });
     await expect(placeBacklog('K-1', 'repair')).rejects.toThrow(/Backlog/);

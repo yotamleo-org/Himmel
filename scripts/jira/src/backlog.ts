@@ -49,13 +49,13 @@ export async function placeBacklog(key: string, placement: Placement, apply = tr
       };
       const reconcile = placement === 'repair' && target === 'Backlog';
       await transitionIssue(key, target, {
-        version: false, destinationOnly: true, retainBacklogLabel: reconcile,
+        version: false, destinationOnly: true, backlogLabel: reconcile ? 'retain' : 'require-removal',
         beforePost: placement === 'repair' || placement === 'filing' ? guard(fields) : undefined,
       });
       if (reconcile) {
         const current = (await read()).fields;
         if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {
-          await transitionIssue(key, 'To Do', { version: false, destinationOnly: true, beforePost: guard(current) });
+          await transitionIssue(key, 'To Do', { version: false, destinationOnly: true, backlogLabel: 'require-removal', beforePost: guard(current) });
           return `APPLIED ${key} concurrent admission → To Do`;
         }
         await stripBacklog(key, current.labels);
