@@ -197,7 +197,7 @@ def same(pin, got):
     shorter, longer = sorted((pin, got), key=len)
     return bool(hexish.fullmatch(pin) and hexish.fullmatch(got) and longer.startswith(shorter))
 
-files = sorted(f for f in glob.glob(os.path.join(desc_dir, '*.json')) if os.path.basename(f) != 'harness.schema.json')
+files = sorted(f for f in glob.glob(os.path.join(glob.escape(desc_dir), '*.json')) if os.path.basename(f) != 'harness.schema.json')
 if not files:
     print(f'  (no harness descriptors under {desc_dir}; nothing to compare)')
 for path in files:
@@ -212,7 +212,10 @@ for path in files:
         print(f'  ? {name}: descriptor unreadable or has no plugins map — UNCHECKED')
         incomplete = True
         continue
-    got_all = installed.get(name) if isinstance(installed.get(name), dict) else {}
+    got_all = installed.get(name, {})
+    if not isinstance(got_all, dict):
+        print(f'  ? {name}: installed-versions entry is not an object — UNCHECKED')
+        got_all, incomplete = {}, True
     for item, value in plugins.items():
         if isinstance(value, dict) and value.get('mode') == 'per-skill':
             pin = value.get('native')

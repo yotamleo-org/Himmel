@@ -1816,6 +1816,13 @@ printf 'not json' >"$HP/h/grok.json"
 hp_run "$HP/new.json"; hp_rc=$?
 if [ "$hp_rc" -eq 3 ]; then ok "harness plugins: a malformed descriptor is INCOMPLETE (exit 3)"; else bad "harness plugins: malformed descriptor rc=$hp_rc"; fi
 rm -f "$HP/h/grok.json"
+printf '{"cursor":[]}\n' >"$HP/bad-entry.json"
+hp_run "$HP/bad-entry.json"; hp_rc=$?
+if [ "$hp_rc" -eq 3 ] && grepq "$(cat "$HP/out.txt")" 'cursor: installed-versions entry is not an object'; then ok "harness plugins: a malformed per-harness record is INCOMPLETE (exit 3)"; else bad "harness plugins: malformed record rc=$hp_rc"; fi
+mkdir -p "$HP/br[1]"
+cp "$HP/h/cursor.json" "$HP/br[1]/cursor.json"
+DRIFT_HARNESS_DIR="$HP/br[1]" DRIFT_HARNESS_INSTALLED="$HP/old.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
+if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers: DRIFT'; then ok "harness plugins: a descriptor directory with brackets in its name is read"; else bad "harness plugins: bracketed directory skipped (rc=$hp_rc)"; fi
 DRIFT_HARNESS_INSTALLED="$HP/absent.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
 if [ "$hp_rc" -eq 0 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers'; then ok "harness plugins: the shipped descriptors are read by default"; else bad "harness plugins: shipped descriptors not read (rc=$hp_rc)"; fi
 rm -rf "$HP"
