@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
 # standalone-cli: chief — see which machine a change needs
-usage: live-target.mjs route --key <KEY>... --changed-file <path>... [--recorded <target>] [--pick] [--json] */
+usage: live-target.mjs route --key <KEY>... [--changed-file <path>...] [--recorded <target>] [--pick] [--json] */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NAMES = ['sandbox', 'container', 'full_vm', 'tart', 'microvm', 'boat'];
 const RECORDABLE = ['sandbox', 'container', 'microvm', 'full_vm'];
-const USAGE = 'usage: live-target.mjs route --key <KEY>... --changed-file <path>... [--recorded <target>] [--pick] [--json]';
+const USAGE = 'usage: live-target.mjs route --key <KEY>... [--changed-file <path>...] [--recorded <target>] [--pick] [--json]';
 
 class Fail extends Error {
   constructor(code, message) {
