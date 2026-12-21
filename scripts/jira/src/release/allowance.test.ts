@@ -79,7 +79,7 @@ const set = (c: Ctx, over: Partial<Parameters<typeof allowance>[1]> = {}, platfo
 const rows = (c: Ctx, kind: OperatorKind) => readChain<OperatorRow>(join(c.dir, 'operator.jsonl'), loadKey(c.keyPath)).verified.filter((r) => r.kind === kind);
 
 const ledgerPath = () => join(root, 'credit', 'ledger.json');
-const anchors = () => JSON.parse(readFileSync(ledgerPath(), 'utf8')) as { proof_anchors?: Record<string, { rows: number; last: string }>; accounts: Record<string, { jobs: Record<string, { status: string; actual_usd: string }> }> };
+const anchors = () => JSON.parse(readFileSync(ledgerPath(), 'utf8')) as { proof_anchors?: Record<string, { rows: number; last: string; digest?: string }>; accounts: Record<string, { jobs: Record<string, { status: string; actual_usd: string }> }> };
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'allowance-'));
@@ -161,21 +161,37 @@ describe('the ledger anchor', () => {
   it('R22: a written row anchors the ledger at the verified chain; a truncated chain re-anchors lower only through --anchor-only, with an optional carry', () => {
     const c = { ...declared(), ...tree() };
     const first = setL(c);
-    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 1, last: first.id });
+    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 1, last: first.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const extra = topup('5.000000', 'ACME-2');
     anchorL(c, { version: VERSION });
-    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 2, last: extra.id });
+    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 2, last: extra.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const path = join(c.dir, 'operator.jsonl');
     const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
     writeFileSync(path, `${lines.slice(0, -1).join('\n')}\n`);
     expect(readAllowance(VERSION, env())).toMatchObject({ usd: '60.000000', anchor: { rows: 1, last: first.id } });
     anchorL(c, { version: VERSION, carryUsd: '3.5' });
     const got = anchors();
-    expect(got.proof_anchors?.[VERSION]).toEqual({ rows: 1, last: first.id });
+    expect(got.proof_anchors?.[VERSION]).toEqual({ rows: 1, last: first.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const carry = Object.entries(got.accounts.A.jobs).filter(([id]) => id.startsWith(`proof:${VERSION}:carry:`));
     expect(carry).toHaveLength(1);
     expect(carry[0][1]).toMatchObject({ status: 'settled', actual_usd: '3.500000' });
     expect(rows(c, 'allowance')).toHaveLength(1);
+  });
+
+  it('the reader chain has one digest per row, each prefix is stable when the chain grows, and the anchor stores the last digest', () => {
+    const c = { ...declared(), ...tree() };
+    setL(c);
+    const one = readAllowance(VERSION, env());
+    if (one.state !== 'valid') throw new Error('expected a valid allowance');
+    expect(one.anchor.chain).toHaveLength(1);
+    topup('2.000000', 'ACME-2');
+    const two = readAllowance(VERSION, env());
+    if (two.state !== 'valid') throw new Error('expected a valid allowance');
+    expect(two.anchor.chain).toHaveLength(2);
+    expect(two.anchor.chain[0]).toBe(one.anchor.chain[0]);
+    expect(two.anchor.chain[1]).not.toBe(two.anchor.chain[0]);
+    anchorL(c, { version: VERSION });
+    expect(anchors().proof_anchors?.[VERSION]?.digest).toBe(two.anchor.chain[1]);
   });
 
   it('a row written after the anchor was raised keeps the larger anchor and raises it again', () => {
@@ -183,7 +199,7 @@ describe('the ledger anchor', () => {
     setL(c);
     topup('1.000000', 'ACME-2');
     const second = setL(c, { usd: '70' });
-    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 3, last: second.id });
+    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 3, last: second.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it('a ledger that cannot take the anchor leaves the row written and fails with exit 3 and the remedy line', () => {

@@ -475,7 +475,7 @@ read_allowance() {
   wait "$pid"
 }
 
-PROOF="${HIMMEL_API_PROOF:-}" PROOF_VERSION="" PROOF_KEY="" PROOF_USD="" PROOF_PROOFS="" PROOF_ANCHOR="" PROOF_JOB=""
+PROOF="${HIMMEL_API_PROOF:-}" PROOF_VERSION="" PROOF_KEY="" PROOF_USD="" PROOF_PROOFS="" PROOF_ANCHOR="" PROOF_CHAIN="" PROOF_JOB=""
 if [ -n "$PROOF" ]; then
   [[ "$PROOF" =~ ^([A-Za-z0-9][A-Za-z0-9_.-]{0,63}):([A-Z][A-Z0-9]+-[1-9][0-9]*)$ ]] ||
     refuse_allowance "allowance-bad-tag: HIMMEL_API_PROOF must be <version>:<TICKET-KEY>"
@@ -492,15 +492,16 @@ if [ -n "$PROOF" ]; then
     if (r.state === "valid") {
       line("usd", r.usd); line("proofs", r.proofs.join(","));
       line("rows", r.anchor.rows); line("last", r.anchor.last);
+      line("chain", Array.isArray(r.anchor.chain) ? r.anchor.chain.join(",") : "");
     }
   ' "$_allow_out" 2>/dev/null)" || _allow_info=""
   rm -f "$_allow_out"
   [ "$_allow_rc" = 0 ] && [ -n "$_allow_info" ] || refuse_allowance "allowance-reader-failed: allowance-status ${_allow_rc:+exit $_allow_rc}, or its answer was not readable"
-  _allow_state="" _allow_why="" _allow_seam=0 _allow_rows="" _allow_last=""
+  _allow_state="" _allow_why="" _allow_seam=0 _allow_rows="" _allow_last="" _allow_chain=""
   while IFS='=' read -r k v; do
     case "$k" in
       state) _allow_state="$v" ;; why) _allow_why="$v" ;; seam) _allow_seam="$v" ;;
-      usd) PROOF_USD="$v" ;; proofs) PROOF_PROOFS="$v" ;; rows) _allow_rows="$v" ;; last) _allow_last="$v" ;;
+      usd) PROOF_USD="$v" ;; proofs) PROOF_PROOFS="$v" ;; rows) _allow_rows="$v" ;; last) _allow_last="$v" ;; chain) _allow_chain="$v" ;;
     esac
   done <<EOF
 $_allow_info
@@ -512,7 +513,10 @@ EOF
   esac
   [ -n "$PROOF_USD" ] && [ -n "$PROOF_PROOFS" ] && [[ "$_allow_rows" =~ ^[1-9][0-9]*$ ]] && [ -n "$_allow_last" ] ||
     refuse_allowance "allowance-reader-failed: the allowance answer is incomplete"
-  PROOF_ANCHOR="$_allow_rows:$_allow_last"
+  _allow_commas="${_allow_chain//[^,]/}"
+  [[ "$_allow_chain" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] && [ "${#_allow_commas}" = "$((_allow_rows - 1))" ] ||
+    refuse_allowance "allowance-reader-failed: the allowance answer carries no chain digest for each of its $_allow_rows rows"
+  PROOF_ANCHOR="$_allow_rows:$_allow_last" PROOF_CHAIN="$_allow_chain"
   [ -z "${ANTHROPIC_API_KEY:-}" ] || refuse_allowance "allowance-caller-key: a proof call draws the roster key of the account the ledger books; a caller ANTHROPIC_API_KEY is refused"
   if [ "$_allow_seam" = 1 ] && default_roster; then
     refuse_allowance "allowance-seam-moved: the release state or key seam moved while the credit roster is the default one"
@@ -786,7 +790,7 @@ if [ "$PROBE" = 1 ]; then
     refuse "the probe preflight failed; nothing was sent"
 fi
 RESERVE_ARGS=(--id "$JOB_ID" --usd "$BUDGET")
-[ -z "$PROOF" ] || RESERVE_ARGS+=(--proof "$PROOF" --allowance-usd "$PROOF_USD" --allowance-proofs "$PROOF_PROOFS" --allowance-anchor "$PROOF_ANCHOR")
+[ -z "$PROOF" ] || RESERVE_ARGS+=(--proof "$PROOF" --allowance-usd "$PROOF_USD" --allowance-proofs "$PROOF_PROOFS" --allowance-anchor "$PROOF_ANCHOR" --allowance-chain "$PROOF_CHAIN")
 RESERVED="$(state reserve "${RESERVE_ARGS[@]}")"
 case "$RESERVED" in *'"verdict":"PROCEED"'*) ;; *)
   [ -z "$PROOF" ] || refuse_allowance "reservation refused: $(printf '%s' "$RESERVED" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p'): $RESERVED"

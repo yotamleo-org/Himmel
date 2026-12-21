@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1526,8 +1527,11 @@ const proofRun = (f, command, extra, env = {}) => {
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
+const dgs = (n, salt = '') => Array.from({ length: n }, (_, i) => createHash('sha256').update(`${salt}${i + 1}`).digest('hex'));
+const rowsOf = (anchor) => Number(String(anchor).split(':')[0]);
 const reserveArgs = (id, usd, o = {}) => ['--id', id, '--usd', usd, '--proof', o.proof ?? `${V}:ACME-1`,
-  '--allowance-usd', o.allow ?? '10', '--allowance-proofs', o.proofs ?? 'ACME-1,ACME-2', '--allowance-anchor', o.anchor ?? '1:O-R1-0001'];
+  '--allowance-usd', o.allow ?? '10', '--allowance-proofs', o.proofs ?? 'ACME-1,ACME-2', '--allowance-anchor', o.anchor ?? '1:O-R1-0001',
+  ...(o.noChain ? [] : ['--allowance-chain', (o.chain ?? dgs(rowsOf(o.anchor ?? '1:x'), o.salt)).join(',')])];
 const proofReserve = (f, id, usd, o = {}, env = {}) => proofRun(f, 'reserve', reserveArgs(id, usd, o), env);
 const roomy = (f) => {
   for (const account of ['A', 'B']) {
@@ -1536,7 +1540,8 @@ const roomy = (f) => {
   }
   f.save();
 };
-const seed = (f, rows = 1, last = 'O-R1-0001') => roomy(f) ?? proofRun(f, 'proof-anchor',['--version', V, '--rows', String(rows), '--last', last], NO_ACCOUNT);
+const seed = (f, rows = 1, last = 'O-R1-0001', salt = '') => roomy(f) ?? proofRun(f, 'proof-anchor', ['--version', V, '--rows', String(rows), '--last', last, '--chain', dgs(rows, salt).join(',')], NO_ACCOUNT);
+const anchorAt = (rows, last, salt = '') => ({ rows, last, digest: dgs(rows, salt)[rows - 1] });
 
 test('P-18: a proof reserve on a ledger that never saw the version is refused unseeded; after proof-anchor it proceeds', () => {
   const f = fixture();
@@ -1556,15 +1561,15 @@ test('R16: proof-anchor only raises; --reset sets it exactly, refuses under CLAU
   assert.equal(seed(f, 2, 'O-R1-0002').reason, 'chain shrank');
   assert.equal(seed(f, 3, 'O-R1-9999').reason, 'chain shrank');
   assert.equal(seed(f, 3, 'O-R1-0003').changed, false);
-  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 3, last: 'O-R1-0003' });
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(3, 'O-R1-0003'));
   seed(f, 5, 'O-R1-0005');
-  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005' });
-  const agent = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001'], { ...NO_ACCOUNT, CLAUDECODE: '1' });
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(5, 'O-R1-0005'));
+  const agent = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001', '--chain', dgs(1).join(',')], { ...NO_ACCOUNT, CLAUDECODE: '1' });
   assert.notEqual(agent.verdict, 'PROCEED');
-  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005' });
-  const reset = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001', '--carry-usd', '2.5'], { ...NO_ACCOUNT, CLAUDECODE: undefined });
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(5, 'O-R1-0005'));
+  const reset = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001', '--chain', dgs(1).join(','), '--carry-usd', '2.5'], { ...NO_ACCOUNT, CLAUDECODE: undefined });
   assert.equal(reset.verdict, 'PROCEED');
-  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 1, last: 'O-R1-0001' });
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(1, 'O-R1-0001'));
   const carry = Object.entries(ledger(f).accounts.A.jobs).filter(([k]) => k.startsWith(`proof:${V}:carry:`));
   assert.equal(carry.length, 1);
   assert.equal(carry[0][1].status, 'settled');
@@ -1620,7 +1625,7 @@ test('P-10: a reader chain shorter than the stored anchor, or the same length wi
   assert.equal(proofReserve(f, `proof:${V}:ACME-1:s2`, '1', { anchor: '3:O-R1-0009' }).reason, 'chain shrank');
   assert.equal(proofReserve(f, `proof:${V}:ACME-1:s3`, '1', { anchor: '3:O-R1-0003' }).verdict, 'PROCEED');
   assert.equal(proofReserve(f, `proof:${V}:ACME-1:s4`, '1', { anchor: '4:O-R1-0004' }).verdict, 'PROCEED');
-  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 4, last: 'O-R1-0004' });
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(4, 'O-R1-0004'));
 });
 
 test('P-13: an over-allowance reserve is SKIPPED-ALLOWANCE and writes no job, whatever enforce_budget says', () => {
@@ -1643,4 +1648,90 @@ test('proof-anchor and proof-status run with no account set, and refuse a bad ar
   assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '5'], NO_ACCOUNT).left, '5.000000');
   assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', 'x', '--last', 'O-1'], NO_ACCOUNT).verdict, 'PROCEED');
   assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '1'], NO_ACCOUNT).verdict, 'PROCEED');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '1', '--last', 'O-1'], NO_ACCOUNT).verdict, 'PROCEED', 'the chain digest list is required');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '2', '--last', 'O-2', '--chain', dgs(1).join(',')], NO_ACCOUNT).verdict, 'PROCEED', 'one digest per row');
+});
+
+test('a mid-ledger row rewrite that keeps the row count and last id is refused as a rewritten chain', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  const same = proofReserve(f, `proof:${V}:ACME-1:w1`, '1', { anchor: '3:O-R1-0003', salt: 'forged-' });
+  assert.equal(same.reason, 'chain rewritten', JSON.stringify(same));
+  assert.notEqual(same.verdict, 'PROCEED');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:w2`, '1', { anchor: '3:O-R1-0003' }).verdict, 'PROCEED');
+  const anchor = proofRun(f, 'proof-anchor', ['--version', V, '--rows', '3', '--last', 'O-R1-0003', '--chain', dgs(3, 'forged-').join(',')], NO_ACCOUNT);
+  assert.equal(anchor.reason, 'chain rewritten');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(3, 'O-R1-0003'));
+});
+
+test('a rewritten or deleted earlier row is caught even when the chain grew past the stored count', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:g1`, '1', { anchor: '5:O-R1-0005', salt: 'forged-' }).reason, 'chain rewritten');
+  const dropped = [...dgs(2), ...dgs(5, 'x-').slice(2)];
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:g2`, '1', { anchor: '5:O-R1-0005', chain: dropped }).reason, 'chain rewritten');
+  const grown = [...dgs(3), ...dgs(5, 'y-').slice(3)];
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:g3`, '1', { anchor: '5:O-R1-0005', chain: grown }).verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005', digest: grown[4] });
+  assert.equal(seed(f, 7, 'O-R1-0007', 'z-').reason, 'chain rewritten');
+});
+
+test('a reserve with no chain digests, or a malformed list, is refused and writes nothing', () => {
+  const f = fixture();
+  seed(f);
+  for (const o of [{ noChain: true }, { chain: ['abc'] }, { chain: [...dgs(1), ...dgs(1)] }, { chain: [dgs(1)[0].toUpperCase()] }]) {
+    const r = proofReserve(f, `proof:${V}:ACME-1:m1`, '1', o);
+    assert.notEqual(r.verdict, 'PROCEED', JSON.stringify(o));
+  }
+  assert.equal(ledger(f).accounts?.A, undefined);
+});
+
+test('an anchor stored before the digest existed is accepted once and upgraded in place', () => {
+  const f = fixture();
+  seed(f, 2, 'O-R1-0002');
+  const state = ledger(f);
+  state.proof_anchors[V] = { rows: 2, last: 'O-R1-0002' };
+  writeFileSync(f.paths.state, JSON.stringify(state));
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:l0`, '1', { anchor: '2:O-R1-0009' }).reason, 'chain shrank');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:l1`, '1', { anchor: '2:O-R1-0002' }).verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(2, 'O-R1-0002'));
+});
+
+function rolled(f, spend) {
+  seed(f, 1, 'O-R1-0001');
+  for (const [n, usd] of spend) {
+    assert.equal(proofReserve(f, `proof:${V}:ACME-1:r${n}`, usd).verdict, 'PROCEED');
+    assert.equal(f.call('settle', ['--id', `proof:${V}:ACME-1:r${n}`, '--usd', usd, '--completion', 'verified']).verdict, 'PROCEED');
+  }
+  f.config.accounts.A.cycle_id = '2026-12';
+  f.snapshot.accounts.A.cycle_id = '2026-12';
+  f.save();
+  const r = f.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(r.rollover, 'completed', JSON.stringify(r));
+}
+
+test('a cycle rollover keeps the settled proof spend booked against the allowance, with no re-seed', () => {
+  const f = fixture();
+  rolled(f, [[1, '0.30'], [2, '0.20']]);
+  assert.deepEqual(ledger(f).accounts.A.jobs, {});
+  const st = proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '1'], NO_ACCOUNT);
+  assert.equal(st.booked, '0.500000');
+  assert.equal(st.left, '0.500000');
+  assert.equal(st.by_proof['ACME-1'], '0.500000');
+  const over = proofReserve(f, `proof:${V}:ACME-1:n1`, '0.600000', { allow: '1' });
+  assert.equal(over.verdict, 'SKIPPED-ALLOWANCE', JSON.stringify(over));
+  const ok = proofReserve(f, `proof:${V}:ACME-1:n2`, '0.4', { allow: '1' });
+  assert.equal(ok.verdict, 'PROCEED', JSON.stringify(ok));
+  assert.deepEqual(ok.allowance, { usd: '1.000000', booked: '0.900000', left: '0.100000' });
+});
+
+test('proof spend survives two rollovers and counts as seen when the anchor is gone', () => {
+  const f = fixture();
+  rolled(f, [[1, '0.30']]);
+  f.config.accounts.A.cycle_id = '2027-01';
+  f.snapshot.accounts.A.cycle_id = '2027-01';
+  f.save();
+  assert.equal(f.call('rollover', ['--cycle', '2027-01']).rollover, 'completed');
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '1'], NO_ACCOUNT).booked, '0.300000');
+  assert.equal(proofRun(f, 'proof-status', ['--version', 'v9.9.9', '--allowance-usd', '1'], NO_ACCOUNT).booked, '0.000000');
 });

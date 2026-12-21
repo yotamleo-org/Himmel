@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestry.js';
 import { appendOperator, locked, operatorFence, type Ctx } from './engine-core.js';
-import { loadKey, readChain } from './ledger.js';
+import { loadKey, readChain, sha256 } from './ledger.js';
 import { releaseKeyPath, releaseRoot } from './paths.js';
 import type { OperatorRow } from './types.js';
 
@@ -51,7 +51,7 @@ function anchorLedger(ctx: Ctx, version: string, reset: { carryUsd?: string } | 
     const why = read.state === 'unreadable' ? read.why : 'no allowance row for this version';
     throw new AnchorError(`release operator allowance: the ledger anchor was not set${written} (${why}); fix that, then ${remedy}`);
   }
-  const args = [LEDGER, 'proof-anchor', ...(reset ? ['--reset'] : []), '--version', version, '--rows', String(read.anchor.rows), '--last', read.anchor.last,
+  const args = [LEDGER, 'proof-anchor', ...(reset ? ['--reset'] : []), '--version', version, '--rows', String(read.anchor.rows), '--last', read.anchor.last, '--chain', read.anchor.chain.join(','),
     ...(reset?.carryUsd === undefined ? [] : ['--carry-usd', reset.carryUsd])];
   const r = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 30_000 });
   let answer: { verdict?: string; reason?: string } = {};
@@ -93,10 +93,24 @@ export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS
 
 export type AllowanceRead =
   | { state: 'absent'; anchor: { rows: 0 } }
-  | { state: 'valid'; usd: string; proofs: string[]; base_id: string | null; topups: string[]; anchor: { rows: number; last: string } }
+  | { state: 'valid'; usd: string; proofs: string[]; base_id: string | null; topups: string[]; anchor: { rows: number; last: string; chain: string[] } }
   | { state: 'unreadable'; why: string };
 
 const unreadable = (why: string): AllowanceRead => ({ state: 'unreadable', why });
+
+/**
+ * One digest per allowance row, each over the one before and over the row's release, id and signature, so the
+ * digest at row n binds the content of rows 1..n: a rewritten or deleted earlier row changes every digest after it.
+ */
+function chainDigests(found: Array<{ r: OperatorRow; release: string }>): string[] {
+  const out: string[] = [];
+  let prev = 'allowance-chain';
+  for (const { r, release } of found) {
+    prev = sha256(`${prev}\n${release}\n${r.id}\n${(r as { mac?: string }).mac ?? ''}`);
+    out.push(prev);
+  }
+  return out;
+}
 
 export function readAllowance(version: string, env: Env = process.env): AllowanceRead {
   const root = releaseRoot(env);
@@ -132,7 +146,7 @@ export function readAllowance(version: string, env: Env = process.env): Allowanc
   }
   return {
     state: 'valid', usd: fromMicros(total), proofs, base_id: base?.id ?? null, topups: later.map((r) => r.id),
-    anchor: { rows: found.length, last: found[found.length - 1].r.id },
+    anchor: { rows: found.length, last: found[found.length - 1].r.id, chain: chainDigests(found) },
   };
 }
 

@@ -705,7 +705,11 @@ steps first, before any roster key, pick or ledger access, in this order:
 5. the job id becomes `proof:<version>:<KEY>:<job id>`, with the prefix added
    once, so a rotated retry keeps its id;
 6. `api-credit-state.mjs reserve` runs with `--proof`, `--allowance-usd`,
-   `--allowance-proofs` and `--allowance-anchor <rows>:<last>`.
+   `--allowance-proofs`, `--allowance-anchor <rows>:<last>` and
+   `--allowance-chain <digest,...>`, one sha-256 digest per allowance row, each
+   over the one before and over the row's release, id and signature. The reader
+   prints them as `anchor.chain`; an answer with no chain, one that does not
+   have exactly `rows` lowercase hex digests, is `allowance-reader-failed`.
 
 Every refusal in this list, and every answer to the tagged reserve that is not
 `PROCEED`, prints `claude-api: refused-allowance: <reason>` and exits 2 before
@@ -716,18 +720,21 @@ no signed row, which is also what a Mac host reports, since the verb is
 Linux-only), `allowance-unreadable`, `allowance-caller-key`,
 `allowance-seam-moved`, `allowance-job-id`, and the reserve's own:
 `over-allowance`, `proof-not-named` (the KEY is not on the allowance),
-`proof state unseeded`, `chain shrank`, `invalid-identity`.
+`proof state unseeded`, `chain shrank`, `chain rewritten`, `invalid-identity`.
 
 **The ledger.** `scripts/lib/api-credit-state.mjs` keeps a `proof_anchors`
-entry per version, the `{rows, last}` of the operator chain the ledger has seen.
+entry per version, the `{rows, last, digest}` of the operator chain the ledger has seen;
+`digest` is the chain digest at row `rows`, so it binds the content of every row up to it.
 All four proof commands take the ledger lock:
 
-- `proof-anchor --version <v> --rows <n> --last <id>` only raises the anchor
+- `proof-anchor --version <v> --rows <n> --last <id> --chain <digests>` only raises the anchor
   (a shorter chain, or the same rows with another last id, is refused `chain
-  shrank`), and runs with no account set. `release operator allowance` calls it after it
+  shrank`; a chain whose digest at the stored row count differs from the stored
+  digest, so any earlier row was rewritten or deleted, is refused `chain
+  rewritten`), and runs with no account set. `release operator allowance` calls it after it
   appends its row; if that call fails the row stays written and the verb exits 3
   with the line to run.
-- `proof-anchor --reset ... [--carry-usd <n>]` sets the anchor exactly, so it
+- `proof-anchor --reset ... --chain <digests> [--carry-usd <n>]` sets the anchor exactly, so it
   may lower it, and with `--carry-usd` books one settled job
   `proof:<v>:carry:<epoch>` at that amount. It refuses when `CLAUDECODE` is set.
 - `proof-status --version <v> --allowance-usd <n>` prints
@@ -738,7 +745,8 @@ All four proof commands take the ledger lock:
   Inside the lock, in order: refuse `proof state unseeded` when the reader
   shows rows and the ledger has neither an anchor nor a `proof:<v>:` job; refuse
   `chain shrank` when the reader has fewer rows than the stored anchor, or the
-  same rows with another last id; compute `booked`; refuse `SKIPPED-ALLOWANCE`
+  same rows with another last id; refuse `chain rewritten` when the reader's
+  digest at the stored row count is not the stored digest; compute `booked`; refuse `SKIPPED-ALLOWANCE`
   when `booked` plus the call's budget passes the allowance (this holds with
   `enforce_budget: false`); write the job, store the larger anchor, and print
   `PROCEED` with `allowance: {usd, booked, left}`, where `booked` includes this
@@ -749,9 +757,21 @@ and was not released by the sweep; every other job (reserved, unknown, released,
 or settled at zero) books its `maximum_usd`. `proof-status` and `reserve` share
 the one computation.
 
-**Re-seeding.** A cycle rollover clears an account's jobs, so the booking drops
-while the anchor stays. A truncated or restored operator chain makes the next
-reserve refuse `chain shrank`. Either way the operator, from a terminal no
+**Rollover.** `rollover` clears an account's jobs, but first it moves what its
+`proof:<v>:` jobs booked (the settled actual, else the maximum, by the booking
+rule) into a ledger-level `proof_carry[<v>]` of `{usd, by}`. `reserve` and
+`proof-status` add that carry to the version's booking (its per-proof split
+keeps the ticket keys), and a version with a carry counts as seen, so the next
+tagged call is neither unseeded nor free of the earlier spend. No operator
+re-seed is needed for a rollover, and carries from several rollovers add up.
+
+**Anchor upgrade.** An anchor written before the digest existed has no
+`digest`. It is accepted once: the same rows need the same last id, and the
+next reserve or `proof-anchor` that passes stores the digest. From then on the
+rewrite check applies.
+
+**Re-seeding.** A truncated or restored operator chain makes the next
+reserve refuse `chain shrank` or `chain rewritten`. The operator, from a terminal no
 Claude session started, runs
 
 ```text
@@ -759,8 +779,9 @@ release operator allowance <release> --version <v> --anchor-only [--carry-usd <n
 ```
 
 which runs the same operator fence as the verb, re-reads the verified chain and
-calls `proof-anchor --reset`; `--carry-usd` carries only the amount the rollover
-cleared, since jobs still held by other accounts are already booked.
+calls `proof-anchor --reset`; `--carry-usd` books an amount the ledger lost for
+another reason, since a rollover now keeps its own spend and jobs still held by
+other accounts are already booked.
 
 **Residuals.**
 
@@ -769,11 +790,14 @@ cleared, since jobs still held by other accounts are already booked.
 - A rotated or retried call books its failed first attempt at its maximum (a
   failed call settles at zero, which books the maximum), so retries spend the
   allowance faster than the provider bills.
-- A hand-edited ledger file, or one restored from before the anchor was set, is
-  caught only by the `chain shrank` and `proof state unseeded` refusals. The
-  anchor is a row count and the last row id, so an operator chain restored to an
-  older state and then grown past the stored count is not told apart from the
-  real one; the ledger trusts what the launcher reads from the signed chain.
+- An operator chain restored to an older state is refused (`chain shrank`), and
+  one rewritten anywhere before the stored count is refused (`chain rewritten`),
+  because the digest at each row binds the rows before it. A hand-edited ledger
+  file, or one restored from before the anchor was set, is caught only by those
+  and the `proof state unseeded` refusal, and a ledger whose stored anchor was
+  deleted by hand is seeded again from the reader. What stays trusted is the
+  reader: the digests come from the signed chain the launcher reads. A chain of
+  more than 4096 rows is refused as an invalid argument.
 - `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the reader only under a fixture
   credit roster (`HIMMEL_API_CREDIT_CONFIG`) whose `ledger_path` lies outside the
   real state directory; the default roster, a copy or a link of it, and a config
