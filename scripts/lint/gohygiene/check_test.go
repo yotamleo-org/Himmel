@@ -36,6 +36,11 @@ func TestCheck(t *testing.T) {
 		{"commented out code", "package p\n\nfunc F() {\n\t// x := compute(1)\n}\n", []int{4}, "commented-out code"},
 		{"block comment narration", "package p\n\nfunc F() {\n\t/* narrate */\n}\n", []int{4}, "stray comment"},
 		{"prose that is one word is narration not code", "package p\n\nfunc F() {\n\t// done\n}\n", []int{4}, "stray comment"},
+		{"line directive does not shift the reported line", "package p\n\n//line gen.go:100\nfunc F() {\n\t// narrate\n}\n", []int{5}, "stray comment"},
+		{"commented-out declaration before package", "// var debug = true\n\npackage p\n", []int{1}, "commented-out code"},
+		{"example output marker", "package p\n\nfunc ExampleF() {\n\tprintln(1)\n\t// Output:\n\t// 1\n}\n", nil, ""},
+		{"example unordered output marker", "package p\n\nfunc ExampleG() {\n\t// Unordered output:\n\t// a\n\t// b\n}\n", nil, ""},
+		{"documented function-local type", "package p\n\nfunc F() {\n\t// T is local.\n\ttype T struct {\n\t\t// A is a.\n\t\tA int\n\t}\n\t_ = T{}\n}\n", nil, ""},
 		{"several findings sorted", "package p\n\nfunc F() {\n\t// a\n\t// b\n}\n", []int{4, 5}, "stray comment"},
 	}
 	for _, c := range cases {

@@ -27,6 +27,7 @@ var (
 	nolintRe    = regexp.MustCompile(`^nolint(:\S*)?(\s.*)?$`)
 	nolintOKRe  = regexp.MustCompile(`^:[A-Za-z0-9_,-]+\s+//\s*\S`)
 	rationaleRe = regexp.MustCompile(`^(Why|Rationale|Evidence|Reason|Invariant):`)
+	outputRe    = regexp.MustCompile(`(?i)^(unordered )?output:`)
 	codeHintRe  = regexp.MustCompile(`[(){};=]|^(return|break|continue|defer|go)\b`)
 )
 
@@ -63,6 +64,30 @@ func addDoc(set map[*ast.CommentGroup]bool, g *ast.CommentGroup) {
 	}
 }
 
+func addGenDocs(set map[*ast.CommentGroup]bool, d *ast.GenDecl) {
+	addDoc(set, d.Doc)
+	for _, s := range d.Specs {
+		switch s := s.(type) {
+		case *ast.TypeSpec:
+			addDoc(set, s.Doc)
+			addDoc(set, s.Comment)
+		case *ast.ValueSpec:
+			addDoc(set, s.Doc)
+			addDoc(set, s.Comment)
+		}
+	}
+	ast.Inspect(d, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			return false
+		case *ast.Field:
+			addDoc(set, n.Doc)
+			addDoc(set, n.Comment)
+		}
+		return true
+	})
+}
+
 func collectDocs(file *ast.File) map[*ast.CommentGroup]bool {
 	docs := map[*ast.CommentGroup]bool{}
 	addDoc(docs, file.Doc)
@@ -70,28 +95,17 @@ func collectDocs(file *ast.File) map[*ast.CommentGroup]bool {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			addDoc(docs, d.Doc)
-		case *ast.GenDecl:
-			addDoc(docs, d.Doc)
-			for _, s := range d.Specs {
-				switch s := s.(type) {
-				case *ast.TypeSpec:
-					addDoc(docs, s.Doc)
-					addDoc(docs, s.Comment)
-				case *ast.ValueSpec:
-					addDoc(docs, s.Doc)
-					addDoc(docs, s.Comment)
-				}
+			if d.Body != nil {
+				ast.Inspect(d.Body, func(n ast.Node) bool {
+					if g, ok := n.(*ast.GenDecl); ok && g.Tok == token.TYPE {
+						addGenDocs(docs, g)
+						return false
+					}
+					return true
+				})
 			}
-			ast.Inspect(d, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.BlockStmt:
-					return false
-				case *ast.Field:
-					addDoc(docs, n.Doc)
-					addDoc(docs, n.Comment)
-				}
-				return true
-			})
+		case *ast.GenDecl:
+			addGenDocs(docs, d)
 		}
 	}
 	return docs
@@ -109,7 +123,7 @@ func Check(filename string, src []byte) ([]Finding, error) {
 	for _, g := range file.Comments {
 		beforePackage := g.End() < file.Package
 		for _, c := range g.List {
-			line := fset.Position(c.Slash).Line
+			line := fset.PositionFor(c.Slash, false).Line
 			text := commentText(c)
 			if m := nolintRe.FindStringSubmatch(text); m != nil {
 				if !nolintOKRe.MatchString(m[1] + m[2]) {
@@ -117,10 +131,10 @@ func Check(filename string, src []byte) ([]Finding, error) {
 				}
 				continue
 			}
-			if isDirective(c) || beforePackage || docs[g] {
+			if isDirective(c) || docs[g] || (beforePackage && !looksLikeCode(text)) {
 				continue
 			}
-			if rationaleRe.MatchString(commentText(g.List[0])) {
+			if first := commentText(g.List[0]); rationaleRe.MatchString(first) || outputRe.MatchString(first) {
 				continue
 			}
 			if looksLikeCode(text) {

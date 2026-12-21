@@ -118,6 +118,10 @@ cp "$T/stray.go" "$T/tree/sub/b.go"
 run "$T/tree"
 expect "a directory is walked and the nested file is flagged" 1 "sub/b.go:5:"
 
+ln -s "$T/tree" "$T/link"
+run "$T/link"
+expect "a symlink to a directory is walked" 1 "b.go:5:"
+
 if (cd "$SELF_DIR/gohygiene" && go test ./... >"$T/gotest" 2>&1); then
     pass "go unit tests"
 else
