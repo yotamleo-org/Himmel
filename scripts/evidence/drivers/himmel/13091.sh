@@ -8,7 +8,7 @@ set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 command -v bun >/dev/null || exit 2
-bun - <<'JS' || { echo 'EVIDENCE-CLAIM fails: backlog classification'; exit 1; }
+NO_COLOR=1 bun --no-install - <<'JS' || { echo 'EVIDENCE-CLAIM fails: backlog classification'; exit 1; }
 import * as rules from "./scripts/jira/src/release/filing-rules.ts";
 import { mock } from "bun:test";
 mock.module("commander", () => ({ InvalidArgumentError: Error, Command: class {} }));
