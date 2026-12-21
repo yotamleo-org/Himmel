@@ -64,7 +64,8 @@ case "$err" in *"cgroup thrash detected"*) ;; *) bad="$bad no-warning" ;; esac
 
 echo "3. sweep a queue with a dead owner and two malformed tickets"
 # shellcheck disable=SC1091
-. scripts/lib/suite-semaphore.sh
+. "$LIB/suite-semaphore.sh"
+
 _SQ_QUEUE="$w/queue"
 _SQ_NAME=''
 mkdir "$_SQ_QUEUE"
