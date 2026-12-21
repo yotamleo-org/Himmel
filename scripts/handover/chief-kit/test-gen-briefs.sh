@@ -4127,5 +4127,15 @@ has "13093: the brief ship step names the prepublish certificate" "$gb" "prepubl
 lacks "13093: no brief names the retired phase:waiting" "$gb" "phase:waiting"
 if grep -q 'phase:waiting' "$(dirname "$0")/gen-briefs.py"; then fail "13093: gen-briefs.py still names the retired phase:waiting"; else pass "13093: gen-briefs.py names no phase:waiting"; fi
 
+cat > "$WORK/retired-wait.py" <<'PYEOF'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('gen_briefs', os.path.join(sys.argv[1], 'gen-briefs.py'))
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+print(gb.classify(['phase:waiting'], None, False, [], False, False, None, True, False, 'NO-SPEC', None, '')[0])
+PYEOF
+rw="$(python3 -B "$WORK/retired-wait.py" "$(dirname "$0")" 2>&1)"
+[ "$rw" = "design-first" ] && pass "13093: a retired waiting label alone still lets the no-phase design check run" || fail "13093: retired waiting label gave '$rw', want design-first"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

@@ -1859,7 +1859,7 @@ PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
 def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pending, holds, design, design_leg,
              spec_line, next_step, writes, key='<KEY>', owed_line='', spec_why='', fold=None, moved=None):
     phase = phase_of(labels)
-    phase = '' if phase == '?' else phase
+    phase = '' if phase in ('?', 'waiting') else phase
     kind = rem_answer['kind'] if rem_answer else None
     text = rem_answer['text'] if rem_answer else ''
     stale = kind == 'remaining' and bool(rem_written)
