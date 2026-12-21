@@ -31,7 +31,7 @@ harness_row() { if [ "$FAIL" = "$1" ]; then row_ok "$2"; else row_fail "$2 (harn
 
 SC="$MOG_SUITE_TMP/chain"
 mkdir -p "$SC" || exit 1
-G=(git -c user.name=chain -c user.email=chain@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null)
+G=(git -c user.name=chain -c user.email=chain@example.invalid -c commit.gpgsign=false -c push.gpgSign=false -c core.hooksPath=/dev/null)
 
 echo "-- scratch git: bare origin, clone, worktree on the PR branch"
 "${G[@]}" init -q --bare --initial-branch=main "$SC/origin.git" || exit 1
@@ -222,10 +222,15 @@ cp "$VFILE" "$SC/verdict.keep"
 sed 's/chain-e2e/chain-forged/' "$SC/verdict.keep" > "$VFILE"
 if verdict_rc; then V_SEEN=accepted; else V_SEEN=refused; fi
 check "b: go-gate refuses a record edited after signing" "$V_SEEN" "refused"
+READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run T_GO go --trust-reviewed chain-judge 77 "$SHA"
+refused "b: go.sh refuses --trust-reviewed over the edited record" "$T_GO_RC"
+no_file "b: the edited record wrote no GO file" "$GO_FILE"
 cp "$SC/verdict.keep" "$VFILE"
 
-echo "-- the GO and the stale-head refusal run side by side [${SECONDS}s]"
+echo "-- the stale-head refusal, then the GO [${SECONDS}s]"
 READY_STUB_TRUST_FILE="$TRUST_PATH" READY_STUB_HEAD="$NEWSHA" bg C_GO go --trust-reviewed chain-judge 77 "$SHA"
+collect
+no_file "c: the stale-head refusal wrote no GO file for the certified head" "$GO_FILE"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg H_GO go --trust-reviewed chain-judge 77 "$SHA"
 collect
 
