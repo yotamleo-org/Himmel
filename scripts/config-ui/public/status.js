@@ -24,7 +24,7 @@ const sourceBanner = (m) => {
   if (s.state === "error") return `<p class="sub st-note" data-source="error">${esc(s.reason || "the state database could not be read")}</p>`;
   const ing = s.lastIngest ? `Last complete ingest ${age(s.lastIngest.ageMs)}${s.stale ? " (stale)" : ""}.` : "No complete ingest is recorded yet (stale).";
   if (s.state === "ok") return `<p class="sub" data-source="ok">${esc(ing)}</p>`;
-  return `<p class="sub st-note" data-source="${esc(s.state)}">${esc(s.reason || s.state)} ${esc(ing)}</p>`;
+  return `<p class="sub st-note" data-source="${esc(s.state)}">${esc(/[.!?]$/.test(s.reason || "") ? s.reason : (s.reason || s.state) + ".")} ${esc(ing)}</p>`;
 };
 
 const bellPanel = (m) =>

@@ -711,10 +711,25 @@ async function loadStatus() {
     if (!r.ok) throw new Error(`the server answered ${r.status}`);
     const m = await r.json();
     if (gen !== statusGen) return;
-    statusModel = m; statusErr = false;
-  } catch (_) { if (gen !== statusGen) return; statusErr = true; }
+    const text = JSON.stringify(m, (k, v) => (k === "generatedAt" ? undefined : k === "ageMs" && typeof v === "number" ? Math.floor(v / 60_000) : v));
+    if (text === statusText && !statusErr) return;
+    statusText = text; statusModel = m; statusErr = false;
+  } catch (_) { if (gen !== statusGen) return; statusErr = true; statusText = null; }
   renderPages();
-  if (currentPage.id === "status") paint();
+  if (currentPage.id !== "status") return;
+  const keep = statusKeep();
+  paint();
+  statusRestore(keep);
+}
+let statusText = null;
+const focusKey = (el) => { const a = el && el.attributes && [...el.attributes].find((x) => /^data-st-/.test(x.name)); return a ? `[${a.name}="${a.value}"]` : null; };
+function statusKeep() {
+  const a = document.activeElement;
+  return { scroll: [...document.querySelectorAll("#main .tw")].map((e) => e.scrollLeft), focus: a && a.closest && a.closest("#main") ? focusKey(a) : null };
+}
+function statusRestore(k) {
+  document.querySelectorAll("#main .tw").forEach((e, i) => { e.scrollLeft = k.scroll[i] || 0; });
+  if (k.focus) { const el = document.querySelector("#main " + k.focus); if (el && el !== document.activeElement) el.focus(); }
 }
 function statusMount() {
   for (const el of document.querySelectorAll("#main [data-w]")) el.style.width = `${el.dataset.w}%`;

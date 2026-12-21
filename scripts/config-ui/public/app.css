@@ -834,7 +834,9 @@ a.tl{color:var(--ink);font-family:var(--font-mono)}.dim{color:var(--dim)}
 .st-page .tbl{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
 .st-page .tbl th{text-align:left;font-weight:600;font-size:var(--fs-xs);color:var(--muted);border-bottom:1px solid var(--rule);padding:6px 12px 6px 8px;white-space:nowrap}
 .st-page .tbl td{border-bottom:1px solid var(--rule);padding:6px 12px 6px 8px;vertical-align:top}
+.st-page .tbl td{overflow-wrap:normal;word-break:normal}
 .st-page .tbl td.mono{white-space:nowrap}
+.st-page .tbl tr[data-step] td.mono{white-space:normal;min-width:240px}
 .st-page .tbl tbody tr:last-child td{border-bottom:0}
 .st-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 .st-seg{display:flex;flex-wrap:wrap;gap:6px}

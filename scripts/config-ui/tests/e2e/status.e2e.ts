@@ -126,3 +126,53 @@ test("two active queue documents: sibling wave sections, one bell count per pull
   await expect(page.locator('tr[data-ticket="PROJ-9"]')).toBeVisible({ timeout: 20_000 });
   expect(problems).toEqual([]);
 });
+
+const brokenWords = (page: Page) => page.locator(".st-page .tbl td").evaluateAll((tds) => tds.filter((td) => {
+  const cs = getComputedStyle(td);
+  if (cs.overflowWrap !== "normal" && cs.overflowWrap !== "break-word") return true;
+  if (cs.wordBreak !== "normal") return true;
+  const w = td.getBoundingClientRect().width, sw = td.scrollWidth;
+  return sw > w + 1;
+}).map((td) => td.textContent));
+
+test("tables never break a word mid-letter in Breakdown, Live and By short step at 1440 and 390 px", async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, "multi");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await view(page, "breakdown");
+    expect(await brokenWords(page)).toEqual([]);
+    await view(page, "live");
+    expect(await brokenWords(page)).toEqual([]);
+    await view(page, "workflow");
+    await page.locator('button[data-st-mode="step"]').click();
+    expect(await brokenWords(page)).toEqual([]);
+    await expect(page.locator('tr[data-step="todo/waits"] td.mono')).toBeVisible();
+    expect(await page.locator('tr[data-step="agent/building"] td.mono').evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(200);
+  }
+  expect(problems).toEqual([]);
+});
+
+test("a refresh keeps a table's sideways scroll and the focused button, unchanged or with a new ticket", async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page, "multi");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await view(page, "workflow");
+  await page.locator('button[data-st-mode="step"]').click();
+  const tw = page.locator(".st-page .tw").first();
+  expect(await tw.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  await tw.evaluate((e) => { e.scrollLeft = 100; });
+  await page.locator('button[data-st-mode="step"]').focus();
+  const stamp = await page.locator(".st-page .tbl").first().evaluate((e) => { (e as any).__keep = 1; return 1; });
+  expect(stamp).toBe(1);
+  await page.waitForTimeout(11_500); // t13b-ok: one 10 s refresh tick with an unchanged database
+  expect(await page.locator(".st-page .tbl").first().evaluate((e) => (e as any).__keep)).toBe(1);
+  expect(await tw.evaluate((e) => e.scrollLeft)).toBe(100);
+  // @ts-ignore the fixture is plain ESM
+  (await import(FIXTURE)).addTicket(scratchDir, "PROJ-9");
+  await tw.evaluate((e) => { e.scrollLeft = 100; });
+  await expect(page.locator('tr[data-step="agent/building"]')).toContainText("PROJ-9", { timeout: 20_000 });
+  expect(await page.locator(".st-page .tw").first().evaluate((e) => e.scrollLeft)).toBe(100);
+  await expect(page.locator('button[data-st-mode="step"]')).toBeFocused();
+  expect(problems).toEqual([]);
+});
