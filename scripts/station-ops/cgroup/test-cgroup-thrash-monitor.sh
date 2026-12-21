@@ -26,7 +26,7 @@ mkscope() {
 }
 
 doctor() {
-    HOME="$W/home" HIMMEL_CGROUP_FS="$1" HIMMEL_CGROUP_EVENTS_LEDGER="$2" HIMMEL_SUITE_SEMAPHORE_DIR="$3" HIMMEL_SUITE_SLOTS=1 \
+    HOME="$W/home" HIMMEL_CGROUP_FS="$1" HIMMEL_CGROUP_EVENTS_LEDGER="$2" HIMMEL_SUITE_SEMAPHORE_DIR="$3" HIMMEL_SUITE_SLOTS="${DOC_SLOTS-1}" \
         bash "$DOC" --root "$REPO" --only C144 --no-color 2>&1
 }
 
@@ -74,6 +74,16 @@ printf 'pid=%s\nstarted=%s\n' "$$" "$(( $(date +%s) - 4000 ))" > "$sem/slot-0/ow
 printf 'pid=%s\nidentity=\n' "$$" > "$sem/queue/t.1"
 out="$(doctor "$W/none" "$W/ok-ledger.jsonl" "$sem")"
 has "$out" "suite slot(s) have been held past 1200s with 1 waiter" && pass "all slots over cap with a waiter WARNs" || fail "cap: $out"
+
+echo "== the default slot budget is the semaphore's 3 =="
+sem3="$W/cap-sem3"; mkdir -p "$sem3/queue"
+for n in 1 2 3; do
+    mkdir -p "$sem3/slot-$n"
+    printf 'pid=%s\nstarted=%s\n' "$$" "$(( $(date +%s) - 4000 ))" > "$sem3/slot-$n/owner"
+done
+printf 'pid=%s\nidentity=\n' "$$" > "$sem3/queue/t.1"
+out="$(DOC_SLOTS="" doctor "$W/none" "$W/ok-ledger.jsonl" "$sem3")"
+has "$out" "3 suite slot(s) have been held past 1200s" && pass "three held slots hit the default budget" || fail "default budget: $out"
 
 echo "== cgroup-run.sh: cr_child records swap peak and full stall =="
 unit="himmel-batch-suite-5-5.scope"

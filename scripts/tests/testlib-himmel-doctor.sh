@@ -45,7 +45,7 @@ export DOCTOR_ORPHAN_SCAN_SKIP=1
 
 HIMMEL_DOCTOR_PROC_BASE="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-noproc.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 export HIMMEL_DOCTOR_PROC="$HIMMEL_DOCTOR_PROC_BASE/no-proc"
-export HIMMEL_CGROUP_FS="$HIMMEL_DOCTOR_PROC_BASE/no-cgroup" HIMMEL_SUITE_SEMAPHORE_DIR="$HIMMEL_DOCTOR_PROC_BASE/no-semaphore"
+export HIMMEL_CGROUP_FS="$HIMMEL_DOCTOR_PROC_BASE/no-cgroup" HIMMEL_SUITE_SEMAPHORE_DIR="$HIMMEL_DOCTOR_PROC_BASE/no-semaphore" HIMMEL_CGROUP_EVENTS_LEDGER="$HIMMEL_DOCTOR_PROC_BASE/no-cgroup-events.jsonl"
 
 HIMMEL_DOCTOR_SYSTEMCTL_BASE="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-nosystemctl.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 export HIMMEL_DOCTOR_SYSTEMCTL="$HIMMEL_DOCTOR_SYSTEMCTL_BASE/no-systemctl"

@@ -103,8 +103,8 @@ cgroup_check_thrash_and_semaphore() {
         if [ "$dead" -gt 0 ]; then
             emit WARN "$id" "$dead dead-PID queue ticket(s) older than ${stale_sec}s in $sem/queue" "remove the dead t.* files under $sem/queue (their pids are gone); the semaphore does not reap them yet"; bad=1
         fi
-        local budget="${HIMMEL_SUITE_SLOTS:-6}" opid oid
-        case "$budget" in ''|*[!0-9]*|0) budget=6 ;; esac
+        local budget="${HIMMEL_SUITE_SLOTS:-3}" opid oid
+        case "$budget" in ''|*[!0-9]*|0) budget=3 ;; esac
         for s in "$sem"/slot-*; do
             [ -d "$s" ] || continue
             case "${s##*/slot-}" in ''|*[!0-9]*) continue ;; esac
