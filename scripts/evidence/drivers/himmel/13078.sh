@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a batch cgroup that sits over memory.high with 2 GiB in swap and a 32% memory.pressure full average gets a cgroup-thrash ledger row and a stderr warning from cgroup-run.sh, and the doctor's C144 check reports the live cgroup and a recent thrash row, while a healthy cgroup stays quiet.
+# evidence: The semaphore sweep removes old dead and malformed tickets and keeps fresh malformed tickets. A batch cgroup that sits over memory.high with 2 GiB in swap and a 32% memory.pressure full average gets a cgroup-thrash ledger row and a stderr warning from cgroup-run.sh, and the doctor's C144 check reports the live cgroup and a recent thrash row, while a healthy cgroup stays quiet.
 # verify: feature
-# mutate: scripts/lib/cgroup-run.sh:188
-# not-shown: a real systemd scope under memory reclaim, the suite-semaphore stale-ticket reaping (a later slice) and macOS; the cgroup files are fixtures (kernel docs https://docs.kernel.org/)
+# mutate: scripts/lib/suite-semaphore.sh:533
+# not-shown: a real systemd scope under memory reclaim, live queue contention and macOS; the cgroup files are fixtures (kernel docs https://docs.kernel.org/)
 # shellcheck disable=SC2329,SC2034  # emit is called by the sourced check; CR_* are read by the sourced cgroup-run.sh
 set -u
 
@@ -61,6 +61,29 @@ rows="$(grep -c '"cause":"cgroup-thrash"' "$w/events.jsonl" 2>/dev/null)"
 echo "   cgroup-thrash rows: ${rows:-0}"
 case "$err" in *"cgroup thrash detected"*) ;; *) bad="$bad no-warning" ;; esac
 [ "${rows:-0}" = 1 ] || bad="$bad no-row"
+
+echo "3. sweep a queue with a dead owner and two malformed tickets"
+# shellcheck disable=SC1091
+. scripts/lib/suite-semaphore.sh
+_SQ_QUEUE="$w/queue"
+_SQ_NAME=''
+mkdir "$_SQ_QUEUE"
+dead="$_SQ_QUEUE/t.0.0000000001.dead"
+old="$_SQ_QUEUE/t.0.0000000002.old"
+fresh="$_SQ_QUEUE/t.0.0000000003.fresh"
+true & pid=$!
+wait "$pid"
+printf 'pid=%s\nidentity=exited\n' "$pid" > "$dead"
+touch -d '2 minutes ago' "$dead" "$old"
+touch "$fresh"
+if declare -F _suite_sem_sweep_dead >/dev/null; then
+    _suite_sem_sweep_dead
+fi
+echo "   remaining tickets:"
+find "$_SQ_QUEUE" -type f | sed "s|.*/||" | sort
+[ ! -e "$dead" ] || bad="$bad dead-owner"
+[ ! -e "$old" ] || bad="$bad old-malformed"
+[ -f "$fresh" ] || bad="$bad fresh-removed"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
