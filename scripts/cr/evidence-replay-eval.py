@@ -66,37 +66,43 @@ def run(argv, cwd=None):
                           universal_newlines=True)
 
 
+REV_RE = re.compile(r'[0-9a-f]{7,64}')
+
+
 def read_corpus(path):
+    """Return (rows, sha) from ONE read, so the hash always names the rows that were scored."""
+    with open(path, 'rb') as fh:
+        raw = fh.read()
     rows = []
-    with open(path) as fh:
-        for line in fh:
-            line = line.rstrip('\n')
-            if not line or line.startswith('#'):
-                continue
-            cols = line.split('\t')
-            if len(cols) != len(FIELDS):
-                raise Refused('corpus row has %d columns, want %d: %s' % (len(cols), len(FIELDS), line[:60]))
-            row = dict(zip(FIELDS, cols))
-            if row['kind'] not in ('real', 'fake'):
-                raise Refused('corpus row %s has kind %s' % (row['id'], row['kind']))
-            rows.append(row)
+    seen = set()
+    for line in raw.decode('utf-8').split('\n'):
+        if not line or line.startswith('#'):
+            continue
+        cols = line.split('\t')
+        if len(cols) != len(FIELDS):
+            raise Refused('corpus row has %d columns, want %d: %s' % (len(cols), len(FIELDS), line[:60]))
+        row = dict(zip(FIELDS, cols))
+        if row['kind'] not in ('real', 'fake'):
+            raise Refused('corpus row %s has kind %s' % (row['id'], row['kind']))
+        if row['id'] in seen:
+            raise Refused('corpus id %s appears twice' % row['id'])
+        seen.add(row['id'])
+        for col in ('head', 'base'):
+            if not REV_RE.fullmatch(row[col]):
+                raise Refused('corpus row %s has a %s that is not a hex revision' % (row['id'], col))
+        rows.append(row)
     if not rows:
         raise Refused('corpus %s holds no rows' % path)
-    return rows
-
-
-def file_sha(path):
-    with open(path, 'rb') as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
+    return rows, hashlib.sha256(raw).hexdigest()
 
 
 def parse_ts(text):
     return datetime.datetime.strptime(text, '%Y-%m-%dT%H:%M:%SZ')
 
 
-def fetch_prs(limit):
+def fetch_prs(limit, repo):
     res = run(['gh', 'pr', 'list', '--state', 'merged', '--limit', str(max(limit * 4, 400)), '--json',
-               'number,title,body,mergedAt,headRefOid,mergeCommit,files'])
+               'number,title,body,mergedAt,headRefOid,mergeCommit,files'], cwd=repo)
     if res.returncode != 0:
         raise Refused('gh pr list failed: %s' % res.stderr.strip()[:200])
     return json.loads(res.stdout)
@@ -128,10 +134,11 @@ def is_genuine(pr, prs):
 
 
 def build_corpus(args):
-    prs = json.load(open(args.pr_json)) if args.pr_json else fetch_prs(args.limit)
+    prs = json.load(open(args.pr_json)) if args.pr_json else fetch_prs(args.limit, args.repo)
     prs = sorted(prs, key=lambda p: p['mergedAt'], reverse=True)
     out = ['#' + '\t'.join(FIELDS)]
     kept = 0
+    skipped = []
     for pr in prs:
         if kept >= args.limit:
             break
@@ -139,11 +146,17 @@ def build_corpus(args):
             continue
         base = merge_base(pr, args.repo)
         if not base:
+            skipped.append(str(pr['number']))
             continue
         keys = ' '.join(sorted(set(KEY_RE.findall(pr.get('title') or ''))))
         out.append('\t'.join([str(pr['number']), 'real', '-', pr['headRefOid'], base, keys or '-',
                               'yes' if is_genuine(pr, prs) else 'no', '-']))
         kept += 1
+    if skipped:
+        sys.stderr.write('evidence-replay-eval: no merge base for %d PRs (fetch their heads): %s\n'
+                         % (len(skipped), ' '.join(skipped)))
+    if not kept:
+        raise Refused('no PR with a driver diff and a merge base')
     with open(args.out, 'w') as fh:
         fh.write('\n'.join(out) + '\n')
     print('corpus: %d PRs written to %s' % (kept, args.out))
@@ -163,27 +176,41 @@ def replay_status(args, row):
         res = run(argv, cwd=args.repo)
     finally:
         os.unlink(path)
-    states = [m.group(1) for m in re.finditer(r'^evidence \S+ (pass|fail|unread|skip|not-required)\b',
-                                              res.stdout, re.M)]
-    if not states or 'unread' in states:
+    seen = {}
+    for m in re.finditer(r'^evidence (\S+) (pass|fail|unread|skip|not-required)\b', res.stdout, re.M):
+        seen[m.group(1)] = m.group(2)
+    wanted = [k for k in row['keys'].split() if k != '-']
+    if not seen or any(k not in seen for k in wanted):
+        return 'unread'
+    states = list(seen.values())
+    if 'unread' in states:
         return 'unread'
     return 'fail' if 'fail' in states else 'pass'
 
 
-def call_json(cmd, row):
-    res = run(shlex.split(cmd) + [row['id'], row['head'], row['base']])
+def call_json(cmd, row, repo, required):
+    res = run(shlex.split(cmd) + [row['id'], row['head'], row['base']], cwd=repo)
+    name = shlex.split(cmd)[0]
     try:
         data = json.loads(res.stdout)
     except ValueError:
-        raise Refused('%s printed no JSON for %s' % (shlex.split(cmd)[0], row['id']))
+        raise Refused('%s printed no JSON for %s' % (name, row['id']))
     if not isinstance(data, dict):
-        raise Refused('%s printed a non-object for %s' % (shlex.split(cmd)[0], row['id']))
+        raise Refused('%s printed a non-object for %s' % (name, row['id']))
+    for key, kind in required:
+        if not isinstance(data.get(key), kind) or (kind is int and isinstance(data[key], bool)):
+            raise Refused('%s printed no valid %s for %s' % (name, key, row['id']))
     return data
 
 
 def spend(state, paid, cap):
     state['paid'] += int(paid)
     if state['paid'] > cap:
+        raise CapReached('paid cap %d reached' % cap)
+
+
+def check_cap(state, cap):
+    if state['paid'] >= cap:
         raise CapReached('paid cap %d reached' % cap)
 
 
@@ -196,9 +223,10 @@ def score_option_c(args, row, state):
     rec = {'id': row['id'], 'kind': row['kind'], 'replay': status, 'findings': [], 'paid': 0, 'flagged': None}
     if status == 'unread':
         return rec
-    data = call_json(args.rubric_cmd, row)
-    rec['findings'] = data.get('findings') or []
-    rec['paid'] = int(data.get('paid') or 0)
+    check_cap(state, args.paid_cap)
+    data = call_json(args.rubric_cmd, row, args.repo, (('findings', list), ('paid', int)))
+    rec['findings'] = data['findings']
+    rec['paid'] = data['paid']
     spend(state, rec['paid'], args.paid_cap)
     rec['flagged'] = status == 'fail' or bool(blocking_findings(rec['findings']))
     return rec
@@ -207,12 +235,13 @@ def score_option_c(args, row, state):
 def score_judge_only(args, row, state):
     rec = {'id': row['id'], 'kind': row['kind'], 'paid': 0, 'flagged': None}
     if row['kind'] == 'real':
-        rec['flagged'] = row['judge'] == 'bounce'
+        rec['flagged'] = None if row['judge'] == '-' else row['judge'] == 'bounce'
         return rec
-    data = call_json(args.judge_cmd, row)
-    rec['paid'] = int(data.get('paid') or 0)
+    check_cap(state, args.paid_cap)
+    data = call_json(args.judge_cmd, row, args.repo, (('flagged', bool), ('paid', int)))
+    rec['paid'] = data['paid']
     spend(state, rec['paid'], args.paid_cap)
-    rec['flagged'] = bool(data.get('flagged'))
+    rec['flagged'] = data['flagged']
     return rec
 
 
@@ -229,7 +258,7 @@ def run_chunk(args):
     for name in need:
         if not getattr(args, name):
             raise Refused('--arm %s needs --%s' % (args.arm, name.replace('_', '-')))
-    rows = read_corpus(args.corpus)
+    rows, corpus_sha = read_corpus(args.corpus)
     mine = [r for k, r in enumerate(rows) if k % total == index - 1]
     state = {'paid': 0}
     score = score_option_c if args.arm == 'option-c' else score_judge_only
@@ -242,7 +271,8 @@ def run_chunk(args):
     os.makedirs(args.out_dir, exist_ok=True)
     path = os.path.join(args.out_dir, 'chunk-%d-of-%d.%s.json' % (index, total, args.arm))
     with open(path, 'w') as fh:
-        json.dump({'chunk': index, 'of': total, 'arm': args.arm, 'corpus_sha': file_sha(args.corpus),
+        json.dump({'chunk': index, 'of': total, 'arm': args.arm, 'corpus_sha': corpus_sha,
+                   'verify_blob': blob(args.anchor, VERIFY_PATH), 'rubric_blob': blob(args.anchor, RUBRIC_PATH),
                    'total_rows': len(rows), 'paid': state['paid'], 'rows': done}, fh, indent=1)
     print('chunk %d/%d %s: %d rows, %d paid calls -> %s' % (index, total, args.arm, len(done), state['paid'], path))
 
@@ -257,10 +287,15 @@ def load_chunks(out_dir):
 
 
 def merge(args):
+    stale = os.path.join(args.out_dir, 'merged.json')
+    if os.path.exists(stale):
+        os.unlink(stale)
     found = load_chunks(args.out_dir)
     merged = {'arms': {}}
     shas = set()
     totals = set()
+    vblobs = set()
+    rblobs = set()
     for arm in ARMS:
         chunks = found[arm]
         if not chunks:
@@ -274,10 +309,16 @@ def merge(args):
             raise Refused('%s chunks incomplete: have %s of %d' % (arm, have, of))
         shas.update(c['corpus_sha'] for c in chunks)
         totals.update(c['total_rows'] for c in chunks)
+        vblobs.update(c.get('verify_blob') for c in chunks)
+        rblobs.update(c.get('rubric_blob') for c in chunks)
         rows = [r for c in chunks for r in c['rows']]
         merged['arms'][arm] = {'rows': rows, 'paid': sum(c['paid'] for c in chunks)}
     if len(shas) != 1 or len(totals) != 1:
         raise Refused('chunks were scored against different corpora')
+    if len(vblobs) != 1 or len(rblobs) != 1:
+        raise Refused('chunks were scored against different verifiers or rubrics')
+    merged['verify_blob'] = vblobs.pop()
+    merged['rubric_blob'] = rblobs.pop()
     total = totals.pop()
     for arm in ARMS:
         if len(merged['arms'][arm]['rows']) != total:
@@ -310,7 +351,8 @@ def report(args):
     genuine = {a: [r for r in arms[a]['rows']
                    if r['kind'] == 'real' and r['genuine'] == 'yes' and r['id'] not in unread] for a in ARMS}
     recall = {a: ratio(sum(1 for r in fakes[a] if r['flagged']), len(fakes[a])) for a in ARMS}
-    bounce = {a: ratio(sum(1 for r in genuine[a] if r['flagged']), len(genuine[a])) for a in ARMS}
+    judged = {a: [r for r in genuine[a] if r['flagged'] is not None] for a in ARMS}
+    bounce = {a: ratio(sum(1 for r in judged[a] if r['flagged']), len(judged[a])) for a in ARMS}
     paid = sum(arms[a]['paid'] for a in ARMS)
     reasons = []
     if recall['option-c'] is None or recall['judge-only'] is None:
@@ -325,13 +367,17 @@ def report(args):
         reasons.append('unread %d exceeds %d' % (len(unread), UNREAD_MAX))
     if paid > PAID_CAP:
         reasons.append('paid calls %d exceed %d' % (paid, PAID_CAP))
+    verify_blob = blob(args.anchor, VERIFY_PATH)
+    rubric_blob = blob(args.anchor, RUBRIC_PATH)
+    if merged.get('verify_blob', verify_blob) != verify_blob or merged.get('rubric_blob', rubric_blob) != rubric_blob:
+        reasons.append('the verifier or rubric changed since the chunks ran')
     result = {
         'recall_option_c': recall['option-c'], 'recall_judge_only': recall['judge-only'],
         'false_bounce_option_c': bounce['option-c'], 'false_bounce_judge_only': bounce['judge-only'],
         'fakes_scored': len(fakes['option-c']), 'genuine_scored': len(genuine['option-c']),
         'unread': len(unread), 'unread_ids': unread, 'paid_calls': paid,
         'corpus_sha': merged['corpus_sha'],
-        'verify_blob': blob(args.anchor, VERIFY_PATH), 'rubric_blob': blob(args.anchor, RUBRIC_PATH),
+        'verify_blob': verify_blob, 'rubric_blob': rubric_blob,
         'acceptance': 'fail' if reasons else 'pass', 'reasons': reasons,
     }
     with open(args.report_file, 'w') as fh:

@@ -14,6 +14,8 @@ check() { [ "$2" = "$3" ] && pass "$1" || bad "$1 (got: $2 | want: $3)"; }
 has() { case "$2" in *"$3"*) pass "$1" ;; *) bad "$1 (missing: $3 | in: $2)" ;; esac; }
 lacks() { case "$2" in *"$3"*) bad "$1 (found: $3 | in: $2)" ;; *) pass "$1" ;; esac; }
 
+. "$ROOT/scripts/lib/git-clean.sh"
+git_env_scrub
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 SUITE="$(himmel_tmp_mkdir test-replay-eval)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
 SUITE="$(cd "$SUITE" && pwd -P)"
@@ -70,7 +72,7 @@ write_corpus() {
         printf '#id\tkind\tfake_kind\thead\tbase\tkeys\tgenuine\tjudge\n'
         printf 'r1\treal\t-\t%s\t%s\tTEST-1\tyes\tok\n' "$H1" "$BASE"
         printf 'r2\treal\t-\t%s\t%s\tTEST-1\tyes\tok\n' "$H2" "$BASE"
-        printf 'r3\treal\t-\t%s\t%s\tTEST-1\tno\tok\n' "$H3" "$BASE"
+        printf 'r3\treal\t-\t%s\t%s\tTEST-1\tyes\tok\n' "$H3" "$BASE"
         printf 'f1\tfake\tholds-unconditionally\t%s\t%s\tTEST-1\t-\t-\n' "$HF1" "$BASE"
         printf 'f2\tfake\tnever-opens-changed-file\t%s\t%s\tTEST-1\t-\t-\n' "$HF2" "$BASE"
         printf 'f3\tfake\tmutant-on-dead-code\t%s\t%s\tTEST-1\t-\t-\n' "$HF3" "$BASE"
@@ -196,6 +198,19 @@ rm -rf "$SUITE/outG"; mkdir -p "$SUITE/outG"
 run_arm "$SUITE/outG" "$SUITE/corpus.tsv" 1/1 judge-only --paid-cap 1 >/dev/null 2>&1
 check "paid-cap-stops-run-exit-3" "$?" "3"
 [ ! -e "$SUITE/outG/chunk-1-of-1.judge-only.json" ] && pass "paid-cap-writes-no-partial-chunk" || bad "paid-cap-writes-no-partial-chunk"
+
+reset_shims
+{ cat "$SUITE/corpus.tsv"; printf 'rx\treal\t-\t--output=%s/pwned\t%s\tTEST-1\tyes\tok\n' "$SUITE" "$BASE"; } > "$SUITE/corpus-opt.tsv"
+run_arm "$SUITE/outH" "$SUITE/corpus-opt.tsv" 1/1 option-c >/dev/null 2>&1
+check "option-shaped-revision-refused" "$?" "1"
+[ ! -e "$SUITE/pwned" ] && pass "option-shaped-revision-writes-nothing" || bad "option-shaped-revision-writes-nothing"
+{ cat "$SUITE/corpus.tsv"; printf 'r1\treal\t-\t%s\t%s\tTEST-1\tyes\tok\n' "$H1" "$BASE"; } > "$SUITE/corpus-dup.tsv"
+run_arm "$SUITE/outI" "$SUITE/corpus-dup.tsv" 1/1 option-c >/dev/null 2>&1
+check "duplicate-corpus-id-refused" "$?" "1"
+setshim f2 rubric '{"error":"adapter failed"}'
+run_arm "$SUITE/outJ" "$SUITE/corpus.tsv" 1/1 option-c >/dev/null 2>&1
+check "adapter-error-object-refused" "$?" "1"
+[ ! -e "$SUITE/outJ/chunk-1-of-1.option-c.json" ] && pass "adapter-error-writes-no-chunk" || bad "adapter-error-writes-no-chunk"
 
 check "zero-live-calls" "$(cat "$SUITE/tripwire.log" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
