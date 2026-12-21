@@ -108,7 +108,25 @@ function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 
   return put(ctx, k, { ...rest, evidence });
 }
 
-export function requiredParentOf(history: RequestRow[]): Record<string, string> {
+/** True when a later applied or receipted ruling took the key out of the version the request asked it into. */
+export function removedSince(q: RequestRow, history: RequestRow[], rulings: RulingRow[]): boolean {
+  if (q.to_v === null) return false;
+  const order = new Map<string, number>();
+  history.forEach((r, i) => { if (!order.has(r.req)) order.set(r.req, i); });
+  const at = order.get(q.req);
+  if (at === undefined) return false;
+  const last = new Map<string, RulingRow>();
+  for (const r of rulings) last.set(r.id, r);
+  for (const r of last.values()) {
+    if (r.key !== q.key || (r.phase !== 'applied' && r.phase !== 'receipted')) continue;
+    if ((r.op.kind !== 'remove' && r.op.kind !== 'move') || r.op.from_v !== q.to_v || r.op.to_v === q.to_v) continue;
+    const later = order.get(r.req);
+    if (later !== undefined && later > at) return true;
+  }
+  return false;
+}
+
+export function requiredParentOf(history: RequestRow[], rulings: RulingRow[] = []): Record<string, string> {
   const latest = new Map<string, RequestRow>();
   for (const r of history) latest.set(r.req, r);
   const out: Record<string, string> = {};
@@ -116,7 +134,7 @@ export function requiredParentOf(history: RequestRow[]): Record<string, string> 
     if (r.state.startsWith('withdrawn')) continue;
     if (relationOf(r) === '{}') continue;
     const e = r.evidence as { follow_up_of?: unknown; remainder?: unknown };
-    if (e.remainder === true && typeof e.follow_up_of === 'string') out[r.key] = e.follow_up_of;
+    if (e.remainder === true && typeof e.follow_up_of === 'string' && !removedSince(r, history, rulings)) out[r.key] = e.follow_up_of;
     else delete out[r.key];
   }
   return out;
