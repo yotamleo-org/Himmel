@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: One scratch pull request walks the whole ship chain on real scripts and a stubbed gh: a conventional commit with its trailers, a CR ledger row, a signed judge verdict, ready-check.sh, go.sh and merge-on-green.sh merge it pinned to the certified head, while a missing CR row, a missing or NO-GO or tampered verdict, a head that moved and a self-deferral body each stop the chain with their own exit code and no merge call.
 # verify: feature
-# not-shown: the live GitHub merge API and a real Jira transition, which need the operator's credentials (https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+# not-shown: the live GitHub merge API and a real Jira transition, which need the operator's own login (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
