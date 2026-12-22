@@ -201,8 +201,8 @@ t1_h4="$gc_h4"
 capped t3
 _="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$t1_h4" --reason "other branch")"; u_rc=$?
 assert_eq "$u_rc" 15 "live head <from> with a <to> on a divergent branch that does not descend from <from> is refused (rc 15)"
-git -C "$repo" tag -a -m t3 t3-tag "$gc_h4" || fail "t3: fixture tag"
-t3_tag="$(git -C "$repo" rev-parse t3-tag)"
+git -C "$repo" tag -a --no-sign -m t3 t3-tag "$gc_h4" || fail "t3: fixture tag"
+t3_tag="$(git -C "$repo" rev-parse t3-tag)" || fail "t3: fixture tag id"
 _="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$t3_tag" --reason "tag object")"; u_rc=$?
 assert_eq "$u_rc" 15 "live head <from> with a <to> that is an annotated tag object, not a commit, is refused (rc 15)"
 p_out="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$gc_h4" --reason "grant before the push")"; p_rc=$?

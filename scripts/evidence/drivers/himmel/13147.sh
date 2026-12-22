@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: grant-delta.sh signs a round grant when the PR's live head is <from> and <to> is an unpushed local commit that descends from it, and still exits 15 when <to> is an older commit, a missing commit, or the live head is neither
+# evidence: grant-delta.sh writes a round grant with a well-formed mac line when the PR's live head is <from> and <to> is an unpushed local commit that descends from it, and still exits 15 when <to> is an older commit, a missing commit, or the live head is neither
 # verify: fix
 # mutate: scripts/handover/chief-kit/grant-delta.sh::merge-base --is-ancestor
 # not-shown: review-round.sh start verifying the grant's mac and consuming the pre-push grant and the real pre-push hook; descent is git merge-base --is-ancestor (https://git-scm.com/docs/git-merge-base)
