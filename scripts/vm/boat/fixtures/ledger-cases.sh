@@ -124,6 +124,9 @@ refused "truncated ledger" "the ledger lacks a booked row"
 jq -cn '{vm: "sbx_000001", usd: 9}' >"$LEDGER"
 refused "booked row altered" "the ledger lacks a booked row"
 printf '%s\n' "$row" >"$LEDGER"
+printf '{"entries":' >"$BOAT_STATE/runs/torn.json"
+refused "unreadable run record" "a run record is unreadable"
+rm "$BOAT_STATE/runs/torn.json"
 rebind
 t "every booked row present: rebind succeeds" test "$?:$REASON" = 0:
 t "booked ledger holds once rebound" ledger_ok

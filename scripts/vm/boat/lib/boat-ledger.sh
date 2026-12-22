@@ -122,7 +122,7 @@ boat_ledger_bind() {
 }
 
 boat_ledger_rebind() {
-    local rec path want have id owner row
+    local rec path want have id owner run rows row
     rec="$(boat_account_record)"
     path="$(jq -r '.ledger.path // empty' "$rec")" || path=""
     want="$(jq -r '.ledger.inode // empty' "$rec")" || want=""
@@ -135,9 +135,14 @@ boat_ledger_rebind() {
     owner="$(stat -c '%u:%a' "$path")" || { echo "the ledger is unreadable"; return 2; } # gnu-ok: Linux station only
     [ "${owner%%:*}" = "$(id -u)" ] && [[ "${owner#*:}" =~ ^[0-7]*[0145][0145]$ ]] || { echo "the ledger is not ours alone to write"; return 2; }
     boat_ledger_ok "$path" "$id" || { echo "the ledger is not a writable JSONL file"; return 2; }
-    while IFS= read -r row; do
-        [ "$(jq -c --arg id "$(jq -r .vm <<<"$row")" 'select(.vm == $id)' "$path")" = "$row" ] || { echo "the ledger lacks a booked row"; return 2; }
-    done < <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -r '.entries[]? | select(.state | IN("settled", "written-off")) | .row // empty')
+    for run in "$BOAT_STATE"/runs/*.json; do
+        [ -f "$run" ] || continue
+        rows="$(jq -r '.entries[]? | select(.state | IN("settled", "written-off")) | .row // empty' "$run")" || { echo "a run record is unreadable"; return 2; }
+        while IFS= read -r row; do
+            [ -n "$row" ] || continue
+            [ "$(jq -c --arg id "$(jq -r .vm <<<"$row")" 'select(.vm == $id)' "$path")" = "$row" ] || { echo "the ledger lacks a booked row"; return 2; }
+        done <<<"$rows"
+    done
     boat_write_atomic "$rec" "$(jq -c --arg i "$id" --arg w "$want" --argjson t "$BOAT_NOW" '.ledger.inode = $i | .ledger.rebound = {from: $w, at: $t}' "$rec")" || { echo "the account record write failed"; return 2; }
 }
 

@@ -190,7 +190,7 @@ echo "== ledger identity across a reboot =="
 bash "$HERE/fixtures/ledger-cases.sh" "$WORK/ledger" >"$WORK/out" 2>"$WORK/err"; rc=$?
 grep -v '^ok ' "$WORK/out"
 check "ledger-identity: every case holds" rc_is 0
-check "ledger-identity: all 41 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 41
+check "ledger-identity: all 43 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 43
 
 echo "== guard-proof preflight =="
 gp="$WORK/gp"
