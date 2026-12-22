@@ -79,7 +79,7 @@ W="$1"
 cp() {
     : > "$2"
     jq -e .v "$W/sc.json" > /dev/null 2>&1 || echo torn
-    cat "$1" > "$2"
+    command cp "$1" "$2"
 }
 set -- '.extra_usage.utilization then .account else empty'
 EOF
