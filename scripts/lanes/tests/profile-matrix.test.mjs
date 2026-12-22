@@ -1,4 +1,4 @@
-// Promise: a Claude launch profile with no Antigravity or Codex decision, an unclassed role field or tool deny, a hand-edited generated entry or a stale matrix page fails profile-matrix --check, and a wiring or pin change demotes proof without turning CI red.
+// Promise: a Claude launch profile with no Antigravity or Codex decision, an unclassed role field or tool deny, a hand-edited generated entry or a stale matrix page fails profile-matrix --check, a hand cell never hides a restriction its harness cannot enforce, and a wiring, pin or parent bundle change demotes proof without turning CI red.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -504,6 +504,97 @@ test('entry hash owned by the generator', () => {
   assert.equal(a.entryHash, wantBundle);
 });
 
+test('hand cell enforces role restrictions', () => {
+  const root = fx();
+  ok(run(root, '--write'), '--write');
+  jedit(root, ROLES, (p) => { p.profiles['delta-bundle'].disallowedTools = ['Write']; });
+  const stale = run(root, '--check');
+  assert.equal(stale.status, 1, 'an unenforceable restriction added to a hand role fails --check');
+  assert.match(stale.stderr, /profiles-matrix\.md: is stale/);
+  const j = json(root);
+  const agy = cellOf(j, 'delta-bundle', 'antigravity');
+  assert.equal(agy.decision, 'not-applicable');
+  assert.equal(agy.reason, 'restriction disallowedTools has no enforcement on antigravity');
+  assert.deepEqual([agy.instance, agy.entryHash, agy.proof], [null, null, 'none']);
+  const cdx = cellOf(j, 'delta-bundle', 'codex');
+  assert.equal(cdx.decision, 'not-applicable', 'a hand entry with no read-only sandbox does not enforce the write deny');
+  assert.match(cdx.reason, /disallowedTools.*codex.*sandbox/);
+  ok(run(root, '--write'), '--write');
+  ok(run(root, '--check'), '--check after --write');
+  assert.match(text(root, PAGE), /`delta-bundle` \| not-applicable: restriction disallowedTools[^|]*\| not-applicable: restriction disallowedTools/);
+
+  jedit(root, CDX, (c) => { c.profiles.bundle.sandbox = 'workspace-write'; });
+  assert.equal(cellOf(json(root), 'delta-bundle', 'codex').decision, 'not-applicable', 'only a read-only sandbox enforces it');
+  jedit(root, CDX, (c) => { c.profiles.bundle.sandbox = 'read-only'; });
+  const boxed = cellOf(json(root), 'delta-bundle', 'codex');
+  assert.equal(boxed.decision, 'hand');
+  assert.equal(boxed.archetype, 'read-only');
+
+  const web = fx();
+  jedit(web, ROLES, (p) => { p.profiles['delta-bundle'].denyTools = ['Artifact', 'WebFetch']; });
+  for (const h of ['antigravity', 'codex']) assert.equal(cellOf(json(web), 'delta-bundle', h).reason, `restriction denyTools has no enforcement on ${h}`);
+
+  const builtin = fx();
+  jedit(builtin, MATRIX, (m) => { m.decisions.gamma = { antigravity: { state: 'hand', via: 'antigravity' }, codex: { state: 'hand', via: 'codex' } }; });
+  for (const h of ['antigravity', 'codex']) assert.equal(cellOf(json(builtin), 'gamma', h).decision, 'not-applicable', `the built-in ${h} carries no write deny`);
+});
+
+test('hand cell with only harness-absent denies still launches', () => {
+  const root = fx();
+  jedit(root, ROLES, (p) => { p.profiles['delta-bundle'].denyTools = ['Artifact', 'ScheduleWakeup', 'NotebookEdit']; });
+  ok(run(root, '--write'), '--write');
+  ok(run(root, '--check'), '--check');
+  for (const h of ['antigravity', 'codex']) {
+    const c = cellOf(json(root), 'delta-bundle', h);
+    assert.equal(c.decision, 'hand');
+    assert.equal(c.instance, `${h}_bundle`);
+  }
+});
+
+test('parent bundle change demotes the Codex proof', () => {
+  const root = fx();
+  jedit(root, AGY, (a) => { a.profiles.bundle.fromProfiles = ['delta-bundle', 'alpha']; });
+  const j0 = json(root);
+  writeProof(root, 'delta-bundle/codex', passRow(cellOf(j0, 'delta-bundle', 'codex'), j0.harnesses.codex, j0.t3));
+  const codex = () => cellOf(json(root), 'delta-bundle', 'codex');
+  assert.equal(codex().proof, 'present');
+  const agyReg = jget(root, AGY);
+  const roles = jget(root, ROLES);
+
+  jedit(root, AGY, (a) => { a.profiles.bundle.purpose = 'only the parent purpose changed'; a.profiles.worker.skillAllow = ['bs-one']; });
+  assert.equal(codex().proof, 'present', 'a parent purpose edit or another bundle keeps the proof');
+
+  for (const [what, edit] of [
+    ['excludePlugins', (b) => { b.excludePlugins = []; }],
+    ['excludeSkills', (b) => { b.excludeSkills = ['p1-b', 'p1-c']; }],
+    ['pinnedSkills', (b) => { b.pinnedSkills = [{ commit: 'c1', include: [] }]; }],
+  ]) {
+    jput(root, AGY, agyReg);
+    jedit(root, AGY, (a) => edit(a.profiles.bundle));
+    assert.equal(codex().why, 'entry', `a parent ${what} edit demotes the Codex proof`);
+  }
+
+  jput(root, AGY, agyReg);
+  assert.equal(codex().proof, 'present', 'the restored parent matches the proof again');
+  jedit(root, ROLES, (p) => { p.profiles.alpha.enable.push('pb@fx'); });
+  assert.equal(codex().why, 'entry', 'a plugin added to another role the parent bundles demotes it');
+  jput(root, ROLES, roles);
+  assert.equal(codex().proof, 'present');
+});
+
+test('role list field that is not a list is a named problem', () => {
+  for (const field of ['enable', 'drop', 'mcpServers']) {
+    for (const value of [5, true, null, 'pa@fx', { a: 1 }, [5]]) {
+      const root = fx();
+      jedit(root, ROLES, (p) => { p.profiles.beta[field] = value; p.profiles['delta-bundle'][field] = value; });
+      const r = run(root, '--check');
+      const what = `${field} = ${JSON.stringify(value)}`;
+      assert.equal(r.status, 1, `${what} exited ${r.status}\n${r.stderr}`);
+      assert.deepEqual(r.stderr.trim().split('\n'), ['beta', 'delta-bundle'].map((n) => `profile-matrix: ${n}.${field}: must be a list of strings`), what);
+    }
+  }
+});
+
 test('live repo check', () => {
   const r = spawnSync('node', [GEN, '--check', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
@@ -520,4 +611,11 @@ test('live repo decides all 35 launch profiles', () => {
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);
   assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 27, 'emit is false in slice 1');
+});
+
+test('live repo names the tracking ticket of every missing cell', () => {
+  const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const missing = JSON.parse(r.stdout).cells.filter((c) => c.decision === 'missing');
+  assert.deepEqual(missing.filter((c) => !c.ticket && !/tracked by the .+ ticket$/.test(c.reason)).map((c) => `${c.profile}/${c.harness}`), []);
 });
