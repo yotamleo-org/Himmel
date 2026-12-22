@@ -54,7 +54,8 @@
       "line": "claude:haiku",
       "version": "5.5",
       "status": "current",
-      "provider_slugs": { "openrouter": "anthropic/claude-haiku-5.5" }
+      "provider_slugs": { "openrouter": "anthropic/claude-haiku-5.5" },
+      "context_window": 1000000
     },
     {
       "id": "claude-sonnet-5-5",
@@ -62,7 +63,8 @@
       "line": "claude:sonnet",
       "version": "5.5",
       "status": "current",
-      "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }
+      "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" },
+      "context_window": 1000000
     },
     {
       "id": "claude-opus-5-6",
@@ -70,7 +72,8 @@
       "line": "claude:opus",
       "version": "5.6",
       "status": "current",
-      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.6" }
+      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.6" },
+      "context_window": 1000000
     },
     {
       "id": "claude-opus-5-5",
@@ -78,7 +81,8 @@
       "line": "claude:opus",
       "version": "5.5",
       "status": "selectable",
-      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.5" }
+      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.5" },
+      "context_window": 1000000
     },
     {
       "id": "claude-fable-5-2",
@@ -94,18 +98,19 @@
       "version": "5.1",
       "status": "selectable",
       "lanes": ["openrouter"],
-      "provider_slugs": { "openrouter": "anthropic/claude-fable-5.1" }
+      "provider_slugs": { "openrouter": "anthropic/claude-fable-5.1" },
+      "context_window": 1000000
     },
-    { "id": "gpt-6.2-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.2", "status": "current" },
-    { "id": "gpt-6.3-astra", "family": "gpt", "line": "gpt:astra", "version": "6.3", "status": "current" },
+    { "id": "gpt-6.2-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.2", "status": "current", "provider_slugs": { "openrouter": "openai/gpt-6.2-sol" }, "context_window": 400000 },
+    { "id": "gpt-6.3-astra", "family": "gpt", "line": "gpt:astra", "version": "6.3", "status": "current", "provider_slugs": { "openrouter": "openai/gpt-6.3-astra" }, "context_window": 400000 },
     { "id": "gpt-6.2-astra", "family": "gpt", "line": "gpt:astra", "version": "6.2", "status": "selectable" },
     { "id": "gpt-6.1-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.1", "status": "selectable" },
     { "id": "gpt-6.1-terra", "family": "gpt", "line": "gpt:terra", "version": "6.1", "status": "current" },
     { "id": "gpt-6-sol",     "family": "gpt", "line": "gpt:sol",   "version": "6",   "status": "selectable" },
     { "id": "gpt-6-astra",   "family": "gpt", "line": "gpt:astra", "version": "6",   "status": "selectable" },
     { "id": "gpt-6-luna",    "family": "gpt", "line": "gpt:luna",  "version": "6",   "status": "current" },
-    { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current" },
-    { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current" },
+    { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current", "provider_slugs": { "openrouter": "google/gemini-4-neon" }, "context_window": 1000000 },
+    { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current", "provider_slugs": { "openrouter": "google/gemini-4-carbon" }, "context_window": 1000000 },
     { "id": "gemini-helium",     "family": "gemini", "line": "gemini:helium",   "version": null,  "status": "current" },
     { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "selectable" },
     { "id": "gemini-3.8-flash",  "family": "gemini", "line": "gemini:flash",    "version": "3.8", "status": "current" },

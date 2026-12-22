@@ -497,6 +497,10 @@ check "print-env prints only KEY=value lines" test -z "$(grep -vE '^[A-Z_]+=' "$
 check "OPENROUTER_NO_SEED writes no config dir" test ! -e "$FAKEHOME/.claude-openrouter"
 pe "print-env with claude on PATH" 0 OPENROUTER_NO_SEED=1
 check "print-env does not exec claude" test ! -e "$WORK/child-env.txt"
+pe "a reseeding print-env" 0
+check "a reseeding print-env leaves the mirror with the read fence" grep -q "openrouter-read-fence.sh" "$FAKEHOME/.claude-openrouter/settings.json"
+leftover_tmp() { local f; for f in "$FAKEHOME/.claude-openrouter"/settings.json.tmp.*; do [ -e "$f" ] && return 1; done; return 0; }
+check "the mirrored settings are written without a leftover temp file" leftover_tmp
 pe_extra() { ( cd "$WORK" && env HOME="$FAKEHOME" PATH="$BIN:$PATH" OPENROUTER_API_KEY="$KEY" bash "$LAUNCHER" --print-env extra >"$WORK/stdout.txt" 2>/dev/null ); [ $? -eq 2 ]; }
 check "print-env refuses a trailing argument" pe_extra
 check "a refused print-env does not exec claude" test ! -e "$WORK/child-env.txt"
@@ -647,6 +651,9 @@ setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED still seeds the fence" 0
 check "no-seed launch still carries the fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+rm -f "$FAKEHOME/.claude-openrouter/.claude.json"
+WORKER_SESSION_LANE=openrouter OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED in the worker lane launches" 0
+check "no-seed worker launch writes no trust seed" test ! -e "$FAKEHOME/.claude-openrouter/.claude.json"
 
 FENCE_CMD="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(j.hooks.PreToolUse[0].hooks[0].command)' "$SETTINGS")"
 mkdir -p "$WORK/luna/.obsidian" "$WORK/luna/Personal" "$WORK/luna/handovers" "$WORK/code"
@@ -661,5 +668,35 @@ check "the seeded fence command fails closed on malformed input" test "$rc" -eq 
 MOVED_CMD="${FENCE_CMD//openrouter-read-fence.sh/gone-fence.sh}"
 printf '{}' | ( cd "$WORK/code" && HOME="$FAKEHOME" bash -c "$MOVED_CMD" >/dev/null 2>&1 ); rc=$?
 check "a moved fence script denies (exit 2) instead of failing open" test "$rc" -eq 2
+
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+t "first launch seeds the mirror and the fence" 0
+check "the first launch left the fence in settings.json" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+node -e 'const fs=require("fs"),p=process.argv[1],j=JSON.parse(fs.readFileSync(p,"utf8")); j.userEdit="keep-me"; j.hooks.PreToolUse=j.hooks.PreToolUse.slice(1); fs.writeFileSync(p,JSON.stringify(j,null,2))' "$SETTINGS"
+CLAUDE_LANE_AUTO_RESEED=0 t "a launch under CLAUDE_LANE_AUTO_RESEED=0 re-injects the fence" 0
+check "the settings edit survives the injection" grep -q "keep-me" "$SETTINGS"
+check "the fence is back after the injection" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+check "still exactly one fence entry" test "$(fence_entries)" = 1
+
+node -e 'const fs=require("fs"),p=process.argv[1],j=JSON.parse(fs.readFileSync(p,"utf8")); j.hooks.PreToolUse=[]; fs.writeFileSync(p,JSON.stringify(j,null,2))' "$SETTINGS"
+mkdir "$FAKEHOME/.claude-openrouter.seed-lock" && printf '%s\n%s\n' "$$" "held-by-the-test" > "$FAKEHOME/.claude-openrouter.seed-lock/owner"
+rm -f "$WORK/child-env.txt"
+CLAUDE_LANE_AUTO_RESEED=0 CLAUDE_LANE_SEED_LOCK_TIMEOUT=1 t "a held seed lock stops the fence injection (exit 4)" 4
+check "no fence was written while another launch held the lock" test "$(fence_entries)" = 0
+[ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: launched past a held seed lock"; FAILS=$((FAILS+1)); }
+rm -rf "$FAKEHOME/.claude-openrouter.seed-lock"
+CLAUDE_LANE_AUTO_RESEED=0 t "the launch proceeds once the lock is free" 0
+check "the fence is written once the lock is free" test "$(fence_entries)" = 1
+check "the seed lock is released after the launch" test ! -e "$FAKEHOME/.claude-openrouter.seed-lock"
+
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+rm -f "$FAKEHOME/.claude/settings.json"
+pe "a reseeding print-env with no source settings.json" 0
+check "a reseed with no source settings.json still writes the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+rm -f "$FAKEHOME/.claude-openrouter/.seeded" "$SETTINGS"
+t "a reseeding launch with no source settings.json" 0
+check "a launch with no source settings.json carries the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
 
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }
