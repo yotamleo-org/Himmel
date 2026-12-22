@@ -578,7 +578,7 @@ check "Anthropic subagent tiers keep their own defaults" has_env "ANTHROPIC_DEFA
 
 ADAPTIVE='CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
 for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6 anthropic/claude-opus-6; do
-  OPENROUTER_MODEL=$slug OPENROUTER_OPUS=$slug t "$slug main launches" 0
+  OPENROUTER_MODEL=$slug OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "$slug main launches" 0
   check "$slug gets adaptive thinking, the only type it accepts" has_env "$ADAPTIVE"
 done
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.6 t "a 5.6 Opus tier beside 5.5 tiers launches" 0
@@ -595,7 +595,7 @@ refuses_body() {
 for body in '{"thinking":{"type":"disabled"}}' '{"thinking":{"type":"enabled","budget_tokens":4096}}' \
   '{"thinking":{"type":"between_tools"}}' '{"thinking":{"type":"adaptive","budget_tokens":2048}}' '{"temperature":0}' '{"top_p":0.9}' '{"top_k":5}' '{"tool_choice":{"type":"any"}}'; do
   for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6; do
-    CLAUDE_CODE_EXTRA_BODY=$body OPENROUTER_MODEL=$slug OPENROUTER_OPUS=$slug refuses_body "caller $body with $slug refuses"
+    CLAUDE_CODE_EXTRA_BODY=$body OPENROUTER_MODEL=$slug OPENROUTER_OPUS=anthropic/claude-opus-5.5 refuses_body "caller $body with $slug refuses"
   done
 done
 CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses when only a tier is 5.6"
