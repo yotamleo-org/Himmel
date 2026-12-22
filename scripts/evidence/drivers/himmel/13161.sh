@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: one state-feed pass reads the open PRs into observe.sh with --ingest-now and no chief document, releases expired holds even when the feed fails, and exits 1 on a failed feed; arm installs one every-5-minutes crontab entry and disarm removes it.
-# not-shown: the live state database, GitHub, the real crontab and the station's systemd timer (stand-in commands answer; the switch-over is a station step after merge)
+# verify: feature
 # mutate: scripts/state/state-feed-cadence.sh::step=(--repo-dir
 # shellcheck disable=SC2016
 set -u
