@@ -207,7 +207,7 @@ const SCHEMA = {
     }, { upperScalars: true })),
     features: section(REGISTRY),
     t3: section(optionalObject({ instance_allowlist: STRINGS, instance_narrow: STRINGS }, { open: true })),
-    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, firecrawl_base_url: { type: 'httpsUrl' } })),
+    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, openrouter_salus_blocked: { type: 'salusBlocklist' }, firecrawl_base_url: { type: 'httpsUrl' } })),
     graphify: section(optionalObject({
       salus_ollama_cloud_ok: BOOLEAN,
       semantic_api_ok: BOOLEAN,
@@ -252,6 +252,7 @@ function isHttpsUrl(value) {
 
 const RULES = {
   stringArray: [(v) => Array.isArray(v) && v.every((s) => typeof s === 'string'), 'must be an array of strings'],
+  salusBlocklist: [(v) => Array.isArray(v) && v.every(require('../../lib/salus-blocklist-entry.cjs').isBlocklistEntry), 'must be an array of vendor or vendor/model names'],
   int: [(v, s) => Number.isInteger(v) && v >= s.min && v <= s.max, 'must be a whole number in range'],
   cuts: [CUT_PAIR, 'must be two "HH:MM" times, the first earlier'],
   hours: [(v) => typeof v === 'number' && v > 0 && v <= 24, 'must be hours above 0 and up to 24'],

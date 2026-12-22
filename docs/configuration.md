@@ -643,6 +643,7 @@ not under an unprotected path below is protected.
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
 | `egress` | yes | `scripts/guardrails/egress-matrix-eval.mjs` | Egress consents and endpoints. |
+| `egress.openrouter_salus_blocked` | yes | `scripts/lib/salus-model-blocklist.mjs` | Model vendors or models that never see salus content through OpenRouter. |
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Graph consents and the station's graph choice. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |

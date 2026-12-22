@@ -132,6 +132,24 @@ The auto-compact window is the smallest `context_window` among the chosen
 slugs. The thinking extra-body is sent only when every tier is an Anthropic
 model.
 
+### Blocking models for salus
+
+`egress.openrouter_salus_blocked` in `~/.himmel/config.json` lists the models
+that never see salus content through OpenRouter. It is empty by default. An entry
+is a vendor (`deepseek`, matching the part before the `/`) or a full model name
+(`qwen/qwen3-max`); case does not matter. To block the auto router, which can pick
+any vendor, list `openrouter`.
+
+```sh
+himmelctl config set egress.openrouter_salus_blocked --json '["deepseek", "qwen/qwen3-max"]'
+```
+
+The launcher, the qmd gate (embed, rerank and query expansion) and the Hermes
+gate read the list for salus content only: other collections, and models that run
+on this machine, are not affected. A list that cannot be read or that holds a
+malformed entry refuses. The list only narrows: whether salus may use OpenRouter
+at all is still decided by the egress matrix, which denies it today.
+
 ## `claude-deepseek`
 
 Runs Claude Code against DeepSeek's Anthropic-compatible endpoint

@@ -346,5 +346,30 @@ TMPDIR="$PTMP" HERMES_PY="$FAILPY" bash "$INVOKE" --prompt-file "$SWAPFILE" --pr
 check "cleanup control: hermes-failure run exits non-zero and the failing interpreter ran" "nonzero ran" "$([ "$rc_fail" -ne 0 ] && echo nonzero || echo "rc=$rc_fail") $([ -e "$STUB_CAPTURE.failran" ] && echo ran || echo not-run)"
 check "snapshot: no hermes-snapshot file survives success, refusal or hermes failure" 0 "$(find "$PTMP" -name 'hermes-snapshot.*' 2>/dev/null | wc -l | tr -d ' ')"
 
+mkdir -p "$HOME/.himmel"
+salus_gate() { err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$GATE" --prompt-file "$TMP/salusproj/p.md" --provider openrouter "$@" 2>&1)"; rc=$?; }
+printf '{"egress":{"openrouter_salus_blocked":["deepseek","qwen/q-1"]}}' > "$HOME/.himmel/config.json"
+for m in deepseek/ds-1 Qwen/Q-1; do
+    salus_gate --model "$m"
+    check "salus x openrouter: blocked model $m is refused rc 4" 4 "$rc"
+    check_contains "salus x openrouter: ...by the blocklist ($m)" "is blocked for salus" "$err"
+done
+salus_gate
+check "salus x openrouter: no --model while a list is set is refused rc 4" 4 "$rc"
+check_contains "salus x openrouter: ...because the vendor is unknown" "names no vendor" "$err"
+salus_gate --model mistral/m-1
+check "salus x openrouter: an allowed model still meets the matrix deny" 4 "$rc"
+check_contains "salus x openrouter: ...the matrix is the reason" "in the egress matrix" "$err"
+printf '{"egress":{"openrouter_salus_blocked":"deepseek"}}' > "$HOME/.himmel/config.json"
+salus_gate --model mistral/m-1
+check_contains "salus x openrouter: a malformed list refuses" "blocklist cannot be read" "$err"
+printf '{"egress":{"openrouter_salus_blocked":["deepseek"]}}' > "$HOME/.himmel/config.json"
+err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$INVOKE" --prompt-file "$TMP/salusproj/p.md" --provider openrouter --model deepseek/ds-1 2>&1)"; rc=$?
+check "invoke.sh hands the model to the gate: rc 4" 4 "$rc"
+check_contains "invoke.sh hands the model to the gate: ...blocked by name" 'model "deepseek/ds-1" is blocked for salus' "$err"
+err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$GATE" --prompt-file "$TMP/code/diff.txt" --provider openrouter --model deepseek/ds-1 2>&1)"; rc=$?
+check "content that is not salus is not judged by the blocklist" 0 "$rc"
+rm -rf "$HOME/.himmel"
+
 if [ "$FAILED" -gt 0 ]; then echo "---"; echo "FAIL $FAILED case(s)"; exit 1; fi
 echo "---"; echo "PASS all cases"; exit 0

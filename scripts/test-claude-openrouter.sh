@@ -736,4 +736,88 @@ rm -f "$FAKEHOME/.claude-openrouter/.seeded" "$SETTINGS"
 t "a reseeding launch with no source settings.json" 0
 check "a launch with no source settings.json carries the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
 
+setup; KEY="or-test-123"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+rm -f "$BIN/curl"
+STUB_LOG="$WORK/stub-requests.log"; : > "$STUB_LOG"
+node -e '
+const [log, portFile] = process.argv.slice(1), fs = require("fs");
+require("http").createServer((q, r) => { fs.appendFileSync(log, q.method + " " + q.url + "\n");
+  r.end(JSON.stringify({ data: q.url.endsWith("/key") ? { limit: null } : { total_credits: 21, total_usage: 1 } })); })
+  .listen(0, "127.0.0.1", function () { fs.writeFileSync(portFile, String(this.address().port)); });
+' "$STUB_LOG" "$WORK/stub-port" &
+STUB_PID=$!
+trap 'kill "$STUB_PID" 2>/dev/null' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do [ -s "$WORK/stub-port" ] && break; sleep 0.2; done
+API_BASE="http://127.0.0.1:$(cat "$WORK/stub-port")/api/v1"
+mkdir -p "$FAKEHOME/.himmel" "$WORK/chart/sub" "$WORK/code"; : > "$WORK/chart/.salus"
+SALUS_DIR="$WORK/chart/sub"
+blocklist() {
+  local egress=""
+  [ -z "$1" ] || egress=",\"egress\":{\"openrouter_salus_blocked\":$1}"
+  printf '{"openrouter":{"models":[{"slug":"deepseek/ds-1","context_window":128000},{"slug":"qwen/q-1","context_window":128000},{"slug":"qwen/q-2","context_window":128000}]}%s}' "$egress" > "$FAKEHOME/.himmel/config.json"
+}
+reviews() { rm -f "$WORK/child-env.txt"; : > "$STUB_LOG"; OR_CWD="$1"; }
+refused_before_send() {
+  check "$1: the refusal names the blocklist" grep -q "$2" "$WORK/out.txt"
+  check "$1: no request reached the stub" test ! -s "$STUB_LOG"
+  check "$1: claude did not start" test ! -e "$WORK/child-env.txt"
+}
+
+blocklist '["DeepSeek","qwen/q-1"]'
+reviews "$WORK/code"
+OPENROUTER_MODEL=deepseek/ds-1 t "a blocked vendor still launches for content that is not salus" 0
+check "stub control: that launch reached the stub endpoint" grep -q "GET /api/v1/credits" "$STUB_LOG"
+reviews "$SALUS_DIR"
+t "an allowed vendor launches for salus under a matrix that opens it" 0
+check "the allowed salus launch reached the stub endpoint" grep -q "GET /api/v1/credits" "$STUB_LOG"
+for var in OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS; do
+  reviews "$SALUS_DIR"; export "$var=deepseek/ds-1"
+  t "salus refuses a blocked vendor in $var (exit 3)" 3
+  unset "$var"
+  refused_before_send "$var vendor" "$var \"deepseek/ds-1\" is blocked for salus"
+  reviews "$SALUS_DIR"; export "$var=qwen/q-1"
+  t "salus refuses a blocked full model name in $var (exit 3)" 3
+  unset "$var"
+  refused_before_send "$var full name" "$var \"qwen/q-1\" is blocked for salus"
+done
+reviews "$SALUS_DIR"
+OPENROUTER_MODEL=qwen/q-2 t "a full-name entry leaves the vendor's other models open for salus" 0
+reviews "$SALUS_DIR"
+t "salus refuses a blocked vendor in --model (exit 3)" 3 --model deepseek/ds-1
+refused_before_send "--model" 'model "deepseek/ds-1" is blocked for salus'
+reviews "$SALUS_DIR"
+t "salus refuses a blocked vendor in --fallback-model= (exit 3)" 3 --fallback-model=sonnet,deepseek/ds-1
+refused_before_send "--fallback-model" 'model "deepseek/ds-1" is blocked for salus'
+reviews "$SALUS_DIR"
+CLAUDE_CODE_SUBAGENT_MODEL=deepseek/ds-1 t "salus refuses a blocked subagent model (exit 3)" 3
+refused_before_send "subagent model" 'CLAUDE_CODE_SUBAGENT_MODEL "deepseek/ds-1" is blocked for salus'
+reviews "$SALUS_DIR"
+t "a tier alias in --model launches for salus" 0 --model 'opus[1m]'
+mkdir -p "$FAKEHOME/.config/claude-glm"; printf '%s\n' "$WORK/code" > "$FAKEHOME/.config/claude-glm/phi-roots"
+reviews "$WORK/code"
+OPENROUTER_MODEL=deepseek/ds-1 t "a phi-roots entry counts as salus content (exit 3)" 3
+refused_before_send "phi-roots" "is blocked for salus"
+rm -rf "$FAKEHOME/.config/claude-glm"
+
+for list in '[]' ''; do
+  blocklist "$list"; reviews "$SALUS_DIR"
+  OPENROUTER_MODEL=deepseek/ds-1 t "a blocklist of '${list:-<unset>}' blocks nothing by model" 0
+done
+for list in '"deepseek"' 'null' '{}' '[7]' '[""]' '["deep seek"]' '["deepseek/"]' '["deepseek", null]'; do
+  blocklist "$list"; reviews "$SALUS_DIR"
+  t "a malformed blocklist $list refuses salus (exit 3)" 3
+  refused_before_send "malformed $list" "blocklist cannot be read"
+done
+reviews "$WORK/code"
+t "a malformed blocklist does not touch content that is not salus" 0
+printf '{not json' > "$FAKEHOME/.himmel/config.json"; reviews "$SALUS_DIR"
+t "a config that is not JSON refuses salus" 2
+check "a config that is not JSON: no request reached the stub" test ! -s "$STUB_LOG"
+blocklist '["deepseek"]'; : > "$WORK/.salus"; reviews "$WORK"
+t "the PHI refusal still stands for an allowed model" 3
+check "the PHI refusal is the reason, not the blocklist" grep -q "PHI-marked" "$WORK/out.txt"
+unset OR_CWD HIMMEL_POLICY_FOLLOWS_HOME
+
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

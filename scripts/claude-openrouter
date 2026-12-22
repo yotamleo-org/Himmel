@@ -140,6 +140,52 @@ if [ "$phi_rc" -eq 2 ]; then
   echo "claude-openrouter: guard config $CFG/phi-roots exists but is not a readable file — failing closed." >&2
   exit 3
 fi
+in_salus() {
+  local d prev=""
+  [ -n "$1" ] || return 1
+  ! path_under_any "$1" "$CFG/phi-roots" || return 0
+  d="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 1
+  ! path_under_any "$d" "$CFG/phi-roots" || return 0
+  while [ "$d" != "$prev" ]; do
+    if [ -e "$d/.salus" ] || [ -e "$d/.salus-profile" ]; then return 0; fi
+    prev="$d"; d="$(dirname "$d")"
+  done
+  return 1
+}
+
+add_salus_models() {
+  local label="$1" rest="$2," m
+  while [ -n "$rest" ]; do
+    m="${rest%%,*}"; rest="${rest#*,}"; m="${m%%\[*}"
+    case "$m" in
+      ''|default|best|opusplan|opus|sonnet|haiku|fable) ;;
+      claude-*) salus_models+=("$label=anthropic/$m") ;;
+      *) salus_models+=("$label=$m") ;;
+    esac
+  done
+}
+
+salus_model_gate() {
+  local arg pending=""
+  salus_models=("OPENROUTER_MODEL=$OPENROUTER_MODEL" "OPENROUTER_HAIKU=$OPENROUTER_HAIKU" \
+    "OPENROUTER_SONNET=$OPENROUTER_SONNET" "OPENROUTER_OPUS=$OPENROUTER_OPUS")
+  add_salus_models CLAUDE_CODE_SUBAGENT_MODEL "${CLAUDE_CODE_SUBAGENT_MODEL:-}"
+  for arg in "$@"; do
+    if [ -n "$pending" ]; then add_salus_models "$pending" "$arg"; pending=""; continue; fi
+    case "$arg" in
+      --model|--fallback-model) pending="$arg" ;;
+      --model=*|--fallback-model=*) add_salus_models "${arg%%=*}" "${arg#*=}" ;;
+    esac
+  done
+  node "$HERE/lib/salus-model-blocklist.mjs" "${salus_models[@]}"
+}
+
+if in_salus "$CWD" || in_salus "${CLAUDE_OPENROUTER_CWD:-}"; then
+  salus_model_gate "$@" || {
+    echo "claude-openrouter: REFUSED - the salus model blocklist does not clear this launch (see above)." >&2
+    exit 3
+  }
+fi
 if [ -f "$CWD/.salus" ] || [ "$phi_rc" -eq 0 ]; then
   echo "claude-openrouter: REFUSED - this workspace is PHI-marked (.salus / phi-roots). No override exists; PHI never goes to a cloud OpenRouter backend." >&2
   exit 3
