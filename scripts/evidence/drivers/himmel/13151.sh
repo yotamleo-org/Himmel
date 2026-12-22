@@ -37,7 +37,7 @@ plan() {
     (cd "$r" && env -u HIMMEL_FAST_LOCAL_CLOSURE -u HIMMEL_SUITES_LOCAL HOME="$w/fixhome" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/fixhome/ledger" bash "$r/scripts/cr/impacted-suites.sh" --plan "$base..HEAD") > "$2" 2>&1
 }
 ran() {
-    grep -q '^impacted-suites: plan ' "$1" || { cat "$1"; broken "$2: no plan summary line"; }
+    grep -q '^impacted-suites: plan ' "$1" || { cat "$1"; broken "$2: no plan summary line"; } # read-sink-ok: $1 is always the driver's own plan output under its mktemp dir
     if grep -q 'FAST-LOCAL UNAVAILABLE' "$1"; then cat "$1"; broken "$2: the fast-local class was unavailable"; fi
 }
 fail=""
