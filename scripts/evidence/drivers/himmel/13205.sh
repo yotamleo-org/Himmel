@@ -15,7 +15,8 @@ for f in station-ops/bypass-launchd.sh station-ops/bypass-flag-tiers.tsv himmelc
     cp "scripts/$f" "$r/scripts/$f" || { echo "EVIDENCE-CLAIM fails: cannot copy $f"; exit 1; }
 done
 cp -R scripts/lib "$r/scripts/lib"
-g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -c user.name=t -c user.email=t@t "$@"; }
+n=/dev/null
+g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" git -c user.name=t -c user.email=t@t "$@"; }
 if ! { g -C "$r" init -q && g -C "$r" add -A && g -C "$r" commit -q -m seed; }; then
     echo "EVIDENCE-CLAIM fails: cannot seed the copy"; exit 1
 fi
