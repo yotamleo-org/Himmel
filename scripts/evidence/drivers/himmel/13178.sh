@@ -40,7 +40,8 @@ judge() {
     out=$(bash scripts/graphify/check-graph-freshness.sh --out "$w/$name/graphify-out" 2>&1)
     rc=$?
     printf '%s: freshness exit %s (want %s)\n' "$name" "$rc" "$want"
-    printf '%s\n' "$out" | grep -oE ' unstamped=[0-9]+|oldest content unstamped .*\.md|graph-freshness: OK.*' | sed 's/^ */  /'
+    printf '%s\n' "$out" | grep -oE ' unstamped=[0-9]+|oldest content unstamped .*\.md|graph-freshness: OK.*' \
+        | sed -E 's/^oldest content unstamped ([^ ]+) \(bound 7d\): (.*)/stale: \2 is unstamped for \1 (bound 7d)/; s/^ */  /'
     [ "$rc" = "$want" ] || bad=1
 }
 
