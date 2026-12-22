@@ -77,7 +77,7 @@ JSON
 echo '{"extraKnownMarketplaces": {"off": {"source": {"source": "github", "repo": "a/off"}, "autoUpdate": false}, "mine": {"source": {"source": "github", "repo": "a/mine"}, "autoUpdate": true}}}' >"$settings"
 template="$case_dir/template.json"
 installer="$PWD/scripts/machine-setup/install-plugins.sh"
-values() { jq -r '.extraKnownMarketplaces | [.kept, .off, .plain, .mine] | map(.autoUpdate | tostring) | join(" ")' "$settings"; }
+values() { jq -r '.extraKnownMarketplaces | [.kept, .off, .plain, .mine] | map(if . == null then "absent" else .autoUpdate | tostring end) | join(" ")' "$settings"; }
 for run in 1 2; do
     (cd "$case_dir/proj" && env -i PATH="$case_dir/bin:$PATH" HOME="$case_dir/home" TMPDIR="$case_dir" HIMMEL_PROVENANCE_DIR="$case_dir/provenance" \
         bash "$installer" --scope local --template "$template") >"$case_dir/out" 2>&1

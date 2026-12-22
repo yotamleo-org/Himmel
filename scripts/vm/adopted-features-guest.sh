@@ -333,7 +333,8 @@ _settings_env() { jq -rs 'map(.env // {}) | add | to_entries[] | "\(.key)=\(.val
 
 row_11() {
   local nm="handover resume" p="$P11" h="$WORK/handover-11" bucket id item out rc line envs=()
-  while IFS= read -r line; do envs+=("$line"); done < <(_settings_env "$p")
+  out=$(_settings_env "$p") || { _fail 11 "$nm" "cannot read the project settings env"; return 0; }
+  while IFS= read -r line; do [ -z "$line" ] || envs+=("$line"); done <<<"$out"
   _r11() { (cd "$p" && env -u CLAUDE_PLUGIN_ROOT HOME="$FH" ${envs[@]+"${envs[@]}"} "$@" 2>&1); }
   mkdir -p "$h"
   out=$(_r11 bash scripts/handover/set-handover-dir.sh "$h") \
@@ -362,7 +363,8 @@ row_12() {
   [ "${n:-0}" -ge 1 ] || { _fail 12 "$nm" "no SessionEnd entry for end-session-wiki.sh in $s (adopt --profile all did not wire the session end hook)"; return 0; }
   [ "$n" -eq 1 ] || { _fail 12 "$nm" "$n SessionEnd entries for end-session-wiki.sh in $s, want exactly one"; return 0; }
   cmd=$(jq -r '[.hooks.SessionEnd[]?.hooks[]? | .command | select(contains("end-session-wiki"))] | .[0]' "$s")
-  while IFS= read -r line; do envs+=("$line"); done < <(_settings_env "$p")
+  out=$(_settings_env "$p") || { _fail 12 "$nm" "cannot read the project settings env"; return 0; }
+  while IFS= read -r line; do [ -z "$line" ] || envs+=("$line"); done <<<"$out"
   [ -e "$p/.claude/end-session-wiki.json" ] || printf '{"crystallize":false}\n' > "$p/.claude/end-session-wiki.json"
   ts=$(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
   tr="$WORK/transcript-12.jsonl"

@@ -381,7 +381,7 @@ if [ ! -x /usr/local/bin/bun ]; then
     install -m 755 "\$bun_dir/x/bun-linux-x64/bun" /usr/local/bin/bun
     rm -rf "\$bun_dir"
 fi
-if [ "\$(/usr/local/bin/node --version 2> /dev/null)" != v$NODE_VERSION ] || ! /usr/local/bin/npm --version > /dev/null 2>&1; then
+if [ "\$(/usr/local/bin/node --version 2> /dev/null)" != v$NODE_VERSION ] || ! /usr/local/bin/node /usr/local/bin/npm --version > /dev/null 2>&1; then
     node_dir="\$(mktemp -d -t himmel-node.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
     curl -fsSL -o "\$node_dir/node.tar.xz" https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz
     echo "$NODE_TARBALL_SHA256  \$node_dir/node.tar.xz" | sha256sum -c -
