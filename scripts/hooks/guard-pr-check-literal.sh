@@ -265,6 +265,15 @@ rest="${result#*$'\n'}"
 cwd_json="${rest%%$'\n'*}"
 cwd_json="${cwd_json%$'\r'}"
 cmd="${rest#*$'\n'}"
+case "$cmd" in
+    cat*"<<"*"'"*)
+        jh_lib=${BASH_SOURCE[0]%/*}/../lib/judge-heredoc.sh
+        # shellcheck source=../lib/judge-heredoc.sh
+        if { [ -r "$jh_lib" ] && . "$jh_lib"; } 2>/dev/null && judge_heredoc_write_ok "$cmd"; then
+            exit 0
+        fi
+        ;;
+esac
 cmd="${cmd//$'\r'/}"
 
 case "$tool" in Bash|"") ;; *) exit 0 ;; esac
@@ -1046,6 +1055,19 @@ heredoc_data_only() {
 }
 PR_READERS=' grep egrep fgrep cat head tail wc ls cut tr uniq nl jq '
 PR_GIT_UNSAFE=0 PR_TOKFAIL=0 PR_GIT_EXEC=0
+rg_args_inert() {
+    local j=$(( $1 + 1 )) sg=${ST_S[$1]}
+    [ -z "${RIPGREP_CONFIG_PATH:-}" ] || return 1
+    case "$cmd" in *RIPGREP*) return 1 ;; esac
+    while [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ]; do
+        if [ -z "${ST_RO[j]}" ]; then
+            [ "${ST_X[j]}${ST_G[j]}" = 00 ] || return 1
+            case "${ST_W[j]}" in --pre* | --hostname-bin*) return 1 ;; esac
+        fi
+        j=$((j + 1))
+    done
+    return 0
+}
 short_cluster_has_O() {
     local c ch vals=mbBDcFCtsXuSo
     case "$1" in --* | -) return 1 ;; -*) ;; *) return 1 ;; esac
@@ -1239,6 +1261,7 @@ readers_only() {
                 [ "${ST_A[k]}${ST_Q[k]}${ST_X[k]}${ST_G[k]}" = 0000 ] || return 1
                 case "$w" in
                     sed) st_sed_args "$k" 0 || return 1 ;;
+                    rg) rg_args_inert "$k" || return 1 ;;
                     git|/usr/bin/git) [ "$PR_RO_NOGIT" = 1 ] && return 1; git_mentions_only "$k" || return 1 ;;
                     *) case "$PR_READERS$PR_RO_EXTRA" in *" $w "*) ;; *) return 1 ;; esac ;;
                 esac
