@@ -368,7 +368,7 @@ Set `effort` on every Opus call (an unset effort inherits the session's): `mediu
 higher effort needs its row's next rung by a step line, not an `EFFORT:` line. A call that names
 the effort of its own agent's `effort:` frontmatter, such as `judge` at `medium`, matches that agent's row.
 
-A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
+A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.6). Dispatched
 on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
 in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
 reason must pass the same length and placeholder test as `ESCALATION:`. The types
@@ -420,7 +420,7 @@ The rules:
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
    no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
-A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
+A native worker launched with no model runs `claude-sonnet-5-6`; a named Opus launch needs its Tier line, and a
 release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
 carries an Effort exception line (`HIMMEL_CONSOLE_JUDGE_EFFORT` overrides). A judge brief generated before 2026-11-30
 has no such line: launch a trust-path or hooks judge from one with `HIMMEL_CONSOLE_JUDGE_EFFORT=high`.
@@ -496,7 +496,7 @@ pasted into the brief. Detail:
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
   `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.5).
+  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.6).
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
