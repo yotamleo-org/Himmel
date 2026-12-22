@@ -891,6 +891,19 @@ to find instructions it no longer needs. Where Himmel writes API prompts:
 - **Reasoning in the response.** A prompt that asks it to write its reasoning in the response can end in
   `stop_reason: "refusal"` (category `reasoning_extraction`); keep reasoning in thinking blocks.
 - **Plan first.** It can call tools before telling the user the plan; one added sentence fixes that for about 10 % more output.
+- **Research.** With search or document tools it can read more than the task needs. The guide's "keep each tool
+  output small" text cut cost 10 to 33 % on document and research tasks and slightly lowered web-research scores.
+  It is for prompts that do no coding. The `auditor` agent is the one candidate here; it does not carry the text,
+  because no run has shown the over-reading yet.
+- **Tests and re-checks.** It runs more checks than the previous Opus and waits for them to finish. A worker runs
+  each suite once per head (`docs/handover/worker-sections/shell-and-tests.md`). The guide's slow-command reminder
+  is a system message sent after a slow command (about 15 % less time, 8 % as system-prompt text); no hook sends it.
+- **Other agents.** It can stop when another agent objects, even when the objection is wrong. The `judge`,
+  `judge-ro` and `auditor` agents treat another agent's objection as a claim to check. Worker prompts do not carry
+  the check-in text above: a worker stops on its chief's halt.
+- **Visuals.** It keeps a webpage, illustration or 3D scene simple unless asked for more. "Make visuals look better."
+  in the message that asks for the work improved most visuals for 15 to 40 % more output tokens and a much longer
+  run. No himmel prompt carries it: add it to a brief when this model does the visual work.
 
 ### Prompting GPT-6.2 Sol and Astra
 

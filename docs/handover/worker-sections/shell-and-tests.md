@@ -134,6 +134,11 @@ the old code goes in the PR. (b) A new guard row: the deny row fires and its
 harmless allow twin passes. (c) A static scan: one planted break turns it red.
 A control that cannot fail is not evidence.
 
+**Run each suite once per head.** Run it again only after a change to a file it
+references. Do not benchmark, or compare old against new beyond the
+failing-first output, unless your brief asks. A bug that is hard to reproduce
+or a migration gets as many checks as it needs.
+
 **A test written only to steer the work** (a scaffold) is deleted before
 merge, unless it already is a row of a layer above. The PR keeps the failing
 output; the tree does not keep the scaffold.
