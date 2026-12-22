@@ -68,6 +68,7 @@ case "\$1 \$2" in
     esac ;;
   'api repos/adopter/project/contents/scripts/ci/ci-trust-paths.txt?ref=main')
     git show refs/heads/main:scripts/ci/ci-trust-paths.txt 2>/dev/null || { echo 'HTTP 404' >&2; exit 1; } ;;
+  'api repos/adopter/project/pulls/42/reviews'*) echo '[]' ;;
   'api repos/adopter/project/pulls/42') echo '$HEAD40|1' ;;
   'api repos/adopter/project/pulls/42/files'*) printf 'README.md\t\n' ;;
   'api repos/adopter/project/commits/$HEAD40/check-runs'*) echo '{"total_count":1,"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;

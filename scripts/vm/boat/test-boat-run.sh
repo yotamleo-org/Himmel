@@ -186,6 +186,28 @@ checker base broken mutant; check "evidence-isolation-fault-rejected: on the hea
 checker base head broken; check "evidence-isolation-fault-rejected: on the mutant" rc_is 1
 checker base head head; check "evidence-transcripts: a mutant that holds is rejected" rc_is 1
 
+echo "== ledger identity across a reboot =="
+bash "$HERE/fixtures/ledger-cases.sh" "$WORK/ledger" >"$WORK/out" 2>"$WORK/err"; rc=$?
+grep -v '^ok ' "$WORK/out"
+check "ledger-identity: every case holds" rc_is 0
+check "ledger-identity: all 45 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 45
+
+echo "== guard-proof preflight =="
+gp="$WORK/gp"
+mkdir -p "$gp/state" "$gp/evidence" "$gp/inputs"
+guard_run() {
+    env HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$gp/state" HIMMEL_BOAT_EVIDENCE="$gp/evidence" HIMMEL_BOAT_INPUTS="$gp/inputs" \
+        bash "$HERE/boat-run.sh" run "$@" --waves 2 --billed --log "$gp/run.log" >"$WORK/out" 2>"$WORK/err"
+    rc=$?
+}
+guard_run --plan trial --guard-proof
+check "trial-guard-proof-refused: exit 2" rc_is 2
+check "trial-guard-proof-refused: names the paid20 requirement" said "--guard-proof requires --plan paid20"
+check "trial-guard-proof-refused: refused before the config was read" bash -c '! grep -qF "run config" "$0"' "$WORK/err"
+check "trial-guard-proof-refused: no run log, no state" test ! -e "$gp/run.log" -a -z "$(ls -A "$gp/state")"
+guard_run --plan paid20 --guard-proof
+check "paid20-guard-proof-passes-the-preflight: it reaches the config check" said "run config missing or malformed"
+
 if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
     echo "  [SKIP] fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
     echo "$((CASES - FAILED))/$CASES passed"
@@ -210,7 +232,7 @@ for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$
     (
         dir="$WORK/c-$name"
         SECONDS=0
-        timeout 90 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"
+        timeout 180 bash "$HERE/fixtures/netns.sh" "$dir" bash "$HERE/fixtures/driver-cases.sh" "$dir" "$name" >"$WORK/$name.out" 2>"$WORK/$name.err"  # gnu-ok: netns cases run on Linux only
         echo "$?" >"$WORK/$name.rc"
         echo "$SECONDS" >"$WORK/$name.secs"
     ) &

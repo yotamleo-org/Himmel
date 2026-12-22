@@ -531,22 +531,46 @@ def agent_alias(s):
     return alias
 
 
+ROUTER = os.path.join(ANCHOR, 'scripts', 'lanes', 'route.mjs')
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+
+
+def router_effort(phase, delta_class=None):
+    cmd = ['node', ROUTER, 'ask', '--kind', 'judge', '--phase', phase, '--no-lanes']
+    if delta_class:
+        cmd += ['--delta-class', delta_class]
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                           timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        die('the router could not be asked for a judge effort (%s %s): %s' % (phase, delta_class or '-', e))
+    if r.returncode != 0:
+        die('the router refused a judge ask (%s %s): %s' % (phase, delta_class or '-', r.stderr.strip() or r.stdout.strip()))
+    try:
+        effort = json.loads(r.stdout)['effort']
+    except (ValueError, KeyError, TypeError):
+        effort = None
+    if effort not in EFFORTS:
+        die('the router answered a judge ask (%s %s) with no usable effort' % (phase, delta_class or '-'))
+    return effort
+
+
 def judge_effort_for(s, alias):
     head = s.get('head')
     tail = ' %s' % head if head else ''
     if s.get('delta_class') == 'finding':
-        return 'high', None, 'finding delta'
+        return router_effort('re-judge', 'finding'), None, 'finding delta'
     if alias == 'fable' or tier_gate(model_of(s)) == 'fable':
         return 'high', None, 'Fable judge, the hard call'
     if s.get('trust') is True:
-        return 'high', 'ROUTE: judge first trust%s' % tail, 'spec marked trust'
+        return router_effort('first', 'trust'), 'ROUTE: judge first trust%s' % tail, 'spec marked trust'
     if s.get('delta_class') == 'trust':
-        return 'high', 'ROUTE: judge re-judge trust%s' % tail, 'trust delta'
+        return router_effort('re-judge', 'trust'), 'ROUTE: judge re-judge trust%s' % tail, 'trust delta'
     if head and s.get('delta_class') in (None, 'none'):
         if pr_touches_trust(head):
-            return 'high', 'ROUTE: judge first trust %s' % head, 'trust-path, hooks or unreadable-diff judge'
-        return 'medium', 'ROUTE: judge first non-trust %s' % head, None
-    return 'medium', None, None
+            return router_effort('first', 'trust'), 'ROUTE: judge first trust %s' % head, 'trust-path, hooks or unreadable-diff judge'
+        return router_effort('first', 'non-trust'), 'ROUTE: judge first non-trust %s' % head, None
+    return router_effort('first'), None, None
 
 
 NO_PERSIST = 'Do not run judge-dir.sh or write-verdict.sh, and write no file: your reply is the verdict.'

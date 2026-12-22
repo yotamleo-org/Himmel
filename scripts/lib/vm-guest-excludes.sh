@@ -5,6 +5,39 @@
 
 VM_GUEST_SECRET_GLOBS='.env .env.* *.local.json'
 
+VM_GUEST_LOOP_NAMES='.env .env.* .envrc .netrc .pypirc *.local.json *.pem *.key'
+VM_GUEST_LOOP_PATHS='*/.aws/credentials */.ssh/*'
+VM_GUEST_LOOP_NPMRC_ERE='(^|:)[[:space:]]*_(authToken|auth|password)[[:space:]]*='
+
+vm_guest_loop_refused_name() {
+  local base="${1##*/}" g
+  [ "$base" = .env.example ] && return 1
+  set -f
+  for g in $VM_GUEST_LOOP_NAMES; do
+    # shellcheck disable=SC2254  # the glob is the pattern on purpose
+    case "$base" in $g) set +f; return 0 ;; esac
+  done
+  for g in $VM_GUEST_LOOP_PATHS; do
+    # shellcheck disable=SC2254  # the glob is the pattern on purpose
+    case "/$1" in $g) set +f; return 0 ;; esac
+  done
+  set +f
+  return 1
+}
+
+vm_guest_loop_npmrc_credential() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -Eq "$VM_GUEST_LOOP_NPMRC_ERE" "$1"
+}
+
+_vm_guest_loop_globs() {
+  local g out=""
+  set -f
+  for g in $VM_GUEST_LOOP_NAMES; do out="$out-name '$g' -o "; done
+  for g in $VM_GUEST_LOOP_PATHS; do out="$out-path '$g' -o "; done
+  set +f
+  printf "%s\\( -name '.npmrc' -exec grep -Eq '%s' {} \\; \\)" "$out" "$VM_GUEST_LOOP_NPMRC_ERE"
+}
+
 _vm_guest_inert_lanes_test() {
   local Q='\"' S=' *' id ids entry ere sq="'"
   id='(codex-exec|hermes-oneshot)'
@@ -57,7 +90,8 @@ vm_guest_scan_cmd() {
   case "$prof" in
     full) globs="-name '.env' -o -name '.env.*' -o \( -name '*.local.json' ! \( $(_vm_guest_inert_lanes_test) \) \)" ;;
     env)  globs="-name '.env' -o -name '.env.*'" ;;
-    *) echo "vm_guest_scan_cmd: unknown profile '$prof' (full|env)" >&2; return 2 ;;
+    loop) globs="$(_vm_guest_loop_globs)" ;;
+    *) echo "vm_guest_scan_cmd: unknown profile '$prof' (full|env|loop)" >&2; return 2 ;;
   esac
   printf '%s%s%s_s %s' "$VM_GUEST_SCAN_FN_HEAD" "$globs" "$VM_GUEST_SCAN_FN_TAIL" "$q"
 }
@@ -111,8 +145,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         *) echo "usage: vm-guest-excludes.sh excludes tar|rsync" >&2; exit 2 ;;
       esac ;;
     scan)
-      [ -n "${2:-}" ] || { echo "usage: vm-guest-excludes.sh scan <root> [full|env]" >&2; exit 2; }
+      [ -n "${2:-}" ] || { echo "usage: vm-guest-excludes.sh scan <root> [full|env|loop]" >&2; exit 2; }
       vm_guest_scan "$2" "${3:-full}" ;;
-    *) echo "usage: vm-guest-excludes.sh excludes tar|rsync | scan <root> [full|env]" >&2; exit 2 ;;
+    *) echo "usage: vm-guest-excludes.sh excludes tar|rsync | scan <root> [full|env|loop]" >&2; exit 2 ;;
   esac
 fi

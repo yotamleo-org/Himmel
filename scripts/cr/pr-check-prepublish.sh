@@ -496,7 +496,7 @@ check() {
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;;
-            --mutate) die "--mutate is retired: put '# mutate: <path>:<line>' in the driver header" ;;
+            --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
             *) die "unknown argument $1" ;;
         esac
         shift 2

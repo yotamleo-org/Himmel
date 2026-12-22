@@ -6226,7 +6226,8 @@ only the tick's `denials=` field.
 - **Refusal.** `headed-arm-worker.sh` exits **14**, naming `ack-denial.sh`, when the
   session name or the doc's worktree slug has a `SHIP-STEP`/`PAUSE-RISK` page
   newer than its latest ack and with no matching waiter ack. `--ignore-denials` overrides. No record, an acked
-  one, a `REPEAT`, or an unreadable record launches (fail open); the check runs
+  one or a `REPEAT` launches; an existing page record that is unreadable or corrupt
+  refuses with exit 14 and names the file; the check runs
   before `--dry-run`'s exit, so a dry run predicts the refusal.
 - **Known limits.** Timestamps are 1 s granularity (a page in the same second as
   an ack reads as acked). A `<dir>#<sid8>` worker can be paged and acked but a

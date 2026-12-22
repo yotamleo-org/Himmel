@@ -1,0 +1,794 @@
+#!/usr/bin/env bash
+# Platform guard (posix-bash): POSIX bash 3.2+.
+# Promise: the builder loop starts on its own slot and clone, sends exactly the allowed tree, ends at its limit, and never boots a real VM.
+# Usage: bash scripts/vm/test-builder-vm-loop.sh
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT="$REPO_ROOT/scripts/vm/builder-vm-loop.sh"
+ROOT="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}"
+mkdir -p "$ROOT" || exit 1
+WORK="$(mktemp -d "$ROOT/bvl-test.XXXXXX")" || exit 1
+BG_PIDS=""
+cleanup() {
+    local p
+    for p in $BG_PIDS; do kill "$p" 2>/dev/null; done
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+umask 022
+export HOME="$WORK/home"
+mkdir -p "$HOME"
+GUEST="$WORK/guest"
+FAKE_VBOX_STATE="$WORK/vbox-state"
+mkdir -p "$WORK/bin" "$GUEST" "$FAKE_VBOX_STATE"
+cat > "$WORK/bin/lease" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$BVL_LOG"
+case "$1" in
+    take) exit "${BVL_TAKE_RC:-0}" ;;
+    drop) exit "${BVL_DROP_RC:-0}" ;;
+    port) [ -n "${BVL_PORT_EMPTY:-}" ] || echo 2222 ;;
+esac
+exit 0
+STUB
+cat > "$WORK/bin/gexec" <<'STUB'
+#!/usr/bin/env bash
+echo "gexec $1" >> "$BVL_LOG"
+shift
+[ "$1" = "--" ] && shift
+cmd="$*"
+cd "$BVL_GUEST" && HOME="$BVL_GUEST" bash -c "$cmd"
+STUB
+cat > "$WORK/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+while [ $# -gt 1 ]; do
+    case "$1" in
+        -i | -p | -o) shift 2 ;;
+        *@*) break ;;
+        *) shift ;;
+    esac
+done
+target="$1"
+shift
+echo "ssh" >> "$BVL_LOG"
+echo "sshuser ${target%@*}" >> "$BVL_LOG"
+if [ -n "${BVL_SSH_FAIL:-}" ]; then [ -t 0 ] || cat > /dev/null; exit 255; fi
+if [ -n "${BVL_RM_FAIL:-}" ]; then
+    case "$1" in *"xargs -0 rm"*) cat > /dev/null; exit 1 ;; esac
+fi
+if [ -t 0 ]; then HOME="$BVL_GUEST" bash -c "$1"; else cat | HOME="$BVL_GUEST" bash -c "$1"; fi
+rc=$?
+if [ -n "${BVL_PLANT:-}" ]; then
+    case "$1" in "tar -C"*) HOME="$BVL_GUEST" bash -c "set -- ${1#tar -C }; : > \"\$1/.env\"" ;; esac
+fi
+exit "$rc"
+STUB
+cat > "$WORK/bin/VBoxManage" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+STATE="${FAKE_VBOX_STATE:?}"
+echo "vbox $*" >> "${BVL_LOG:-/dev/null}"
+reg_file="$STATE/registered.list"; touch "$reg_file"
+state_file() { echo "$STATE/$1.state"; }
+fwd_file() { echo "$STATE/$1.forwards"; }
+snap_file() { echo "$STATE/$1.snapshots"; }
+is_registered() { grep -qxF "$1" "$reg_file" 2>/dev/null; }
+case "${1:-}" in
+    list)
+        if [ "${2:-}" = "vms" ]; then
+            while IFS= read -r name; do [ -n "$name" ] && printf '"%s" {%s-uuid}\n' "$name" "$name"; done < "$reg_file"
+        fi ;;
+    showvminfo)
+        vm="$2"
+        is_registered "$vm" || { echo "VBoxManage: error: Could not find a registered machine named '$vm'" >&2; exit 1; }
+        printf 'VMState="%s"\n' "$(cat "$(state_file "$vm")" 2>/dev/null || echo poweroff)"
+        ff="$(fwd_file "$vm")"
+        if [ -f "$ff" ]; then
+            i=0
+            while IFS= read -r rule; do
+                [ -n "$rule" ] || continue
+                printf 'Forwarding(%d)="%s"\n' "$i" "$rule"
+                i=$((i + 1))
+            done < "$ff"
+        fi ;;
+    clonevm)
+        source="$2"; shift 2; name=""; snap=""
+        while [ $# -gt 0 ]; do
+            case "$1" in --name) name="$2"; shift 2 ;; --snapshot) snap="$2"; shift 2 ;; *) shift ;; esac
+        done
+        is_registered "$source" || { echo "clonevm: source $source not registered" >&2; exit 1; }
+        echo "$name" >> "$reg_file"; echo poweroff > "$(state_file "$name")"; : > "$(fwd_file "$name")"; : > "$(snap_file "$name")"
+        [ -n "$snap" ] && echo "$snap" >> "$(snap_file "$name")"
+        echo "Machine has been successfully cloned as \"$name\"" ;;
+    snapshot)
+        vm="$2"; op="$3"; name="${4:-}"
+        is_registered "$vm" || { echo "snapshot: $vm not registered" >&2; exit 1; }
+        case "$op" in
+            take) echo "$name" >> "$(snap_file "$vm")"; echo "Snapshot taken. UUID: $name-uuid" ;;
+            restore) grep -qxF "$name" "$(snap_file "$vm")" 2>/dev/null || { echo "restore: '$name' not found on $vm" >&2; exit 1; }; echo "Restoring snapshot '$name'" ;;
+            list)
+                i=0
+                while IFS= read -r sname; do
+                    [ -n "$sname" ] || continue
+                    if [ "$i" -eq 0 ]; then printf 'SnapshotName="%s"\n' "$sname"; else printf 'SnapshotName-%d="%s"\n' "$i" "$sname"; fi
+                    i=$((i + 1))
+                done < "$(snap_file "$vm")" ;;
+        esac ;;
+    startvm)
+        vm="$2"
+        is_registered "$vm" || { echo "startvm: $vm not registered" >&2; exit 1; }
+        if [ -n "${FAKE_BOOT_WAIT:-}" ]; then
+            : > "$STATE/booting.$vm"
+            while [ ! -e "$FAKE_BOOT_WAIT" ]; do sleep 0.1; done
+        fi
+        echo running > "$(state_file "$vm")" ;;
+    controlvm)
+        vm="$2"; op="$3"
+        is_registered "$vm" || { echo "controlvm: $vm not registered" >&2; exit 1; }
+        case "$op" in acpipowerbutton | poweroff) echo poweroff > "$(state_file "$vm")" ;; esac ;;
+    modifyvm)
+        vm="$2"; shift 2
+        if [ "${1:-}" = "--natpf1" ]; then
+            shift; ff="$(fwd_file "$vm")"
+            if [ "${1:-}" = "delete" ]; then
+                grep -v "^${2}," "$ff" 2>/dev/null > "$ff.tmp" || true
+                mv "$ff.tmp" "$ff" 2>/dev/null || : > "$ff"
+            else
+                echo "$1" >> "$ff"
+            fi
+        fi ;;
+    *) echo "fake VBoxManage: unhandled command: $*" >&2; exit 1 ;;
+esac
+exit 0
+STUB
+cat > "$WORK/listener.py" <<'PY'
+import socket, sys, threading
+
+def serve(s):
+    while True:
+        c, _ = s.accept()
+        c.sendall(b"SSH-2.0-fake\r\n")
+        c.close()
+
+base = 24000
+while True:
+    socks = []
+    try:
+        for p in range(base, base + 4):
+            s = socket.socket()
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", p))
+            s.listen(8)
+            socks.append(s)
+        break
+    except OSError:
+        for s in socks:
+            s.close()
+        base += 7
+for s in socks:
+    threading.Thread(target=serve, args=(s,), daemon=True).start()
+print(base, flush=True)
+threading.Event().wait()
+PY
+cat > "$WORK/sig.py" <<'PY'
+import hashlib, os, sys
+
+root = sys.argv[1]
+skip = set(sys.argv[2:])
+rows = []
+for d, dirs, files in os.walk(root, followlinks=False):
+    dirs[:] = [x for x in dirs if x != ".git"]
+    names = list(files) + [x for x in dirs if os.path.islink(os.path.join(d, x))]
+    for n in names:
+        if n == ".git" and d == root:
+            continue
+        p = os.path.join(d, n)
+        rel = os.path.relpath(p, root)
+        if rel in skip:
+            continue
+        if os.path.islink(p):
+            rows.append("L\t%s\t%s" % (rel, os.readlink(p)))
+        else:
+            h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+            rows.append("F\t%s\t%o\t%s" % (rel, os.stat(p).st_mode & 0o777, h))
+print("\n".join(sorted(rows)))
+PY
+chmod +x "$WORK/bin/lease" "$WORK/bin/gexec" "$WORK/bin/ssh" "$WORK/bin/VBoxManage"
+python3 -I "$WORK/listener.py" > "$WORK/listener.out" &
+BG_PIDS="$BG_PIDS $!"
+n=0
+while [ ! -s "$WORK/listener.out" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+PORTBASE="$(head -n 1 "$WORK/listener.out")"
+
+export BVL_LOG="$WORK/log" BVL_GUEST="$GUEST" HIMMEL_TMP_ROOT="$WORK/tmproot" FAKE_VBOX_STATE
+printf '{"vm1": {"user": "himmel"}, "ubuntu_new": {"user": "clonehome"}}\n' > "$WORK/vms.json"
+unset HIMMEL_BVL_GUEST_USER HIMMEL_VM_AR_GUEST_USER FAKE_BOOT_WAIT LIVE_VM
+export HIMMEL_BVL_VMS_JSON="$WORK/vms.json"
+export HIMMEL_BVL_LEASE="$WORK/bin/lease" HIMMEL_BVL_GUEST_EXEC="$WORK/bin/gexec"
+export HIMMEL_BVL_SLOTS="$WORK/slots" HIMMEL_VM_LOCK_DIR="$WORK/locks" HIMMEL_VM_AR_BASE_PORT="$PORTBASE"
+PYBIN="$(command -v python3)"
+export VBOXMANAGE_PATH="$WORK/bin/VBoxManage" HIMMEL_VM_PYTHON="$PYBIN"
+export HIMMEL_VM_AR_RAM_MB=1 HIMMEL_VM_AR_SSH_WAIT=30 HIMMEL_VM_BVL_MAX=2 HIMMEL_BVL_STOP_WAIT=2
+export PATH="$WORK/bin:$PATH"
+mkdir -p "$WORK/locks"
+echo ubuntu_new > "$FAKE_VBOX_STATE/registered.list"
+echo poweroff > "$FAKE_VBOX_STATE/ubuntu_new.state"
+echo suite-ready-v4 > "$FAKE_VBOX_STATE/ubuntu_new.snapshots"
+: > "$FAKE_VBOX_STATE/ubuntu_new.forwards"
+: > "$BVL_LOG"
+
+sleep 3000 &
+HOLDER1=$!
+sleep 3000 &
+HOLDER2=$!
+BG_PIDS="$BG_PIDS $HOLDER1 $HOLDER2"
+export CLAUDE_PID="$HOLDER1"
+
+FAILED=0
+CASES=0
+check() {
+    local label="$1"; shift
+    CASES=$((CASES + 1))
+    if "$@"; then echo "PASS $label"; else echo "FAIL $label"; FAILED=$((FAILED + 1)); fi
+}
+count() { grep -c "^$1" "$BVL_LOG"; }
+count_is() { [ "$(count "$1")" = "$2" ]; }
+rc_is() { [ "$rc" -eq "$1" ]; }
+has() { grep -q -- "$1" "$2"; }
+missing() { [ ! -e "$1" ]; }
+lineno() { grep -n "^$1" "$BVL_LOG" | head -n 1 | cut -d: -f1; }
+loop() { bash "$SCRIPT" "$@"; }
+SDIR="$HIMMEL_TMP_ROOT/builder-vm-loop"
+SLOTD="$HIMMEL_BVL_SLOTS"
+state_of() { sed -n "s/^  \"$2\": \"\(.*\)\",\{0,1\}\$/\1/p" "$SDIR/$1.json" | head -n 1; }
+state_files() { compgen -G "$SDIR/*.json" 2>/dev/null; }
+slot_session() { sed -n 's/^session=//p' "$SLOTD/$1/session" 2>/dev/null | head -n 1; }
+age_session() { sed "s/\"started\": \"[0-9]*\"/\"started\": \"1000\"/" "$SDIR/$1.json" > "$SDIR/$1.json.new" && mv "$SDIR/$1.json.new" "$SDIR/$1.json"; }
+sig_of() { python3 -I "$WORK/sig.py" "$@"; }
+same_tree() { local wt="$1" g="$2"; shift 2; [ "$(sig_of "$wt" "$@")" = "$(sig_of "$g")" ]; }
+vbox_count() { grep -c "^vbox $1" "$BVL_LOG"; }
+gone_proc() { ! kill -0 "$1" 2>/dev/null; }
+ident_of() { proc_tree_process_identity "$1"; }
+# shellcheck source=scripts/lib/proc-tree.sh
+. "$REPO_ROOT/scripts/lib/proc-tree.sh"
+
+[ -f "$SCRIPT" ] || { echo "FAIL $SCRIPT not found"; exit 1; }
+
+PRIMARY="$WORK/primary"
+git init -q -b main "$PRIMARY"
+git -C "$PRIMARY" config user.email t@example.invalid
+git -C "$PRIMARY" config user.name t
+printf 'echo old\n' > "$PRIMARY/probe.sh"
+printf 'keep\n' > "$PRIMARY/keep.txt"
+printf '.env\n' > "$PRIMARY/.gitignore"
+git -C "$PRIMARY" add -A
+git -C "$PRIMARY" commit -qm init
+WT="$WORK/wt"
+git -C "$PRIMARY" worktree add -q -b feat/x "$WT"
+
+out=$(loop); rc=$?
+check "no verb exits 2" rc_is 2
+out=$(loop start --vm vm1); rc=$?
+check "start without --worktree exits 2" rc_is 2
+out=$(loop start --vm 'a;b' --worktree "$WT" 2>&1); rc=$?
+check "a vm name with metacharacters exits 2" rc_is 2
+out=$(loop start --vm vm1 --worktree "$WT" --target hyperv 2>&1); rc=$?
+check "an unknown target exits 2" rc_is 2
+out=$(loop start --worktree "$WT" --target tart 2>&1); rc=$?
+check "a tart start without --vm exits 2" rc_is 2
+
+out=$(loop start --vm vm1 --worktree "$PRIMARY" 2>&1); rc=$?
+check "start: primary checkout refused" rc_is 3
+check "a refusal names the primary checkout" grep -q 'primary checkout' <<< "$out"
+check "a refusal takes no lease" count_is take 0
+
+out=$(loop start --vm ubuntu_new --worktree "$WT" 2>&1); rc=$?
+check "start: ubuntu_new refused" rc_is 3
+check "start: ubuntu_new refusal takes nothing" count_is take 0
+
+P2="$WORK/primary2"
+git init -q -b main "$P2"
+git -C "$P2" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m init
+git -C "$P2" checkout -q --detach
+git -C "$P2" worktree add -q "$WORK/wt-main" main
+out=$(loop start --vm vm1 --worktree "$WORK/wt-main" 2>&1); rc=$?
+check "a linked worktree on main is refused (3)" rc_is 3
+git -C "$P2" tag main
+out=$(loop start --vm vm1 --worktree "$WORK/wt-main" 2>&1); rc=$?
+check "start: branch main refused with a tag main present" rc_is 3
+
+out=$(loop start --vm vm1 --worktree "$WORK/not-here" 2>&1); rc=$?
+check "a missing worktree path is refused (3)" rc_is 3
+
+mkdir -p "$WT/sub"
+out=$(loop start --vm vm1 --worktree "$WT/sub" 2>&1); rc=$?
+check "start: path below the worktree top refused" rc_is 3
+check "start: a path below the top names the top" grep -q 'below the worktree top' <<< "$out"
+rmdir "$WT/sub"
+check "the refusals took nothing" count_is take 0
+
+printf 'echo new-untracked\n' > "$WT/fresh.sh"
+printf 'SECRET=1\n' > "$WT/.env"
+printf '{}\n' > "$WT/x.local.json"
+printf 'TOKEN=1\n' > "$WT/.npmrc"
+printf 'dash\n' > "$WT/-n"
+printf 'pad\n' > "$WT/ lead "
+printf 'exit 1\n' > "$WT/probe.sh"
+sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
+check "start succeeds on a feature worktree" rc_is 0
+check "start prints a session id" test -n "$sess"
+check "start took exactly one lease" count_is take 1
+check "the state file is under HIMMEL_TMP_ROOT" test -f "$SDIR/$sess.json"
+check "the state file records started, max_minutes, slot and backend" \
+    test "$(state_of "$sess" max_minutes)" = 120 -a "$(state_of "$sess" slot)" = vm1 -a "$(state_of "$sess" backend)" = vbox -a -n "$(state_of "$sess" started)"
+check "start: the slot of a registered VM names the session" test "$(slot_session vm1)" = "$sess"
+G="$GUEST/himmel-bvl/$sess"
+check "a tracked file is staged" test -f "$G/keep.txt"
+check "an untracked file is staged" test -f "$G/fresh.sh"
+check "an uncommitted edit is staged" has 'exit 1' "$G/probe.sh"
+check "start: untracked secret files are skipped (a gitignored .env)" missing "$G/.env"
+check "start: untracked secret files are skipped (*.local.json)" missing "$G/x.local.json"
+check "start: untracked secret files are skipped (.npmrc)" missing "$G/.npmrc"
+check "a file named like a tar option is staged as a file" test -f "$G/-n"
+check "a file name with edge spaces is staged verbatim" test -f "$G/ lead "
+check "start: the guest tree equals the worktree without the skipped secrets" same_tree "$WT" "$G" .env x.local.json .npmrc
+
+out=$(loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: two sessions on one registered VM refuse" rc_is 3
+check "start: the refused second session took no lease" count_is take 1
+check "start: the first session still owns the slot" test "$(slot_session vm1)" = "$sess"
+
+out=$(loop run --session "$sess" -- bash probe.sh); rc=$?
+check "run returns the failing exit code" rc_is 1
+out=$(loop run --session "$sess" -- bash -c 'exit 7'); rc=$?
+check "run returns the exact exit code (7)" rc_is 7
+out=$(loop run --session "$sess" -- printf '%s|%s' 'a b' "c'd"); rc=$?
+check "run keeps argument boundaries" test "$out" = "a b|c'd"
+check "run goes through guest-exec on vbox" test "$(count gexec)" -ge 3
+out=$(loop run --session "$sess" -- pwd); rc=$?
+check "run starts inside the staged checkout" test "$out" = "$G"
+check "run leaves no process group file behind" missing "$GUEST/himmel-bvl/$sess.pid"
+check "the guest login user comes from vms.json, never the host user" test "$(grep -c '^sshuser himmel$' "$BVL_LOG")" -ge 1
+check "no ssh login used another user" test "$(grep '^sshuser ' "$BVL_LOG" | grep -vc '^sshuser himmel$')" = 0
+
+printf 'echo fixed\n' > "$WT/probe.sh"
+printf 'a\n' > "$WT/gone1.txt"; printf 'b\n' > "$WT/gone2.txt"; printf 'c\n' > "$WT/gone3.txt"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync stages three files that are about to be deleted" test -f "$G/gone3.txt"
+rm "$WT/keep.txt" "$WT/gone1.txt" "$WT/gone2.txt" "$WT/gone3.txt"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync succeeds" rc_is 0
+check "sync reports one changed, four removed" grep -q 'synced 0 changed, 4 removed' <<< "$out"
+check "sync: deleted file leaves the guest equal to the worktree" same_tree "$WT" "$G" .env x.local.json .npmrc
+check "sync removes every deleted file, not just the first" test ! -e "$G/gone1.txt" -a ! -e "$G/gone2.txt" -a ! -e "$G/gone3.txt"
+check "sync stages the edit" has fixed "$G/probe.sh"
+out=$(loop sync --session "$sess"); rc=$?
+check "a no-change sync copies nothing" grep -q 'synced 0 changed, 0 removed' <<< "$out"
+out=$(loop run --session "$sess" -- bash probe.sh); rc=$?
+check "run passes after the edit" rc_is 0
+check "the passing run printed the new output" test "$out" = fixed
+check "the whole loop took still one lease" count_is take 1
+check "no lease drop before stop" count_is drop 0
+
+chmod +x "$WT/fresh.sh"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: mode change is sent" same_tree "$WT" "$G" .env x.local.json .npmrc
+check "sync: mode change makes the guest file executable" test -x "$G/fresh.sh"
+chmod -x "$WT/fresh.sh"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: a mode change back is sent too" test ! -x "$G/fresh.sh"
+
+printf '*.dat filter=strip\n' > "$WT/.gitattributes"
+git -C "$WT" config filter.strip.clean 'tr -d x'
+printf 'abc\n' > "$WT/a.dat"
+loop sync --session "$sess" >/dev/null
+printf 'abxc\n' > "$WT/a.dat"
+loop sync --session "$sess" >/dev/null; rc=$?
+check "sync: filtered bytes reach the guest as they are in the worktree" same_tree "$WT" "$G" .env x.local.json .npmrc
+check "sync: filtered bytes are the raw bytes" test "$(cat "$G/a.dat")" = abxc
+
+ln -s no-such-target "$WT/dangling"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: dangling link is sent as a link" test "$(readlink "$G/dangling")" = no-such-target
+check "sync: dangling link leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
+rm "$WT/dangling"; ln -s probe.sh "$WT/dangling"
+loop sync --session "$sess" >/dev/null
+check "sync: a link whose target changed is sent again" test "$(readlink "$G/dangling")" = probe.sh
+
+printf 'plain\n' > "$WT/fd"
+loop sync --session "$sess" >/dev/null
+rm "$WT/fd"; mkdir "$WT/fd"; printf 'inner\n' > "$WT/fd/x"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: file to directory succeeds" rc_is 0
+check "sync: file to directory leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
+rm -r "$WT/fd"; printf 'plain again\n' > "$WT/fd"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: directory to file succeeds" rc_is 0
+check "sync: directory to file leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
+printf 'guest-made\n' > "$G/build-output.txt"
+rm "$WT/fd"; mkdir "$WT/fd"; printf 'inner\n' > "$WT/fd/x"
+loop sync --session "$sess" >/dev/null
+rm -r "$WT/fd"; printf 'file with guest junk\n' > "$WT/fd"
+mkdir -p "$G/fd"; printf 'junk\n' > "$G/fd/guest-only"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: directory to file works when the guest added files to the directory" test "$rc" -eq 0 -a -f "$G/fd" -a ! -d "$G/fd"
+rm -f "$G/build-output.txt"
+
+printf 'x\n' > "$WT/$(printf 'new\nline')"
+before="$(sig_of "$G")"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: newline in a name refuses and sends nothing (exit 3)" rc_is 3
+check "sync: a newline refusal names the file" grep -q 'newline' <<< "$out"
+check "sync: a newline refusal left the guest unchanged" test "$before" = "$(sig_of "$G")"
+rm "$WT/$(printf 'new\nline')"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: after the newline name is gone the next sync works" rc_is 0
+
+printf 'late\n' > "$WT/.env.late"
+printf 'k\n' > "$WT/late.pem"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: secret file added later is not sent (.env.late)" missing "$G/.env.late"
+check "sync: secret file added later is not sent (late.pem)" missing "$G/late.pem"
+check "sync: an untracked secret name does not fail the sync" rc_is 0
+rm "$WT/.env.late" "$WT/late.pem"
+
+printf 'registry=https://example.invalid/\n' > "$WT/.npmrc"
+git -C "$WT" add -f .npmrc
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: a tracked .npmrc without a credential is sent" test -f "$G/.npmrc"
+printf '//example.invalid/:_authToken=abc\n' >> "$WT/.npmrc"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a token typed into a tracked .npmrc refuses" rc_is 3
+check "sync: the .npmrc refusal names the file" grep -q '\.npmrc' <<< "$out"
+check "sync: the refused .npmrc did not reach the guest" test -f "$G/.npmrc" -a -z "$(grep _authToken "$G/.npmrc")"
+git -C "$WT" rm -q -f --cached .npmrc
+rm "$WT/.npmrc"
+loop sync --session "$sess" >/dev/null
+
+printf 'will fail to delete\n' > "$WT/del-me.txt"
+loop sync --session "$sess" >/dev/null
+rm "$WT/del-me.txt"
+out=$(BVL_RM_FAIL=1 loop sync --session "$sess" 2>&1); rc=$?
+check "sync: failed delete exits 1" rc_is 1
+check "sync: failed delete left the file on the guest" test -f "$G/del-me.txt"
+out=$(loop sync --session "$sess"); rc=$?
+check "sync: the next sync deletes" test "$rc" -eq 0 -a ! -e "$G/del-me.txt"
+check "sync: after the retried delete the trees are equal" same_tree "$WT" "$G" .env x.local.json
+
+loop stop --session "$sess"; rc=$?
+check "stop succeeds" rc_is 0
+check "stop drops the lease once" count_is drop 1
+check "stop cleans the guest checkout" missing "$G"
+check "stop removes the state file" missing "$SDIR/$sess.json"
+check "stop releases the slot" test -z "$(slot_session vm1)"
+out=$(loop run --session "$sess" -- true 2>&1); rc=$?
+check "a stopped session cannot run" rc_is 1
+out=$(loop sync --session 'x;y' 2>&1); rc=$?
+check "a session id with metacharacters exits 2" rc_is 2
+
+: > "$BVL_LOG"
+rm -f "$WT/.gitattributes" "$WT/a.dat" "$WT/dangling"
+printf 'tracked\n' > "$WT/.env.secret"
+git -C "$WT" add -f .env.secret
+out=$(loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: a tracked secret name refuses" rc_is 3
+check "start: a tracked secret refusal names the file" grep -q '\.env\.secret' <<< "$out"
+check "start: a tracked secret refusal takes no lease" count_is take 0
+check "start: a tracked secret refusal copies nothing" test -z "$(ls "$GUEST/himmel-bvl" 2>/dev/null)"
+git -C "$WT" rm -q -f --cached .env.secret
+rm "$WT/.env.secret"
+printf 'registry=https://example.invalid/\n' > "$WT/.npmrc"
+git -C "$WT" add -f .npmrc
+sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
+check "start: a tracked .npmrc without a credential is sent" test "$rc" -eq 0 -a -f "$GUEST/himmel-bvl/$sess/.npmrc"
+loop stop --session "$sess"
+printf '//example.invalid/:_authToken=abc\n' > "$WT/.npmrc"
+out=$(loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: a tracked .npmrc with a credential refuses" rc_is 3
+check "start: a credential refusal leaves no slot behind" test -z "$(slot_session vm1)"
+git -C "$WT" rm -q -f --cached .npmrc
+rm "$WT/.npmrc"
+
+: > "$BVL_LOG"
+out=$(BVL_TAKE_RC=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "a failed lease take fails start" rc_is 1
+check "a failed take leaves no state file" test -z "$(state_files)"
+check "a failed take leaves no slot" test -z "$(slot_session vm1)"
+
+: > "$BVL_LOG"
+out=$(BVL_SSH_FAIL=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "an unreachable guest fails start" rc_is 1
+check "a staging failure drops the lease" count_is drop 1
+check "a staging failure leaves no state file" test -z "$(state_files)"
+check "a staging failure leaves no slot" test -z "$(slot_session vm1)"
+
+: > "$BVL_LOG"
+out=$(BVL_PORT_EMPTY=1 BVL_DROP_RC=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: lease drop fails after a port failure is reported, exit 1" rc_is 1
+check "start: the failed drop is named in the message" grep -q 'lease drop vm1 failed' <<< "$out"
+rm -rf "$SLOTD/vm1"
+
+: > "$BVL_LOG"
+sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
+out=$(BVL_DROP_RC=1 loop stop --session "$sess" 2>&1); rc=$?
+check "a failed lease drop fails stop" rc_is 1
+check "a failed lease drop keeps the session for a retry" test -f "$SDIR/$sess.json"
+check "a failed lease drop keeps the slot" test "$(slot_session vm1)" = "$sess"
+loop stop --session "$sess"; rc=$?
+check "a retried stop succeeds and removes the session" rc_is 0
+check "the retried stop removed the state file" missing "$SDIR/$sess.json"
+
+: > "$BVL_LOG"
+printf '#!/usr/bin/env bash\necho 127.0.0.1\n' > "$WORK/bin/tart"
+chmod +x "$WORK/bin/tart"
+export HIMMEL_BVL_TART="$WORK/bin/tart"
+sess=$(loop start --vm tvm --worktree "$WT" --target tart); rc=$?
+check "a tart target starts" rc_is 0
+check "a tart target takes no vbox lease" count_is take 0
+check "a tart session holds a slot too" test "$(slot_session tvm)" = "$sess"
+check "a tart state file says backend tart" test "$(state_of "$sess" backend)" = tart
+out=$(loop run --session "$sess" -- bash probe.sh); rc=$?
+check "a tart run goes over ssh, not guest-exec" test "$out" = fixed
+check "a tart run never calls guest-exec" count_is gexec 0
+loop stop --session "$sess"; rc=$?
+check "a tart stop drops no lease" count_is drop 0
+check "a tart stop releases the slot" test -z "$(slot_session tvm)"
+
+: > "$BVL_LOG"
+sess=$(loop start --worktree "$WT"); rc=$?
+check "start: a clone start succeeds" rc_is 0
+check "start: a clone start prints only the session id" test "$sess" = "$(basename "$sess")" -a "$(printf '%s\n' "$sess" | wc -l)" = 1 -a "${sess#bvl-}" != "$sess"
+check "start: the first clone is himmel-bvl-1" test "$(state_of "$sess" vm)" = himmel-bvl-1
+check "start: the clone state records backend vbox and clone 1" test "$(state_of "$sess" backend)" = vbox -a "$(state_of "$sess" clone)" = 1
+check "start: the clone is made from ubuntu_new at the suite snapshot" has 'clonevm ubuntu_new --snapshot suite-ready-v4' "$BVL_LOG"
+check "start: the clone was restored and booted" test "$(vbox_count 'snapshot himmel-bvl-1 restore')" = 1 -a "$(vbox_count 'startvm himmel-bvl-1')" = 1
+check "lease: taken after the boot" test "$(lineno 'vbox startvm himmel-bvl-1')" -lt "$(lineno 'take himmel-bvl-1')"
+check "lease: the clone leases by its own name" count_is 'take himmel-bvl-1' 1
+check "start: the clone guest user is the source VM's" test "$(grep -c '^sshuser clonehome$' "$BVL_LOG")" -ge 1
+check "start: the clone guest tree equals the worktree" same_tree "$WT" "$GUEST/himmel-bvl/$sess" .env x.local.json
+check "start: the clone slot names the session" test "$(slot_session himmel-bvl-1)" = "$sess"
+check "start: the clone slot records the holder and identity" grep -q '^identity=posix:' "$SLOTD/himmel-bvl-1/session"
+check "start: the verb lock is released after start" missing "$SLOTD/himmel-bvl-1/verb.lock"
+check "limit: default is 120 minutes" test "$(state_of "$sess" max_minutes)" = 120
+
+sess2=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT"); rc=$?
+check "start: second session takes the other slot" test "$rc" -eq 0 -a "$(state_of "$sess2" vm)" = himmel-bvl-2
+check "start: the two sessions hold two slots" test "$(slot_session himmel-bvl-1)" = "$sess" -a "$(slot_session himmel-bvl-2)" = "$sess2"
+out=$(loop start --worktree "$WT" 2>&1); rc=$?
+check "start: all slots held refuses" rc_is 3
+check "start: all slots held names the slots" grep -q 'no free clone slot' <<< "$out"
+check "start: all slots held restored nothing more" test "$(vbox_count 'snapshot himmel-bvl-.* restore')" = 2
+loop stop --session "$sess2"; rc=$?
+check "stop: a clone is powered off" test "$rc" -eq 0 -a "$(cat "$FAKE_VBOX_STATE/himmel-bvl-2.state")" = poweroff
+check "stop: a clone's lease is dropped by its name" count_is 'drop himmel-bvl-2' 1
+check "stop: a clone's slot is released" test -z "$(slot_session himmel-bvl-2)"
+
+: > "$BVL_LOG"
+kill "$HOLDER2"; wait "$HOLDER2" 2>/dev/null
+sleep 3000 &
+HOLDER2=$!
+BG_PIDS="$BG_PIDS $HOLDER2"
+sleep 3000 & DEADPID=$!
+BG_PIDS="$BG_PIDS $DEADPID"
+loop stop --session "$sess" >/dev/null
+export HIMMEL_VM_BVL_MAX=1
+sessA=$(CLAUDE_PID="$DEADPID" loop start --worktree "$WT"); rc=$?
+kill "$DEADPID"; wait "$DEADPID" 2>/dev/null
+sessB=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT" 2>/dev/null); rc=$?
+check "start: dead holder and free lock is taken over" test "$rc" -eq 0 -a "$(slot_session himmel-bvl-1)" = "$sessB"
+check "start: a takeover restores the clone for the new owner" test "$(vbox_count 'snapshot himmel-bvl-1 restore')" = 2
+DROPS_BEFORE="$(count drop)"; POFF_BEFORE="$(grep -c '^vbox controlvm himmel-bvl-1' "$BVL_LOG")"
+loop stop --session "$sessA"; rc=$?
+check "stop: a session whose slot was taken leaves the new owner's clone alone" test "$rc" -eq 0 -a "$(slot_session himmel-bvl-1)" = "$sessB" -a -d "$GUEST/himmel-bvl/$sessB"
+check "stop: a taken slot's stop dropped no lease and powered nothing off" test "$(count drop)" = "$DROPS_BEFORE" -a "$(grep -c '^vbox controlvm himmel-bvl-1' "$BVL_LOG")" = "$POFF_BEFORE"
+check "stop: a taken slot's stop clears its own state" missing "$SDIR/$sessA.json"
+out=$(loop sync --session "$sessB"); rc=$?
+check "stop: the new owner still syncs" rc_is 0
+loop stop --session "$sessB" >/dev/null
+
+sessA=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT")
+out=$(loop sync --session "$sessA"); rc=$?
+check "limit: sync before the limit works" rc_is 0
+sed "s/^limit=.*/limit=1000/" "$SLOTD/himmel-bvl-1/session" > "$SLOTD/himmel-bvl-1/session.new" && mv "$SLOTD/himmel-bvl-1/session.new" "$SLOTD/himmel-bvl-1/session"
+sessB=$(CLAUDE_PID="$HOLDER1" loop start --worktree "$WT"); rc=$?
+check "start: a passed limit and free lock is taken over" test "$rc" -eq 0 -a "$(slot_session himmel-bvl-1)" = "$sessB"
+loop stop --session "$sessA" >/dev/null
+loop stop --session "$sessB" >/dev/null
+
+DEADPID2=0
+sleep 3000 & DEADPID2=$!
+BG_PIDS="$BG_PIDS $DEADPID2"
+sessA=$(CLAUDE_PID="$DEADPID2" loop start --worktree "$WT")
+kill "$DEADPID2"; wait "$DEADPID2" 2>/dev/null
+sleep 3000 & VERBPID=$!
+BG_PIDS="$BG_PIDS $VERBPID"
+printf 'session=other\npid=%s\nidentity=%s\n' "$VERBPID" "$(ident_of "$VERBPID")" > "$SLOTD/himmel-bvl-1/verb.lock"
+RESTORES="$(vbox_count 'snapshot himmel-bvl-1 restore')"
+out=$(CLAUDE_PID="$HOLDER1" loop start --worktree "$WT" 2>&1); rc=$?
+check "start: dead holder but a verb still running is not taken" test "$rc" -eq 3 -a "$(slot_session himmel-bvl-1)" = "$sessA"
+check "start: a slot with a running verb is not restored" test "$(vbox_count 'snapshot himmel-bvl-1 restore')" = "$RESTORES"
+rm -f "$SLOTD/himmel-bvl-1/verb.lock"
+kill "$VERBPID"; wait "$VERBPID" 2>/dev/null
+loop stop --session "$sessA" >/dev/null
+export HIMMEL_VM_BVL_MAX=2
+
+rm -f "$FAKE_VBOX_STATE"/booting.* "$WORK/gate1"
+export HIMMEL_VM_BVL_MAX=1
+: > "$BVL_LOG"
+FAKE_BOOT_WAIT="$WORK/gate1" CLAUDE_PID="$HOLDER1" loop start --worktree "$WT" > "$WORK/boot1.out" 2> "$WORK/boot1.err" &
+BOOTPID=$!
+BG_PIDS="$BG_PIDS $BOOTPID"
+n=0
+while [ ! -e "$FAKE_VBOX_STATE/booting.himmel-bvl-1" ] && [ "$n" -lt 150 ]; do sleep 0.1; n=$((n + 1)); done
+check "start: the first session is booting (race set up)" test -e "$FAKE_VBOX_STATE/booting.himmel-bvl-1"
+RESTORES="$(vbox_count 'snapshot himmel-bvl-1 restore')"
+out=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT" 2>&1); rc=$?
+check "start: a slot whose clone is still booting is not taken" rc_is 3
+check "start: a booting slot was not restored again" test "$(vbox_count 'snapshot himmel-bvl-1 restore')" = "$RESTORES"
+check "start: a booting slot was not leased by the second session" count_is take 0
+: > "$WORK/gate1"
+wait "$BOOTPID"; rc=$?
+sessR="$(cat "$WORK/boot1.out")"
+check "start: the booting session finishes and keeps the slot" test "$rc" -eq 0 -a "$(slot_session himmel-bvl-1)" = "$sessR"
+loop stop --session "$sessR" >/dev/null
+export HIMMEL_VM_BVL_MAX=2
+rm -f "$FAKE_VBOX_STATE"/booting.*
+
+: > "$BVL_LOG"
+out=$(BVL_TAKE_RC=1 loop start --worktree "$WT" 2>&1); rc=$?
+check "lease: a failed take tears down" test "$rc" -eq 1 -a "$(cat "$FAKE_VBOX_STATE/himmel-bvl-1.state")" = poweroff
+check "lease: a failed take powers the clone off" has 'vbox controlvm himmel-bvl-1' "$BVL_LOG"
+check "lease: a failed take releases the slot and leaves no state" test -z "$(slot_session himmel-bvl-1)" -a -z "$(state_files)"
+
+: > "$BVL_LOG"
+STAGED_BEFORE="$(find "$GUEST/himmel-bvl" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+out=$(BVL_PLANT=1 loop start --worktree "$WT" 2>&1); rc=$?
+check "start: the guest scan runs after the copy and a hit refuses" rc_is 3
+check "start: a scan hit names the planted file" grep -q '\.env' <<< "$out"
+check "start: a scan hit tears the clone down" test "$(cat "$FAKE_VBOX_STATE/himmel-bvl-1.state")" = poweroff -a -z "$(slot_session himmel-bvl-1)"
+check "start: a scan hit drops the lease" count_is 'drop himmel-bvl-1' 1
+check "start: a scan hit removes the staged copy from the guest" test "$(find "$GUEST/himmel-bvl" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)" = "$STAGED_BEFORE"
+
+sess=$(loop start --worktree "$WT" --max-minutes 7); rc=$?
+check "limit: --max-minutes is recorded" test "$(state_of "$sess" max_minutes)" = 7
+out=$(loop start --worktree "$WT" --max-minutes 241 2>&1); rc=$?
+check "limit: 241 minutes refused" rc_is 2
+out=$(loop start --worktree "$WT" --max-minutes 0 2>&1); rc=$?
+check "limit: 0 minutes refused" rc_is 2
+out=$(loop start --worktree "$WT" --max-minutes abc 2>&1); rc=$?
+check "limit: a non-number refused" rc_is 2
+sessM=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT" --max-minutes 240); rc=$?
+check "limit: 240 minutes is the most" test "$rc" -eq 0 -a "$(state_of "$sessM" max_minutes)" = 240
+loop stop --session "$sessM" >/dev/null
+age_session "$sess"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "limit: sync after it exits 4" rc_is 4
+check "limit: the refusal names stop" grep -q 'stop' <<< "$out"
+out=$(loop run --session "$sess" -- true 2>&1); rc=$?
+check "limit: run after it exits 4" rc_is 4
+loop stop --session "$sess"; rc=$?
+check "limit: stop after it works" test "$rc" -eq 0 -a ! -e "$SDIR/$sess.json" -a -z "$(slot_session himmel-bvl-1)"
+
+sess=$(loop start --worktree "$WT")
+printf 'fresh\n' > "$WT/hung-probe.txt"
+loop sync --session "$sess" > /dev/null
+rm -f "$GUEST/hung.pid"
+HUNG="trap '' TERM; echo \$\$ > \"$GUEST/hung.pid\"; while :; do sleep 1; done"
+loop run --session "$sess" -- bash -c "$HUNG" > "$WORK/hung.out" 2>&1 &
+RUNPID=$!
+BG_PIDS="$BG_PIDS $RUNPID"
+n=0
+while [ ! -s "$GUEST/hung.pid" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+check "stop: the hung run is up" test -s "$GUEST/hung.pid"
+check "run: the guest process group is recorded beside the copy" test -s "$GUEST/himmel-bvl/$sess.pid"
+check "run: the recorded group is not inside the copy" missing "$GUEST/himmel-bvl/$sess/$sess.pid"
+GUESTPID="$(cat "$GUEST/hung.pid")"
+check "run: the verb holds the slot lock while it runs" has "^session=$sess" "$SLOTD/himmel-bvl-1/verb.lock"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "run: a second verb of the session while one runs is refused" rc_is 1
+loop stop --session "$sess"; rc=$?
+check "stop: a hung run of the same session is ended, host and guest side" test "$rc" -eq 0
+wait "$RUNPID" 2>/dev/null
+check "stop: the host side verb process is gone" gone_proc "$RUNPID"
+check "stop: the guest command ignoring TERM is gone" gone_proc "$GUESTPID"
+check "stop: the hung run's guest group file is gone" missing "$GUEST/himmel-bvl/$sess.pid"
+check "stop: the hung run's slot, state and guest copy are gone" test -z "$(slot_session himmel-bvl-1)" -a ! -e "$SDIR/$sess.json" -a ! -e "$GUEST/himmel-bvl/$sess"
+
+sess=$(loop start --worktree "$WT")
+sleep 3000 & OTHERVERB=$!
+BG_PIDS="$BG_PIDS $OTHERVERB"
+rm -f "$SLOTD/himmel-bvl-1/verb.lock"
+printf 'session=someone-else\npid=%s\nidentity=%s\n' "$OTHERVERB" "$(ident_of "$OTHERVERB")" > "$SLOTD/himmel-bvl-1/verb.lock"
+out=$(loop stop --session "$sess" 2>&1); rc=$?
+check "stop: a lock still held after the wait exits 1 and keeps the session" test "$rc" -eq 1 -a -f "$SDIR/$sess.json" -a "$(slot_session himmel-bvl-1)" = "$sess"
+kill -0 "$OTHERVERB" 2>/dev/null && ALIVE=yes || ALIVE=no
+check "stop: a running verb of another session is left alone" test "$ALIVE" = yes
+check "stop: the held-lock message names the pid" grep -q "pid $OTHERVERB" <<< "$out"
+kill "$OTHERVERB"; wait "$OTHERVERB" 2>/dev/null
+loop stop --session "$sess"; rc=$?
+check "stop: once the other verb is gone stop finishes" test "$rc" -eq 0 -a ! -e "$SDIR/$sess.json"
+
+sess=$(loop start --worktree "$WT")
+mkdir "$SDIR/$sess.manifest.s"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a sync plan that cannot be written fails" rc_is 1
+check "sync: a failed plan write names the state directory" grep -q 'cannot write the sync plan' <<< "$out"
+rmdir "$SDIR/$sess.manifest.s"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: the next sync works once the plan can be written" rc_is 0
+loop stop --session "$sess" >/dev/null
+
+sess=$(loop start --worktree "$WT")
+G="$GUEST/himmel-bvl/$sess"
+mkdir -p "$WORK/failbin"
+printf '#!/bin/sh\ncase "$*" in *-13*) exit 1 ;; esac\nexec /usr/bin/comm "$@"\n' > "$WORK/failbin/comm"
+chmod +x "$WORK/failbin/comm"
+printf 'late\n' > "$WT/pipefail-late.txt"
+MANI_BEFORE="$(cksum < "$SDIR/$sess.manifest")"
+PATH="$WORK/failbin:$PATH" bash -c '. "$1"; load_session "$2"; push_changes delta' _ "$SCRIPT" "$sess" >/dev/null 2>&1; rc=$?
+check "lib: a failed comm fails the plan when the loop is sourced without pipefail" rc_is 1
+check "lib: a failed plan keeps the manifest" test "$(cksum < "$SDIR/$sess.manifest")" = "$MANI_BEFORE"
+check "lib: a failed plan sends nothing" test ! -e "$G/pipefail-late.txt"
+rm -f "$WT/pipefail-late.txt"
+loop stop --session "$sess" >/dev/null
+
+mkdir -p "$WT/lk" "$WORK/outside"
+printf 'inside\n' > "$WT/lk/inner.txt"
+git -C "$WT" add -f lk/inner.txt
+rm -rf "$WT/lk"
+printf 'FROM-OUTSIDE\n' > "$WORK/outside/inner.txt"
+ln -s "$WORK/outside" "$WT/lk"
+sess=$(loop start --worktree "$WT"); rc=$?
+G="$GUEST/himmel-bvl/$sess"
+check "start: a tracked directory swapped for a link starts" rc_is 0
+bash -c '. "$1"; manifest "$2" "$3"' _ "$SCRIPT" "$WT" "$WORK/swap.manifest" >/dev/null 2>&1; rc=$?
+check "start: the manifest of a swapped link builds" rc_is 0
+check "start: nothing under a swapped link is listed for sending" test -z "$(grep -F 'lk/inner.txt' "$WORK/swap.manifest")"
+check "start: the swapped link itself is still sent as a link" test "$(readlink "$G/lk")" = "$WORK/outside"
+loop stop --session "$sess" >/dev/null
+rm -f "$WT/lk"
+git -C "$WT" rm -q -f --cached lk/inner.txt
+
+for v in start sync run prove stop; do
+    : > "$BVL_LOG"
+    out=$(LIVE_VM=guest1 loop "$v" 2>&1); rc=$?
+    check "verbs: $v exits 3 when LIVE_VM is set" test "$rc" -eq 3
+done
+out=$(LIVE_VM=guest1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "live check: a check that calls start fails" test "$rc" -eq 3 -a "$(count take)" = 0 -a -z "$(state_files)"
+check "live check: the refusal names LIVE_VM" grep -q 'LIVE_VM' <<< "$out"
+
+check "lib: the marker line is in the first lines" test -n "$(head -n 6 "$SCRIPT" | grep -x '# loop-lib: 1')"
+rm -rf "$WORK/libtmp"
+out=$(HIMMEL_TMP_ROOT="$WORK/libtmp" bash -c '. "$1"; echo "sourced rc=$?"; declare -F push_changes manifest lock_try >/dev/null && echo funcs-defined' _ "$SCRIPT" 2>&1)
+check "lib: sourcing defines the functions and runs no verb" test "$out" = "$(printf 'sourced rc=0\nfuncs-defined')"
+check "lib: sourcing creates no state or slot folder" test ! -e "$WORK/libtmp"
+LIBWT="$WORK/libwt"; mkdir -p "$LIBWT" "$WORK/libguest"
+git -C "$LIBWT" init -q
+printf 'one\n' > "$LIBWT/f1"; printf 'two\n' > "$LIBWT/f2"; printf 'three\n' > "$LIBWT/f3"
+git -C "$LIBWT" add -A
+out=$(HIMMEL_TMP_ROOT="$WORK/libtmp" bash -c ' # read-sink-ok: argv 1 is the SCRIPT path of this suite, never a host-supplied file
+    . "$1"; mkdir -p "$STATE_DIR"
+    G_SESSION=libcheck; G_WT="$2"; G_TARGET=vbox; G_VM=vm1; G_PORT=2222; G_DIR="\$HOME/himmel-bvl/libcheck"
+    ( push_changes full >/dev/null ) || exit 11
+    printf "changed\n" > "$2/f1"; chmod +x "$2/f2"; rm "$2/f3"
+    ( push_changes delta >/dev/null ) || exit 12
+    echo done
+' _ "$SCRIPT" "$LIBWT" 2>&1)
+check "lib: a sourced check copies, changes bytes and a mode, deletes, and syncs again" test "$out" = "done"
+check "lib: the sourced copy equals the tree" same_tree "$LIBWT" "$GUEST/himmel-bvl/libcheck"
+check "lib: the sourced copy claimed no slot and took no lease" test "$(count take)" = 0 -a -z "$(ls "$SLOTD"/*/session 2>/dev/null)"
+
+check "the script has no literal tmp path" test -z "$(grep -nE '(^|[^A-Za-z0-9_./}])/(tmp|var/tmp)([^A-Za-z0-9_-]|$)' "$SCRIPT")"
+check "the script has no secret list of its own" test -z "$(grep -n 'secret_path' "$SCRIPT")"
+sys_bash_ver="$(/bin/bash --version 2>/dev/null | head -n 1)"
+if [ -x /bin/bash ] && [[ "$sys_bash_ver" == *'version 3'* ]]; then
+    check "the script parses under bash 3.2" /bin/bash -n "$SCRIPT"
+else
+    check "the script parses under bash" bash -n "$SCRIPT"
+fi
+
+echo "builder-vm-loop: $((CASES - FAILED)) passed, $FAILED failed"
+[ "$FAILED" -eq 0 ]

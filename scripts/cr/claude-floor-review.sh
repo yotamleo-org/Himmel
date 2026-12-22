@@ -206,7 +206,7 @@ bash "$REPO_ROOT/scripts/lib/claude-headless.sh" --role cr-floor --ticket "${tic
 headless_rc=$?
 row=$(sed -n 's/^claude-headless\.sh: id=.* registry=//p' "$work/headless.err" | tail -1)
 if [ -z "$row" ] || [ ! -r "$row" ]; then
-    record_failure "dispatch-refused" "$(tr '\n' ' ' < "$work/headless.err" | cut -c1-180)"
+    record_failure "dispatch-refused" "$(grep -v '^load-dotenv: ' "$work/headless.err" | tr '\n' ' ' | tail -c 180)"
 fi
 IFS=$'\x1f' read -r h_status h_error session_id dispatch_id <<<"$(jq -r '[.status, (.outcome.is_error|tostring), (.outcome.session_id // ""), .id] | join("\u001f")' "$row" 2>/dev/null)"
 [ "$h_error" = "false" ] || record_failure "empty-response" "headless envelope is_error=$h_error (rc=$headless_rc)"

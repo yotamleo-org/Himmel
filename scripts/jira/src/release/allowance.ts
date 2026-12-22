@@ -1,5 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestry.js';
 import { appendOperator, locked, operatorFence, type Ctx } from './engine-core.js';
 import { loadKey, readChain } from './ledger.js';
@@ -27,24 +29,66 @@ export interface AllowanceInput {
   words: string;
 }
 
-export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform } = {}): OperatorRow {
-  const platform = opts.platform ?? process.platform;
+const LEDGER = fileURLToPath(new URL('../../../lib/api-credit-state.mjs', import.meta.url));
+
+export class AnchorError extends Error {
+  readonly exitCode = 3;
+}
+
+function operatorOnly(ctx: Ctx, platform: NodeJS.Platform): void {
   if (platform === 'darwin') throw new Error('release operator allowance: Linux only (no process ancestry to check)');
   operatorFence(ctx);
   if (ctx.env.CLAUDECODE === '1') throw new Error(AGENT_REFUSAL);
   const w = walk({ procRoot: ctx.procRoot, hostNsPath: ctx.hostNsPath, platform, markers: AGENT_MARKERS, commands: AGENT_COMMANDS });
   if (w.stop !== 'allow') throw new Error(`${AGENT_REFUSAL}: ${w.why}`);
+}
+
+function anchorLedger(ctx: Ctx, version: string, reset: { carryUsd?: string } | null, written: string): void {
+  const remedy = `run: release operator allowance ${ctx.release} --version ${version} --anchor-only`;
+  const env = { ...process.env, CLAUDECODE: ctx.env.CLAUDECODE, HIMMEL_RELEASE_STATE_DIR: dirname(ctx.dir), HIMMEL_RELEASE_KEY_DIR: dirname(ctx.keyPath) };
+  const read = readAllowance(version, env);
+  if (read.state !== 'valid') {
+    const why = read.state === 'unreadable' ? read.why : 'no allowance row for this version';
+    throw new AnchorError(`release operator allowance: the ledger anchor was not set${written} (${why}); fix that, then ${remedy}`);
+  }
+  const args = [LEDGER, 'proof-anchor', ...(reset ? ['--reset'] : []), '--version', version, '--rows', String(read.anchor.rows), '--last', read.anchor.last,
+    ...(reset?.carryUsd === undefined ? [] : ['--carry-usd', reset.carryUsd])];
+  const r = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 30_000 });
+  let answer: { verdict?: string; reason?: string } = {};
+  try {
+    answer = JSON.parse(r.stdout);
+  } catch {
+    answer = { reason: (r.stderr || r.error?.message || 'no answer').trim().slice(0, 120) };
+  }
+  if (r.status !== 0 || answer.verdict !== 'PROCEED') {
+    throw new AnchorError(`release operator allowance: the ledger anchor was not set${written} (${answer.reason ?? answer.verdict ?? 'no answer'}); ${remedy}`);
+  }
+}
+
+export function anchorOnly(ctx: Ctx, o: { version: string; carryUsd?: string }, opts: { platform?: NodeJS.Platform } = {}): void {
+  operatorOnly(ctx, opts.platform ?? process.platform);
+  if (o.carryUsd !== undefined && (toMicros(o.carryUsd) ?? 0n) === 0n) throw new Error('release operator allowance: --carry-usd must be a positive amount of at most 6 decimals');
+  locked(ctx, (l) => {
+    if (!l.decl.versions.includes(o.version)) throw new Error(`release operator allowance: ${o.version} is not a version of ${ctx.release}`);
+  });
+  anchorLedger(ctx, o.version, { carryUsd: o.carryUsd }, '');
+}
+
+export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform } = {}): OperatorRow {
+  operatorOnly(ctx, opts.platform ?? process.platform);
   const micros = toMicros(o.usd);
   if (micros === null || micros === 0n) throw new Error('release operator allowance: --usd must be a positive amount of at most 6 decimals');
   const bad = o.proofs.find((k) => !TICKET.test(k));
   if (bad !== undefined) throw new Error(`release operator allowance: --proof ${bad} is not a ticket key`);
   if (!o.words.trim()) throw new Error('release operator allowance: --words carries the operator\'s words');
-  return locked(ctx, (l) => {
+  const row = locked(ctx, (l) => {
     if (!l.decl.versions.includes(o.version)) throw new Error(`release operator allowance: ${o.version} is not a version of ${ctx.release}`);
     return appendOperator(ctx, l.k, {
       kind: 'allowance', decision: o.decision, version: o.version, usd: fromMicros(micros), proofs: [...new Set(o.proofs)], verbatim: o.words.trim(),
     });
   });
+  anchorLedger(ctx, o.version, null, `; the row ${row.id} is written`);
+  return row;
 }
 
 export type AllowanceRead =

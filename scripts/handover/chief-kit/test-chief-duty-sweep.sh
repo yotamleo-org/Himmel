@@ -290,6 +290,26 @@ sweep
 check "judge-owed: spec content never rewritten" "$sum1" "$(sha256sum "$SPEC" | cut -d' ' -f1)"
 check "judge-owed: spec file never replaced" "$mt1" "$(stat -c %Y "$SPEC" 2>/dev/null || stat -f %m "$SPEC")"
 has "judge-owed: the classifier reads the selected verdict file" "--verdict-file $B/verdicts/j101a/judge.md $H2 $H1" "$(cat "$STUB/delta-calls")"
+has "judge-owed: the finding item carries the router's J2 answer and its ROUTE line" "(router: J2 sonnet high, ROUTE: judge re-judge finding $H1)" "$OUT"
+printf 'trust\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
+sweep
+has "judge-owed: the trust item carries the router's J0 answer and its ROUTE line" "(router: J0 opus high, ROUTE: judge re-judge trust $H1)" "$OUT"
+RROOT="$(cd "$HERE/../../.." && pwd)"
+FK="$WORK/fk-router"
+mkdir -p "$FK/scripts/handover/chief-kit" "$FK/scripts/lanes"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; case "$b" in lanes | handover) ;; *) ln -s "$f" "$FK/scripts/$b" ;; esac; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do ln -s "$f" "$FK/scripts/handover/chief-kit/$(basename "$f")"; done
+for f in "$RROOT"/scripts/lanes/*; do b="$(basename "$f")"; [ "$b" = route.mjs ] || ln -s "$f" "$FK/scripts/lanes/$b"; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK/$b" ] || ln -s "$f" "$FK/$b"; done
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$FK/scripts/lanes/route.mjs"
+rm -rf "$WORK/w/state/chief-duty-judge"
+SWEEP_REAL="$SWEEP"; SWEEP="$FK/scripts/handover/chief-kit/chief-duty-sweep.sh"
+sweep
+SWEEP="$SWEEP_REAL"
+has "judge-owed: a failing router leaves a judge-owed item that says the router refused" "the router refused the judge ask" "$OUT"
+hasnt "judge-owed: a failing router names no dispatch command" "gen-judge-brief.py" "$OUT"
+check "judge-owed: a failing router writes no spec" "" "$(ls "$WORK/w/state/chief-duty-judge" 2>/dev/null)"
 printf 'none\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
 sweep
 hasnt "judge-owed: delta none needs no judge" "judge-owed" "$OUT"
@@ -1146,6 +1166,86 @@ world; sc_chief "$SC_RETIRE"; : > "$STUB/t3-list.rc"; printf '2\n' > "$STUB/t3-l
 sweep
 hasnt "successor-owed: an unreadable thread list never raises the duty" "DUTY subchief-successor-owed" "$OUT"
 has "successor-owed: and says so" "DUTY? subchief-threads unread" "$OUT"
+
+SH_A="$WORK/sh-a-handoff.md"; SH_B="$WORK/sh-b-handoff.md"; printf 'h\n' > "$SH_A"; printf 'h\n' > "$SH_B"
+touch_at "$((NOW - 600))" "$SH_A"; touch_at "$((NOW - 600))" "$SH_B"
+sh_ret() { printf -- '- 10:30 SUBCHIEF-RETIRING shard=%s handoff=%s\n' "$1" "$2"; }
+sh_threads() { printf '{"threads":[%s],"owned":[]}\n' "$1" > "$STUB/t3-list.out"; }
+sh_thr() { printf '{"threadId":"%s","title":"%s","state":"running","createdAt":"2027-01-15T07:55:00.000Z"}' "$1" "$2"; }
+sh_rows() { printf '%s\n' "$OUT" | grep -c "^DUTY shard-succession-owed $1 "; }
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sweep
+check "shard: two retiring shards raise one succession row each" "1 1" "$(sh_rows a) $(sh_rows b)"
+has "shard: the row names the handoff" "handoff=$SH_A" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")
+- 10:50 SUBCHIEF-STARTED s1 shard=a
+- 10:51 SHARD-APPROVAL shard=a pr=11"
+sh_threads "$(sh_thr s1 chief-a-subchief)"
+sweep
+check "shard: restarting shard a clears only a's succession duty" "0 1" "$(sh_rows a) $(sh_rows b)"
+has "shard: a's pending approval survives its restart" "DUTY shard-approvals-owed a " "$OUT"
+has "shard: the approval row counts it" "1 untransferred" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sh_threads "$(sh_thr s1 chief-a-subchief),$(sh_thr s2 chief-b-subchief)"
+sweep
+hasnt "shard: healthy shards (a running successor each) raise nothing" "shard-succession-owed" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sh_threads "$(sh_thr s2 chief-b-subchief)"
+sweep
+check "shard: a successor titled for shard b does not clear shard a" "1 0" "$(sh_rows a) $(sh_rows b)"
+world; sc_chief "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s9 chief-sc10-subchief)"; sweep
+check "shard: shard sc1 is not cleared by a thread titled for sc10" "1" "$(sh_rows sc1)"
+world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a thread titled for sc1-east does not clear shard sc1" "1 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s8 chief-sc1-subchief),$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a running successor for sc1 clears it beside sc1-east" "0 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+SH_U="$WORK/frühdienst.md"; printf 'h\n' > "$SH_U"; touch_at "$((NOW - 600))" "$SH_U"
+world; sc_chief "$(sh_ret a "$SH_U")"; sweep
+check "shard: a handoff path with non-ASCII letters still raises the row" "1" "$(sh_rows a)"
+world; sc_chief "$(sh_ret a "$SH_A")
+## Notes
+- 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
+check "shard: a bullet under a later heading never closes the duty" "1" "$(sh_rows a)"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; printf '0\n' > "$STUB/t3-list.rc"; printf 'not json\n' > "$STUB/t3-list.out"; sweep
+has "shard: a missing checkpoint escalates when the thread list is malformed" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; printf '2\n' > "$STUB/t3-list.rc"; sweep
+has "shard: a missing checkpoint still escalates when the thread list is unreadable" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "/x;touch\$IFS/y")"; sweep
+hasnt "shard: a handoff path with shell syntax raises no row" "shard-succession-owed" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A")"; sweep
+has "shard: first stall says retry" ":: next: retry" "$OUT"
+has "shard: retry says how to record a failed launch as another attempt" "run instead: bash" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
+has "shard: second stall says replace" ":: next: replace" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
+has "shard: third stall says escalate" ":: next: escalate" "$OUT"
+has "shard: escalate names a BLOCKED Results line" 'BLOCKED shard=a' "$OUT"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; sweep
+has "shard: a missing checkpoint escalates, never retries" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A")
+- 10:51 SUBCHIEF-STARTED s1 shard=a
+$(sh_ret a "$SH_A")"; sweep
+has "shard: a STARTED bullet resets the attempt count" ":: next: retry" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2"; sweep
+hasnt "shard: 2 untransferred approvals do not pause" "PAUSED" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2
+- 10:53 SHARD-APPROVAL shard=a pr=3"; sweep
+has "shard: 3 untransferred approvals pause the shard" "PAUSED" "$OUT"
+has "shard: and name the operator ask" "OPERATOR-ASK untransferred-approvals" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2
+- 10:53 SHARD-APPROVAL shard=a pr=3
+- 10:54 SHARD-APPROVAL-TAKEN shard=a pr=2"; sweep
+hasnt "shard: a taken approval no longer counts toward the pause" "PAUSED" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=b pr=2
+- 10:53 SHARD-APPROVAL shard=b pr=3"; sweep
+hasnt "shard: approvals are counted per shard, never summed across shards" "PAUSED" "$OUT"
+world; sc_chief "$SC_RETIRE
+- 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
+has "shard: a shard-tagged STARTED never closes the unsharded retire duty" "DUTY subchief-successor-owed " "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 

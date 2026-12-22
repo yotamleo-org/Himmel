@@ -140,6 +140,12 @@ transcript row with no armed background task or Monitor. Absent when none qualif
 or the transcript cannot be read. TICK_PROJECTS_DIR overrides transcript roots;
 otherwise both native and claudex roots are read. Advisory: no waiter action change.
 
+hold-released=<released>/<expired>[;released=<KEY,...>][;failed=<KEY,...>] follows parked= and is ABSENT unless a date
+hold (ticket-hold.sh --kind date) has an --until before today (UTC): the tick then runs hold-auto-release.sh, which
+releases each such hold through ticket-hold.sh --release --owner hold-expiry (the hold-release row is the state DB's
+ticket.hold-released). A failed release shows under failed= and is retried on the next tick; a released hold shows
+once. TICK_HOLD_AUTO_RELEASE=0 turns the step off; seams HOLD_AUTO_RELEASE_TODAY, HOLD_AUTO_RELEASE_HOLD_CMD.
+
 parked=<leg>:<age>m[,...] follows vmrun= (and flakes= when present), comes
 before spare= when present, and is ABSENT
 unless a leg's newest trust-ledger row (scripts/trust/shadow-ledger.mjs) is a
@@ -4530,6 +4536,13 @@ if [ "${#parked_docs[@]}" -gt 0 ]; then
     case "$parked_out" in ''|parked=none|'parked=?') ;; *[!A-Za-z0-9._:,=+@-]*) ;; parked=*) parked_tail=" $parked_out" ;; esac
 fi
 
+holdrel_tail=""
+if [ "${TICK_HOLD_AUTO_RELEASE:-1}" != 0 ]; then
+    hr_out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/hold-auto-release.sh" 2>/dev/null)" || true  # gnu-ok: chief kit is Linux-only; swallow-ok: exit 1 means a release failed and its summary line is still wanted; the hold row stays newest, so the next tick retries
+    hr_out="${hr_out%%$'\n'*}"
+    case "$hr_out" in *[!A-Za-z0-9._/,=\ -]*) ;; hold-auto-release=*) holdrel_tail=" hold-released=$(printf '%s' "${hr_out#hold-auto-release=}" | tr ' ' ';')" ;; esac
+fi
+
 station_tail=""
 station_state="${TICK_STATION_STATE:-$HOME/.himmel/state/station-sync.state}"
 if [ -r "$station_state" ]; then
@@ -5439,6 +5452,7 @@ if [ "$verbose" -eq 1 ]; then
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
     [ -z "$ready_tail" ] || printf 'ready-mismatch: %s\n' "${ready_tail# ready-mismatch=}"
     [ -z "$parked_tail" ] || printf 'parked on prompt: %s\n' "${parked_tail# parked=}"
+    [ -z "$holdrel_tail" ] || printf 'hold auto-release: %s\n' "${holdrel_tail# hold-released=}"
     [ -z "$closable_tail" ] || printf 'closable windows: %s\n' "${closable_tail# closable=}"
     [ -z "$deadwin_tail" ] || printf 'dead windows: %s\n' "${deadwin_tail# deadwin=}"
     [ -z "$unclosed_tail" ] || printf 'unclosed windows: %s\n' "${unclosed_tail# unclosed=}"
@@ -5599,6 +5613,7 @@ else
     compact_field arrivals "$arrivals_summary"
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
+    parked_tail="$parked_tail$holdrel_tail"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
