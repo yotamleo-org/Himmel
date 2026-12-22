@@ -2,7 +2,7 @@
 # evidence: With a vendor listed in egress.openrouter_salus_blocked, scripts/claude-openrouter refuses that vendor for salus content in each of its four model slots before any request reaches a stub endpoint, also when the egress matrix is opened for salus, while an allowed vendor for salus and the blocked vendor for other content both reach the stub, and a malformed list refuses salus.
 # verify: feature
 # mutate: scripts/lib/salus-model-blocklist.mjs::if (hit) out.push(
-# not-shown: a live OpenRouter request, the qmd and Hermes gates (their test suites cover them), and the shipped matrix, which still denies salus on OpenRouter (https://github.com/yotamleo-org/Himmel)
+# not-shown: a live OpenRouter request, an inference request (the controls show the account probe and that claude starts), the qmd and Hermes gates (their test suites cover them), and the shipped matrix, which still denies salus on OpenRouter (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

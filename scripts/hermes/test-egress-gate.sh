@@ -354,6 +354,10 @@ for m in deepseek/ds-1 Qwen/Q-1 qwen/q-1:nitro; do
     check "salus x openrouter: blocked model $m is refused rc 4" 4 "$rc"
     check_contains "salus x openrouter: ...by the blocklist ($m)" "is blocked for salus" "$err"
 done
+salus_gate --model '~qwen/q-latest'
+check_contains "salus x openrouter: a floating alias of a vendor with a blocked model refuses" "is blocked for salus" "$err"
+salus_gate --model openrouter/auto
+check_contains "salus x openrouter: the auto router refuses while a list is set" "names no vendor" "$err"
 salus_gate
 check "salus x openrouter: no --model while a list is set is refused rc 4" 4 "$rc"
 check_contains "salus x openrouter: ...because the vendor is unknown" "names no vendor" "$err"
@@ -363,6 +367,11 @@ check_contains "salus x openrouter: ...the matrix is the reason" "in the egress 
 printf '{"egress":{"openrouter_salus_blocked":"deepseek"}}' > "$HOME/.himmel/config.json"
 salus_gate --model mistral/m-1
 check_contains "salus x openrouter: a malformed list refuses" "blocklist cannot be read" "$err"
+rm -f "$HOME/.himmel/config.json"
+ln -s "$HOME/.himmel/gone.json" "$HOME/.himmel/config.json"
+salus_gate --model mistral/m-1
+check_contains "salus x openrouter: a config symlink to a missing file refuses" "blocklist cannot be read" "$err"
+rm -f "$HOME/.himmel/config.json"
 printf '{"egress":{"openrouter_salus_blocked":["deepseek"]}}' > "$HOME/.himmel/config.json"
 err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$INVOKE" --prompt-file "$TMP/salusproj/p.md" --provider openrouter --model deepseek/ds-1 2>&1)"; rc=$?
 check "invoke.sh hands the model to the gate: rc 4" 4 "$rc"

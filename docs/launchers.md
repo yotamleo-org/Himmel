@@ -138,8 +138,10 @@ model.
 that never see salus content through OpenRouter. It is empty by default. An entry
 is a vendor (`deepseek`, matching the part before the `/`) or a full model name
 (`qwen/qwen3-max`, which also covers its variants such as `qwen/qwen3-max:nitro`);
-case does not matter. To block the auto router, which can pick any vendor, list
-`openrouter`.
+case does not matter. While the list holds any entry, two kinds of name refuse for
+salus because the model behind them is not known: OpenRouter's own routers
+(`openrouter/auto`), and a floating alias (`~qwen/...`) of a vendor with a listed
+model.
 
 ```sh
 himmelctl config set egress.openrouter_salus_blocked --json '["deepseek", "qwen/qwen3-max"]'

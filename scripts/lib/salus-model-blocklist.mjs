@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // salus-model-blocklist.mjs - the user's list of model vendors and models that never see salus content through OpenRouter (egress.openrouter_salus_blocked in the policy config.json). It judges models only: whether salus may use OpenRouter at all stays with egress-matrix.json. Callers apply it to salus content only.
 // Usage: node salus-model-blocklist.mjs <label>=<vendor/model>... Exit 0 none blocked, 3 refused (a blocked model, or a list or model name that cannot be read), 2 usage.
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +24,7 @@ export function parseBlocklist(doc) {
 export function loadBlocklist(file = require("./policy-home.cjs").policyConfigPath()) {
   let text;
   try { text = readFileSync(file, "utf8"); } catch (e) {
-    if (e?.code === "ENOENT") return [];
+    if (e?.code === "ENOENT" && !lstatSync(file, { throwIfNoEntry: false })) return [];
     throw new Error(`cannot read ${file} (${e?.code ?? e})`);
   }
   let doc;
@@ -32,11 +32,19 @@ export function loadBlocklist(file = require("./policy-home.cjs").policyConfigPa
   return parseBlocklist(doc);
 }
 
+const lowerWithoutAliasMark = (model) => String(model).toLowerCase().replace(/^~/, "");
+const vendorOf = (name) => name.split("/")[0];
+
+function namesOneVendor(model) {
+  const name = lowerWithoutAliasMark(model);
+  return name.includes("/") && isBlocklistEntry(name) && vendorOf(name) !== "openrouter";
+}
+
 export function blockedBy(list, model) {
-  const withoutAliasMark = String(model).toLowerCase().replace(/^~/, "");
-  const withoutVariant = withoutAliasMark.split(":")[0];
-  const vendor = withoutAliasMark.split("/")[0];
-  return list.find((e) => e === withoutAliasMark || e === withoutVariant || e === vendor) ?? null;
+  const name = lowerWithoutAliasMark(model);
+  const isFloatingAlias = String(model).startsWith("~");
+  return list.find((e) => e === name || e === name.split(":")[0] || e === vendorOf(name)
+    || (isFloatingAlias && vendorOf(e) === vendorOf(name))) ?? null;
 }
 
 export function salusModelRefusals(models) {
@@ -47,7 +55,7 @@ export function salusModelRefusals(models) {
   if (list.length === 0) return [];
   const out = [];
   for (const [label, model] of models) {
-    if (!/^[^/]+\/[^/]/.test(model)) {
+    if (!namesOneVendor(model)) {
       out.push(`${label} "${model}" names no vendor, so ${BLOCKLIST_KEY} cannot clear it for salus`);
       continue;
     }
