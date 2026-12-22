@@ -78,7 +78,7 @@ try {
     '};',
     "process.on('exit', () => process.stderr.write(`MAXRSS_KB ${peakKb()}\\n`));",
     '',
-  ].join('\n'));
+  ].join('\n'), { flag: 'wx' });
   const child = spawnSync(process.execPath, ['--import', hook, path.resolve(recorder), 'report', '--json'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

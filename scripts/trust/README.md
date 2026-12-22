@@ -337,7 +337,7 @@ before 00:00 UTC of the day 14 days back.
 
 ```sh
 node scripts/trust/shadow-ledger.mjs report [--days N] [--json] [--session ID[,ID]]
-node scripts/trust/shadow-ledger.mjs report --file PATH   # one old-format file; not with --session
+node scripts/trust/shadow-ledger.mjs report --file PATH [--days N] [--json]   # one old-format file; not with --session
 node scripts/trust/shadow-ledger.mjs rows --session ID
 ```
 
