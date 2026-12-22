@@ -41,7 +41,7 @@
 ^scripts/hooks/test-crlf-boundary\.sh$	cat > /tmp/acme-2525-hd-out	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-detect-dirty-primary\.sh$	echo "== row \(codex-6 CR round 3\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/hooks/test-guard-pr-check-literal\.sh$	node /tmp/x/scripts/jira/dist/index\.js comment ACME-1	command-string fixture piped to the hook classifier
-^scripts/hooks/test-guard-pr-check-literal\.sh$	^R[1-9] |^ *(judged [A-Zal]|both [A-Z]|run "[0-9]+ |for v in '(-t|[.][/])|v=["'](cat|node) |["'](cat|grep|tee|cd|!|[{]) ).*["'](; do| .| # gnu-ok: .*)?$|^echo 'bash scripts/cr/write-verdicts[.]sh' [|] [$]'t.145e' /tmp/f$	command strings piped to the guard as payloads; the suite never runs them
+^scripts/hooks/test-guard-pr-check-literal\.sh$	^R[1-9] |^ *(judged|both)( [A-Za-z0-9]+| ("([^"\\$`]|\\.|[$][^("])*"|'[^']*'))+( # gnu-ok: .*)?$|^ *for v in( ("([^"\\$`]|\\.|[$][^("])*"|'[^']*'))+; do$|^ *(v=)?("([^"\\$`]|\\.|[$][^("])*"|'[^']*')(; do| \\)?$|^ *run "[^"$`]*" [02] "[$][(]payload "([^"\\$`]|\\.|[$][^("])*" "[$]WT"[)]" "[$]HR"$|^ *"cat > /tmp/r7130[.]sh <<'EOF'$|^echo 'bash scripts/cr/write-verdicts[.]sh' [|] [$]'t\\145e' /tmp/f$	command strings piped to the guard as payloads, matched as whole quoted arguments; the suite never runs them
 ^scripts/hooks/fixtures/guard-pr-check-literal-cmdpos/[^/]*\.cmd$		command strings piped to the guard as payloads, never run
 ^scripts/hooks/test-record-primary-baseline\.sh$	echo "== row \(codex-9\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/jira/src/commands/download\.test\.ts$	'--out', '/tmp/x'	mocked CLI argument test strings; never writes to /tmp

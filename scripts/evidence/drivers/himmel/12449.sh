@@ -36,15 +36,17 @@ for l in check-no-tmp-literal.sh check-platform-dropped.sh; do
     echo "ok   $l accepts the intended lines"
 done
 
-printf '%s\n' "printf x > $t/run.log" "echo 'bash scripts/cr/write-verdicts.sh' | tee $t/run.log" "judged allow \"[a]\" \"ls\" > $t/run.log" >> "$hooks/test-guard-pr-check-literal.sh" || fail "no control"
+printf '%s\n' "printf x > $t/run.log" "echo 'bash scripts/cr/write-verdicts.sh' | tee $t/run.log" "judged allow \"[a]\" \"ls\" > $t/run.log" "judged allow \"[a]\" \"ls\" > \"$t/run.log\"" "judged allow \"[a]\" \"\$(printf x > $t/run.log)\"" >> "$hooks/test-guard-pr-check-literal.sh" || fail "no control"
 printf 'tool.%s\n' "$x" >> "$hooks/guard-pr-check-literal.sh" || fail "no control"
 save control
 for l in check-no-tmp-literal.sh check-platform-dropped.sh; do
     lint "$l"
     rc=$?
     [ "$rc" -eq 1 ] || fail "$l let another line through (exit $rc)"
-    n=$(grep -c "run.log" "$w/lint.out")
-    [ "$l" != check-no-tmp-literal.sh ] || [ "$n" -eq 3 ] || fail "$l named $n of 3 scratch writes in the suite"
+    if [ "$l" = check-no-tmp-literal.sh ]; then
+        n=$(grep -c "run.log" "$w/lint.out")
+        [ "$n" -eq 5 ] || fail "$l named $n of 5 scratch writes in the suite"
+    fi
     echo "ok   $l refuses another line"
 done
 echo "EVIDENCE-CLAIM holds"
