@@ -11,7 +11,7 @@ src="$(cd "${EVIDENCE_REPO:-.}" && pwd -P)" || broken "EVIDENCE_REPO unreadable"
 w="$(mktemp -d "${TMPDIR:?}/ev-13151.XXXXXX")" || broken "mktemp" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 r="$w/repo"
-mkdir -p "$r/scripts/handover" "$r/scripts/parity" "$r/scripts/docs" "$r/fixture-trust" "$r/plain" "$w/home/state" || broken "mkdir"
+mkdir -p "$r/scripts/handover" "$r/scripts/parity" "$r/scripts/docs" "$r/fixture-trust" "$r/plain" "$w/fixhome/state" || broken "mkdir"
 cp -R "$src/scripts/ci" "$src/scripts/cr" "$src/scripts/lib" "$r/scripts/" || broken "copy scripts"
 cp "$src/scripts/handover/suite-coverage.sh" "$r/scripts/handover/" || broken "copy suite-coverage.sh"
 find "$r/scripts" -name 'test-*.sh' -exec rm -f {} + || broken "drop copied suites"
@@ -34,7 +34,7 @@ plan() {
     g reset -q --hard "$base" || broken "reset for $1"
     printf 'DRIFT\n' >> "$r/$1" || broken "edit $1"
     g commit -qam "fix: $1" || broken "commit $1"
-    (cd "$r" && env -u HIMMEL_FAST_LOCAL_CLOSURE -u HIMMEL_SUITES_LOCAL HOME="$w/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/home/ledger" bash "$r/scripts/cr/impacted-suites.sh" --plan "$base..HEAD") > "$2" 2>&1
+    (cd "$r" && env -u HIMMEL_FAST_LOCAL_CLOSURE -u HIMMEL_SUITES_LOCAL HOME="$w/fixhome" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/fixhome/ledger" bash "$r/scripts/cr/impacted-suites.sh" --plan "$base..HEAD") > "$2" 2>&1
 }
 ran() {
     grep -q '^impacted-suites: plan ' "$1" || { cat "$1"; broken "$2: no plan summary line"; }
