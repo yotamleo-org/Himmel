@@ -447,7 +447,7 @@ Edit both together.
 - (a) One plan task per worker, plus the stage-worker rule: run the context-fill
   probe after every completed step (ruling A1). The worker context guard
   (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.5 on
+  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.6 on
   `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
   default to compaction with a 400000 ceiling and a deny at 280000 tokens.
   If the handover root is unavailable or contains `.context-defaults-off`,

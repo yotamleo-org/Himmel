@@ -8,7 +8,7 @@ HOOK="$HERE/guard-t3-route.sh"
 TMP=$(mktemp -d -t guard-t3-route.XXXXXX) || { echo "ERR mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
-export HOME="$TMP/home"
+export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/no-lane-policy.json"
 mkdir -p "$HOME"
 unset ROUTE_GUARD_OK HIMMEL_USAGE_STORE HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS 2>/dev/null || true
 export HIMMEL_ROUTE_CLASS=himmel-code
@@ -62,29 +62,29 @@ expect() {
     if "$@"; then pass "$label"; else fail "$label"; fi
 }
 
-run "I1 off-route model: a build thread on Opus is refused, naming the route" 2 "modelSelection.model claude-sonnet-5-5 and the effort option medium" \
+run "I1 off-route model: a build thread on Opus is refused, naming the route" 2 "modelSelection.model claude-sonnet-5-6 and the effort option medium" \
     "$(launch 'ROUTE: build' claude-opus-5-6 medium)"
 run "I1 off-route model: a design thread on Sonnet is refused, naming the route" 2 "the route is model claude-opus-5-6 at effort medium" \
-    "$(launch 'ROUTE: design' claude-sonnet-5-5 medium)"
+    "$(launch 'ROUTE: design' claude-sonnet-5-6 medium)"
 run "I1 off-route effort: a build thread on Sonnet at xhigh is refused" 2 "effort xhigh" \
-    "$(launch 'ROUTE: build' claude-sonnet-5-5 xhigh)"
+    "$(launch 'ROUTE: build' claude-sonnet-5-6 xhigh)"
 run "I1 no model: a launch that names no model is refused" 2 "names no model" \
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent_worker-impl"}}}'
 run "I1 no effort: a Claude launch with no effort is refused" 2 "with no effort" \
-    "$(launch 'ROUTE: build' claude-sonnet-5-5 '')"
+    "$(launch 'ROUTE: build' claude-sonnet-5-6 '')"
 run "I1 no route: a launch with no ROUTE line is refused" 2 "has no route" \
-    "$(launch 'Follow the brief' claude-sonnet-5-5 medium)"
+    "$(launch 'Follow the brief' claude-sonnet-5-6 medium)"
 run "I1 unknown kind: a ROUTE line naming no kind the table has is refused" 2 "unknown-kind" \
-    "$(launch 'ROUTE: nonsense' claude-sonnet-5-5 medium)"
+    "$(launch 'ROUTE: nonsense' claude-sonnet-5-6 medium)"
 run "I8 the refusal names the bypass" 2 "ROUTE_GUARD_OK=1" "$(launch 'ROUTE: build' claude-opus-5-6 medium)"
 if grep -q '"permissionDecision":"deny"' "$OUT"; then pass "I8 the refusal is a JSON deny"; else fail "I8 the refusal is a JSON deny"; fi
 expect "a refused launch leaves a t3-launch row" [ "$(rows '.event == "t3-launch" and .outcome == "refused"')" -ge 6 ]
 
 : >"$HIMMEL_ROUTE_LEDGER"
-run "control: a build thread on Sonnet at medium passes" 0 - "$(launch 'ROUTE: build' claude-sonnet-5-5 medium)"
+run "control: a build thread on Sonnet at medium passes" 0 - "$(launch 'ROUTE: build' claude-sonnet-5-6 medium)"
 run "control: a design thread on Opus at medium passes" 0 - "$(launch 'ROUTE: design' claude-opus-5-6 medium)"
 run "control: an object-shaped effort option is read" 0 - \
-    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
+    '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}}}'
 expect "an allowed launch is recorded with its kind, model and launching session" \
     [ "$(rows '.event == "t3-launch" and .outcome == "allowed" and .session == "sess-a" and .asked.kind == "design" and .asked.model == "claude-opus-5-6"')" = 1 ]
 expect "allowed launches leave no blank line in the ledger" [ "$(grep -c '^$' "$HIMMEL_ROUTE_LEDGER")" = 0 ]
@@ -138,8 +138,8 @@ run "CR2: delegate_task driverKind antigravity with unranked claude-opus-5-5 is 
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
 run "CR2: inherited Antigravity caller omitting providerInstanceId refuses claude-opus-5-5" 2 "gemini-4-carbon" \
     '{"caller_harness":"antigravity","caller_instance":"antigravity","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}}'
-run "CR2: inherited Codex caller omitting providerInstanceId refuses claude-sonnet-5-5" 2 "Claude models run on Claude" \
-    '{"himmel_lane":"codex","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}}'
+run "CR2: inherited Codex caller omitting providerInstanceId refuses claude-sonnet-5-6" 2 "Claude models run on Claude" \
+    '{"himmel_lane":"codex","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}}'
 mkdir -p "$TMP/t3cfg/userdata"
 printf '{"providerInstances":{"teamAgy":{"driver":"antigravity"},"teamGrok":{"driver":"grok"},"teamCodex":{"driver":"codex"},"claudeWorker":{"driver":"claudeAgent"}}}\n' >"$TMP/t3cfg/userdata/settings.json"
 run "CR2: custom providerInstances driver antigravity refuses unranked claude-opus-5-5" 2 "gemini-4-carbon" \
@@ -151,9 +151,9 @@ run "CR2: custom providerInstances driver grok refuses Carbon" 2 "Grok provider 
 run "CR2: custom providerInstances driver codex admits gpt-6.2-sol on build" 0 - \
     "$(launch 'ROUTE: build' gpt-6.2-sol high teamCodex reasoningEffort)" T3CODE_HOME="$TMP/t3cfg"
 run "CR2: custom camelCase claudeWorker in providerInstances resolves via driver claudeAgent" 0 - \
-    "$(launch 'ROUTE: research' claude-sonnet-5-5 medium claudeWorker effort)" T3CODE_HOME="$TMP/t3cfg"
+    "$(launch 'ROUTE: research' claude-sonnet-5-6 medium claudeWorker effort)" T3CODE_HOME="$TMP/t3cfg"
 run "CR2: unconfigured camelCase claudeWorker without settings entry is refused" 2 "claudeWorker" \
-    "$(launch 'ROUTE: build' claude-sonnet-5-5 medium claudeWorker effort)"
+    "$(launch 'ROUTE: build' claude-sonnet-5-6 medium claudeWorker effort)"
 
 run "CR4: HIMMEL_ROUTE_TRUST=yes refuses leaf Helium on extract" 2 "leaf" \
     "$(launch 'ROUTE: extract' gemini-helium medium antigravity thought_level)" HIMMEL_ROUTE_TRUST=yes
@@ -165,7 +165,7 @@ run "CR4: a cwd under an .obsidian vault refuses leaf Helium on extract without 
 STEP_EV="$TMP/failed-check.log"
 printf 'ticket: PROJ-77\nleg: N1\nFAIL check\n' >"$STEP_EV"
 run "CR4: +1 step-up uses its pointer as a reason, with no HIMMEL_ROUTE_* variable" 0 - \
-    "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-5 high)"
+    "$(launch "ROUTE: research +1 evidence:$STEP_EV" claude-sonnet-5-6 high)"
 
 AGY_TP_LEAF="$TMP/agy-leaf.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: ticket-audit\\ncheck tickets</USER_REQUEST>"}\n' >"$AGY_TP_LEAF"
@@ -213,33 +213,33 @@ run "1802: a chief thread on antigravity_chief gemini-4-carbon at low is refused
 run "1802: a chief thread on the bare antigravity instance is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity thought_level)"
 run "1802: a chief thread on antigravity_worker is refused" 2 "chief-instance" "$(launch 'ROUTE: chief' gemini-4-carbon medium antigravity_worker thought_level)"
 run "antigravity_chief takes no implement thread" 2 "chief-only-instance" "$(launch 'ROUTE: implement' gemini-helium medium antigravity_chief thought_level)"
-run "1802: a chief thread on claude-sonnet-5-5 is refused" 2 "opus" "$(launch 'ROUTE: chief' claude-sonnet-5-5 high)"
+run "1802: a chief thread on claude-sonnet-5-6 is refused" 2 "opus" "$(launch 'ROUTE: chief' claude-sonnet-5-6 high)"
 run "a HIMMEL_SESSION_CLASS=leaf caller may launch" 0 - \
-    "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)" HIMMEL_SESSION_CLASS=leaf
+    "$(launch 'ROUTE: research' claude-sonnet-5-6 medium)" HIMMEL_SESSION_CLASS=leaf
 run "an Antigravity gemini-helium-tiered-low caller may launch" 0 - \
     '{"caller_model":"gemini-helium-tiered-low","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 run "standard caller: Antigravity gemini-helium-tiered-high caller passes" 0 - \
     '{"caller_model":"gemini-helium-tiered-high","tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}}'
 
 run "delegate_task routed: Sonnet at medium for a build with role implementation passes" 0 - \
-    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build\ngo","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build\ngo","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}}}'
 run "delegate_task off-route: Opus for a build is refused" 2 "rule W2" \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-opus-5-6","options":{"effort":"medium"}}}}'
 run "N4: kind build with role design is refused" 2 "takes role implementation" \
-    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"design","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"design","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}}}'
 run "N4: kind design with role implementation is refused" 2 "takes role design or review" \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design","role":"implementation","target":{"providerInstanceId":"claudeAgent_worker-docs","model":"claude-opus-5-6","options":{"effort":"medium"}}}}'
 run "N4 control: kind audit with role review passes" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: audit","role":"review","target":{"providerInstanceId":"claudeAgent_auditor","model":"claude-opus-5-6","options":{"effort":"medium"}}}}'
 run "N4 control: a role with no kind rule (research) is not cross-checked" 0 - \
-    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: research","role":"research","target":{"model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: research","role":"research","target":{"model":"claude-sonnet-5-6","options":{"effort":"medium"}}}}'
 : >"$HIMMEL_ROUTE_LEDGER"
 run "create_threads: one off-route thread among routed ones is refused, by its number" 2 "thread 2" \
-    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"medium"}}},{"title":"b","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-opus-5-6","options":{"effort":"medium"}}}]}}'
+    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}},{"title":"b","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-opus-5-6","options":{"effort":"medium"}}}]}}'
 expect "create_threads: a refused call records none of its threads as started" [ "$(rows '.event == "t3-launch" and .outcome != "refused"')" = 0 ]
 expect "create_threads: both threads of the refused call are recorded" [ "$(rows '.event == "t3-launch"')" = 2 ]
 run "create_threads control: every thread routed passes" 0 - \
-    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-5","options":{"effort":"medium"}}},{"title":"b","prompt":"ROUTE: design","target":{"providerInstanceId":"claudeAgent_worker-docs","model":"claude-opus-5-6","options":{"effort":"medium"}}}]}}'
+    '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: build","target":{"providerInstanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":{"effort":"medium"}}},{"title":"b","prompt":"ROUTE: design","target":{"providerInstanceId":"claudeAgent_worker-docs","model":"claude-opus-5-6","options":{"effort":"medium"}}}]}}'
 run "decoy shadowing: delegate_task target instanceId/provider cannot mask providerInstanceId/driverKind grok" 2 "Grok provider uses Grok models (grok-*) only" \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: design\nreview","role":"design","target":{"instanceId":"antigravity","provider":"antigravity","providerInstanceId":"grok","driverKind":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}'
 run "decoy shadowing: delegate_task top-level modelSelection cannot mask target grok" 2 "Grok provider uses Grok models (grok-*) only" \
@@ -314,12 +314,12 @@ run "the same judge thread without a reason is refused" 2 "REASON" "$(thread cod
 run "an unregistered Gemini id with a reason is allowed with a warning" 0 "unregistered-model" \
     "$(thread antigravity gemini-5-krypton high "$(msg implement)" thought_level)"
 run "no ROUTE line with a reason is allowed" 0 - "$(thread codex gpt-6.2-sol high "$(printf 'REASON: %s' "$WHY")")"
-run "no effort with a reason is allowed" 0 - "$(thread claudeAgent_worker-impl claude-sonnet-5-5 '' "$(msg build)" effort)"
-run "no effort without a reason names the knob" 2 '"id":"effort"' "$(thread claudeAgent_worker-impl claude-sonnet-5-5 '' 'ROUTE: build' effort)"
+run "no effort with a reason is allowed" 0 - "$(thread claudeAgent_worker-impl claude-sonnet-5-6 '' "$(msg build)" effort)"
+run "no effort without a reason names the knob" 2 '"id":"effort"' "$(thread claudeAgent_worker-impl claude-sonnet-5-6 '' 'ROUTE: build' effort)"
 run "an orchestrator pair with a reason is allowed and warned unpriced" 0 "unpriced" \
     "$(thread antigravity gemini-pro-orchestrator-argon high "$(msg design)" thought_level)"
 run "a role that does not fit the kind passes with a reason" 0 - \
-    "$(jq -cn --arg t "$(msg build)" '{tool_name:"mcp__t3-code__delegate_task",tool_input:{task:$t,role:"design",target:{providerInstanceId:"claudeAgent_worker-impl",model:"claude-sonnet-5-5",options:{effort:"medium"}}}}')"
+    "$(jq -cn --arg t "$(msg build)" '{tool_name:"mcp__t3-code__delegate_task",tool_input:{task:$t,role:"design",target:{providerInstanceId:"claudeAgent_worker-impl",model:"claude-sonnet-5-6",options:{effort:"medium"}}}}')"
 run "an unknown kind on an unranked harness passes with a reason" 0 - "$(thread grok grok-custom '' "$(msg nonsense)")"
 run "a no-ROUTE Grok launch with a reason is allowed" 0 - "$(thread grok grok-custom '' "$(printf 'REASON: %s' "$WHY")")"
 : >"$HIMMEL_ROUTE_LEDGER"
@@ -369,7 +369,7 @@ done
 run "hard-call on Fable at its recommended effort needs no reason" 0 - "$(thread claudeAgent claude-fable-5-2 high 'ROUTE: hard-call' effort)"
 run "hard-call off its recommended effort with no reason is refused" 2 "REASON" "$(thread claudeAgent claude-fable-5-2 low 'ROUTE: hard-call' effort)"
 run "a Sonnet caller's judge thread on the Opus pick needs no reason" 0 - \
-    "$(thread claudeAgent_console-judge claude-opus-5-6 medium 'ROUTE: judge' effort | jq -c '. + {caller_model:"claude-sonnet-5-5"}')"
+    "$(thread claudeAgent_console-judge claude-opus-5-6 medium 'ROUTE: judge' effort | jq -c '. + {caller_model:"claude-sonnet-5-6"}')"
 
 STUB="$TMP/r-stub"
 mkdir -p "$STUB/scripts/hooks" "$STUB/scripts/lanes"
@@ -427,7 +427,7 @@ stub "ROUTE_GUARD_OK=1 skips KEEP too" 0 "ROUTE_GUARD_OK=1" refuse ROUTE_GUARD_O
 expect "the override records --bypass" grep -q '^record --bypass' "$TMP/stub-args"
 if grep -q '^verify' "$TMP/stub-args"; then fail "the override calls no verify"; else pass "the override calls no verify"; fi
 claude_hung() {
-    thread "$1" claude-sonnet-5-5 medium "$(msg "${2:-build}")" effort >"$TMP/payload.json"
+    thread "$1" claude-sonnet-5-6 medium "$(msg "${2:-build}")" effort >"$TMP/payload.json"
     env STUB_ARGS="$TMP/stub-args" STUB_MODE=hang HIMMEL_ROUTE_CLASS=adopter-repo bash "$STUB/scripts/hooks/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
 }
 expect "a hung router allows a thread on a Claude instance" claude_hung claudeAgent_worker-impl
@@ -440,12 +440,12 @@ else
 fi
 
 wrap() { jq -c --arg p "${2:-$T}" '.tool_name as $n | .tool_name = ($p + "tool_call") | .tool_input = {name: ($n | sub("^.*__"; "")), arguments: .tool_input}' <<<"$1"; }
-WL_BAD=$(wrap "$(launch 'Follow the brief' claude-sonnet-5-5 medium)")
-WL_OK=$(wrap "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)")
+WL_BAD=$(wrap "$(launch 'Follow the brief' claude-sonnet-5-6 medium)")
+WL_OK=$(wrap "$(launch 'ROUTE: research' claude-sonnet-5-6 medium)")
 WD_BAD=$(jq -cn --arg t "$T" '{tool_name: ($t + "tool_call"), tool_input: {name: "delegate_task", arguments: {target: {providerInstanceId: "codex", model: "gpt-6.2-sol"}, task: "unrouted"}}}')
 : >"$HIMMEL_ROUTE_LEDGER"
 for pfx in mcp__t3-code__ mcp__t3_code__ mcp__t3_code_direct__; do
-    run "R-W1: a wrapped unrouted launch is refused ($pfx)" 2 "has no route" "$(wrap "$(launch 'Follow the brief' claude-sonnet-5-5 medium)" "$pfx")"
+    run "R-W1: a wrapped unrouted launch is refused ($pfx)" 2 "has no route" "$(wrap "$(launch 'Follow the brief' claude-sonnet-5-6 medium)" "$pfx")"
 done
 run "R-W1: a wrapped unrouted delegate_task is refused" 2 "has no route" "$WD_BAD"
 run "R-W2: a wrapped t3_thread_read exits 0 with no ledger row" 0 - "$(wrap '{"tool_name":"mcp__t3-code__t3_thread_read","tool_input":{"threadId":"T1"}}')"
@@ -476,24 +476,24 @@ rm -f "$NOLIB/scripts/hooks/lib/t3-tool-call.sh"
 HOOK_REAL="$HOOK" HOOK="$NOLIB/scripts/hooks/guard-t3-route.sh"
 run "R-W6: with the lib unreadable a wrapped call is refused" 2 "tool_call wrapper cannot be read" "$WL_OK"
 run "R-W6: with the lib unreadable ROUTE_GUARD_OK does not lift it" 2 "tool_call wrapper cannot be read" "$WL_OK" ROUTE_GUARD_OK=1
-run "R-W6: with the lib unreadable a direct unrouted launch is still refused" 2 "has no route" "$(launch 'Follow the brief' claude-sonnet-5-5 medium)"
-run "R-W6: with the lib unreadable a direct routed launch is still allowed" 0 - "$(launch 'ROUTE: research' claude-sonnet-5-5 medium)"
+run "R-W6: with the lib unreadable a direct unrouted launch is still refused" 2 "has no route" "$(launch 'Follow the brief' claude-sonnet-5-6 medium)"
+run "R-W6: with the lib unreadable a direct routed launch is still allowed" 0 - "$(launch 'ROUTE: research' claude-sonnet-5-6 medium)"
 HOOK="$HOOK_REAL"
 
 echo "--- worker profiles per route kind"
 want() {
     case "$1" in
-        build | implement | ship-only-resume | proof-run) echo "claudeAgent_worker-impl claude-sonnet-5-5 high" ;;
+        build | implement | ship-only-resume | proof-run) echo "claudeAgent_worker-impl claude-sonnet-5-6 high" ;;
         spec | design) echo "claudeAgent_worker-docs claude-opus-5-6 high" ;;
-        plan-writing) echo "claudeAgent_worker-docs claude-sonnet-5-5 medium" ;;
-        docs | docs-leg) echo "claudeAgent_worker-docs claude-sonnet-5-5 high" ;;
-        draft) echo "claudeAgent_worker-docs claude-sonnet-5-5 medium" ;;
+        plan-writing) echo "claudeAgent_worker-docs claude-sonnet-5-6 medium" ;;
+        docs | docs-leg) echo "claudeAgent_worker-docs claude-sonnet-5-6 high" ;;
+        draft) echo "claudeAgent_worker-docs claude-sonnet-5-6 medium" ;;
         judge) echo "claudeAgent_console-judge claude-opus-5-6 high" ;;
         audit) echo "claudeAgent_auditor claude-opus-5-6 high" ;;
-        critic-plan | review) echo "claudeAgent_lane-review claude-sonnet-5-5 high" ;;
+        critic-plan | review) echo "claudeAgent_lane-review claude-sonnet-5-6 high" ;;
         critic-spec | closure-round) echo "claudeAgent_lane-review claude-opus-5-6 high" ;;
         release-manager) echo "claudeAgent_release-manager claude-opus-5-6 high" ;;
-        ui-implement) echo "claudeAgent_design claude-sonnet-5-5 medium" ;;
+        ui-implement) echo "claudeAgent_design claude-sonnet-5-6 medium" ;;
     esac
 }
 for k in build implement ship-only-resume proof-run spec design plan-writing docs docs-leg draft judge audit \
@@ -510,18 +510,18 @@ for pair in 'build claudeAgent_lane-impl' 'build claudeAgent_worker-vm' 'build c
     run "P2: $inst is allowed for $k" 0 - "$(thread "$inst" "$m" "$e" "$(msg "$k")" effort)"
 done
 run "P2: claudeAgent_signer is allowed for spec" 0 - "$(thread claudeAgent_signer claude-opus-5-6 medium 'ROUTE: spec' effort)"
-run "P2: claudeAgent_code-ui is allowed for ui-implement" 0 - "$(thread claudeAgent_code-ui claude-sonnet-5-5 medium 'ROUTE: ui-implement' effort)"
+run "P2: claudeAgent_code-ui is allowed for ui-implement" 0 - "$(thread claudeAgent_code-ui claude-sonnet-5-6 medium 'ROUTE: ui-implement' effort)"
 run "P2: codex_design with a reason is allowed for ui-implement" 0 - "$(thread codex_design gpt-6.1-terra medium "$(msg ui-implement)")"
 
 : >"$HIMMEL_ROUTE_LEDGER"
 run "P3: a REASON never lifts bare claudeAgent" 2 "does not lift" "$(thread claudeAgent claude-opus-5-6 high "$(msg build)" effort)"
 expect "P3: the refusal is recorded as wrong-profile" [ "$(rows '.event == "t3-launch" and .outcome == "refused" and .reason == "wrong-profile"')" = 1 ]
 run "P3: bare claudeAgent with no ROUTE line and a reason is refused" 2 "no kind" \
-    "$(thread claudeAgent claude-sonnet-5-5 high "$(printf 'REASON: %s' "$WHY")" effort)"
+    "$(thread claudeAgent claude-sonnet-5-6 high "$(printf 'REASON: %s' "$WHY")" effort)"
 run "P3: bare claudeAgent with an unknown kind and a reason is refused" 2 "no kind" \
-    "$(thread claudeAgent claude-sonnet-5-5 high "$(msg nonsense)" effort)"
+    "$(thread claudeAgent claude-sonnet-5-6 high "$(msg nonsense)" effort)"
 run "P4: delegate_task naming no instance would inherit, so it is refused for build" 2 "claudeAgent_worker-impl" \
-    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}}}'
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-6","options":{"effort":"high"}}}}'
 run "P4: bare claudeAgent with no model is refused even with a reason" 2 "does not lift" "$(thread claudeAgent '' '' "$(msg build)")"
 run "P4: a claude caller inheriting the instance is refused even with a reason" 2 "does not lift" \
     "$(thread '' '' '' "$(msg build)" | jq -c '. + {caller_instance:"claudeAgent"}')"
@@ -542,15 +542,15 @@ run "P4: create_threads with no target is refused even with a reason" 2 "does no
 run "P4: create_threads naming no instance is refused for audit" 2 "claudeAgent_auditor" \
     '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","prompt":"ROUTE: audit","target":{"model":"claude-opus-5-6","options":{"effort":"high"}}}]}}'
 run "P5: another worker profile off the list is refused without a reason" 2 "claudeAgent_worker-impl" \
-    "$(thread claudeAgent_auditor claude-sonnet-5-5 high 'ROUTE: build' effort)"
+    "$(thread claudeAgent_auditor claude-sonnet-5-6 high 'ROUTE: build' effort)"
 run "P5: and passes with a REASON, as any off-route launch does" 0 - \
-    "$(thread claudeAgent_auditor claude-sonnet-5-5 high "$(msg build)" effort)"
+    "$(thread claudeAgent_auditor claude-sonnet-5-6 high "$(msg build)" effort)"
 run "P6: ROUTE_GUARD_OK=1 still lifts the profile rule" 0 "ROUTE_GUARD_OK=1" \
-    "$(thread claudeAgent claude-sonnet-5-5 high 'ROUTE: build' effort)" ROUTE_GUARD_OK=1
-run "P6: an unrestricted kind still runs on bare claudeAgent" 0 - "$(thread claudeAgent claude-sonnet-5-5 medium 'ROUTE: research' effort)"
+    "$(thread claudeAgent claude-sonnet-5-6 high 'ROUTE: build' effort)" ROUTE_GUARD_OK=1
+run "P6: an unrestricted kind still runs on bare claudeAgent" 0 - "$(thread claudeAgent claude-sonnet-5-6 medium 'ROUTE: research' effort)"
 run "P7: with the router unavailable bare claudeAgent is still refused" 2 "claudeAgent_worker-impl" \
-    "$(thread claudeAgent claude-sonnet-5-5 high 'ROUTE: build' effort)" PATH="$NOBIN"
-printf '%s' "$(launch 'ROUTE: build' claude-sonnet-5-5 high claudeAgent)" >"$TMP/payload.json"
+    "$(thread claudeAgent claude-sonnet-5-6 high 'ROUTE: build' effort)" PATH="$NOBIN"
+printf '%s' "$(launch 'ROUTE: build' claude-sonnet-5-6 high claudeAgent)" >"$TMP/payload.json"
 bash "$TMP/guard-t3-route.sh" <"$TMP/payload.json" >"$OUT" 2>"$ERR"
 rc=$?
 if [ "$rc" = 2 ] && grep -qF "cannot be read" "$ERR"; then

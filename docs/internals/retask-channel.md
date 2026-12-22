@@ -97,7 +97,7 @@ Degrades safely: a forgotten token = today's behavior (child completes the
 sealed scope and reports).
 
 **The sealed scope is not a write fence.** A worker's write onto a file another
-live worker or open PR holds is denied, and the deny says how to ask the chief. A
+live worker holds in the same working tree is denied, and the deny says how to ask the chief. A
 write onto a free file outside the brief's `Writes` passes, a trust path excepted in a
 repo with `scripts/ci/ci-trust-paths.txt` (its first write waits for a grant): it is claimed, recorded
 and named on the PR's `outside-writes:` line, so scope creep is refused by review

@@ -695,7 +695,7 @@ const TOPIC_STOP = new Set([
   'could', 'about', 'after', 'before', 'every', 'each', 'other', 'more', 'most', 'only', 'same', 'such', 'some', 'any', 'plain', 'words', 'also', 'both',
   'being', 'been', 'were', 'have', 'does', 'done', 'make', 'made', 'still', 'what', 'which', 'while', 'where', 'there', 'their', 'these', 'those',
 ]);
-const GENERIC_LABEL = /^(standalone|core|residual|remainder|operator-directed|chief-miss|backlog|proposed-.*|phase:.*|class-.*)$/;
+const GENERIC_LABEL = /^(standalone|core|spec-required|residual|remainder|operator-directed|chief-miss|backlog|proposed-.*|phase:.*|class-.*)$/;
 const TOPIC_JQL_TERMS = 8;
 const TOPIC_MIN_SHARED = 5;
 const TOPIC_MANY_SHARED = 8;
@@ -1100,6 +1100,7 @@ export function registerCreate(program: Command): void {
     .option('--proof-target <target>', `Where the proof runs: ${PROOF_TARGETS.join('|')} (default ${DEFAULT_PROOF_TARGET}); written to the description as a proof_target line`, proofTargetArg)
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
+    .option('--size <range>', 'XS, S, M, L or XL, or a range low..high: a top at L or above adds the spec-required label (the core gate then asks for a signed spec), a top of M prints MINERVA-SUGGEST, smaller adds nothing; an inverted or unknown size is refused')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])
     .option('--check', 'Run every check create runs before its first write, then exit 0 (would file) or 1 (would be refused); sends no write request and writes no ledger row')
     .option(

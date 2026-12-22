@@ -156,7 +156,7 @@ fi
 fake1b="$sb1b/root"
 mkdir -p "$fake1b/scripts/ci" "$fake1b/scripts/lib"
 cp "$RUNNER" "$fake1b/scripts/ci/run-shell-tests.sh"
-for lib1b in proc-tree git-test-env runtime-preflight suite-semaphore chokepoint-seam-guard himmel-tmp; do
+for lib1b in proc-tree git-test-env runtime-preflight suite-semaphore chokepoint-seam-guard himmel-tmp suite-bwrap; do
   cp "$(dirname "$RUNNER")/../lib/$lib1b.sh" "$fake1b/scripts/lib/$lib1b.sh"
 done
 for tree1b in scripts templates marketplace packaging; do
@@ -3066,6 +3066,20 @@ if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && [ -d "$lockS2" ]; then
   pass "S2d: a queued run takes whichever slot frees first"
 else
   fail "S2d: expected rc 0 after a wait, got $rcS; output: $outS"
+fi
+
+hold_slot "$lockS2.2"
+( sleep 3; rm -rf "$lockS2.2" ) &
+rel_pid=$!
+startS=$(date +%s)
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" SUITE_LOCK_WAIT=90 bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+elapsedS=$(( $(date +%s) - startS ))
+wait "$rel_pid" 2>/dev/null
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && [ "$elapsedS" -lt 30 ] \
+    && [ "$(printf '%s\n' "$outS" | grep -c '^WAITING:')" -eq 1 ]; then
+  pass "S2e: on the default 60s interval a freed lock is taken early, with one WAITING line"
+else
+  fail "S2e: rc=$rcS elapsed=${elapsedS}s (want <30s, one WAITING); output: $outS"
 fi
 
 echo "== Case S3: with no flock, S1 and S2 run at one slot and queue =="

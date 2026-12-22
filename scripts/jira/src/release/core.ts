@@ -87,6 +87,25 @@ export interface CoreCtx {
   specFor?: (k: string) => { ok: true } | { missing: string };
 }
 
+/** Labels that put a ticket under the spec gate: core by path or design, spec-required by size. */
+export const SPEC_LABELS = ['core', 'spec-required'];
+
+const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+
+/** What a --size range asks of the spec gate: its top end L or above needs a spec, M suggests one. */
+export function specGateForSize(size: string | undefined): { kind: 'spec-required' | 'suggest' | 'none' } {
+  if (size === undefined) return { kind: 'none' };
+  const ends = size.split('..');
+  const [lo, hi] = ends.length === 1 ? [ends[0]!, ends[0]!] : ends;
+  const a = SIZES.indexOf(lo ?? '');
+  const b = SIZES.indexOf(hi ?? '');
+  if (ends.length > 2 || a < 0 || b < 0 || a > b) {
+    throw new Error(`--size is XS, S, M, L or XL, or a range low..high with low not above high (got "${size}")`);
+  }
+  if (b >= SIZES.indexOf('L')) return { kind: 'spec-required' };
+  return { kind: b === SIZES.indexOf('M') ? 'suggest' : 'none' };
+}
+
 export const SPEC_GATED_KINDS = ['operator', 'bug', 'grandfathered'];
 
 const EMERGENCY_LABELS = ['red-main', 'regression'];
@@ -144,9 +163,10 @@ export function coreMatch(paths: string[], keys: string[], o: CoreCtx): string[]
     if (o.issues === undefined) return hit === undefined ? `NOT-CORE ${k}` : byPath(k);
     const snap = o.issues?.get(k);
     if (!snap) return `UNKNOWN ${k}`;
-    if (hit === undefined && !snap.labels?.includes('core')) return `NOT-CORE ${k}`;
+    const specLabel = SPEC_LABELS.find((l) => snap.labels?.includes(l));
+    if (hit === undefined && specLabel === undefined) return `NOT-CORE ${k}`;
     const bypass = bypassOf(k, snap, hit === undefined, docsPaths, o);
     if (bypass) return bypassLine(k, bypass, o);
-    return hit === undefined ? `CORE ${k} label core` : byPath(k);
+    return hit === undefined ? `CORE ${k} label ${specLabel}` : byPath(k);
   });
 }
