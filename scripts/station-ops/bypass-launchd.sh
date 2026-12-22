@@ -145,6 +145,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 [ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
 LIB_REL=scripts/hooks/t3-maintainer-lib.sh
+MODELS_REL=scripts/models/supported-models.json
 SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh)
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
 for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}"; do
@@ -155,6 +156,10 @@ L_SELF=$(gitd rev-parse --verify -q "$HEAD_SHA:$SELF_REL" 2>/dev/null) || die "c
 L_TIERS=$(gitd rev-parse --verify -q "$HEAD_SHA:$TIER_REL" 2>/dev/null) || die "cannot read $TIER_REL at HEAD"
 L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 L_LIB=$(gitd rev-parse --verify -q "$HEAD_SHA:$LIB_REL" 2>/dev/null) || L_LIB=''
+L_MODELS=$(gitd rev-parse --verify -q "$HEAD_SHA:$MODELS_REL" 2>/dev/null) || L_MODELS=''
+MODEL_IDS=''
+[ -z "$L_MODELS" ] || MODEL_IDS=$(gitd cat-file blob "$L_MODELS" 2>/dev/null | jq -r '.models[] | select(.lanes == null and (.family == "haiku" or .family == "sonnet" or .family == "opus") and (.id | startswith("claude-"))) | .id' 2>/dev/null)
+model_ok() { [ -n "$model" ] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 L_SS=()
 for p in "${SS_RELS[@]}"; do L_SS+=("$(gitd rev-parse --verify -q "$HEAD_SHA:$p" 2>/dev/null)"); done
 LOADED="${L_SELF:0:12}/${L_TIERS:0:12}/${L_REG:0:12}/${L_LIB:0:12}"
@@ -629,7 +634,7 @@ check_t3_maintainer_launch() {
     if bad=$(t3_bad_key " kind ticket brief model effort branch chief recommend blocks decision "); then REASON="malformed: $bad"; return 1; fi
     [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]] || why+="${why:+, }request-id"
     t3_ticket_ok || why+="${why:+, }ticket"
-    [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || why+="${why:+, }model"
+    model_ok || why+="${why:+, }model"
     [[ "$effort" =~ ^(low|medium|high|xhigh)$ ]] || why+="${why:+, }effort"
     [[ "$branch" =~ ^[a-z0-9][a-z0-9._/-]{0,80}$ ]] && gitd check-ref-format "refs/heads/$branch" 2>/dev/null || why+="${why:+, }branch"
     [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
@@ -790,7 +795,7 @@ check_request() {
     base=$(basename "$brief" .md)
     [[ "$brief" == "$BUCKET/$base.md" && ! -L "$brief" && -f "$brief" ]] || why+="${why:+, }brief-path"
     [[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-[A-Z]{1,2}[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] || why+="${why:+, }brief-name"
-    [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || why+="${why:+, }model"
+    model_ok || why+="${why:+, }model"
     [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
     [[ -z "$effort" || "$effort" =~ ^(low|medium|high|xhigh)$ ]] || why+="${why:+, }effort"
     [[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || why+="${why:+, }api_account"
@@ -850,6 +855,7 @@ stale_now() {
     fi
     l=$(gitd rev-parse --verify -q "$h:$LIB_REL" 2>/dev/null) || l=''
     CURRENT="${s:0:12}/${t:0:12}/${r:0:12}/${l:0:12}"
+    [ "$(gitd rev-parse --verify -q "$h:$MODELS_REL" 2>/dev/null)" = "$L_MODELS" ] || c+="${c:+, }supported-models.json"
     [ "$s" = "$L_SELF" ] || c+="${c:+, }bypass-launchd.sh"
     [ "$t" = "$L_TIERS" ] || c+="${c:+, }bypass-flag-tiers.tsv"
     [ "$r" = "$L_REG" ] || c+="${c:+, }bypass-flags.json"

@@ -90,7 +90,8 @@ DAEMON_REL=scripts/station-ops/bypass-launchd.sh
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 mk_repo() {
     mkdir -p "$1/scripts/station-ops" "$1/scripts/himmelctl/lib"
-    mkdir -p "$1/scripts/lanes"
+    mkdir -p "$1/scripts/lanes" "$1/scripts/models"
+    cp "$REPO_ROOT/scripts/models/supported-models.json" "$1/scripts/models/supported-models.json"
     cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$1/scripts/lanes/routing-table.json"
     if [ "${2:-}" = shared-helpers ]; then
         ln -s "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
@@ -756,6 +757,23 @@ assert_contains "RED 10717 DoD1: an unreadable file holds with cannot read HEAD"
 assert_absent "RED 10717 DoD1: nothing is asked when a file cannot be read" "ASK " "$(cat "$Q/daemon.log")"
 assert_eq "RED 10717 DoD1: the request stays queued when a file cannot be read" "r.req" "$(cd "$Q" && ls r.req* 2>/dev/null)"
 stop
+
+echo "== 13205: --check takes every listed Claude haiku, sonnet and opus id, nothing else =="
+setup_repo models
+model_check() {
+    printf '%s\n' "brief=$BRIEF" "model=$1" "chief=$CH" recommend=go > "$D/m.req"
+    env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1 | head -n 1
+}
+for m in claude-sonnet-5-6 claude-opus-5-6 claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5; do
+    assert_eq "13205: $m is accepted" "accepted" "$(model_check "$m")"
+done
+for m in claude-sonnet-9-9 claude-fable-5-2 gpt-6.3-astra ""; do
+    assert_eq "13205: model '$m' is refused" "refused: malformed: model" "$(model_check "$m")"
+done
+jq '.models |= map(select(.id != "claude-sonnet-5-6"))' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
+assert_eq "13205: an uncommitted list edit changes nothing, the list is read at HEAD" "accepted" "$(model_check claude-sonnet-5-6)"
+g -C "$R" rm -q -f scripts/models/supported-models.json && g -C "$R" commit -q -m nolist
+assert_eq "13205: no list at HEAD refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
 
 echo "== DoD 4: --check and blocks= =="
 setup_repo check
