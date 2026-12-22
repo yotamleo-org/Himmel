@@ -5,8 +5,8 @@
 #        launch-preflight.sh early-exit [--rows] [<threads.json>]
 # check: one pass over the brief, a refusal per stage (the lint stage reports the one failure brief-lint stops at), as
 #   `PREFLIGHT <CODE> <reason>` on stderr:
-#   GUARD-LIB  Writes names a file the pinned hook guards run or source (brief-lint.sh guard-lib rule), unless --profile maintainer-hooks.
-#              A convenience check before the launch: the hard enforcement stays brief-lint's guard-lib rule and the hook-integrity pin.
+#   GUARD-LIB  Writes names a file the pinned hook guards run or source, in the brief's resume_cwd or else this checkout, unless --profile maintainer-hooks. brief-lint.sh's rule and the hook-integrity pin stay the hard enforcement; a check that did not run prints `PREFLIGHT WARN GUARD-LIB skipped=<why>`.
+#   WRITES     a build brief (--kind or its ROUTE line) has no filled `> **Writes:**` line, which the guard-lib rule and the trust-path route read; `none named` counts as filled.
 #   CORE-SPEC  the brief's ticket is core with no signed spec (brief-lint.sh core rule: NO-SPEC, BYPASS-NEEDS-SPEC, ...)
 #   PREREQ     a path, commit or `Depends on` ticket named on a `> **Requires:**` / `> **Depends on:**` line is not on origin/main.
 #              A path token contains `/` or `.`; a bare word on the line is prose, not a path.
@@ -46,6 +46,7 @@ REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 FAILS=""
 
 usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [--rows] [<threads.json>]" >&2; exit 2; }
+brief_kind() { sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$1" | sed -n 1p; }
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
@@ -155,25 +156,35 @@ EOF
 }
 
 check_lint() {
-    local brief="$1" profile="$2" ticket projects="" out rc=0
+    local brief="$1" profile="$2" ticket projects="" out note reason rc=0 bypass=(-u HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
     [ -z "$ticket" ] || projects="${ticket%%-*}"
-    if [ "$profile" = maintainer-hooks ]; then
-        out="$(env HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 ${projects:+JIRA_PROJECTS="$projects"} bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
-    else
-        out="$(env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK ${projects:+JIRA_PROJECTS="$projects"} bash "$LINT" --core-only --skip-bucket "$brief" 2>&1)" || rc=$?
-    fi
+    [ "$profile" != maintainer-hooks ] || bypass=(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)
+    out="$(env "${bypass[@]}" ${projects:+JIRA_PROJECTS="$projects"} bash "$LINT" --core-only --skip-bucket --guard-root "$ROOT" "$brief" 2>&1)" || rc=$?
+    note="$(printf '%s\n' "$out" | sed -n 's/^brief-lint: guard-lib //p' | sed -n 1p)"
+    [ "$rc" -ne 0 ] || [ -n "$note" ] || note="skipped=no-answer brief-lint printed no guard-lib line"
+    case "$note" in skipped=*) echo "PREFLIGHT WARN GUARD-LIB $note" >&2 ;; esac
     [ "$rc" -ne 0 ] || return 0
+    out="$(printf '%s\n' "$out" | grep -v '^brief-lint: guard-lib ')"
+    reason="$(printf '%s\n' "$out" | grep -F "brief-lint: $brief: " | sed -n 1p)"
+    [ -n "$reason" ] || reason="$(printf '%s\n' "$out" | sed -n 1p)"
     case "$out" in
-        *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*|*"pinned guards"*) refuse G "GUARD-LIB $(printf '%s' "$out" | sed -n 1p)" ;;
-        *) refuse C "CORE-SPEC $(printf '%s' "$out" | sed -n 1p)" ;;
+        *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*|*"pinned guards"*|*"cannot read hook command"*) refuse G "GUARD-LIB $reason" ;;
+        *) refuse C "CORE-SPEC $reason" ;;
     esac
+}
+
+check_writes() {
+    local brief="$1" kind="$2"
+    case " $kind $(brief_kind "$brief") " in *" build "*) ;; *) return 0 ;; esac
+    awk '/^(```|~~~)/ { fence = !fence; next } !fence && /^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ { found = 1 } END { exit !found }' "$brief" \
+        || refuse W "WRITES the build brief has no filled Writes line: add \`> **Writes:** <path> <path>\` in exactly that form, naming every file the worker edits, repo-relative and on that one line (or \`none named\`)"
 }
 
 check_route() {
     local brief="$1" model="$2" effort="$3" instance="$4" kind="$5" out detail dev rc=0 noline=0
     [ -n "$model" ] || return 0
-    [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
+    [ -n "$kind" ] || kind="$(brief_kind "$brief")"
     [ -n "$kind" ] || { kind=unknown; noline=1; }
     out="$(node "$ROUTE" verify --no-record --brief "$brief" --kind "$kind" --model "$model" ${effort:+--effort "$effort"} ${instance:+--instance "$instance"} 2>/dev/null)" || rc=$?
     if [ "$rc" -eq 0 ]; then
@@ -279,9 +290,10 @@ done
 [ -f "$brief" ] && [ -r "$brief" ] || { echo "launch-preflight: cannot read $brief" >&2; exit 2; }
 
 check_lint "$brief" "$profile"
+check_writes "$brief" "$kind"
 check_prereqs "$brief" "$repo"
 check_route "$brief" "$model" "$effort" "$instance" "$kind"
-[ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
+[ -n "$kind" ] || kind="$(brief_kind "$brief")"
 check_bank "$brief" "$instance" "$kind" "$model"
 
 [ -z "$FAILS" ] || exit 1
