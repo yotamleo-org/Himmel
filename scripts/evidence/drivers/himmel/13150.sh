@@ -2,6 +2,7 @@
 # evidence: a judge's lone quoted `cat > <judge scratch>.md <<'EOF'` heredoc citing go.sh, merge-on-green.sh and HIMMEL_CONSOLE_LEG passes both Bash text guards, while chained, unquoted, out-of-root and real chokepoint calls stay denied, and the judge agent's new Write reaches only its judge dir.
 # verify: fix
 # mutate: scripts/lib/judge-heredoc.sh::[ "$under" = 1 ] || return 1
+# not-shown: a live Claude Code session; each hook reads the PreToolUse payload the harness would send (https://code.claude.com/docs/en/hooks)
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
@@ -18,7 +19,8 @@ LEG=/tmp/claude-$U
 [ -d "$LEG" ] || mkdir -m 700 "$LEG"
 LJ=$(mktemp -d "$LEG/j13150.XXXXXX") || exit 2 # prim-ok: the legacy judge root is a fixed path the guards read
 NL=$'\n'
-MOG=scripts/handover/merge-on-green.sh
+D=scripts/handover
+MOG=$D/merge-on-green.sh
 BODY="Checked scripts/handover/chief-kit/go.sh:40 and scripts/cr/review-round.sh:2929.${NL}go.sh refuses under HIMMEL_CONSOLE_LEG; HIMMEL_CONSOLE_LEG=1 bash $MOG is the chief's.${NL}arm-resume.sh is untouched."
 bad=0
 
