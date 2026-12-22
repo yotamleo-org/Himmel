@@ -54,12 +54,17 @@ export async function request(method, path) { return globalThis.__serve(method, 
 export function baseUrl() { throw new Error('no site url'); }
 EOF
 
+cat > "$base/commander-stub.mjs" <<'EOF'
+export class InvalidArgumentError extends Error {}
+EOF
+
 cat > "$base/hooks.mjs" <<'EOF'
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const stub = process.env.EV_REQ_LAYER;
 export async function resolve(specifier, context, next) {
   if (/(^|\/)client\.js$/.test(specifier)) return { url: pathToFileURL(stub).href, shortCircuit: true };
+  if (specifier === 'commander') return { url: pathToFileURL(process.env.EV_COMMANDER).href, shortCircuit: true };
   if (specifier.startsWith('.') && specifier.endsWith('.js') && context.parentURL) {
     const js = new URL(specifier, context.parentURL);
     if (!existsSync(fileURLToPath(js))) return next(specifier.replace(/\.js$/, '.ts'), context);
@@ -87,6 +92,14 @@ for (const v of ['maybe', 'true', 'YES']) assert.ok(refused(P.parseNeedsModelCal
 for (const v of ['sandbox', 'container', 'microvm', 'full_vm']) assert.equal(P.parseProofTarget(v), v, `--proof-target ${v} is refused`);
 for (const v of ['vm', 'full-vm', 'host']) assert.ok(refused(P.parseProofTarget, v), `--proof-target ${v} is accepted`);
 console.log('parse bad values refused: maybe true YES vm full-vm host');
+
+const A = await import(`${process.env.EV_SRC}/commands/proof-meta-args.ts`);
+const { InvalidArgumentError } = await import('commander');
+const argRefused = (fn, v) => { try { fn(v); return false; } catch (e) { return e instanceof InvalidArgumentError; } };
+assert.equal(A.needsModelCallArg('yes'), true, 'the --needs-model-call argument parser does not read yes');
+assert.equal(A.proofTargetArg('microvm'), 'microvm', 'the --proof-target argument parser does not read microvm');
+assert.ok(argRefused(A.needsModelCallArg, 'maybe') && argRefused(A.proofTargetArg, 'vm'), 'the argument parsers do not refuse a bad value as an invalid argument');
+console.log('flag parsers: --needs-model-call yes and --proof-target microvm read; maybe and vm refused as invalid arguments');
 
 const para = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
 const texts = (d) => d.content.map((n) => n.content.map((c) => c.text).join(''));
@@ -126,7 +139,7 @@ assert.deepEqual(shown, ['Needs model call: yes', 'Proof target: microvm'], 'get
 EOF
 
 echo "2. the real proof-meta.ts and get.ts, fed a stand-in request layer"
-out="$(cd "$base" && EV_HOOKS="$base/hooks.mjs" EV_REQ_LAYER="$base/client-stub.mjs" EV_SRC="$root/scripts/jira/src" \
+out="$(cd "$base" && EV_HOOKS="$base/hooks.mjs" EV_REQ_LAYER="$base/client-stub.mjs" EV_COMMANDER="$base/commander-stub.mjs" EV_SRC="$root/scripts/jira/src" \
     node --import "$base/register.mjs" "$base/run.mjs" 2>&1)"
 rc=$?
 printf '%s\n' "${out//"$base"/<scratch>}" | cut -c1-240
