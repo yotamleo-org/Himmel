@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # t3-in-vm.sh - provision, probe and tear down T3 Code inside a leased test VM with an isolated guest userdata dir; the host's ~/.t3 is never read or written. Seams: HIMMEL_T3_VM_EXEC, HIMMEL_T3_VM_LEASE, HIMMEL_T3_VM_VMSDK, HIMMEL_T3_VM_REGISTRY.
-# Usage: t3-in-vm.sh <provision|probe|teardown|run> --vm NAME [--platform linux|macos-tart] [--userdata-dir GUEST_DIR] [--t3-bin PATH] [--port N] [--worker-cmd CMD] [--timeout SEC]
+# Usage: t3-in-vm.sh <provision|probe|teardown|run> --vm NAME [--platform linux|macos-tart] [--userdata-dir GUEST_DIR] [--t3-bin PATH] [--port N] [--worker-cmd CMD] [--timeout SEC]. The worker runs with both markers unset and T3_VM_USERDATA_DIR, T3_VM_PORT, T3_VM_T3_BIN set; the default one is a real claudeAgent T3 thread, so the guest claude must be signed in.
 # Exit: 0 ok; 1 a probe assertion failed; 2 usage or refused target; 3 VM lease unavailable; 4 guest step failed. `run` always tears down and drops the lease, even on failure.
 set -uo pipefail
 
@@ -15,9 +15,7 @@ die() { local rc="$1"; shift; say "$*"; exit "$rc"; }
 
 CMD="${1:-}"
 [ "$#" -eq 0 ] || shift
-VM="" PLATFORM=linux UD="" T3BIN="t3" PORT=3791 TIMEOUT=300
-# shellcheck disable=SC2016
-WORKER='echo "HIMMEL_CONSOLE_LEG=${HIMMEL_CONSOLE_LEG:-} HIMMEL_WORKER=${HIMMEL_WORKER:-}"'
+VM="" PLATFORM=linux UD="" T3BIN="t3" PORT=3791 TIMEOUT=300 WORKER=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || die 2 "flag $1 needs a value"
     case "$1" in
@@ -95,9 +93,23 @@ stop_all() {
         sleep 0.5
     done
     [ -z "$(pids)" ] || { echo "PROBE-FAIL: T3 processes survive the stop"; return 1; }
-    rm -rf "$UD"
-    [ ! -e "$UD" ] || { echo "PROBE-FAIL: scratch dir survives the stop"; return 1; }
+    rm -rf "$UD" "$UD.probe"
+    [ ! -e "$UD" ] && [ ! -e "$UD.probe" ] || { echo "PROBE-FAIL: scratch dir survives the stop"; return 1; }
     echo "PROBE-STOP ok"
+}
+thread_worker() {
+    local r="$T3_VM_USERDATA_DIR.probe"
+    rm -rf "$r" && mkdir -p "$r/proj" && git -C "$r/proj" init -q &&
+        git -C "$r/proj" -c user.name=probe -c user.email=probe@example.invalid commit -q --allow-empty -m init ||
+        { echo "cannot create the probe project in $r"; return 1; }
+    printf '%s\n' 'echo "HIMMEL_CONSOLE_LEG=${HIMMEL_CONSOLE_LEG:-} HIMMEL_WORKER=${HIMMEL_WORKER:-}" | tee "${0%/*}/markers.txt"' >"$r/env-tool.sh"
+    "$T3_VM_T3_BIN" project add "$r/proj" --title probe --base-dir "$T3_VM_USERDATA_DIR" >"$r/project.log" 2>&1 ||
+        { echo "project add failed: $(tail -n 3 "$r/project.log")"; return 1; }
+    "$T3_VM_T3_BIN" thread start "$r/proj" "Use your Bash tool to run exactly this one command, then reply with its output and nothing else: bash $r/env-tool.sh" \
+        --title marker-probe --provider claudeAgent --model claude-haiku-5-5 --wait --json --base-dir "$T3_VM_USERDATA_DIR" >"$r/thread.log" 2>&1 ||
+        { echo "thread start failed: $(tail -n 3 "$r/thread.log")"; return 1; }
+    [ -s "$r/markers.txt" ] || { echo "the thread never ran the marker command"; return 1; }
+    cat "$r/markers.txt"
 }
 case "$PHASE" in
 provision)
@@ -117,7 +129,11 @@ probe)
     done
     [ -n "$up" ] || { echo "PROBE-FAIL: t3 serve did not listen: $(tail -n 3 "$UD/serve.log" 2>/dev/null)"; stop_all; exit 1; }
     echo "PROBE-START ok version=$v"
-    w="$(HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1 bash -c "$WORKER" 2>&1)"; wrc=$?; [ "$wrc" -eq 0 ] || { echo "PROBE-FAIL: worker command exited $wrc: $w"; stop_all; exit 1; }
+    w="$(unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER
+        export T3_VM_USERDATA_DIR="$UD" T3_VM_PORT="$PORT" T3_VM_T3_BIN="$T3"
+        if [ -n "$WORKER" ]; then bash -c "$WORKER" 2>&1; else thread_worker 2>&1; fi)"; wrc=$?
+    [ "$wrc" -eq 0 ] || { echo "PROBE-FAIL: worker command exited $wrc: $w"; stop_all; exit 1; }
+    echo "PROBE-SAW $(grep -oE 'HIMMEL_(CONSOLE_LEG|WORKER)=[A-Za-z0-9_]*' <<<"$w" | tr '\n' ' ')"
     case " $w " in *[[:space:]]HIMMEL_CONSOLE_LEG=1[[:space:]]*) ;; *) echo "PROBE-FAIL: worker lost HIMMEL_CONSOLE_LEG=1: $w"; stop_all; exit 1 ;; esac
     case " $w " in *[[:space:]]HIMMEL_WORKER=1[[:space:]]*) ;; *) echo "PROBE-FAIL: worker lost HIMMEL_WORKER=1: $w"; stop_all; exit 1 ;; esac
     echo "PROBE-MARKERS ok"

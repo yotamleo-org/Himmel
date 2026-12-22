@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: t3-in-vm.sh run passes only when the guest worker inherits both HIMMEL_CONSOLE_LEG=1 and HIMMEL_WORKER=1; a worker that loses HIMMEL_WORKER exits 1 and still removes the isolated guest dir, stops every guest T3 process and drops the lease.
-# mutate: scripts/vm/t3-in-vm.sh:122
+# evidence: t3-in-vm.sh run with its default worker launches a T3 thread and passes only when that thread sees both HIMMEL_CONSOLE_LEG=1 and HIMMEL_WORKER=1; a T3 instance that blanks HIMMEL_WORKER exits 1 and still removes the isolated guest dir, stops every guest T3 process and drops the lease.
+# mutate: scripts/vm/t3-in-vm.sh:138
 set -u
 # not-shown: a real leased VM clone running a real T3 Code build, which need the station VM pool that the local exec seam and fake t3 stand in for (https://github.com/yotamleo-org/Himmel)
 
@@ -26,7 +26,14 @@ cat >"$w/bin/t3" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in
     --version) echo "0.0.0-fake" ;;
-    serve) echo "Listening on 127.0.0.1:$5"; while :; do sleep 1; done ;;
+    serve)
+        printf 'export HIMMEL_CONSOLE_LEG=%q HIMMEL_WORKER=%q\n' "${HIMMEL_CONSOLE_LEG:-}" "${HIMMEL_WORKER:-}" >"$3/fake-server.env"
+        echo "Listening on 127.0.0.1:$5"; while :; do sleep 1; done ;;
+    thread)
+        tool="${4##*: bash }"
+        . "${@: -1}/fake-server.env"
+        [ -z "${EV_BLANK:-}" ] || export "$EV_BLANK="
+        bash "$tool" >/dev/null ;;
 esac
 EOF
 chmod +x "$w/exec" "$w/lease" "$w/bin/t3"
@@ -34,7 +41,7 @@ chmod +x "$w/exec" "$w/lease" "$w/bin/t3"
 drive() {
     EV_HOME="$w/home" EV_LEASES="$w/leases" HOME="$w/home" PATH="$w/bin:$PATH" \
         HIMMEL_T3_VM_EXEC="$w/exec" HIMMEL_T3_VM_LEASE="$w/lease" \
-        bash "$script" run --vm himmel-gui-1 --userdata-dir "$w/guest/t3vm-ev" "$@" 2>&1
+        bash "$script" run --vm himmel-gui-1 --userdata-dir "$w/guest/t3vm-ev" 2>&1
 }
 mkdir -p "$w/guest"
 
@@ -44,9 +51,9 @@ grep -q "PROBE-MARKERS ok" <<<"$out" || fail "the passing run never reported the
 echo "both markers: pass"
 
 : >"$w/leases"
-out="$(drive --worker-cmd 'echo HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=')"
+out="$(EV_BLANK=HIMMEL_WORKER drive)"
 rc=$?
-[ "$rc" = 1 ] || fail "a worker without HIMMEL_WORKER exited $rc, wanted 1"
+[ "$rc" = 1 ] || fail "the default worker on a T3 instance that blanks HIMMEL_WORKER exited $rc, wanted 1"
 grep -q "worker lost HIMMEL_WORKER=1" <<<"$out" || fail "the failure does not name HIMMEL_WORKER"
 [ ! -e "$w/guest/t3vm-ev" ] || fail "the failed run left the isolated dir"
 ! pgrep -f -- "--base-dir $w" >/dev/null || fail "the failed run left a guest T3 process"
