@@ -586,18 +586,21 @@ check "one 5.6 tier moves the whole tier set to adaptive thinking" has_env "$ADA
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "an all-5.5 tier set launches" 0
 check "an all-5.5 tier set keeps the budget thinking body" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
 
+refuses_body() {
+  rm -f "$WORK/child-env.txt"
+  t "$1" 2
+  check "$1: the refusal names the body" grep -q "CLAUDE_CODE_EXTRA_BODY sets" "$WORK/out.txt"
+  check "$1: claude did not start" test ! -e "$WORK/child-env.txt"
+}
 for body in '{"thinking":{"type":"disabled"}}' '{"thinking":{"type":"enabled","budget_tokens":4096}}' \
   '{"thinking":{"type":"between_tools"}}' '{"thinking":{"type":"adaptive","budget_tokens":2048}}' '{"temperature":0}' '{"top_p":0.9}' '{"top_k":5}' '{"tool_choice":{"type":"any"}}'; do
   for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6; do
-    rm -f "$WORK/child-env.txt"
-    CLAUDE_CODE_EXTRA_BODY=$body OPENROUTER_MODEL=$slug t "caller $body with $slug refuses (exit 2)" 2
-    grep -q "CLAUDE_CODE_EXTRA_BODY" "$WORK/out.txt" || { echo "FAIL: refusal of $body for $slug does not name CLAUDE_CODE_EXTRA_BODY"; FAILS=$((FAILS+1)); }
-    [ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: caller $body with $slug launched claude"; FAILS=$((FAILS+1)); }
+    CLAUDE_CODE_EXTRA_BODY=$body OPENROUTER_MODEL=$slug refuses_body "caller $body with $slug refuses"
   done
 done
-CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 t "a disabled-thinking body refuses when only a tier is 5.6" 2
-CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 t "a sampling body refuses for a 5.6 tier beside an openai main" 2
-CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 t "a disabled-thinking body refuses, not drops, for a 5.6 tier beside an openai main" 2
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses when only a tier is 5.6"
+CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a sampling body refuses for a 5.6 tier beside an openai main"
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses, not drops, for a 5.6 tier beside an openai main"
 CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x t "a sampling body still launches for an all-openai tier set" 0
 check "the sampling body reaches an all-openai tier set" has_env 'CLAUDE_CODE_EXTRA_BODY={"temperature":0}'
 CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}' OPENROUTER_MODEL=anthropic/claude-opus-5.6 t "caller adaptive body with a 5.6 model launches" 0
