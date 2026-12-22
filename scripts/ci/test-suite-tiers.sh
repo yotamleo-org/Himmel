@@ -227,7 +227,7 @@ mkdir -p "$fx/scripts/ci" "$fx/scripts/lib" "$fx/scripts/cr" "$fx/scripts/truste
 git -C "$fx" init -q && git -C "$fx" config user.email t@e && git -C "$fx" config user.name t
 cp "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$fx/scripts/ci/"
 cp "$REPO_ROOT/scripts/cr/impacted-suites.sh" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$fx/scripts/cr/"
-for lib in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh review-default-base.sh; do
+for lib in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh suite-bwrap.sh review-default-base.sh; do
   [ ! -f "$REPO_ROOT/scripts/lib/$lib" ] || cp "$REPO_ROOT/scripts/lib/$lib" "$fx/scripts/lib/$lib"
 done
 printf '%s\n' '^scripts/trusted/' '^scripts/ci/' > "$fx/scripts/ci/ci-trust-paths.txt"
