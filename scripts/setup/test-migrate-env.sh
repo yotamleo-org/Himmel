@@ -29,6 +29,7 @@ export HIMMEL_CONFIG_AUDIT_ENV_FILE="$TMP/decoy.env"
 printf 'DECOY_SENTINEL=1\n' > "$HIMMEL_CONFIG_AUDIT_ENV_FILE" || exit 1
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMELCTL_OPERATOR_PROC="$REPO/scripts/himmelctl/test/fixtures/operator-proc-clean"
+export LUNA_CONFIG_ROUTE_MJS="$REPO/scripts/lanes/route.mjs"
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
 mkdir -p "$HOME"
 # shellcheck source=../lib/fixtures/keyring-stub.sh

@@ -88,7 +88,7 @@ function fixture() {
     HIMMEL_CEILINGS_LEDGER: join(dir, 'no-ceilings-ledger.tsv') };
   writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
-    '--model', 'claude-opus-5-5', '--max-budget-usd', '0.10'];
+    '--model', 'claude-opus-5-6', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {
     const childEnv = { ...env, ...extra };
     if (childEnv.HIMMEL_CONSOLE_LEG || childEnv.CLAUDE_CODE_SESSION_ID) delete childEnv.HIMMEL_LANE_POLICY_PATH;
@@ -109,7 +109,7 @@ test('a recorded GO: artifact names the verdict file, the cost and a bounded exc
   assert.equal(r.art.verdict, 'GO');
   assert.equal(r.art.head, HEAD);
   assert.equal(r.art.cost_usd, '0.031415');
-  assert.equal(r.art.model, 'claude-opus-5-5');
+  assert.equal(r.art.model, 'claude-opus-5-6');
   assert.match(r.art.excerpt, /Ruling: sound/);
   const rec = readFileSync(r.art.verdict_path, 'utf8');
   assert.match(rec, /^\*\*GO\*\* for head `a{40}`\.$/m);
@@ -122,7 +122,7 @@ test('a recorded GO: artifact names the verdict file, the cost and a bounded exc
   assert.match(seen, /--strict-mcp-config/);
   assert.doesNotMatch(seen, /Bash|Write|Edit/);
   assert.match(seen, /--permission-mode dontAsk/);
-  assert.match(seen, /--model claude-opus-5-5/);
+  assert.match(seen, /--model claude-opus-5-6/);
   assert.match(seen, /--max-budget-usd 0\.10/);
   assert.doesNotMatch(seen, /^cwd=.*himmel(?!_tmp)/m);
   assert.match(readFileSync(join(f.dir, 'launches.jsonl'), 'utf8'), /"kind":"judge"/);
@@ -356,7 +356,7 @@ test('with HIMMEL_API_FALLBACK=on and the station grant, a refused launch sends 
   const seen = readFileSync(f.p.env, 'utf8');
   assert.match(seen, /^key_present=0$/m);
   assert.match(seen, /--permission-mode dontAsk/);
-  assert.match(seen, /--model claude-opus-5-5/);
+  assert.match(seen, /--model claude-opus-5-6/);
   assert.ok(!existsSync(f.p.alertLog), 'a judge refusal raised an alert');
 });
 
@@ -484,7 +484,7 @@ test('argument policy: model tier, budget ceiling, question file and head are re
     assert.equal(r.status, 2, `${flag} ${val}: ${r.stderr}`);
   }
   assert.equal(f.called(), false);
-  const noModel = f.run(f.args.filter((a, i) => !['--model', 'claude-opus-5-5'].includes(a) || (i > 100)));
+  const noModel = f.run(f.args.filter((a, i) => !['--model', 'claude-opus-5-6'].includes(a) || (i > 100)));
   assert.equal(noModel.status, 2);
 });
 
@@ -495,7 +495,7 @@ const withModel = (f, model) => f.args.map((a, i) => (f.args[i - 1] === '--model
 test('a retired or unlisted Anthropic model exits 2 naming the current one, and no call is made', () => {
   const f = fixture();
   const cases = [['claude-opus-4-6', 'opus'], ['claude-opus-4-1', 'opus'], ['claude-opus-9-9', 'opus'], ['claude-sonnet-4-5', 'sonnet'],
-    ['claude-opus-5-5-20250101', 'opus']];
+    ['claude-opus-5-6-20250101', 'opus']];
   for (const [model, family] of cases) {
     const r = f.run(withModel(f, model));
     assert.equal(r.status, 2, `${model}: ${r.stderr}`);
@@ -506,7 +506,7 @@ test('a retired or unlisted Anthropic model exits 2 naming the current one, and 
 });
 
 test('a current Anthropic id and the opus and sonnet aliases pass model validation and reach the call', () => {
-  for (const [model, want] of [['claude-opus-5-5', currentId('opus')], ['claude-sonnet-5-5', currentId('sonnet')],
+  for (const [model, want] of [['claude-opus-5-6', currentId('opus')], ['claude-sonnet-5-5', currentId('sonnet')],
     ['opus', currentId('opus')], ['sonnet', currentId('sonnet')]]) {
     const f = fixture();
     const r = f.run(withModel(f, model));
@@ -526,7 +526,7 @@ test('the current model named in the refusal comes from the supported-model list
   list.family_defaults.opus = 'claude-opus-9-9';
   const file = join(f.dir, 'supported-models.json');
   writeFileSync(file, JSON.stringify(list));
-  const old = f.run(withModel(f, 'claude-opus-5-5'), { SUPPORTED_MODELS_FILE: file });
+  const old = f.run(withModel(f, 'claude-opus-5-6'), { SUPPORTED_MODELS_FILE: file });
   assert.equal(old.status, 2, old.stderr);
   assert.match(old.stderr, /The current opus model is claude-opus-9-9/);
   assert.equal(f.called(), false);
@@ -539,7 +539,7 @@ test('an unreadable supported-model list fails closed with exit 2 before any cal
   const f = fixture();
   const r = f.run(f.args, { SUPPORTED_MODELS_FILE: join(f.dir, 'missing.json'), SUPPORTED_MODEL_OK: '1' });
   assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /cannot verify --model claude-opus-5-5/);
+  assert.match(r.stderr, /cannot verify --model claude-opus-5-6/);
   assert.equal(f.called(), false);
 });
 
@@ -639,7 +639,7 @@ async function providerFixture(spec, { cap = '1.000000', responder, hold = false
   if (spec.kind === 'openai') {
     Object.assign(env, { HIMMEL_OPENAI_ACCOUNT: 'A', HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` });
   } else Object.assign(env, { HIMMEL_GEMINI_ACCOUNT: 'A', HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${port}/v1beta` });
-  const args = f.args.map((a) => (a === 'claude-opus-5-5' ? spec.model : a));
+  const args = f.args.map((a) => (a === 'claude-opus-5-6' ? spec.model : a));
   const run = (over = args, extra = {}) => new Promise((resolve) => {
     const child = spawn('bash', [BRIDGE, ...over], { cwd: f.dir, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';

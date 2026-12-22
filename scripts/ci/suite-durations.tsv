@@ -1515,6 +1515,7 @@ scripts/handover/chief-kit/test-file-slices.sh	12
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
 scripts/evidence/test-gate.sh	624
+scripts/evidence/test-mutate-targets.sh	10
 scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190
 scripts/handover/chief-kit/test-chief-wait-duty-b.sh	235

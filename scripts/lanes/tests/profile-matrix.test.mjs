@@ -509,15 +509,15 @@ test('live repo check', () => {
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
 });
 
-test('live repo decides all 34 launch profiles', () => {
+test('live repo decides all 35 launch profiles', () => {
   const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   const roles = Object.keys(jget(REPO, ROLES).profiles);
-  assert.equal(roles.length, 34);
-  assert.equal(j.cells.length, 68);
+  assert.equal(roles.length, 35);
+  assert.equal(j.cells.length, 70);
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
-  assert.equal(launchable('antigravity'), 21);
-  assert.equal(launchable('codex'), 22);
-  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 25, 'emit is false in slice 1');
+  assert.equal(launchable('antigravity'), 22);
+  assert.equal(launchable('codex'), 23);
+  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 27, 'emit is false in slice 1');
 });

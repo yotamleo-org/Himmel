@@ -119,7 +119,7 @@
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
 #       LOCAL. LOCAL-FAST is a hermetic CI-selected shell suite of 15s or less
-#       named test-<edited stem>.sh (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       named test-<edited stem>.sh or listed in FAST_LOCAL_ALWAYS (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
 #   impacted-suites.sh --fast-local <base>..<head>
 #       Run the fast-local class at the clean named head, record the runner's
@@ -191,6 +191,10 @@ scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/lint/test-check-mcp-sdk-v1.sh
 scripts/parity/test-guard-conformance.sh
 scripts/parity/test-ws5-invariants.sh
+"
+FAST_LOCAL_ALWAYS="
+scripts/docs/test-workflow-page-drift.sh
+scripts/evidence/test-mutate-targets.sh
 "
 FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=1800
@@ -1968,6 +1972,8 @@ js_ci_refusal() {
             echo "CI skips it (test.skip unless WHISPER_INTEGRATION_TEST is set): run it locally"; return 0 ;;
         scripts/config-ui/tests/design-layer.test.ts)
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
+        scripts/lib/tests/*.test.mjs)
+            echo "CI runs it only inside its shell suite, so CI writes no line for it: run it locally"; return 0 ;;
     esac
     case "$cmd" in
         *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*|"bash scripts/handover/chief-kit/readiness-adapter-suite.sh")
@@ -2037,6 +2043,9 @@ fast_local_class() {
         if [ "${HIMMEL_FAST_LOCAL_CLOSURE:-0}" = 1 ]; then cp "$dir/candidates.all" "$dir/candidates" || exit 2; else
         awk 'FILENAME==ARGV[1] {n=split($0,p,"/"); b=p[n]; sub(/\.[^.]*$/,"",b); sub(/^test-/,"",b); sub(/\.test$/,"",b); stem[b]; next}
             {n=split($0,p,"/"); b=p[n]; sub(/\.sh$/,"",b); sub(/^test-/,"",b); if (b in stem) print}' "$dir/changed" "$dir/candidates.all" > "$dir/candidates" || exit 2
+            printf '%s\n' "$FAST_LOCAL_ALWAYS" | LC_ALL=C sort -u > "$dir/always" || exit 2
+            LC_ALL=C comm -12 "$dir/always" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.always" || exit 2
+            mv "$dir/candidates.always" "$dir/candidates" || exit 2
             if [ "$(cat "$work/fl.mode")" = full ]; then
                 printf '%s\n' "$FAST_LOCAL_FLOOR" | LC_ALL=C sort -u > "$dir/floor" || exit 2
                 LC_ALL=C comm -12 "$dir/floor" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.floor" || exit 2
