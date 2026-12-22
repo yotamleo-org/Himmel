@@ -104,9 +104,84 @@ command -v claude  >/dev/null || { echo "ERROR: claude CLI required on PATH" >&2
 . "$REPO_ROOT/scripts/lib/provenance.sh"
 # shellcheck source=../lib/provenance-identity.sh
 . "$REPO_ROOT/scripts/lib/provenance-identity.sh"
+SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
+settings_release() {
+  [[ -z "$SETTINGS_SNAP" ]] || rm -f "$SETTINGS_SNAP"
+  [[ -z "$SETTINGS_NEW" ]] || rm -f "$SETTINGS_NEW"
+  if [[ -n "$SETTINGS_LOCK" && "$(cat "$SETTINGS_LOCK" 2>/dev/null)" == "$$" ]]; then rm -f "$SETTINGS_LOCK"; fi
+  SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
+}
+
+settings_lock() {
+  local lock="$1.lock" owner="" tries=0 blank=0
+  # prim-ok: this is the pid-file protocol of scripts/lib/settings-lock.mjs; with_lock takes flock where it exists and leaves an empty file, which those writers do not see as held
+  until ( set -C; printf '%s\n' "$$" > "$lock" ) 2>/dev/null; do
+    tries=$((tries + 1))
+    if [[ $tries -gt 50 ]]; then
+      echo "  ERROR: cannot take the settings lock $lock (held by pid ${owner:-unknown}) — $1 left unchanged" >&2
+      return 1
+    fi
+    owner=$(cat "$lock" 2>/dev/null) || owner=""
+    case "$owner" in
+      ''|0*|*[!0-9]*)
+        blank=$((blank + 1))
+        if [[ $blank -ge 10 ]]; then rm -f "$lock" 2>/dev/null || true; blank=0; fi ;;
+      *)
+        blank=0
+        if ! kill -0 "$owner" 2>/dev/null && ! ps -p "$owner" >/dev/null 2>&1 \
+             && [[ "$(cat "$lock" 2>/dev/null)" == "$owner" ]]; then
+          rm -f "$lock" 2>/dev/null || true
+          continue
+        fi ;;
+    esac
+    sleep 0.1
+  done
+  SETTINGS_LOCK="$lock"
+}
+
+settings_patch_locked() {
+  local file="$1" tag="$2" try why=""
+  shift 2
+  settings_lock "$file" || return 1
+  if ! SETTINGS_SNAP=$(mktemp "$file.$tag.XXXXXX") || ! SETTINGS_NEW=$(mktemp "$file.$tag.XXXXXX"); then
+    echo "  ERROR: $tag mktemp failed — $file left unchanged" >&2
+    return 1
+  fi
+  for try in 1 2 3 4 5; do
+    [[ $try -eq 1 ]] || sleep 0.1
+    if ! { cp -p "$file" "$SETTINGS_SNAP" 2>/dev/null || cp "$file" "$SETTINGS_SNAP"; } \
+       || ! { cp -p "$SETTINGS_SNAP" "$SETTINGS_NEW" 2>/dev/null || cp "$SETTINGS_SNAP" "$SETTINGS_NEW"; }; then
+      echo "  ERROR: $tag cp failed — $file left unchanged" >&2
+      return 1
+    fi
+    if ! jq -e 'type == "object"' "$SETTINGS_SNAP" >/dev/null 2>&1; then why="is not a JSON object"; continue; fi
+    if ! jq "$@" "$SETTINGS_SNAP" > "$SETTINGS_NEW"; then
+      echo "  ERROR: $tag jq patch failed — $file left unchanged" >&2
+      return 1
+    fi
+    [[ "$(jq -cS . "$SETTINGS_SNAP")" != "$(jq -cS . "$SETTINGS_NEW")" ]] || return 3
+    # The claude CLI takes no lock and rename() cannot compare first, so only a save between these two calls goes unseen: https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html
+    cmp -s "$file" "$SETTINGS_SNAP" || { why="kept changing while it was patched"; echo "  $file changed while it was patched ($tag)" >&2; continue; }
+    # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
+    if mv -f "$SETTINGS_NEW" "$file"; then return 0; fi
+    echo "  ERROR: $tag rename failed — $file left unchanged" >&2
+    return 1
+  done
+  echo "  ERROR: $file $why ($tag, $try attempts) — left unchanged" >&2
+  return 1
+}
+
+settings_patch() {
+  local rc=0
+  settings_patch_locked "$@" || rc=$?
+  settings_release
+  return "$rc"
+}
+
 PROV_STEP="preflight"
 prov_finish() {
   local rc=$?
+  settings_release
   if [[ $DRY_RUN -eq 0 ]]; then
     local only_false=true
     if [[ -n "${SHARED_PRE_ENABLED_JSON:-}" ]]; then
@@ -374,24 +449,16 @@ while IFS= read -r NAME; do
     echo "  skip: '$NAME' not registered in $MKT_FILE"
     continue
   fi
-  AUTOUPDATE_TMP="$(mktemp "$MKT_FILE.autoupdate.XXXXXX")" || {
-    echo "  skip: $NAME (mktemp failed — $MKT_FILE left unchanged)" >&2
-    continue
-  }
-  cp -p "$MKT_FILE" "$AUTOUPDATE_TMP" 2>/dev/null || cp "$MKT_FILE" "$AUTOUPDATE_TMP" || {
-    rm -f "$AUTOUPDATE_TMP"
-    echo "  skip: $NAME (cp failed — $MKT_FILE left unchanged)" >&2
-    continue
-  }
-  if jq --arg n "$NAME" '.extraKnownMarketplaces[$n].autoUpdate = true' \
-       "$MKT_FILE" > "$AUTOUPDATE_TMP"; then
-    # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-    mv "$AUTOUPDATE_TMP" "$MKT_FILE"
-    echo "  autoUpdate=true: $NAME"
-  else
-    rm -f "$AUTOUPDATE_TMP"
-    echo "  skip: $NAME (jq patch failed — $MKT_FILE left unchanged)" >&2
-  fi
+  AU_RC=0
+  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
+  settings_patch "$MKT_FILE" autoupdate --arg n "$NAME" '
+    if (.extraKnownMarketplaces // {}) | has($n)
+    then .extraKnownMarketplaces[$n].autoUpdate |= (if . == null then true else . end) else . end' || AU_RC=$?
+  case $AU_RC in
+    0) echo "  autoUpdate=true: $NAME" ;;
+    3) echo "  skip: '$NAME' already has a value or is gone from $MKT_FILE — left as it is" ;;
+    *) echo "  skip: $NAME ($MKT_FILE left unchanged)" >&2 ;;
+  esac
 done <<< "$AUTO_NAMES"
 
 if [[ $DRY_RUN -eq 0 ]]; then
@@ -449,31 +516,21 @@ fi
 
 if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]]; then
   echo "──── Stripping the user-scope enablement this run wrote ($USER_FILE) ────"
-  if ! USER_STRIP_TMP="$(mktemp "$USER_FILE.strip.XXXXXX")"; then
-    echo "  ERROR: mktemp failed — $USER_FILE left unchanged" >&2; exit 1
-  fi
-  cp -p "$USER_FILE" "$USER_STRIP_TMP" 2>/dev/null || cp "$USER_FILE" "$USER_STRIP_TMP" || {
-    rm -f "$USER_STRIP_TMP"; echo "  ERROR: strip cp failed — $USER_FILE left unchanged" >&2; exit 1; }
   USER_SPECS_JSON=$(printf '%s\n' "$SPECS" | jq -R . | jq -sc 'map(select(length > 0))')
-  if jq --argjson pre "$USER_PRE_ENABLED_JSON" --argjson absent "$USER_EP_ABSENT" --argjson specs "$USER_SPECS_JSON" '
+  STRIP_RC=0
+  # shellcheck disable=SC2016  # $pre, $absent, $specs and $k are jq variables, not shell expansions
+  settings_patch "$USER_FILE" strip --argjson pre "$USER_PRE_ENABLED_JSON" --argjson absent "$USER_EP_ABSENT" --argjson specs "$USER_SPECS_JSON" '
        reduce $specs[] as $k (.;
          if ($pre | has($k)) then .enabledPlugins[$k] = $pre[$k] else del(.enabledPlugins[$k]) end)
        | if $absent and ((.enabledPlugins // {}) | length) == 0 then del(.enabledPlugins) else . end
-     ' "$USER_FILE" > "$USER_STRIP_TMP"; then
-    if [[ "$(jq -cS . "$USER_FILE")" == "$(jq -cS . "$USER_STRIP_TMP")" ]]; then
-      rm -f "$USER_STRIP_TMP"
-    else
-      # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-      mv "$USER_STRIP_TMP" "$USER_FILE"
-    fi
-    USER_POST_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
-    prov_note noop json-key "$USER_FILE" --unit /enabledPlugins --scope user --class code --row user-settings \
-      --writer install-plugins.sh --pre-json "$USER_PRE_ENABLED_JSON" --post-json "$USER_POST_ENABLED_JSON"
-  else
-    rm -f "$USER_STRIP_TMP"
+     ' || STRIP_RC=$?
+  if [[ $STRIP_RC -ne 0 && $STRIP_RC -ne 3 ]]; then
     echo "  ERROR: user-scope strip failed — $USER_FILE left unchanged" >&2
     exit 1
   fi
+  USER_POST_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
+  prov_note noop json-key "$USER_FILE" --unit /enabledPlugins --scope user --class code --row user-settings \
+    --writer install-plugins.sh --pre-json "$USER_PRE_ENABLED_JSON" --post-json "$USER_POST_ENABLED_JSON"
 fi
 
 SETTINGS_FILE_BASENAME_LC="$(basename "$SETTINGS_FILE" | tr '[:upper:]' '[:lower:]')"
@@ -489,25 +546,11 @@ if [[ $STRIP_USER -eq 0 && "$ONDEMAND_KEYS_COUNT" -gt 0 && -f "$SETTINGS_FILE" ]
       jq -r '.[]' <<< "$NONOVERRIDE_ONDEMAND_JSON" | tr -d '\r' | while IFS= read -r SPEC; do
         [[ -n "$SPEC" ]] && echo "  disable (on-demand): $SPEC"
       done
-      if ! ONDEMAND_TMP="$(mktemp "$SETTINGS_FILE.ondemand.XXXXXX")"; then
-        echo "  ERROR: mktemp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
-      cp -p "$SETTINGS_FILE" "$ONDEMAND_TMP" 2>/dev/null || cp "$SETTINGS_FILE" "$ONDEMAND_TMP" || {
-        rm -f "$ONDEMAND_TMP"
-        echo "  ERROR: on-demand cp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      }
-      if jq --argjson nonoverride "$NONOVERRIDE_ONDEMAND_JSON" \
-           '.enabledPlugins = ((.enabledPlugins // {}) + ($nonoverride | map({(.): false}) | add))' \
-           "$SETTINGS_FILE" > "$ONDEMAND_TMP"; then
-        # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-        mv "$ONDEMAND_TMP" "$SETTINGS_FILE"
-      else
-        rm -f "$ONDEMAND_TMP"
-        echo "  ERROR: on-demand jq patch failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
+      ONDEMAND_RC=0
+      # shellcheck disable=SC2016  # $nonoverride is a jq variable (--argjson), not a shell expansion
+      settings_patch "$SETTINGS_FILE" ondemand --argjson nonoverride "$NONOVERRIDE_ONDEMAND_JSON" \
+        '.enabledPlugins = ((.enabledPlugins // {}) + ($nonoverride | map({(.): false}) | add))' || ONDEMAND_RC=$?
+      [[ $ONDEMAND_RC -eq 0 || $ONDEMAND_RC -eq 3 ]] || exit 1
     fi
   else
     echo "  ERROR: $SETTINGS_FILE is not valid JSON — refusing to register on-demand plugins" >&2
@@ -571,7 +614,8 @@ fi
 echo "  All $(grep -c . <<< "$SPECS") enabled plugins present."
 
 if [[ $STRIP_USER -eq 1 && ! -e "$SETTINGS_FILE" ]]; then
-  if ! { mkdir -p "$(dirname "$SETTINGS_FILE")" && printf '{}\n' > "$SETTINGS_FILE"; }; then
+  if ! { mkdir -p "$(dirname "$SETTINGS_FILE")" \
+       && { ( set -C; printf '{}\n' > "$SETTINGS_FILE" ) 2>/dev/null || [[ -s "$SETTINGS_FILE" ]]; }; }; then
     echo "  ERROR: cannot create $SETTINGS_FILE" >&2; exit 1
   fi
 fi
@@ -584,25 +628,11 @@ if [[ -f "$SETTINGS_FILE" && "$SETTINGS_FILE_BASENAME_LC" != "settings.local.jso
     if [[ -n "$DRIFTED" ]]; then
       echo "──── Force-enabling drifted plugins (installed but disabled) ────"
       while IFS= read -r SPEC; do [[ -n "$SPEC" ]] && echo "  enable: $SPEC"; done <<< "$DRIFTED"
-      if ! ENABLE_TMP="$(mktemp "$SETTINGS_FILE.enable.XXXXXX")"; then
-        echo "  ERROR: mktemp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
-      cp -p "$SETTINGS_FILE" "$ENABLE_TMP" 2>/dev/null || cp "$SETTINGS_FILE" "$ENABLE_TMP" || {
-        rm -f "$ENABLE_TMP"
-        echo "  ERROR: force-enable cp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      }
-      if jq --argjson trueSpecs "$TRUE_SPECS_JSON" \
-           '.enabledPlugins = ((.enabledPlugins // {}) + ($trueSpecs | map({(.): true}) | add))' \
-           "$SETTINGS_FILE" > "$ENABLE_TMP"; then
-        # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-        mv "$ENABLE_TMP" "$SETTINGS_FILE"
-      else
-        rm -f "$ENABLE_TMP"
-        echo "  ERROR: force-enable jq patch failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
+      ENABLE_RC=0
+      # shellcheck disable=SC2016  # $trueSpecs is a jq variable (--argjson), not a shell expansion
+      settings_patch "$SETTINGS_FILE" enable --argjson trueSpecs "$TRUE_SPECS_JSON" \
+        '.enabledPlugins = ((.enabledPlugins // {}) + ($trueSpecs | map({(.): true}) | add))' || ENABLE_RC=$?
+      [[ $ENABLE_RC -eq 0 || $ENABLE_RC -eq 3 ]] || exit 1
     fi
   else
     echo "  ERROR: $SETTINGS_FILE is not valid JSON — refusing to force-enable" >&2
