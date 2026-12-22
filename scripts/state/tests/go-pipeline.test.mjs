@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import * as D from '../db.mjs';
 
 const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(STATE, 'himmel-state.mjs');
@@ -84,4 +85,39 @@ test('GO5 export then rebuild replays the steps with zero differences', () => {
   const ledger = path.join(root, 'ledger');
   ok('export', ledger);
   assert.match(ok('rebuild', ledger), /zero differences/);
+});
+
+test('GO6 an empty, blank or missing --source-key value is refused and nothing is written', () => {
+  const { cli, ok } = sandbox();
+  for (const tail of [['--source-key'], ['--source-key', ''], ['--source-key', '   '], ['--source-key', '--json']]) {
+    const r = cli('go-step', 'set', 'PROJ-1', '7', A, 'ready', ...tail);
+    assert.equal(r.status, 2, JSON.stringify(tail));
+    assert.match(r.stderr, /source-key/);
+  }
+  assert.deepEqual(JSON.parse(ok('go-step', 'list')), []);
+  assert.ok(JSON.parse(ok('go-step', 'set', 'PROJ-1', '7', A, 'ready', '--source-key', 'k1')).event_id);
+  assert.ok(JSON.parse(ok('go-step', 'set', 'PROJ-1', '7', A, 'ready', '--source-key', '--Ab1234')).event_id);
+});
+
+test('GO7 go-step list and get read both queries from one snapshot even when a writer commits between them', () => {
+  const { ok, root } = sandbox();
+  ok('go-step', 'set', 'PROJ-1', '7', A, 'ready');
+  const dbFile = fs.readdirSync(path.join(root, 'state')).find((f) => f.endsWith('.db') || f.endsWith('.sqlite'));
+  const real = D.openReader(path.join(root, 'state', dbFile));
+  let fired = false;
+  const racing = {
+    exec: (sql) => real.exec(sql),
+    get isTransaction() { return real.isTransaction; },
+    prepare(sql) {
+      const st = real.prepare(sql);
+      if (!/GROUP BY/.test(sql)) return st;
+      return { all: (...a) => { const r = st.all(...a); if (!fired) { fired = true; ok('go-step', 'set', 'PROJ-1', '7', A, 'judge'); } return r; } };
+    },
+  };
+  try {
+    const [row] = D.goSteps(racing, { ticket: 'PROJ-1', number: 7 });
+    assert.equal(fired, true);
+    assert.deepEqual([row.step, row.steps], ['ready', ['ready']]);
+  } finally { real.close(); }
+  assert.deepEqual(JSON.parse(ok('go-step', 'get', 'PROJ-1', '7')).steps, ['ready', 'judge']);
 });
