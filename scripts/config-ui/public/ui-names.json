@@ -117,5 +117,50 @@
       "ui": "Paused, out of budget",
       "note": "stays"
     }
-  ]
+  ],
+  "stageLabels": {
+    "todo": "Not started",
+    "agent": "Agent building",
+    "built": "Built, no PR",
+    "review": "In review",
+    "checks": "In CI",
+    "go": "Waiting for go",
+    "done": "Merged"
+  },
+  "stepLabels": {
+    "todo/backlog": "Backlog",
+    "todo/design": "Needs a design",
+    "todo/signed": "Design approved",
+    "todo/ready": "Ready to start",
+    "todo/waits": "Waiting on other tickets",
+    "todo/part": "Partly merged",
+    "todo/last": "Last part left",
+    "todo/brief": "Waiting for an agent to start",
+    "agent/dispatch": "Handed to an agent",
+    "agent/building": "Building",
+    "agent/testing": "Testing its own work",
+    "agent/stuck": "Agent is stuck",
+    "agent/parked": "Paused, out of budget",
+    "built/slot": "Queued for proof run",
+    "built/vm": "Waiting for test machine",
+    "built/local": "Agents reviewing",
+    "built/fix": "Fixing review findings",
+    "built/prepush": "Ready to open pull request",
+    "built/rebase": "Needs the latest code",
+    "built/held": "Waiting for another change to merge",
+    "review/open": "Waiting for review",
+    "review/threads": "Comments to answer",
+    "review/conflict": "Conflicts",
+    "checks/running": "CI running",
+    "checks/failing": "CI failing",
+    "go/green": "CI passed",
+    "go/queue": "In the merge queue",
+    "go/ready": "Agent ready to merge",
+    "go/check": "Final checklist",
+    "go/judge": "Waiting for the independent reviewer (judge)",
+    "done/merged": "Merged",
+    "done/dropped": "Closed without building it",
+    "done/wrapped": "Agent finished, workspace cleared",
+    "done/owed": "Proof still owed"
+  }
 }

@@ -33,7 +33,7 @@ export function runReader(script: string, args: string[], env: Env, what: string
   });
 }
 
-function inHandoverRoot(env: Env, name: string): string | undefined {
+export function inHandoverRoot(env: Env, name: string): string | undefined {
   if (!env.HANDOVER_DIR) return undefined;
   let best: { p: string; t: number } | undefined;
   try {
@@ -51,7 +51,7 @@ export function driftFile(env: Env): string | undefined {
 }
 export const chainRegistry = (env: Env) => env.HIMMEL_CHAIN_REGISTRY || inHandoverRoot(env, "chains.json");
 
-function repoSlug(env: Env): string | undefined {
+export function repoSlug(env: Env): string | undefined {
   const named = env.GH_REPO || env.GITHUB_REPOSITORY;
   if (named) return named;
   try {
@@ -361,10 +361,11 @@ function unclosedItems(doc: string, env: Env): OwedItem[] {
   }
   return items;
 }
-function ledgerItems(bucket: string): OwedItem[] {
+export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown };
+export function openLedger(bucket: string): LedgerRow[] {
   let text: string;
   try { text = readText(join(bucket, "owed.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }
-  const adds = new Map<string, Record<string, unknown>>(), closed = new Set<string>();
+  const adds = new Map<string, LedgerRow>(), closed = new Set<string>();
   for (const l of text.split("\n")) {
     try {
       const r = JSON.parse(l);
@@ -372,15 +373,15 @@ function ledgerItems(bucket: string): OwedItem[] {
       else if (r?.op === "close" && typeof r.ref === "string") closed.add(r.ref);
     } catch { continue; }
   }
-  const items: OwedItem[] = [];
-  for (const [id, r] of adds) {
-    if (closed.has(id) || r.actor !== "operator") continue;
-    const key = typeof r.key === "string" && /^[A-Z][A-Z0-9]*-\d+$/.test(r.key) ? r.key : null;
+  return [...adds.values()].filter((r) => !closed.has(r.id));
+}
+export function ledgerItems(rows: LedgerRow[]): (OwedItem & { id: string; text: string })[] {
+  return rows.filter((r) => r.actor === "operator").map((r) => {
+    const key = typeof r.key === "string" && /^[A-Z][A-Z0-9]*-\d+$/.test(r.key) ? r.key : null, text = String(r.text ?? r.id);
     const actor = ownerOf(String(r.text ?? ""), "operator");
-    items.push({ actor, source: "owed ledger", key, title: clip(String(r.text ?? id), 140), ctx: `${id} (${String(r.kind)}) in owed.jsonl`,
-      act: actor === "chief" ? "the chief acts on what the row names" : r.kind === "proof" ? "run the proof" : "do what the row names" });
-  }
-  return items;
+    return { id: r.id, text, actor, source: "owed ledger" as const, key, title: clip(text, 140), ctx: `${r.id} (${String(r.kind)}) in owed.jsonl`,
+      act: actor === "chief" ? "the chief acts on what the row names" : r.kind === "proof" ? "run the proof" : "do what the row names" };
+  });
 }
 function newestChiefDoc(env: Env): string | undefined {
   if (env.HIMMEL_CHIEF_DOC) return env.HIMMEL_CHIEF_DOC;
@@ -446,7 +447,7 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
     if (!running) miss("unsigned specs", "no running version");
     else tryRead("unsigned specs", () => specItems(bucket, running!, open, unknownKeys, skipped, unread, env), "none");
     tryRead("handoff items", () => handoffItems(bucket, terminalKeys), `no Open operator items section in the newest HANDOFF under ${bucket}`);
-    try { items.push(...ledgerItems(bucket)); } catch (e) { miss("owed ledger", (e as Error).message); }
+    try { items.push(...ledgerItems(openLedger(bucket)).map(({ id: _id, text: _text, ...i }) => i)); } catch (e) { miss("owed ledger", (e as Error).message); }
   }
   if (!doc) miss("chief doc lines", "no chief doc: none found under the handover root, and HIMMEL_CHIEF_DOC is not set");
   else tryRead("chief doc lines", () => {
