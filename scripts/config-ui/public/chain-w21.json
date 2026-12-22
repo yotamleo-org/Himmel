@@ -1,0 +1,37 @@
+{
+  "nodes": {
+    "s3": { "t": "Ready to start", "c": "todo", "id": "todo/ready", "o": 6, "who": ["chief"], "where": [], "back": [] },
+    "s8": { "t": "Building", "c": "agent", "id": "agent/building", "o": 14, "who": ["agent"], "where": ["worktree"], "back": [["s3", "the work stops"]] },
+    "s30": { "t": "Merged and closed", "c": "done", "id": "done/merged", "o": 49, "who": ["script"], "where": [], "back": [] }
+  },
+  "looks": {
+    "all": "<svg class=\"pele pele-flowchart pele-root\" viewBox=\"0 0 200 260\" role=\"img\"><g class=\"pele-edges\"><path class=\"pele-edge\" d=\"M100 60V100M100 160V200\"/></g><g class=\"pele-nodes\"><g class=\"pele-node todo\" data-id=\"s3\" transform=\"translate(100,30)\"><rect class=\"pele-r\" x=\"-70\" y=\"-25\" width=\"140\" height=\"50\"/><text class=\"pele-label\" text-anchor=\"middle\">Ready to start</text></g><g class=\"pele-node agent\" data-id=\"s8\" transform=\"translate(100,130)\"><rect class=\"pele-r\" x=\"-70\" y=\"-25\" width=\"140\" height=\"50\"/><text class=\"pele-label\" text-anchor=\"middle\">Building</text></g><g class=\"pele-node done\" data-id=\"s30\" transform=\"translate(100,230)\"><rect class=\"pele-r\" x=\"-70\" y=\"-25\" width=\"140\" height=\"50\"/><text class=\"pele-label\" text-anchor=\"middle\">Merged and closed</text></g></g></svg>",
+    "main": "<svg class=\"pele pele-flowchart pele-root-main\" viewBox=\"0 0 200 160\" role=\"img\"><g class=\"pele-edges\"><path class=\"pele-edge\" d=\"M100 60V100\"/></g><g class=\"pele-nodes\"><g class=\"pele-node agent\" data-id=\"s8\" transform=\"translate(100,30)\"><rect class=\"pele-r\" x=\"-70\" y=\"-25\" width=\"140\" height=\"50\"/><text class=\"pele-label\" text-anchor=\"middle\">Building</text></g><g class=\"pele-node done\" data-id=\"s30\" transform=\"translate(100,130)\"><rect class=\"pele-r\" x=\"-70\" y=\"-25\" width=\"140\" height=\"50\"/><text class=\"pele-label\" text-anchor=\"middle\">Merged and closed</text></g></g></svg>"
+  },
+  "inner": {
+    "Building": [["Write a test that fails for the right reason", "agent", 1, "worktree"], ["Write the change that makes it pass", "agent", 1, "worktree"]]
+  },
+  "tips": {
+    "steps": {
+      "todo/ready": ["Ready to start", "Nothing blocks it and it needs no design. Next: a chief hands it to an agent when one is free."],
+      "agent/building": ["Building", "An agent is writing the change and its tests. Next: it runs the tests its change touches."],
+      "done/merged": ["Merged", "All of it is merged into the main code and the ticket is closed."]
+    },
+    "gates": {
+      "todo": ["Ready to hand out", "Passes when the design is approved or not needed, the ticket is in a version and nothing blocks it."],
+      "agent": ["Tests pass", "Passes when the change is written and every test it touches passes on the agent’s own machine."],
+      "done": ["Proof recorded", "Passes when the proof run is recorded and shows the version does what it promised."]
+    }
+  },
+  "chart": {
+    "W": 664, "H": 400, "NW": 168,
+    "nodes": [
+      { "t": "Ready to start", "c": "todo", "id": "todo/ready", "x": 248, "y": 0, "h": 82 },
+      { "t": "Building", "c": "agent", "id": "agent/building", "x": 248, "y": 136, "h": 82 },
+      { "t": "Merged and closed", "c": "done", "id": "done/merged", "x": 248, "y": 272, "h": 82 }
+    ],
+    "labels": [],
+    "paths": []
+  },
+  "changes": { "Ready to start": ["PROJ-104"], "Building": ["PROJ-8"] }
+}

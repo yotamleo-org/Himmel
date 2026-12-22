@@ -1,0 +1,30 @@
+// The answer of GET /api/status: what the server joins and the four views draw.
+export type SrcState = "ok" | "absent" | "disabled" | "error";
+export type Src = { state: SrcState; reason?: string; at?: string; stale: boolean };
+export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owed";
+/** "review/open" */
+export type StepId = `${string}/${string}`;
+export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "unknown"; note?: string; ticket: string | null };
+export type MergedPr = { number: number; day: string; title: string };
+export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
+/** promise 0 = outside the promises */
+export type Base = { key: string; title: string; type: string; priority: string; area: string; labels: string[]; parent: string | null;
+  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[] };
+export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; prs: Pr[]; sessions: Session[]; openSubtasks: number };
+/** part=closed: { tag, tickets: Closed[] } */
+export type Closed = Base & { jira: string };
+/** only keys of shown tickets */
+export type Outside = { title: string; type: string; version: string | null; jira: string; done: boolean; parent?: string; blockedBy?: string[] };
+/** part=ticket */
+export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[] };
+export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
+export type Ask = { id: string; key: string | null; text: string };
+export type StatusModel = {
+  generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
+  version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
+  sources: Record<SrcId, Src>;
+  stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[] }[];
+  counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; elsewhere: { prs: number; sessions: number } };
+  promises: { n: number; part: string; text: string; shown: boolean }[];
+  tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[];
+};

@@ -62,6 +62,11 @@ export function railMarkup({ here = "console", token, current, sources, layers, 
   return groups.join("") + `<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button>`;
 }
 
+export function barTools({ open, asks }) {
+  const tool = (id, label, n) => `<button type="button" class="w21-btn" id="${id}">${label}${n ? ` ${Number(n)}` : ""}</button>`;
+  return tool("w21-bell", "Notifications", open) + tool("w21-needs", "Needs you", asks) + tool("w21-view", "View settings", 0);
+}
+
 export function parseLanding(hash) {
   const p = new URLSearchParams(hash.replace(/^#/, ""));
   const token = p.get("t");

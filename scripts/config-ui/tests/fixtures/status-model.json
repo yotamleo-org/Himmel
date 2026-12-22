@@ -1,0 +1,98 @@
+{
+  "model": {
+    "generatedAt": "2026-01-15T12:00:00.000Z",
+    "closedTag": "closed-1",
+    "jiraBase": "https://jira.example.com",
+    "prBase": "https://github.com/example/repo",
+    "version": {"name":"v0.9.1","released":false},
+    "versions": [
+      {"name":"v0.9.0","released":true,"total":8,"done":8},
+      {"name":"v0.9.1","released":false,"total":13,"done":1},
+      {"name":"v0.9.2","released":false,"total":4,"done":0},
+      {"name":"none","released":false,"total":1,"done":0}
+    ],
+    "sources": {
+      "jira": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "db": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "git": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "t3": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "workers": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "promises": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "owed": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false}
+    },
+    "stages": [
+      {"id":"todo","label":"Not started","gate":"Ready to hand out","gateWhy":"Passes when the design is approved or not needed, the ticket is in a version and nothing blocks it.","steps":[{"id":"todo/backlog","label":"Backlog","live":true,"count":1},{"id":"todo/design","label":"Needs a design","live":true,"count":1},{"id":"todo/signed","label":"Design approved","live":true,"count":1},{"id":"todo/ready","label":"Ready to start","live":true,"count":1},{"id":"todo/waits","label":"Waiting on other tickets","live":true,"count":1},{"id":"todo/part","label":"Partly merged","live":true,"count":1},{"id":"todo/last","label":"Last part left","live":true,"count":1},{"id":"todo/brief","label":"Waiting for an agent to start","live":false,"count":null}]},
+      {"id":"agent","label":"Agent building","gate":"Tests pass","gateWhy":"Passes when the change is written and every test it touches passes on the agent’s own machine.","steps":[{"id":"agent/dispatch","label":"Handed to an agent","live":false,"count":null},{"id":"agent/building","label":"Building","live":true,"count":1},{"id":"agent/testing","label":"Testing its own work","live":false,"count":null},{"id":"agent/stuck","label":"Agent is stuck","live":false,"count":null},{"id":"agent/parked","label":"Paused, out of budget","live":false,"count":null}]},
+      {"id":"built","label":"Built, no PR","gate":"Ready to open pull request","gateWhy":"Passes when the tests, the proof and the agent review all pass on this exact change. Only then can a pull request open.","steps":[{"id":"built/slot","label":"Queued for proof run","live":false,"count":null},{"id":"built/vm","label":"Waiting for test machine","live":false,"count":null},{"id":"built/local","label":"Agents reviewing","live":false,"count":null},{"id":"built/fix","label":"Fixing review findings","live":false,"count":null},{"id":"built/prepush","label":"Ready to open pull request","live":false,"count":null},{"id":"built/rebase","label":"Needs the latest code","live":false,"count":null},{"id":"built/held","label":"Waiting for another change to merge","live":false,"count":null}]},
+      {"id":"review","label":"In review","gate":"Review approved","gateWhy":"Passes when the review is approved and every comment is closed.","steps":[{"id":"review/open","label":"Waiting for review","live":true,"count":1},{"id":"review/threads","label":"Comments to answer","live":false,"count":null},{"id":"review/conflict","label":"Conflicts","live":false,"count":null}]},
+      {"id":"checks","label":"In CI","gate":"CI passed","gateWhy":"Passes when every CI check passes on the latest change.","steps":[{"id":"checks/running","label":"CI running","live":true,"count":1},{"id":"checks/failing","label":"CI failing","live":true,"count":1}]},
+      {"id":"go","label":"Waiting for go","gate":"Go signed","gateWhy":"Passes when the final checklist is clean and the go is signed for this exact change. Nothing merges without it.","steps":[{"id":"go/green","label":"CI passed","live":true,"count":0},{"id":"go/queue","label":"In the merge queue","live":true,"count":1},{"id":"go/ready","label":"Agent ready to merge","live":false,"count":null},{"id":"go/check","label":"Final checklist","live":false,"count":null},{"id":"go/judge","label":"Waiting for the independent reviewer (judge)","live":false,"count":null}]},
+      {"id":"done","label":"Merged","gate":"Proof recorded","gateWhy":"Passes when the proof run is recorded and shows the version does what it promised.","steps":[{"id":"done/merged","label":"Merged","live":true,"count":1},{"id":"done/dropped","label":"Closed without building it","live":true,"count":1},{"id":"done/wrapped","label":"Agent finished, workspace cleared","live":false,"count":null}]}
+    ],
+    "counts": {"total":13,"done":1,"dropped":1,"open":12,"owed":1,"openPrs":5,"elsewhere":{"prs":3,"sessions":2}},
+    "promises": [
+      {"n":1,"part":"Calendar","text":"People plan a month without leaving the calendar.","shown":false},
+      {"n":2,"part":"Reports","text":"A report arrives every week.","shown":true}
+    ],
+    "tickets": [
+      {"key":"PROJ-1","title":"Print the calendar","type":"Task","priority":"Low","area":"Reports","labels":[],"parent":null,"created":"2026-01-02T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/backlog","promise":0,"owed":0,"merged":[],"jira":"Backlog","blockedBy":[],"prs":[],"sessions":[],"openSubtasks":0},
+      {"key":"PROJ-2","title":"Show a week view","type":"Story","priority":"High","area":"Calendar","labels":["phase:design"],"parent":"PROJ-100","created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/design","promise":1,"owed":0,"merged":[],"jira":"To Do","blockedBy":[],"prs":[],"sessions":[{"threadId":"thread-1","title":"PROJ-2 Spec: week view","kind":"design","role":"worker","model":"model-a","since":1768471200000}],"openSubtasks":0},
+      {"key":"PROJ-3","title":"Move an event with the keyboard","type":"Story","priority":"Highest","area":"Calendar","labels":["phase:ready"],"parent":"PROJ-100","created":"2026-01-03T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/signed","promise":1,"owed":0,"merged":[],"jira":"To Do","blockedBy":["PROJ-13"],"prs":[],"sessions":[],"openSubtasks":0},
+      {"key":"PROJ-4","title":"Show <img src=x onerror=alert(1)> as plain text","type":"Bug","priority":"High","area":"Reports","labels":["docs"],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/ready","promise":2,"owed":0,"merged":[],"jira":"To Do","blockedBy":["PROJ-999"],"prs":[],"sessions":[{"threadId":"thread-2","title":"Wave tracking: PROJ-4","kind":"chief","role":"chief","model":"model-b","since":1768464000000}],"openSubtasks":0},
+      {"key":"PROJ-5","title":"Send the weekly report by mail","type":"Task","priority":"Medium","area":"Reports","labels":[],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/waits","promise":2,"owed":0,"merged":[],"jira":"To Do","blockedBy":["PROJ-9","PROJ-101"],"prs":[],"sessions":[],"openSubtasks":0},
+      {"key":"PROJ-6","title":"Import events from a file","type":"Story","priority":"High","area":"Calendar","labels":["phase:sliced"],"parent":"PROJ-100","created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/part","promise":1,"owed":0,"merged":[103,102,101],"jira":"To Do","blockedBy":[],"prs":[],"sessions":[],"openSubtasks":1},
+      {"key":"PROJ-7","title":"Keep reports for a year","type":"Task","priority":"Medium","area":"Reports","labels":["phase:last-step"],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"todo/last","promise":2,"owed":1,"merged":[104],"jira":"To Do","blockedBy":[],"prs":[],"sessions":[],"openSubtasks":0},
+      {"key":"PROJ-8","title":"Repeat an event every month","type":"Story","priority":"Highest","area":"Calendar","labels":[],"parent":"PROJ-100","created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"agent/building","promise":1,"owed":0,"merged":[],"jira":"In Progress","blockedBy":["PROJ-12"],"prs":[],"sessions":[{"threadId":"thread-3","title":"PROJ-8 Build repeat rules","kind":"build","role":"worker","model":"model-a","since":1768475700000}],"openSubtasks":0},
+      {"key":"PROJ-9","title":"Count events by month","type":"Task","priority":"High","area":"Reports","labels":[],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"review/open","promise":2,"owed":0,"merged":[],"jira":"In Review","blockedBy":["PROJ-8"],"prs":[{"repo":"example/repo","number":120,"draft":true,"step":"review/open","ci":"unknown","ticket":"PROJ-9"}],"sessions":[{"threadId":"thread-4","title":"Judge PR #120 (PROJ-9)","kind":"review","role":"judge","model":null,"since":null}],"openSubtasks":0},
+      {"key":"PROJ-10","title":"Load the calendar faster","type":"Task","priority":"Medium","area":"Platform","labels":[],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"checks/running","promise":0,"owed":0,"merged":[],"jira":"In CI","blockedBy":["PROJ-11"],"prs":[{"repo":"example/repo","number":121,"draft":false,"step":"checks/running","ci":"running","note":"Also in the merge queue","ticket":"PROJ-10"}],"sessions":[],"openSubtasks":0},
+      {"key":"PROJ-11","title":"Store times in one time zone","type":"Bug","priority":"High","area":"Platform","labels":["docs"],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"checks/failing","promise":0,"owed":0,"merged":[],"jira":"In Progress","blockedBy":["PROJ-10"],"prs":[{"repo":"example/repo","number":122,"draft":false,"step":"checks/failing","ci":"red","ticket":"PROJ-11"}],"sessions":[],"openSubtasks":0},
+      {"key":"PROJ-12","title":"Read the event store in one pass","type":"Task","priority":"Highest","area":"Platform","labels":[],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-14T09:00:00.000Z","step":"go/queue","promise":1,"owed":0,"merged":[],"jira":"In Review","blockedBy":[],"prs":[{"repo":"example/repo","number":123,"draft":false,"step":"go/green","ci":"green","ticket":"PROJ-12"},{"repo":"example/repo","number":124,"draft":false,"step":"go/queue","ci":"unknown","ticket":"PROJ-12"}],"sessions":[],"openSubtasks":0}
+    ],
+    "outside": {
+      "PROJ-100": {"title":"Calendar that people use every day","type":"Epic","version":"v0.9.2","jira":"In Progress","done":false},
+      "PROJ-101": {"title":"Pick a mail service","type":"Task","version":"v0.9.2","jira":"To Do","done":false},
+      "PROJ-102": {"title":"Import events from a phone","type":"Sub-task","version":"v0.9.2","jira":"To Do","done":false,"parent":"PROJ-6"},
+      "PROJ-103": {"title":"Repeat an event every year","type":"Story","version":null,"jira":"Backlog","done":false,"blockedBy":["PROJ-8"]},
+      "PROJ-104": {"title":"Start ready tickets on their own","type":"Task","version":"v0.9.2","jira":"To Do","done":false}
+    },
+    "loosePrs": [
+      {"repo":"example/repo","number":130,"draft":false,"step":"review/open","ci":"unknown","ticket":null}
+    ],
+    "notes": [
+      {"id":"failing-checks","kind":"failing-checks","tone":"bad","text":"1 open pull request has failing checks","n":1,"refs":["PROJ-11"]},
+      {"id":"unowned-prs","kind":"unowned-prs","tone":"warn","text":"1 open pull request has no ticket or agent","n":1,"refs":["example/repo#130"]},
+      {"id":"malformed","kind":"malformed","tone":"info","text":"1 record cannot be read: <img src=x onerror=alert(1)>","n":1,"refs":["PROJ-4"]}
+    ],
+    "asks": [
+      {"id":"ask-1","key":"PROJ-7","text":"Confirm that a report from last January still opens"}
+    ]
+  },
+  "closed": {
+    "tag": "closed-1",
+    "tickets": [
+      {"key":"PROJ-13","title":"Open the calendar on today","type":"Story","priority":"High","area":"Calendar","labels":[],"parent":"PROJ-100","created":"2026-01-05T09:00:00.000Z","changed":"2026-01-12T09:00:00.000Z","step":"done/merged","promise":1,"owed":0,"merged":[107,106,105],"jira":"Done"},
+      {"key":"PROJ-14","title":"Sync with a fax machine","type":"Task","priority":"Low","area":"Platform","labels":[],"parent":null,"created":"2026-01-05T09:00:00.000Z","changed":"2026-01-08T09:00:00.000Z","step":"done/dropped","promise":0,"owed":0,"merged":[],"jira":"Won't Do"}
+    ]
+  },
+  "more": {
+    "PROJ-1": {"key":"PROJ-1","title":"Print the calendar","type":"Task","jira":"Backlog","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-2": {"key":"PROJ-2","title":"Show a week view","type":"Story","jira":"To Do","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-3": {"key":"PROJ-3","title":"Move an event with the keyboard","type":"Story","jira":"To Do","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-4": {"key":"PROJ-4","title":"Show <img src=x onerror=alert(1)> as plain text","type":"Bug","jira":"To Do","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-5": {"key":"PROJ-5","title":"Send the weekly report by mail","type":"Task","jira":"To Do","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-6": {"key":"PROJ-6","title":"Import events from a file","type":"Story","jira":"To Do","version":"v0.9.1","done":false,"merged":[{"number":103,"day":"2026-01-09","title":"feat(calendar): [PROJ-6] skip events that are already there (S2)"},{"number":102,"day":"2026-01-07","title":"fix(calendar): [PROJ-6] keep the time zone of an imported event"},{"number":101,"day":"2026-01-06","title":"feat(calendar): [PROJ-6] read an event file (S1)"}]},
+    "PROJ-7": {"key":"PROJ-7","title":"Keep reports for a year","type":"Task","jira":"To Do","version":"v0.9.1","done":false,"merged":[{"number":104,"day":"2026-01-10","title":"feat(reports): [PROJ-7] keep old reports"}]},
+    "PROJ-8": {"key":"PROJ-8","title":"Repeat an event every month","type":"Story","jira":"In Progress","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-9": {"key":"PROJ-9","title":"Count events by month","type":"Task","jira":"In Review","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-10": {"key":"PROJ-10","title":"Load the calendar faster","type":"Task","jira":"In CI","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-11": {"key":"PROJ-11","title":"Store times in one time zone","type":"Bug","jira":"In Progress","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-12": {"key":"PROJ-12","title":"Read the event store in one pass","type":"Task","jira":"In Review","version":"v0.9.1","done":false,"merged":[]},
+    "PROJ-13": {"key":"PROJ-13","title":"Open the calendar on today","type":"Story","jira":"Done","version":"v0.9.1","done":true,"merged":[{"number":107,"day":"2026-01-12","title":"feat(calendar): [PROJ-13] a button back to today"},{"number":106,"day":"2026-01-09","title":"fix(calendar): [PROJ-13] today after midnight"},{"number":105,"day":"2026-01-08","title":"feat(calendar): [PROJ-13] open on today"}]},
+    "PROJ-14": {"key":"PROJ-14","title":"Sync with a fax machine","type":"Task","jira":"Won't Do","version":"v0.9.1","done":true,"merged":[]},
+    "PROJ-100": {"key":"PROJ-100","title":"Calendar that people use every day","type":"Epic","jira":"In Progress","version":"v0.9.2","done":false,"merged":[]},
+    "PROJ-101": {"key":"PROJ-101","title":"Pick a mail service","type":"Task","jira":"To Do","version":"v0.9.2","done":false,"merged":[]},
+    "PROJ-102": {"key":"PROJ-102","title":"Import events from a phone","type":"Sub-task","jira":"To Do","version":"v0.9.2","done":false,"merged":[]},
+    "PROJ-103": {"key":"PROJ-103","title":"Repeat an event every year","type":"Story","jira":"Backlog","version":null,"done":false,"merged":[]},
+    "PROJ-104": {"key":"PROJ-104","title":"Start ready tickets on their own","type":"Task","jira":"To Do","version":"v0.9.2","done":false,"merged":[]}
+  }
+}
