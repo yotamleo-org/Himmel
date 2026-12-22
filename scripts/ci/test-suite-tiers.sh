@@ -236,6 +236,7 @@ printf '# conf\n' > "$fx/scripts/trusted/conf.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/test-pr.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/test-loc.sh"
 printf '#!/usr/bin/env bash\n# drives scripts/trusted/conf.sh\nexit 0\n' > "$fx/scripts/test-loc-hit.sh"
+git -C "$fx" config commit.gpgsign false
 git -C "$fx" add -A && git -C "$fx" commit -q -m base && git -C "$fx" update-ref refs/remotes/origin/main HEAD
 fx_base=$(git -C "$fx" rev-parse HEAD)
 git -C "$fx" checkout -q -b trusted && printf '# edit\n' >> "$fx/scripts/trusted/conf.sh" && git -C "$fx" commit -q -am "edit a non-selector trust path"

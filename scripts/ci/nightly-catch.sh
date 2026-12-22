@@ -7,8 +7,8 @@ set -uo pipefail
 red="" tiers=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --red-file) red="${2:-}"; shift 2 || break ;;
-    --tiers) tiers="${2:-}"; shift 2 || break ;;
+    --red-file) [ "$#" -ge 2 ] || { echo "nightly-catch.sh: --red-file needs a value" >&2; exit 2; }; red="$2"; shift 2 ;;
+    --tiers) [ "$#" -ge 2 ] || { echo "nightly-catch.sh: --tiers needs a value" >&2; exit 2; }; tiers="$2"; shift 2 ;;
     *) echo "usage: nightly-catch.sh --red-file <file> [--tiers <suite-tiers.tsv>]" >&2; exit 2 ;;
   esac
 done

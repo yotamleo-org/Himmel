@@ -13,7 +13,7 @@
 # execs THAT copy, which makes the decision. A PR therefore cannot narrow its
 # own selection except by editing one of those files — and every one of them
 # is a trust path, which forces `full` here and a trust-reviewed GO at merge.
-# A base that predates this script decides `full`. Under SUITE_TIER_MODE=pr or impacted a non-selector
+# A base that predates this script decides `full`. Under impacted (not pr) a non-selector
 # trust path decides `mode impacted` plus a `tier pr` line; a selector path forces `full`.
 #
 # Output, one `key value` per line, in this order:
