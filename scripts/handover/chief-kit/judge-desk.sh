@@ -603,7 +603,7 @@ def cmd_claim(o):
             f.write(text)
         t = now()
         d.append({'schema': 1, 'kind': 'claim', 'run': run, 'pr': pr, 'head': head, 'qid': qid, 'class': cls,
-                  'model': {'opus': 'claude-opus-5-6', 'sonnet': 'claude-sonnet-5-5'}[want], 'route': 'agent',
+                  'model': {'opus': 'claude-opus-5-6', 'sonnet': 'claude-sonnet-5-6'}[want], 'route': 'agent',
                   'desk_session': o.session, 'spec_sha256': sha256_file(os.path.join(rdir, 'spec.json')),
                   'dispatch_sha256': sha256_file(os.path.join(rdir, 'dispatch.json')),
                   'dispatched_at': iso_local(t), 'lease_until': iso_local(t + LEASE_SECONDS)})

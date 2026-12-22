@@ -173,7 +173,7 @@ for pair in \
   "ANTHROPIC_AUTH_TOKEN=or-test-123" \
   "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
-  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
+  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CONFIG_DIR=$FAKEHOME/.claude-openrouter"; do
@@ -399,7 +399,7 @@ for lane in standalone openrouter; do
   for pair in \
     'ANTHROPIC_MODEL=anthropic/claude-sonnet-5' \
     'ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5' \
-    'ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5' \
+    'ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6' \
     'ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6'; do
     grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: independent tiers missing $pair"; FAILS=$((FAILS+1)); }
   done
@@ -483,7 +483,7 @@ for line in \
   "ANTHROPIC_API_KEY=" \
   "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
-  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
+  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.6 (OpenRouter)" \
   'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' \
@@ -583,7 +583,7 @@ for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6 anthropic/clau
 done
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.6 t "a 5.6 Opus tier beside 5.5 tiers launches" 0
 check "one 5.6 tier moves the whole tier set to adaptive thinking" has_env "$ADAPTIVE"
-OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "an all-5.5 tier set launches" 0
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.5 t "an all-5.5 tier set launches" 0
 check "an all-5.5 tier set keeps the budget thinking body" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
 
 refuses_body() {
@@ -607,7 +607,7 @@ CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}'
 check "caller adaptive body passes through unchanged" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}'
 CLAUDE_CODE_EXTRA_BODY='{"metadata":{"user_id":"x"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 t "caller neutral body with a 5.6 model launches" 0
 check "caller neutral body passes through with a 5.6 model" has_env 'CLAUDE_CODE_EXTRA_BODY={"metadata":{"user_id":"x"}}'
-CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "caller disabled body with a 5.5 tier set still launches" 0
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.5 t "caller disabled body with a 5.5 tier set still launches" 0
 check "caller disabled body passes through for 5.5" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}'
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_HAIKU=openai/gpt-x t "an openai tier under an Anthropic main launches" 0

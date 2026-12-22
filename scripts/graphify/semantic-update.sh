@@ -275,7 +275,7 @@ acquire_promote_lock() {
       echo "semantic-update: SKIPPED -- promote lock $PROMOTE_LOCK held by another graph refresh" >&2
       RESULT_WORD=locked; exit 4
     fi
-    sleep 5; waited=$((waited + 5))
+    sleep 1; waited=$((waited + 1))
   done
   PROMOTE_LOCK_HELD=1
   printf '%s\n' "$PROMOTE_LOCK_TOKEN" > "$PROMOTE_LOCK/owner"
