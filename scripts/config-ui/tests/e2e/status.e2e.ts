@@ -29,19 +29,19 @@ const JIRA: Spec[] = [
   { ...DB[4], title: "Read an event file", status: "Done", category: "Done" }, { ...DB[5], title: "Send the weekly report", status: "To Do" }, { ...DB[6], title: "Keep reports for a year", status: "To Do" },
   { key: "PROJ-8", title: "Print the month", status: "In Review", category: "In Progress", blockedBy: ["PROJ-1"], step: "review/open", prs: [[15]] },
 ];
-const AWAY: Spec = { key: "PROJ-20", title: "Share a calendar", status: "To Do", version: "v0.9.2", blockedBy: ["PROJ-7"], step: "todo/waits" };
+const AWAY: Spec = { key: "PROJ-20", title: "Share a calendar", status: "To Do", version: "v1.9.2", blockedBy: ["PROJ-7"], step: "todo/waits" };
 const ASK = "Confirm that a report from last January still opens";
 
 function writeIssue(dir: string, s: Spec) {
   const day = "2026-01-05T09:00:00.000+0000";
   writeFileSync(join(dir, "mirror", `${s.key}.md`), ["---", `key: "${s.key}"`, `type: "Task"`, `status: "${s.status}"`, `statusCategory: "${s.category ?? "To Do"}"`, `priority: "Medium"`, "labels: []",
-    `fixVersions: ["${s.version ?? "v0.9.1"}"]`, "parent: null", `sector: "Calendar"`, `created: "${day}"`, `updated: "${day}"`, `resolution: ${s.status === "Done" ? '"Done"' : "null"}`, "links:", "  blocks: []",
+    `fixVersions: ["${s.version ?? "v1.9.1"}"]`, "parent: null", `sector: "Calendar"`, `created: "${day}"`, `updated: "${day}"`, `resolution: ${s.status === "Done" ? '"Done"' : "null"}`, "links:", "  blocks: []",
     `  blocked_by: ${JSON.stringify(s.blockedBy ?? [])}`, "  relates: []", "---", "", `# ${s.key}: ${s.title}`, "", "## Description", "", "x", ""].join("\n"));
 }
 function seedJira(dir: string): Record<string, string> {
   mkdirSync(join(dir, "mirror"), { recursive: true });
   for (const s of [...JIRA, AWAY]) writeIssue(dir, s);
-  writeFileSync(join(dir, "mirror.versions.tsv"), "v0.9.1\tfalse\t\nv0.9.2\tfalse\t\n");
+  writeFileSync(join(dir, "mirror.versions.tsv"), "v1.9.1\tfalse\t\nv1.9.2\tfalse\t\n");
   writeFileSync(join(dir, "mirror", ".cursor.json"), JSON.stringify({ lastSync: new Date().toISOString() }));
   const bucket = join(dir, "handover", "state", "himmel");
   mkdirSync(bucket, { recursive: true });
@@ -54,17 +54,17 @@ const note = (kind: string, text: string, ref: string) => ({ id: kind, kind, ton
 /** What the route answers for the seeded sources. Used before the route exists. */
 function answerFor(list: Spec[], mode: Mode, version: string) {
   const pr = (s: Spec) => (s.prs ?? []).map(([number, draft = false]) => ({ repo: "o/n", number, draft, step: "review/open", ci: "unknown", ticket: s.key }));
-  const mine = list.filter((s) => (s.version ?? "v0.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
+  const mine = list.filter((s) => (s.version ?? "v1.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
   const full = mine.map((s) => ({ key: s.key, title: s.title ?? s.key, type: jira ? "Task" : "", priority: jira ? "Medium" : "", area: jira ? "Calendar" : "", labels: [], parent: null, created: jira ? "2026-01-05T09:00:00.000Z" : "", changed: s.changed ?? "",
     step: s.step, promise: 0, owed: 0, merged: [], jira: s.status ?? "", ...(s.note ? { note: s.note } : {}), blockedBy: s.blockedBy ?? [], prs: pr(s), sessions: [], openSubtasks: 0 }));
   const isOpen = (t: { step: string }) => !t.step.startsWith("done/"), done = n("done/merged"), outside = Object.fromEntries(list.filter((s) => !mine.includes(s) && s.blockedBy?.some((k) => mine.some((m) => m.key === k)))
-    .map((s) => [s.key, { title: s.title, type: "Task", version: s.version ?? "v0.9.1", jira: s.status, done: false, blockedBy: s.blockedBy }]));
+    .map((s) => [s.key, { title: s.title, type: "Task", version: s.version ?? "v1.9.1", jira: s.status, done: false, blockedBy: s.blockedBy }]));
   const tickets = full.filter(isOpen), closed = full.filter((t) => !isOpen(t)), tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex");
   const notes = mode === "absent" ? [] : [note("unowned-prs", "1 open pull request has no ticket or agent", "o/n#14"), note("expired-holds", "1 hold is past its review date", "PROJ-6"), note("chief-decision", "1 ticket waits for the chief’s decision", "PROJ-4")];
   return {
     model: {
-      generatedAt: new Date().toISOString(), closedTag: tag, jiraBase: jira ? "https://jira.example.com" : null, prBase: "https://github.com/example/repo",
-      version: jira ? { name: version, released: false } : null, versions: jira ? ["v0.9.1", "v0.9.2", "none"].map((name) => ({ name, released: false, total: list.filter((s) => (s.version ?? "v0.9.1") === name).length, done: 0 })) : [],
+      generatedAt: new Date().toISOString(), closedTag: tag, jiraBase: jira ? "https://jira.example.com" : null, prBase: "https://github.com/o/n",
+      version: jira ? { name: version, released: false } : null, versions: jira ? ["v1.9.1", "v1.9.2", "none"].map((name) => ({ name, released: false, total: list.filter((s) => (s.version ?? "v1.9.1") === name).length, done: 0 })) : [],
       sources: { jira: jira ? src() : src("absent", "no Jira copy on this machine"), db: mode === "absent" ? src("absent", "no state database exists on this machine yet") : src(), git: src(), t3: src("absent"), workers: src(), promises: src("absent"), owed: src(jira ? "ok" : "absent") },
       stages: stages.map((s: { steps: { id: string; live: boolean }[] }) => ({ ...s, steps: s.steps.map((x) => ({ ...x, count: x.live ? n(x.id) : null })) })),
       counts: { total: mine.length, done, dropped: 0, open: tickets.length, owed: 0, openPrs: tickets.flatMap((t) => t.prs).length, elsewhere: { prs: 0, sessions: 0 } },
@@ -79,9 +79,9 @@ let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
   await page.route("**/api/status*", async (route) => {
-    const q = new URL(route.request().url()).searchParams, { model, closed } = answerFor(served, mode, q.get("version") ?? "v0.9.1"), part = q.get("part");
+    const q = new URL(route.request().url()).searchParams, { model, closed } = answerFor(served, mode, q.get("version") ?? "v1.9.1"), part = q.get("part");
     const known = served.find((s) => s.key === q.get("t"));
-    const more = known && { key: known.key, title: known.title ?? known.key, type: "Task", jira: known.status ?? "", version: known.version ?? "v0.9.1", done: false, merged: [] };
+    const more = known && { key: known.key, title: known.title ?? known.key, type: "Task", jira: known.status ?? "", version: known.version ?? "v1.9.1", done: false, merged: [] };
     const body = part === "closed" ? closed : part === "ticket" ? more : part === "chain" ? null : part === "needs" ? { notes: model.notes, asks: model.asks } : model;
     const at = Object.fromEntries(Object.entries(model.sources).flatMap(([k, s]) => ("at" in s ? [[k, s.at]] : [])));
     const etag = `"${createHash("sha256").update(JSON.stringify({ ...model, generatedAt: "", sources: "" })).digest("hex")}"`;
@@ -127,6 +127,7 @@ async function openBell(page: Page) {
     document.body.append(bellPanel(notes, localStorage, () => {}));
   });
 }
+const closeBell = async (page: Page) => { if (!OWN) await page.locator("#w21-bell").click(); };
 const notes = (page: Page) => page.locator(".w21-panel li.w21-note");
 
 test("Breakdown lists the seeded tickets in UI names, with stage counts that match the database", async ({ page }) => {
@@ -143,7 +144,7 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(listed(page, "PROJ-4")).toContainText("Waiting for the chief’s decision");
   await expect(listed(page, "PROJ-6")).toContainText("Waiting for another change to merge");
   await expect(listed(page, "PROJ-2")).toContainText("Waiting for review");
-  await expect(listed(page, "PROJ-2")).toContainText("o/n#12");
+  await expect(listed(page, "PROJ-2")).toContainText("PR #12");
   expect(await page.locator('.w21-sh[data-stage="todo"] i').evaluate((e) => (e as HTMLElement).style.width)).toBe("43%");
   expect(problems).toEqual([]);
 });
@@ -154,7 +155,7 @@ test("Live, Waves and Workflow switch cleanly and show the database's items", as
   await expect(status(page)).toHaveAttribute("data-view", "live");
   if (VIEWS_READY) {
     await expect(page.locator('.w21-live [data-ticket="PROJ-1"]').first()).toBeVisible();
-    await expect(page.locator('.w21-live [data-ticket="PROJ-2"]').first()).toContainText("o/n#12");
+    await expect(page.locator('.w21-live [data-ticket="PROJ-2"]').first()).toContainText("PR #12");
     await expect(page.locator('.w21-live [data-ticket="PROJ-5"]')).toHaveCount(0);
   }
   await view(page, "waves");
@@ -180,7 +181,7 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
     }
     await look("By short step").click();
     await expect(page.locator('.w21-workflow [data-step="todo/waits"]').first()).toContainText("2");
-    await expect(page.locator('.w21-workflow [data-step="review/open"]').first()).toContainText("2");
+    await expect(page.locator('.w21-workflow [data-step="agent/building"]').first()).toContainText("1");
   }
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
@@ -214,6 +215,7 @@ test("two active queue documents: sibling wave sections, one bell count per pull
   await openBell(page);
   await expect(page.locator('[data-note="unowned-prs"]')).toHaveCount(1);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("1 open pull request");
+  await closeBell(page);
   await view(page, "waves");
   if (VIEWS_READY) {
     for (const n of ["0", "1"]) await expect(page.locator(`[data-wave="${n}"]`).first()).toBeVisible();
@@ -323,14 +325,15 @@ test("a refresh does not move the page", async ({ page }) => {
   const find = page.getByRole("searchbox", { name: "Find a ticket" });
   await find.focus();
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-  const at = await page.evaluate(() => scrollY);
-  expect(at).toBeGreaterThan(200);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
+  const rowTop = () => listed(page, "PROJ-8").evaluate((e) => Math.round(e.getBoundingClientRect().top)), seen = await rowTop();
   expect(await find.evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThan(0);
   await status(page).evaluate((e) => { (e as HTMLElement & { kept?: number }).kept = 1; });
   releaseFeed();
   await expect.poll(() => status(page).evaluate((e) => (e as HTMLElement & { kept?: number }).kept)).toBeUndefined();
-  expect(await page.evaluate(() => scrollY)).toBe(at);
+  await expect.poll(async () => Math.abs((await rowTop()) - seen)).toBeLessThanOrEqual(1);
   await expect(find).toBeFocused();
+  const at = await page.evaluate(() => scrollY);
   await addTicket("jira");
   await expect(listed(page, "PROJ-9")).toHaveCount(1, { timeout: 20_000 });
   expect(await page.evaluate(() => scrollY)).toBe(at);
@@ -366,16 +369,16 @@ test("Needs you lists only what waits for the operator", async ({ page }) => {
 
 test("a reload keeps the version, and a ticket of another version gets its short page", async ({ page }) => {
   await open(page, "jira");
-  await expect.poll(() => page.evaluate(() => location.hash)).toContain("v=v0.9.1");
-  await address(page, "v=v0.9.1&t=PROJ-7");
+  await expect.poll(() => page.evaluate(() => location.hash)).toContain("v=v1.9.1");
+  await address(page, "v=v1.9.1&t=PROJ-7");
   await page.locator('[data-list="outside"] [data-ticket="PROJ-20"]').click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Share a calendar");
-  await expect(status(page)).toContainText("This ticket is in v0.9.2, not in v0.9.1.");
-  await page.getByRole("button", { name: "Open in v0.9.2" }).click();
+  await expect(status(page)).toContainText("This ticket is in v1.9.2, not in v1.9.1.");
+  await page.getByRole("button", { name: "Open in v1.9.2" }).click();
   await expect(page.locator(".w21-ladder")).toBeVisible();
   await page.reload();
   await expect(page.locator(".w21-ladder")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Share a calendar");
-  expect(await page.evaluate(() => location.hash)).toContain("v=v0.9.2");
+  expect(await page.evaluate(() => location.hash)).toContain("v=v1.9.2");
   expect(problems).toEqual([]);
 });
