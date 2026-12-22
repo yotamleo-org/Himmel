@@ -45,6 +45,6 @@ EOF
 chmod +x "$T/gh"
 export NEXT_DISPATCH_GH_CMD="$T/gh"
 line=$(bash scripts/handover/chief-kit/next-dispatchable.sh --priority-pool-only --no-classify --owners ACME-900 2>/dev/null | grep '^# pool-budget')
-echo "pool listing: ${line:-(no budget line)}"
 [ "$line" = '# pool-budget build=1/1 parked=1/4 blocked=build-full' ] || fail "the pool listing does not show the budget"
+echo "pool listing shows: build 1 of 1, parked 1 of 4, blocked on build full"
 echo "EVIDENCE-CLAIM holds"
