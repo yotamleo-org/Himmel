@@ -43,7 +43,7 @@ row "pull request, plan chose 3 shards" pull_request "[1,2,3]" 3 "shards 1-3 (3)
 
 echo
 echo "== 2. the committed suite holds the sites together (its PS28 rows)"
-bash scripts/ci/test-plan-shards.sh > "$w/suite.out" 2>&1
+bash scripts/ci/test-plan-shards.sh > "$w/suite.out" 2>&1 || bad="$bad [suite exit $?]"
 grep -E '^ *(PASS|FAIL) +PS28' "$w/suite.out"
 ok="$(grep -cE '^ *PASS +PS28' "$w/suite.out")"
 red="$(grep -cE '^ *FAIL +PS28' "$w/suite.out")"

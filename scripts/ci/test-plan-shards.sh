@@ -333,8 +333,7 @@ got=$(shard_sites "$CI" pull_request "[1,3]" 4 2>&1)
 if [ "$got" = "1,3 4 4" ]; then pass "PS28 a plan's own shards and total win over the fallback"; else fail "PS28 planned: got [$got]"; fi
 for site in '^        shard: ' 'home-canary.sh --shard ' '^          SHARD_TOTAL: '; do
   sed "/$site/s/github.event_name == 'pull_request' && [^|]* || //" "$CI" > "$PS/ci-mutant.yml"
-  got=$(shard_sites "$PS/ci-mutant.yml" pull_request "" "" 2>&1)
-  if ! cmp -s "$CI" "$PS/ci-mutant.yml" && [ "$got" != "$(no_plan_want pull_request)" ]; then pass "PS28 control: the 8 fallback left at [$site] is caught"; else fail "PS28 control [$site]: got [$got]"; fi
+  if got=$(shard_sites "$PS/ci-mutant.yml" pull_request "" "" 2>&1) && ! cmp -s "$CI" "$PS/ci-mutant.yml" && [ "$got" != "$(no_plan_want pull_request)" ]; then pass "PS28 control: the 8 fallback left at [$site] is caught"; else fail "PS28 control [$site]: got [$got]"; fi
 done
 
 size_err() {
