@@ -27,7 +27,7 @@ findmnt() { case "$2" in UUID) echo "$UUID" ;; FSTYPE) echo "$FSTYPE" ;; esac; }
 : >"$case_dir/probe"
 command mv -T "$case_dir/probe" "$case_dir/probed" 2>/dev/null || mv() { [ "$1" != -T ] || shift; command mv "$@"; }
 
-BTRFS_UUID=0b6d7f0e-5c1a-4c0e-9d57-2f3b8a1c4e90
+BTRFS_UUID=00000000-0000-4000-8000-000000000001
 enroll() {
     export BOAT_STATE="$case_dir/$1/state" BOAT_ACCOUNTS_DIR="$case_dir/$1/accounts" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000
     ledger="$case_dir/$1/ledger/vm-cost.jsonl"
@@ -45,7 +45,7 @@ expect() {
     [ "$got" = "$want" ] || claims+="$claim "
 }
 
-DEV=57 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=5fa1c2d3e4b6a798
+DEV=57 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=00000000000000f1
 enroll fresh
 echo "enrolled on btrfs at st_dev 57: bound $(bound)"
 DEV=54
@@ -57,7 +57,7 @@ DEV=57 FSTYPE=ext4 UUID="" FSID=0
 enroll legacy
 was="$(bound)"
 echo "a record from before the fix: bound $was"
-DEV=54 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=5fa1c2d3e4b6a798
+DEV=54 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=00000000000000f1
 row="$(jq -cn '{vm: "sbx_000001", usd: 0.004}')"
 boat_append run "$(jq -cn --arg r "$row" '{run_id: "run1", entries: [{state: "settled", row: $r}]}')" || fail setup-run
 expect claim-2 2 "that record after the reboot, not yet rebound" ledger_ok
