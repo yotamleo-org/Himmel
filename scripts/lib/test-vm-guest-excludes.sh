@@ -583,12 +583,13 @@ printf 'registry=https://example.invalid:8443/a@b\n' > "$NU/port/.npmrc"
 printf 'registry=https://bvl:hunter 2@example.invalid/\n' > "$NU/sp/.npmrc"
 printf 'registry=https://build@example.invalid:secret@registry.example/\n' > "$NU/em/.npmrc"
 mkdir -p "$NU/emport"; printf 'registry=https://build@example.invalid:8443/\n' > "$NU/emport/.npmrc"
+mkdir -p "$NU/cmt"; printf 'registry=https://build@example.invalid:8443 # contact ops@example.org\nregistry=https://example.invalid:8443 ; ops@example.org\n' > "$NU/cmt/.npmrc"
 nu_scan=$(vm_guest_scan "$NU" loop 2>&1)
 nu_host=""
-for d in url bare user port sp em emport; do vm_guest_loop_npmrc_credential "$NU/$d/.npmrc" && nu_host="$nu_host $d"; done
+for d in url bare user port sp em emport cmt; do vm_guest_loop_npmrc_credential "$NU/$d/.npmrc" && nu_host="$nu_host $d"; done
 if [ "$nu_host" = " url bare sp em" ] && grep -q '/url/.npmrc' <<< "$nu_scan" && grep -q '/bare/.npmrc' <<< "$nu_scan" \
    && grep -q '/sp/.npmrc' <<< "$nu_scan" && grep -q '/em/.npmrc' <<< "$nu_scan" \
-   && ! grep -q '/user/\|/port/\|/emport/' <<< "$nu_scan"; then
+   && ! grep -q '/user/\|/port/\|/emport/\|/cmt/' <<< "$nu_scan"; then
   pass "T8f loop profile: a password inside a registry URL in .npmrc is found (host and guest agree)"
 else
   fail_case "T8f .npmrc URL password host=[$nu_host] scan: $nu_scan"

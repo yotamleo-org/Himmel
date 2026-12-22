@@ -56,7 +56,7 @@ echo "ssh" >> "$BVL_LOG"
 echo "sshuser ${target%@*}" >> "$BVL_LOG"
 if [ -n "${BVL_SSH_FAIL:-}" ]; then [ -t 0 ] || cat > /dev/null; exit 255; fi
 if [ -n "${BVL_RM_FAIL:-}" ]; then
-    case "$1" in *"xargs -0 "*) cat > /dev/null; exit 1 ;; esac
+    case "$1" in *'plan=$(cat)'*) cat > /dev/null; exit 1 ;; esac
 fi
 if [ -n "${BVL_CLEAN_FAIL:-}" ]; then
     case "$1" in "rm -rf "*) exit 1 ;; esac
@@ -433,6 +433,14 @@ check "sync: a link turned into a directory succeeds" rc_is 0
 check "sync: a link turned into a directory leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
 rm -r "$WT/lnk2d"
 loop sync --session "$sess" >/dev/null
+mkdir -p "$WT/tgt"; ln -s nowhere "$WT/tgt/sub"; ln -s tgt "$WT/l3"
+loop sync --session "$sess" >/dev/null
+rm "$WT/l3"; mkdir -p "$WT/l3/sub"; printf 'inner\n' > "$WT/l3/sub/x"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a link over a folder holding a link turns into a directory" rc_is 0
+check "sync: that link-to-directory sync leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
+rm -r "$WT/l3" "$WT/tgt"
+loop sync --session "$sess" >/dev/null
 printf 'guest-made\n' > "$G/build-output.txt"
 rm "$WT/fd"; mkdir "$WT/fd"; printf 'inner\n' > "$WT/fd/x"
 loop sync --session "$sess" >/dev/null
@@ -525,6 +533,15 @@ rm -f "$G/esc3"; printf 'keep\n' > "$WT/rm-then.txt"
 out=$(loop sync --session "$sess" 2>&1); rc=$?
 check "sync: after a refused sync a restored file is still on the guest" test "$rc" -eq 0 -a -f "$G/rm-then.txt"
 rm -rf "$WT/esc3"; rm "$WT/rm-then.txt"
+loop sync --session "$sess" >/dev/null
+mkdir -p "$WT/big"; long=$(printf 'n%.0s' $(seq 1 220))
+for i in $(seq 1000 2199); do : > "$WT/big/$long$i"; done
+loop sync --session "$sess" >/dev/null
+rm -r "$WT/big"; mkdir -p "$WT/esc4"; printf 'new\n' > "$WT/esc4/c.txt"
+ln -s "$WORK/guest-outside" "$G/esc4"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a long plan refused under a guest link deletes nothing first" test "$rc" -eq 3 -a -f "$G/big/${long}1000"
+rm -f "$G/esc4"; rm -rf "$WT/esc4"
 loop sync --session "$sess" >/dev/null
 
 loop stop --session "$sess"; rc=$?

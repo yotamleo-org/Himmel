@@ -315,7 +315,7 @@ manifest() {
 }
 
 # shellcheck disable=SC2016  # literal guest-shell text: the guest shell expands it
-BVL_GUEST_PLAN='nl=$(printf "\n."); nl=${nl%.}; dl=$nl; for e do case "$e" in D:*) dl="$dl${e#??}$nl" ;; esac; done; chk() { p=$1; while :; do case "$p" in */*) p=${p%/*} ;; *) return 0 ;; esac; if [ -L "$p" ]; then if [ "$2" = C ]; then case "$dl" in *"$nl$p$nl"*) continue ;; esac; fi; printf "bvl-link: %s\n" "$p"; exit 3; fi; done; };for e do case "$e" in D:*) chk "${e#??}" D ;; C:*) chk "${e#??}" C ;; esac; done; for e do case "$e" in D:*) rm -rf -- "${e#??}" || exit 1 ;; esac; done'
+BVL_GUEST_PLAN='set -f; nl=$(printf "\n."); nl=${nl%.}; IFS=$nl; plan=$(cat) || exit 1; dl=$nl; for e in $plan; do case "$e" in D:*) dl="$dl${e#??}$nl" ;; esac; done; chk() { r=$1; p=; while :; do case "$r" in */*) p=${p:+$p/}${r%%/*}; r=${r#*/} ;; *) return 0 ;; esac; if [ -L "$p" ]; then if [ "$2" = C ]; then case "$dl" in *"$nl$p$nl"*) return 0 ;; esac; fi; printf "bvl-link: %s\n" "$p"; exit 3; fi; done; }; for e in $plan; do case "$e" in D:*) chk "${e#??}" D ;; C:*) chk "${e#??}" C ;; esac; done; for e in $plan; do case "$e" in D:*) rm -rf -- "${e#??}" || exit 1 ;; esac; done'
 
 push_fail() {
     rm -f "$new" "$changed" "$gone" "$dirfix" "$plan"
@@ -349,9 +349,9 @@ push_changes() {
     done
     g_ssh "mkdir -p $G_DIR" || { push_fail "cannot reach the guest"; return 1; }
     PUSH_WROTE=1
-    { sed 's/^/D:/' "$gone" "$dirfix" && sed 's/^/C:/' "$changed"; } | tr '\n' '\0' > "$plan" || { push_fail "cannot write the sync plan to $STATE_DIR"; return 1; }
+    { sed 's/^/D:/' "$gone" "$dirfix" && sed 's/^/C:/' "$changed"; } > "$plan" || { push_fail "cannot write the sync plan to $STATE_DIR"; return 1; }
     if [ -s "$plan" ]; then
-        links="$(g_ssh "[ ! -L \$HOME/himmel-bvl ] && [ ! -L $G_DIR ] && cd $G_DIR && xargs -0 sh -c '$BVL_GUEST_PLAN' _" < "$plan" 2>/dev/null)"; rc=$?
+        links="$(g_ssh "[ ! -L \$HOME/himmel-bvl ] && [ ! -L $G_DIR ] && cd $G_DIR && sh -c '$BVL_GUEST_PLAN'" < "$plan" 2>/dev/null)"; rc=$?
         if [ "$rc" -ne 0 ]; then
             links="$(printf '%s\n' "$links" | sed -n "s/^bvl-link: \(.*\)$/'\1'/p" | tr '\n' ' ')"
             if [ -n "$links" ]; then
