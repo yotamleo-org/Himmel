@@ -313,6 +313,7 @@ out=$(PR_HEAD="$REVIEWED" PR_BRANCH=feat/nolocal grant_delta); rc=$?
 assert_rc "13148 grant refuses a reviewed PR head with no local branch" 15 "$rc"
 out=$(PR_HEAD="$REVIEWED" CLAUDECODE=1 run cr-grant-delta 123 "$REVIEWED"); rc=$?
 assert_rc "13148 grant at a local-descendant tip still refuses agent authority" 19 "$rc"
+printf '%s\n' "$PR_HEAD" > "$TMP/repo/.git/cr-review-rounds/feat/example.head"
 out=$(PR_HEAD="$REVIEWED" grant_delta); rc=$?
 assert_rc "13148 grant accepts the reviewed PR head when the unpushed local tip descends from it" 0 "$rc"
 assert_contains "13148 grant sets the reviewed PR head as .head" "$REVIEWED" "$(cat "$TMP/repo/.git/cr-review-rounds/feat/example.head")"

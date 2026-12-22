@@ -43,6 +43,7 @@ mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
 cat > "$WORK/stub-gh/gh" <<'GHEOF'
 #!/usr/bin/env bash
 [ "$4 $5" = "--json body" ] && { [ -f "$GH_STUB_DIR/$3.body" ] && { cat "$GH_STUB_DIR/$3.body"; exit 0; }; exit 1; }
+[ "$1 $2 $6 $7" = "pr view --jq .headRefOid" ] && [ -f "$GH_STUB_DIR/$3" ] && { cut -d' ' -f1 "$GH_STUB_DIR/$3"; exit 0; }
 [ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/$3" ] && { cat "$GH_STUB_DIR/$3"; exit 0; }
 exit 1
 GHEOF

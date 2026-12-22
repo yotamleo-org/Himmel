@@ -14,6 +14,7 @@ mkdir -p "$w/home" "$w/handovers" "$w/repo" "$w/jira" || exit 2
 printf 'console.log("");\n' > "$w/jira/index.js"
 cat > "$w/gh" <<'GH'
 #!/usr/bin/env bash
+[ "$1 $2 $6 $7" = "pr view --jq .headRefOid" ] && [ -f "$GH_STUB_DIR/pr-$3" ] && { cut -d' ' -f1 "$GH_STUB_DIR/pr-$3"; exit 0; }
 [ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/pr-$3" ] && { cat "$GH_STUB_DIR/pr-$3"; exit 0; }
 exit 1
 GH
