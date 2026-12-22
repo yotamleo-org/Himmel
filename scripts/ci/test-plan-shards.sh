@@ -70,6 +70,7 @@ printf '%s\n' "${SUITE_TIER_MODE:-}" >> "${RST_TIER_LOG:-/dev/null}"
 printf '%s\n' "${SUITE_MANIFEST:+manifest}" >> "${RST_MANIFEST_LOG:-/dev/null}"
 [ "${1:-}" = --list ] || exit 1
 case "${STUB_LIST_MODE:-fail}" in fail) exit 1 ;; esac
+[ -z "${STUB_TIER_PR:-}" ] || printf 'selection: tier pr\n'
 [ -n "${STUB_LIST:-}" ] && sed 's/^/[RUN ] /' "$STUB_LIST"
 [ "$STUB_LIST_MODE" = nofooter ] || printf '\n== Summary ==\n(--list: nothing executed)\n'
 exit 0
@@ -191,6 +192,15 @@ STUB_LIST="$PS/hand.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/hand.tsv" RST_L
   bash "$PS/plan-shards.sh" 8 /some/root -- --impacted a..b >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(cat "$PS/rst.log")" = "--list --impacted a..b /some/root" ]; then pass "PS13 the --list gets the runner args and the root"; else fail "PS13: rc=$rc $(cat "$PS/rst.log")"; fi
+
+want=$(printf 'shards=[1,2,3]\nabsent_shards=\nshard_total=3\ntier_mode=pr')
+out=$(STUB_TIER_PR=1 size "$PS/hand.list" "$PS/hand.tsv" 8)
+if [ "$out" = "$want" ]; then pass "PS26 a non-selector trust-path selection (tier pr) is passed on as tier_mode=pr"; else fail "PS26 tier pr: got [$out]"; fi
+want=$(printf 'shards=[]\nabsent_shards=1\nshard_total=1\ntier_mode=pr')
+out=$(STUB_TIER_PR=1 size "$PS/empty.list" "$PS/hand.tsv" 8)
+if [ "$out" = "$want" ]; then pass "PS26 tier_mode=pr also rides an empty selection"; else fail "PS26 empty: got [$out]"; fi
+out=$(size "$PS/hand.list" "$PS/hand.tsv" 8)
+case "$out" in *tier_mode*) fail "PS26 no tier line expected without tier pr: [$out]" ;; *) pass "PS26 no tier_mode line without tier pr" ;; esac
 
 : > "$PS/empty.tsv"
 want=$(printf 'shards=[1,2,3,4,5,6,7,8]\nabsent_shards=\nshard_total=8')

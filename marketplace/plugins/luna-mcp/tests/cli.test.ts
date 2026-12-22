@@ -97,6 +97,31 @@ describe("luna-mcp-keys mint", () => {
     assert.deepEqual(await mint("luna, gmail,luna"), ["luna", "gmail"]);
   });
 
+  it("grants salus only when a named index defines it, and never through all", async (t) => {
+    const mint = async (collections: string, shared: string[], isolated: string[]) => {
+      const r = await rig(t, shared, isolated);
+      const code = await runKeys(["mint", "--principal", "grokbot", "--provider", "xai-grokbot", "--collections", collections, "--ttl", "30d"], r.io);
+      return code === 0 ? (await readKeysFile(r.file)).keys[0]!.allowedCollections : r.err.join("");
+    };
+    assert.deepEqual(await mint("salus", ["luna"], ["gmail", "salus"]), ["salus"]);
+    assert.deepEqual(await mint("all", ["luna", "himmel"], ["gmail", "salus"]), ["luna", "himmel"]);
+    assert.deepEqual(await mint("all", ["luna", "salus"], ["salus"]), ["luna"]);
+    assert.deepEqual(await mint("all,salus", ["luna"], ["salus"]), ["luna", "salus"]);
+    assert.match(String(await mint("salus", ["luna", "salus"], ["gmail"])), /named index/);
+    assert.match(String(await mint("luna,salus", ["luna"], [])), /named index/);
+  });
+
+  it("rotates a salus key only while a named index defines salus", async (t) => {
+    const r = await rig(t, ["luna"], ["salus"]);
+    assert.equal(await runKeys(["mint", "--principal", "grokbot", "--provider", "xai-grokbot", "--collections", "salus", "--ttl", "30d"], r.io), 0);
+    const id = idOf(r.out);
+    const gone = { ...r.io, listIsolated: async () => [] };
+    assert.equal(await runKeys(["rotate", id, "--ttl", "30d"], gone), 2);
+    assert.equal((await readKeysFile(r.file)).keys.length, 1);
+    assert.equal(await runKeys(["rotate", id, "--ttl", "30d"], r.io), 0);
+    assert.deepEqual((await readKeysFile(r.file)).keys[1]!.allowedCollections, ["salus"]);
+  });
+
   it("refuses an unknown name next to all, and gmail when no index defines it", async (t) => {
     const r = await rig(t);
     assert.equal(await runKeys(["mint", "--principal", "grokbot", "--provider", "xai-grokbot", "--collections", "all,nonesuch", "--ttl", "30d"], r.io), 2);

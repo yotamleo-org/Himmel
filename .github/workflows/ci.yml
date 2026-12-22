@@ -2146,8 +2146,8 @@ jobs:
       # SUITE_IMPACTED_FROM_BASE: on a pull_request to the default
       # branch, the shards run only the suites the BASE commit's
       # scripts/ci/impacted-selection.sh selects for the PR diff — or the full
-      # sweep, which it decides for any trust-path change (this file,
-      # run-shell-tests.sh, the selector, the trust list), a base that is not on
+      # sweep, which it decides for a selector-integrity change (this file, the runner,
+      # the selector, the planner, tier and trust lists), a base that is not on
       # main (spec hole H1), or any doubt. A PR to another branch, schedule
       # and dispatch pass '' = the full sweep. `shell-unit` is the one required
       # context either way; a shard with nothing to run exits 0.
@@ -2326,6 +2326,7 @@ jobs:
         run: |
           bash scripts/ci/impacted-selection.sh "$IMPACTED_BASE" HEAD > shard-selection.txt
           head -n 2 shard-selection.txt
+          if grep -qx 'tier pr' shard-selection.txt; then export SUITE_TIER_MODE=pr; fi
           bash scripts/ci/run-shell-tests.sh --list . > shard-discovered.txt
           bash scripts/ci/shard-manifest-verify.sh --dir shard-manifest --shards "$SHARD_TOTAL" --selection shard-selection.txt --discovered shard-discovered.txt --absent-ok "$ABSENT_SHARDS"
       # The post-merge full sweep is where a
@@ -2371,6 +2372,34 @@ jobs:
           path: |
             selector-miss.txt
             shard-red-suites.txt
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Nightly catch (local-tier reds a PR run skips)
+        id: nightly_catch
+        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
+        continue-on-error: true
+        env:
+          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || 8 }}
+        run: |
+          have=$( (ls shard-manifest/manifest-shard*.txt 2>/dev/null || true) | wc -l)
+          if [ "$have" -lt "$SHARD_TOTAL" ]; then
+            echo "nightly_catch_count unavailable (manifests $have of $SHARD_TOTAL)" > nightly-catch.txt
+          elif [ "$have" -gt 0 ]; then
+            awk '$1 == "ran" && $2 != "0" { print $3 }' shard-manifest/manifest-shard*.txt | sort -u > nightly-red-suites.txt
+            bash scripts/ci/nightly-catch.sh --red-file nightly-red-suites.txt > nightly-catch.txt 2>&1 || echo "nightly_catch_count unavailable" > nightly-catch.txt
+          else
+            echo "nightly_catch_count unavailable" > nightly-catch.txt
+          fi
+          { echo "### Nightly catch (${{ github.event.schedule }})"; echo '```'; cat nightly-catch.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat nightly-catch.txt
+      - name: Upload nightly catch
+        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-catch
+          path: |
+            nightly-catch.txt
+            nightly-red-suites.txt
           if-no-files-found: ignore
           retention-days: 90
       # Scoped to the nightly cron: main-sweep-red reports the main sweep and a
