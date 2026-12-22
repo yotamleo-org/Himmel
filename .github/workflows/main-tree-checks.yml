@@ -1,0 +1,45 @@
+name: main-tree-checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: main-tree-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tree-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001 --privileged
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run every suite in tree-invariant-suites.txt
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          grep -vE '^[[:space:]]*(#|$)' scripts/ci/tree-invariant-suites.txt | cut -f1 > "$RUNNER_TEMP/suites"
+          run_one() {
+            log="$RUNNER_TEMP/logs/$(echo "$1" | tr / _).log"
+            case "$1" in *.mjs) node --test "$1" ;; *) bash "$1" ;; esac > "$log" 2>&1 && return 0
+            echo "::group::FAILED $1"; cat "$log"; echo "::endgroup::"
+            return 1
+          }
+          export -f run_one
+          xargs -P 4 -I{} bash -c 'run_one {}' < "$RUNNER_TEMP/suites"
