@@ -37,7 +37,7 @@ printf '{"kind":"phase-cost","day":"2026-10-28","session":"s1","parent":null,"la
 printf '{"id":"2026-10-28T08:00+01:00","name":"day","opened":"2026-10-28T08:00+01:00","closed":"2026-10-28T20:00+01:00","why":"cut","zone":"+01:00","shipped":72,"chiefs":[{"name":"IC-chief","bucket":"b","span":{"start":"2026-10-28T09:00+01:00","end":null,"approx":false},"prs":[1]}],"buckets":[],"gap":[]}\n' > "$w/ho/shifts.jsonl"
 
 (cd "$w/repo" && env -u TRACKER -u HIMMEL_UI_READ_MODEL -u HIMMEL_CHIEF_DOC -u HIMMEL_BUCKET_DIR HANDOVER_DIR="$w/ho" HIMMEL_CONFIG_DIR="$w/conf" HIMMELCTL_CACHE_DIR="$w/cache" \
-    HIMMEL_LUNA_CONFIG_PATH="$w/none.json" HIMMEL_USAGE_STORE="$w/usage" T3CODE_HOME="$w/no-t3" HIMMEL_JIRA_MIRROR="$w/mirror/ACME" JIRA_PROJECT_KEY=ACME \
+    HIMMEL_LUNA_CONFIG_PATH="$w/none.json" HIMMEL_USAGE_STORE="$w/usage" T3CODE_HOME="$w/no-t3" HIMMEL_JIRA_MIRROR="$w/mirror/ACME" JIRA_PROJECT_KEY="ACME" \
     JIRA_CMD="$w/jira" GH_CMD=false FORGE=none MORNING_SHIFT_CMD="" MORNING_SHIFT_SPEND_CMD="" CLIP_FUNNEL_VAULT="" MORNING_REPORT_LLM=0 MORNING_TODAY=2026-10-28 \
     bash "$gen" --out "$w/ho/morning-report-2026-10-28.md" > "$w/log" 2>&1) || { cat "$w/log"; echo "setup: the generator failed"; exit 2; }
 report="$w/ho/morning-report-2026-10-28.md"
