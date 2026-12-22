@@ -91,6 +91,8 @@ const ICONS = `
 <symbol id="env-micro" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="6" y="6" width="4" height="4" rx=".8"/></g></symbol>
 <symbol id="env-vm" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.8" width="11" height="4.4" rx="1.2"/><rect x="2.5" y="8.8" width="11" height="4.4" rx="1.2"/><path d="M5 5h.01M5 11h.01"/></g></symbol>`;
 
+export const drawIcons = (svg) => { svg.innerHTML = ICONS; };
+
 export function barTools({ open, asks, panel = null, here = "console", token }) {
   const n = (count) => (count == null ? "" : ` <b>${Number(count)}</b>`);
   const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
@@ -102,7 +104,7 @@ export function barTools({ open, asks, panel = null, here = "console", token }) 
 const NEEDS_MS = 60_000;
 
 export function barControls({ icons, tools, pop, storage, here = "console", token, notes, onCount = () => {}, onStatus = () => false }) {
-  let needs = null, panel = null, drawn = null;
+  let needs = null, panel = null, drawn = null, stopped = false;
   const count = () => (needs ? notes.openNotes(needs.notes, storage).length : null);
   const draw = () => {
     const html = barTools({ open: count(), asks: needs ? needs.asks.length : null, panel, here, token: token() });
@@ -137,8 +139,8 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   };
   const read = async () => {
     if (document.visibilityState !== "visible" || onStatus()) return;
-    const next = await notes.loadNeeds(token());
-    if (next && !onStatus()) set(next);
+    const asked = token(), next = await notes.loadNeeds(asked);
+    if (next && !stopped && asked === token() && !onStatus()) set(next);
   };
   const onClick = (e) => {
     const b = e.target.closest("button");
@@ -155,10 +157,11 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   document.addEventListener("keydown", onKey);
   addEventListener("hashchange", onRoute);
   const timer = setInterval(read, NEEDS_MS); // t13b-ok: a bounded 60 s tick that lives and dies with the open page
-  icons.innerHTML = ICONS;
+  drawIcons(icons);
   draw();
   read();
   const stop = () => {
+    stopped = true;
     clearInterval(timer);
     tools.removeEventListener("click", onClick);
     document.removeEventListener("keydown", onKey);

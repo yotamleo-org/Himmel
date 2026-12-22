@@ -206,6 +206,36 @@ test("the bell shows the same count on / and /agui/", async ({ page, context }) 
   await expect(other.locator("#w21-needs b")).toHaveText("1");
 });
 
+test("an answer for the old token never reaches the bar of the new one", async ({ page }) => {
+  const { agui } = await bootBoth();
+  const old = new URLSearchParams(new URL(agui).hash.slice(1)).get("t")!, fresh = "f".repeat(64);
+  let release = () => {}, answered = 0;
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "needs", async (route) => {
+    const late = route.request().headers()["x-himmel-token"] === old;
+    if (late) await held;
+    await route.fulfill({ json: { notes: late ? [note("a"), note("b"), note("c")] : [note("a")], asks: [] } });
+    if (late) answered++;
+  });
+  await page.goto(agui);
+  await page.evaluate((t) => { location.hash = `t=${t}`; }, fresh);
+  await expect(bell(page)).toHaveText("1");
+  const late = page.waitForResponse((res) => res.request().headers()["x-himmel-token"] === old && res.url().includes("part=needs"));
+  release();
+  await (await late).finished();
+  await expect.poll(() => answered).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await expect(bell(page)).toHaveText("1");
+  await expect(page.locator("#w21-needs")).toHaveAttribute("href", new RegExp(fresh));
+});
+
+test("the AG-UI page shows the logo before it has a token", async ({ page }) => {
+  const { agui } = await bootBoth();
+  await page.goto(agui.split("#")[0]);
+  await expect(page.locator(".w21-hint")).toBeVisible();
+  for (const id of ["emblem", "wordmark"]) await expect(page.locator(`#w21-icons symbol#${id}`)).toHaveCount(1);
+});
+
 test("the built AG-UI page loads its fonts with no policy violation", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __csp: string[] };

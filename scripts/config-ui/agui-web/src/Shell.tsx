@@ -2,7 +2,7 @@
 // (nav.js railMarkup) and the same identity header (render.js renderHeader, from GET /api/feed) the chief draws.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 // @ts-expect-error: plain ES module shared with the chief (no types).
-import { applyTheme, barControls, fleetDot, openArea, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "../../public/nav.js";
+import { applyTheme, barControls, drawIcons, fleetDot, openArea, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "../../public/nav.js";
 // @ts-expect-error: plain ES module shared with the chief (no types).
 import { renderHeader } from "../../public/render.js";
 // @ts-expect-error: plain ES module shared with the chief (no types).
@@ -41,6 +41,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
     openArea(e.target);
   };
   const icons = useRef<SVGSVGElement>(null), tools = useRef<HTMLDivElement>(null), pop = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { drawIcons(icons.current); }, []);
   useEffect(() => {
     if (!token) return;
     const bar = barControls({ icons: icons.current, tools: tools.current, pop: pop.current, storage: themeStore, here: "agui", token: () => token, notes: { openNotes, loadNeeds, bellPanel, settingsPanel } });
