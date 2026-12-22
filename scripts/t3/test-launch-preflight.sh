@@ -143,7 +143,7 @@ has "and it is a guard refusal" "PREFLIGHT GUARD-LIB" "$out"
 b="$(raw gl_desc '---' 'description: Edit a guard' '---' 'ROUTE: build' '# a guard edit' '> **Writes:** scripts/lib/bash-ast.sh')"
 PATH="$T/noyaml:$PATH" real "$b"
 has "a notice printed before the refusal does not hide its reason" "PREFLIGHT GUARD-LIB brief-lint: $b: launch with" "$out"
-has "and that notice really is printed first" "brief-lint: bypass=no-pyyaml" "$(PATH="$T/noyaml:$PATH" bash "$HERE/../handover/chief-kit/brief-lint.sh" --core-only --skip-bucket "$b" 2>&1 | sed -n 1p)"
+has "and that notice really is printed first" "brief-lint: bypass=no-pyyaml" "$(PATH="$T/noyaml:$PATH" bash "$HERE/../handover/chief-kit/brief-lint.sh" --core-only --skip-bucket --guard-root "$HERE/../.." "$b" 2>&1 | sed -n 1p)"
 b="$(raw gl_comma 'ROUTE: build' '# a guard edit' '> **Writes:** docs/x.md, scripts/lib/bash-ast.sh')"
 real "$b"
 has "a comma-separated Writes line is read too" "PREFLIGHT GUARD-LIB" "$out"
@@ -162,6 +162,7 @@ no_writes "a build brief with no Writes line" "$(raw w_none 'ROUTE: build' '# a 
 no_writes "a --kind build brief with no Writes line" "$(raw w_kind '# a build')" --kind build
 no_writes "a build brief with an empty Writes line" "$(raw w_empty 'ROUTE: build' '# a build' '> **Writes:** ' '> scripts/lib/bash-ast.sh')"
 no_writes "a build brief whose Writes line names no path" "$(raw w_tbd 'ROUTE: build' '# a build' '> **Writes:** TBD.')"
+no_writes "a build brief whose Writes line is an unfinished none named" "$(raw w_yet 'ROUTE: build' '# a build' '> **Writes:** none named yet')"
 no_writes "a build brief with the template placeholder" "$(raw w_tpl 'ROUTE: build' '# a build' '> **Writes:** <exact files>')"
 no_writes "a build brief whose Writes line is not bold" "$(raw w_plain 'ROUTE: build' '# a build' '> Writes: scripts/lib/bash-ast.sh')"
 no_writes "a build brief whose only Writes line is a fenced example" "$(raw w_fence 'ROUTE: build' '# a build' '```' '> **Writes:** docs/x.md' '```')"
@@ -169,7 +170,10 @@ b="$(raw w_research 'ROUTE: research' '# not a build')"
 real "$b"
 check "a brief that is no build needs no Writes line" "$rc" 0
 has "and says the guard check was skipped" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-line" "$out"
-b="$(raw w_nonenamed 'ROUTE: build' '# a build' '> **Writes:** none named')"
+b="$(raw w_rootfile 'ROUTE: build' '# a build' '> **Writes:** `LICENSE`')"
+real "$b"
+check "a build brief naming a root file with no dot or slash passes" "$rc" 0
+b="$(raw w_nonenamed'ROUTE: build' '# a build' '> **Writes:** none named')"
 real "$b"
 check "a build brief that names no write passes" "$rc" 0
 has "and says why nothing was checked" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-path" "$out"
