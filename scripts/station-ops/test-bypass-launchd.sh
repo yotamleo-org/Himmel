@@ -948,6 +948,10 @@ cat > "$tmp/srbin/getent" <<'STUB'
 #!/usr/bin/env bash
 echo "t:x:1:1::$STUB_HOME:/bin/bash"
 STUB
+cat > "$tmp/srbin/systemd-notify" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" != --ready ] || [ ! -e "$STUB_Q/.restarting" ] || : > "$STUB_Q/ready-while-restarting"
+STUB
 chmod +x "$tmp/srbin/"*
 SR_FILES=("$DAEMON_REL" "$TIER_REL" "$REG_REL" scripts/hooks/t3-maintainer-lib.sh scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets
     scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh)
@@ -1023,15 +1027,28 @@ sr_touch "$DAEMON_REL"
 wait_for "$Q/daemon.log" "SELF-RESTART blocked"
 sleep 1
 assert_eq "RED 10860: a checkout the new code would refuse to start from keeps the daemon up, with one card" "yes 1" \
-    "$(sr_alive) $(n_lines 'the new code fails its start check: bypass-launchd: '"$TIER_REL"' has uncommitted changes' "$D/kinds")"
+    "$(sr_alive) $(n_lines 'the new code fails its start check: '"$TIER_REL"' has uncommitted changes' "$D/kinds")"
 g -C "$R" checkout -q -- "$TIER_REL"
 sr_exit
 assert_eq "RED 10860: once the checkout is clean it exits 75" 75 "$SR_RC"
+sr_start
+sed "2i : > '$D/ran-uncommitted'" "$DAEMON" > "$D/edited" && mv "$D/edited" "$DAEMON"
+sr_touch "$TIER_REL"
+wait_for "$Q/daemon.log" "SELF-RESTART blocked: $DAEMON_REL has uncommitted changes"
+assert_eq "RED 10860: an uncommitted edit of the daemon is refused without being run" "yes no" "$(sr_alive) $([ -e "$D/ran-uncommitted" ] && echo yes || echo no)"
+g -C "$R" checkout -q -- "$DAEMON_REL"
+sr_exit
+touch "$Q/.restarting"
+sr_start STUB_Q="$Q" NOTIFY_SOCKET=/dev/null
+wait_for "$Q/daemon.log" "start pid=$DPID "
+assert_eq "RED 10860: the restart marker stays until the unit is ready, then goes" "yes no" \
+    "$([ -e "$Q/ready-while-restarting" ] && echo yes || echo no) $([ -e "$Q/.restarting" ] && echo yes || echo no)"
+stop
 
 sr_repo sr-wait
 sr_start BYPASSD_RESTART_WAIT=600
 sr_touch "$TIER_REL"
-wait_for "$Q/daemon.log" "STALE hold"
+assert_eq "10860: the daemon sees the change" yes "$(wait_for "$Q/daemon.log" "STALE hold" && echo yes || echo no)"
 sleep 0.5
 assert_eq "RED 10860: a daemon younger than the start-limit wait holds without a card" "yes 0" "$(sr_alive) $(n_lines '' "$D/kinds")"
 touch "$Q/stop"; sr_exit; rm -f "$Q/stop"

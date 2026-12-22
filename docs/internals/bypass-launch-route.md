@@ -483,8 +483,8 @@ restart it, no queued request is read or launched; the new instance removes
 `.hold` at start and asks each waiting request. A hold that begins while the
 daemon waits on a go is written and told when that wait ends, at most 6 h later.
 
-Under the unit no such card comes, whether or not a sync runs after the merge. The one card a unit sends says that the
-new code fails its start check, and why. Act on that card, and act when the tick's
+Under the unit no such card comes, whether or not a sync runs after the merge. A unit sends a card when the new
+code fails its start check, and says why; each request that waits then gets one more card. Act on that card, and act when the tick's
 `station=BEHIND:` list (comma-separated, other components may sit beside it) names `bypass_daemon-failed` or
 `bypass_daemon-inactive`, or `himmelctl bypass status` shows `active: no`. `-inactive` means the unit is enabled but not
 running. `-failed` means the step itself returned an error, so read its line in `~/.himmel/state/station-sync.out` and
@@ -545,7 +545,8 @@ launcher, the sender, the fleet manifest, the T3 preflight) need no restart and 
 
 **An update restarts it too.** himmel-update runs `bypass-service.sh restart-if-changed`: when the unit is enabled and
 running and the daemon's recorded code ids (`bypass-queue/.loaded`) differ from what `bypass-launchd.sh --code-ids`
-prints for the checkout, it `try-restart`s it
+prints for the checkout, it runs the new code's start check and `try-restart`s it. When that check fails it leaves the
+running daemon alone and reports `failed:` with the reason. It restarts it
 through the service manager and checks it came back on the new code. On Linux it only issues `is-enabled`,
 `is-active`, `show` and `try-restart`; on macOS it checks the job with `launchctl print` and restarts it with
 `launchctl kickstart -k`. It never writes a unit, never enables or starts one, never clears a failed state, so it is

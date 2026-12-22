@@ -331,6 +331,18 @@ assert_eq "RED 10860: while a request you approved is running, exit 0" 0 "$rc"
 assert_contains "RED 10860: and it says deferred" "deferred: " "$out"
 assert_absent "RED 10860: and restarts nothing" "restart" "$(calls)"
 rm -f "$Q/r.req.pending"
+mkfifo "$Q/r.req.pending"; : > "$D/fifo.out"
+STUB_LOADED=$(cur_ids) svc_cc restart-if-changed > "$D/fifo.out" & fp=$!
+for _ in $(seq 100); do kill -0 "$fp" 2>/dev/null || break; sleep 0.1; done
+assert_contains "RED 10860: a named pipe in the queue does not hang the update" "restarted" "$(cat "$D/fifo.out")"
+kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null; rm -f "$Q/r.req.pending"
+printf 'aaaaaaaaaaaa/bbbbbbbbbbbb/cccccccccccc\n' > "$Q/.loaded"; : > "$D/calls"
+printf '# half an edit\n' >> "$R/$OPS/bypass-flag-tiers.tsv"
+out=$(svc_cc restart-if-changed); rc=$?
+assert_eq "10860: an update does not replace a running daemon with code that cannot start, exit 1" 1 "$rc"
+assert_contains "RED 10860: and names the reason" "uncommitted changes" "$out"
+assert_absent "RED 10860: and leaves the running daemon alone" "restart" "$(calls)"
+g -C "$R" checkout -q -- "$OPS/bypass-flag-tiers.tsv"
 out=$(svc_cc restart-if-changed); rc=$?
 assert_eq "a restart that does not load the new code exits 1" 1 "$rc"
 assert_contains "and says so" "did not" "$out"

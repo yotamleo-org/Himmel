@@ -98,12 +98,14 @@ SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-
 WATCHED=("$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}" scripts/lib/portable-timeout.sh)
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
 code_ids() {
-    local out p
+    local out p ids
     [ -n "$1" ] || return 1
     out=$(for p in "${WATCHED[@]}"; do printf '%s:%s\n' "$1" "$p"; done | gitd cat-file --batch-check='%(objectname)' 2>/dev/null |
         sed 's/^.* missing$/-/' | tr '\n' /)
     out=${out%/}
     [[ "$out" =~ ^([0-9a-f]{40,64}/){3}[0-9a-f/-]+$ ]] || return 1
+    IFS=/ read -ra ids <<<"$out"
+    [ "${#ids[@]}" -eq "${#WATCHED[@]}" ] || return 1
     printf '%s\n' "$out"
 }
 if [ "${1:-}" = --code-ids ]; then
@@ -163,9 +165,14 @@ GG=$(jq -r '.telegram.chats["go-grants"] // empty | select(.state == "reply") | 
 [[ "$GG" =~ ^-[1-9][0-9]{0,15}$ ]] && [ "$(jq -r --arg g "$GG" '.groups[$g].mode // empty' "$ACCESS" 2>/dev/null)" = reply ] || GG=''
 
 [ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
-for p in "${WATCHED[@]}"; do
-    gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || die "$p has uncommitted changes in $REPO: commit or restore it, then start again"
-done
+dirty_watched() {
+    local p
+    for p in "${WATCHED[@]}"; do
+        gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || { echo "$p has uncommitted changes in $REPO: commit or restore it, then start again"; return 0; }
+    done
+    return 1
+}
+! dirty=$(dirty_watched) || die "$dirty"
 HEAD_SHA=$(gitd rev-parse HEAD 2>/dev/null) || die "cannot read HEAD of $REPO"
 LOADED=$(code_ids "$HEAD_SHA") || die "cannot read $SELF_REL, $TIER_REL and $REG_REL at HEAD"
 IFS=/ read -ra L_IDS <<<"$LOADED"
@@ -876,7 +883,7 @@ self_restart() {
     [ "$(date +%s)" -ge "$RESTART_AT" ] || { [ -z "$RESTART_TOLD" ]; return; }
     case $- in *p*) wp=(-p) ;; esac
     heartbeat
-    if (read_op) && out=$(timeout -k 2 "$CALLT" "$BASH" ${wp[@]+"${wp[@]}"} "$REPO/$SELF_REL" --check --bucket "$BUCKET" 2>&1); then # gnu-ok: every service start sources portable-timeout.sh
+    if (read_op) && ! out=$(dirty_watched) && out=$(timeout -k 2 "$CALLT" "$BASH" ${wp[@]+"${wp[@]}"} "$REPO/$SELF_REL" --check --bucket "$BUCKET" 2>&1); then # gnu-ok: every service start sources portable-timeout.sh
         log "SELF-RESTART between requests, exit 75 ($STALE_CAUSE)"
         : >"$Q/.restarting"
         exit 75
@@ -967,12 +974,13 @@ take_lock; lock_rc=$?
 [ "$lock_rc" -ne 2 ] || exit 2
 [ "$lock_rc" -eq 0 ] || { echo "bypass-launchd: already running"; exit 3; }
 trap 'release_lock; cleanup_ss' EXIT
-rm -f "$Q/.hold" "$Q/.restarting"
+rm -f "$Q/.hold"
 if [ -n "$SERVICE" ]; then
     printf '%s\n' "$LOADED" >"$Q/.loaded"
     [ -z "${NOTIFY_SOCKET:-}" ] || systemd-notify --ready >/dev/null 2>&1 || true
     heartbeat
 fi
+rm -f "$Q/.restarting"
 log "start pid=$$ until=$until head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable lib=${L_LIB:0:12}${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
 if [ -n "$SERVICE" ] && { [ -z "${NOTIFY_SOCKET:-}" ] || [ "$(uname -s)" = Darwin ]; }; then
     wp=(); case $- in *p*) wp=(-p) ;; esac
