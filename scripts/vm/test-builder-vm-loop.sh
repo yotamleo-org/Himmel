@@ -332,8 +332,9 @@ printf 'TOKEN=1\n' > "$WT/.npmrc"
 printf 'dash\n' > "$WT/-n"
 printf 'pad\n' > "$WT/ lead "
 printf 'exit 1\n' > "$WT/probe.sh"
-sess=$(loop start --vm vm1 --worktree "$WT"); rc=$?
+sess=$(loop start --vm vm1 --worktree "$WT" 2>"$WORK/start.err"); rc=$?
 check "start succeeds on a feature worktree" rc_is 0
+check "start: a clean start prints no removal error" test -z "$(grep -i 'directory' "$WORK/start.err")"
 check "start prints a session id" test -n "$sess"
 check "start took exactly one lease" count_is take 1
 check "the state file is under HIMMEL_TMP_ROOT" test -f "$SDIR/$sess.json"
@@ -423,6 +424,14 @@ rm -r "$WT/fd"; printf 'plain again\n' > "$WT/fd"
 out=$(loop sync --session "$sess"); rc=$?
 check "sync: directory to file succeeds" rc_is 0
 check "sync: directory to file leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
+ln -s probe.sh "$WT/lnk2d"
+loop sync --session "$sess" >/dev/null
+rm "$WT/lnk2d"; mkdir "$WT/lnk2d"; printf 'inner\n' > "$WT/lnk2d/x"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a link turned into a directory succeeds" rc_is 0
+check "sync: a link turned into a directory leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
+rm -r "$WT/lnk2d"
+loop sync --session "$sess" >/dev/null
 printf 'guest-made\n' > "$G/build-output.txt"
 rm "$WT/fd"; mkdir "$WT/fd"; printf 'inner\n' > "$WT/fd/x"
 loop sync --session "$sess" >/dev/null

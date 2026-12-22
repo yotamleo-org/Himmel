@@ -7,7 +7,7 @@ VM_GUEST_SECRET_GLOBS='.env .env.* *.local.json'
 
 VM_GUEST_LOOP_NAMES='.env .env.* .envrc .netrc .pypirc *.local.json *.pem *.key'
 VM_GUEST_LOOP_PATHS='*/.aws/credentials */.ssh/*'
-VM_GUEST_LOOP_NPMRC_ERE='(^|:)[[:space:]]*_(authToken|auth|password)[[:space:]]*=|//[^/[:space:]]*:[^/[:space:]]*@'
+VM_GUEST_LOOP_NPMRC_ERE='(^|:)[[:space:]]*_(authToken|auth|password)[[:space:]]*=|//[^/@]*:[^/@]*@'
 
 vm_guest_loop_refused_name() {
   local base="${1##*/}" g

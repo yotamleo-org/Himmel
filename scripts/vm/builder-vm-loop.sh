@@ -315,7 +315,7 @@ manifest() {
 }
 
 # shellcheck disable=SC2016  # literal guest-shell text: the guest shell expands it
-BVL_GUEST_PLAN='for e do p=${e#??}; while :; do case "$p" in */*) p=${p%/*} ;; *) break ;; esac; if [ -L "$p" ]; then printf "bvl-link: %s\n" "$p"; exit 3; fi; done; done; for e do case "$e" in D:*) rm -rf -- "${e#??}" || exit 1 ;; esac; done'
+BVL_GUEST_PLAN='chk() { p=$1; while :; do case "$p" in */*) p=${p%/*} ;; *) return 0 ;; esac; if [ -L "$p" ]; then printf "bvl-link: %s\n" "$p"; exit 3; fi; done; }; for e do case "$e" in D:*) chk "${e#??}" ;; esac; done; for e do case "$e" in D:*) rm -rf -- "${e#??}" || exit 1 ;; esac; done; for e do case "$e" in C:*) chk "${e#??}" ;; esac; done'
 
 push_fail() {
     rm -f "$new" "$changed" "$gone" "$dirfix" "$plan"
@@ -465,8 +465,8 @@ cmd_start() {
     [ -n "$vm" ] || clone_source_check
     mkdir -p "$STATE_DIR" "$SLOTS" || die "cannot create $STATE_DIR"
     tmpm="$STATE_DIR/precheck.$$"
-    manifest "$wt" "$tmpm" "$tmpm.stage"; rc=$?
-    rm -f "$tmpm" "$tmpm".*; rm -rf "$tmpm.stage"
+    manifest "$wt" "$tmpm" "$STATE_DIR/precheck-stage.$$"; rc=$?
+    rm -f "$tmpm" "$tmpm".*; rm -rf "$STATE_DIR/precheck-stage.$$"
     [ "$rc" -eq 0 ] || die "the worktree has files the loop will not send" "$rc"
 
     now="$(date +%s)"; limit=$((now + maxmin * 60))
