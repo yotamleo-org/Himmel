@@ -157,6 +157,17 @@ class ChiefDecision(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_13095_a_non_proof_keep_requires_and_stores_due(self):
+        step = {'actor': 'worker', 'capability': 'code worker', 'text': 'Finish the rest', 'wake': 'worker done'}
+        self.change_decision(verdict='KEEP', next=step)
+        before = self.rows()
+        self.assertNotEqual(self.decide('--settle', status='To Do').returncode, 0)
+        self.assertEqual(self.rows(), before)
+        self.change_decision(verdict='KEEP', next={**step, 'due': '2026-12-01'})
+        r = self.decide('--settle', status='To Do')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([x.get('due') for x in self.rows() if x.get('source_id') == 'o1'], ['2026-12-01'])
+
     def test_actual_failed_next_write_cannot_discharge_validation(self):
         self.change_decision(verdict='KEEP', next={'actor': 'worker', 'capability': 'code worker',
             'text': 'Implement missing accepted case', 'due': '2026-11-20', 'wake': 'worker available'})

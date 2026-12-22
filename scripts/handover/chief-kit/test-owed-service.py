@@ -61,6 +61,19 @@ class ProofService(unittest.TestCase):
             self.assertEqual(subprocess.run(cmd, env=env).returncode, 1)
             self.assertEqual(ledger.read_text(), original)
 
+    def test_staged_proof_is_not_pending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bucket = Path(tmp)
+            doc = bucket / 'chief.md'
+            doc.touch()
+            rows = [dict(op='add', id='o1', kind='proof', key='ACME-1', text='run it on a fresh test VM'),
+                    dict(op='add', id='o2', kind='proof', key='ACME-2', text='plain')]
+            (bucket / 'owed.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
+            out = subprocess.check_output(['python3', '-I', str(HERE / 'owed-service.py'), '--doc', str(doc),
+                                           '--inbox', str(bucket / 'inbox'), '--chief', 'c'], text=True,
+                                          env=dict(os.environ, PROOF_WAKE_NOW='946944000'))
+            self.assertEqual(out.splitlines()[2:], ['o2 proof-pending plain'])
+
 
 if __name__ == '__main__':
     unittest.main()

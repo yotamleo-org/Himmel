@@ -1396,6 +1396,7 @@ ct_owe add --chief chief --kind proof --key "$KP-12010" --text 'open live check'
 jq -c '.action = ""' "$ct_b/owed.jsonl" > "$ct_b/legacy" && mv "$ct_b/legacy" "$ct_b/owed.jsonl" || exit 1
 ct_owe add --chief chief --kind proof --key "$KP-12011" --text 'another overdue check' --metadata '{"due":"2020-02-02"}' > /dev/null
 ct_owe add --chief chief --kind proof --key "$KP-12012" --text 'not due yet' --metadata '{"due":"2099-01-01"}' > /dev/null
+jq -c --arg past "$KP-12011" --arg future "$KP-12012" 'if .key == $past then .due = "2020-02-02" elif .key == $future then .due = "2099-01-01" else . end' "$ct_b/owed.jsonl" > "$ct_b/legacy" && mv "$ct_b/legacy" "$ct_b/owed.jsonl" || exit 1
 ct_owe add --chief chief --kind ticket --key "$KP-12013" --text 'not a proof row' > /dev/null
 ct_gone="$(ct_owe add --chief chief --kind proof --key "$KP-12014" --text 'overdue but replaced' --metadata '{"due":"2020-03-03"}')"
 ct_new="$(ct_owe add --chief chief --kind proof --key "$KP-12014" --text 'replacement, not due yet' --metadata '{"due":"2099-01-01"}')"
@@ -1410,6 +1411,7 @@ done
 ct_out="$(PATH="$ct_root/bin:$PATH" ct_tick)"
 same 'close-tracks= counts the In Progress tickets with a merged commit on main and no owner (open PR, cloud session, Epic, To Do, Done and unmerged left out)' "$(ct_f "$ct_out" close-tracks)" 2
 same 'overdue-proofs= counts all open proofs, excluding closed and ticket rows' "$(ct_f "$ct_out" overdue-proofs)" 4
+same '13095: overdue-proofs= ignores a past and a future legacy due' "$(ct_f "$ct_out" overdue-proofs)" 4
 contains 'undated open proofs wake in ledger order' "$ct_out" 'ACTION owed-notify=o1,o2,o3,o6'
 ct_bad_calls() {
     [ -n "$(ct_f "$ct_out" close-tracks)" ] || { echo field-missing; return 0; }
