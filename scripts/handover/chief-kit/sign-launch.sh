@@ -246,7 +246,7 @@ release_lock() {
 
 arm_line() {
     local doc="$1" hex="$2" key="$3"
-    ARM_ARGV=(bash "$ARM" --role signer "sign-$key-$hex" "$doc" "${doc%.md}.signal" "$(($(date +%s) + 10))" "${doc%.md}.arm.log" claude-sonnet-5-5 standard)
+    ARM_ARGV=(bash "$ARM" --role signer "sign-$key-$hex" "$doc" "${doc%.md}.signal" "$(($(date +%s) + 10))" "${doc%.md}.arm.log" claude-sonnet-5-6 standard)
 }
 
 render_doc() {

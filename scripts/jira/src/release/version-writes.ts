@@ -27,6 +27,7 @@ export const WRITER_TABLE: readonly WriterRow[] = [
   { site: CREATE, mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/operations/create.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/commands/edit.ts', mechanism: 'hand', machine: false },
+  { site: 'scripts/jira/src/commands/slice.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/commands/versions.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/commands/version-freeze.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/handover/chief-kit/versionless-done.sh', mechanism: 'hand', machine: false },
