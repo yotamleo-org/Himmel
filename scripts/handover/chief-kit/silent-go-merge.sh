@@ -352,7 +352,7 @@ go_scan() {
         himmel_flock -n 9 || exit 1
         : >> "$state" || exit 2
     fi
-    [ ! -e "$state" ] || [ -r "$state" ] || exit 2
+    { [ ! -e "$state" ] && [ ! -L "$state" ]; } || { [ -f "$state" ] && [ -r "$state" ]; } || exit 2
     NWO="" DBRANCH=""
     meta="$(timeout -k 5 60 "$GH_BIN" repo view --json nameWithOwner,defaultBranchRef --jq '.nameWithOwner + " " + (.defaultBranchRef.name // "")' </dev/null 2>/dev/null 9>&-)" || meta=""  # swallow-ok: an empty answer fails the pass as repo-name
     read -r NWO DBRANCH <<< "$meta"

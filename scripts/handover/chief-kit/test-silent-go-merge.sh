@@ -879,8 +879,10 @@ while read -r kid; do kill "$kid" 2>/dev/null; done < "$STUB/child"
 sreset; good 77; : > "$SST"; chmod 200 "$SST"; srun
 check "(gs18) an unreadable state file exits 2 and presses nothing" "2/0" "$rc/$(presses)"
 srun --dry-run
-check "(gs18) and the dry run says so too, with no answer" "2/0" "$rc/$(out WOULD-MERGE)"
-chmod 600 "$SST"
+check "(gs18) and the dry run says so too, with no answer" "2/0" "$rc/$(n "$WORK/out")"
+chmod 600 "$SST"; rm -f "$SST"; mkdir "$SST"; srun --dry-run
+check "(gs18) a directory at the state path: the dry run exits 2 too" "2/0" "$rc/$(n "$WORK/out")"
+rmdir "$SST"
 sreset; good 77; printf '%s start 77 %s\n' "$BASE" "$(H 77)" > "$SST"; srun --dry-run
 heldas "(gs18) the dry run reads a start with no end as retired" 77 retired
 sreset; good 77; chmod 000 "$SH/.himmel/state"; srun --dry-run
