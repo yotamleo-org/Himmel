@@ -278,6 +278,20 @@ fi
 exec "$real_stat" "\$@"
 EOF
 chmod +x "$shim/stat"
+pyshim="$root/pyshim"
+mkdir -p "$pyshim"
+real_py=$(command -v python3)
+cat > "$pyshim/python3" <<EOF
+#!/bin/bash
+while [ \$# -gt 0 ]; do case "\$1" in -*) shift ;; *) break ;; esac; done
+if [ -n "\${PY_HOOK:-}" ]; then
+    s=\$1
+    shift
+    LOG_APPEND_PY=\$s exec "$real_py" "\$PY_HOOK" "\$@"
+fi
+exec "$real_py" "\$@"
+EOF
+chmod +x "$pyshim/python3"
 cat > "$hooks/swap-open.mjs" <<'EOF'
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -306,7 +320,7 @@ done = []
 
 
 def swapping_open(path, *a, **k):
-    if not done and path == target:
+    if not done and os.fsdecode(path) in (target, os.path.basename(target)):
         done.append(1)
         os.unlink(target)
         if os.environ.get("SWAP_KIND") == "fifo":
@@ -325,7 +339,7 @@ swap_run() {
     local impl=$1 kind=$2 f=$3
     printf 'seed\n' > "$f"
     case "$impl" in
-        sh) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" PATH="$shim:$PATH" tmo 20 bash "$SH" --max-bytes 1000 "$f" evil 2>/dev/null ;;
+        sh) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" PY_HOOK="$hooks/swap_open.py" PATH="$shim:$pyshim:$PATH" tmo 20 bash "$SH" --max-bytes 1000 "$f" evil 2>/dev/null ;;
         mjs) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" tmo 20 node --import "$hooks/swap-open.mjs" "$MJS" "$f" evil 2>/dev/null ;;
         py) SWAP_TARGET="$f" SWAP_KIND="$kind" SWAP_REAL="$swap_real" LOG_APPEND_PY="$PY" tmo 20 python3 "$hooks/swap_open.py" "$f" evil 2>/dev/null ;;
     esac
@@ -342,6 +356,11 @@ for impl in sh mjs py; do
     swap_run "$impl" fifo "$d/fifo.log"
     check "$impl FIFO swapped in under the lock: refused, not hung" "$?" "2"
     [ ! -e "$d/fifo.log.lock" ] && ok || bad "$impl left its lock after a FIFO swap"
+    swap_real="$d/outside.log"
+    swap_run "$impl" link "$d/dangle.log"
+    check "$impl dangling symlink swapped in before the open: refused" "$?" "2"
+    [ ! -e "$d/outside.log" ] && ok || bad "$impl created a file through a dangling symlink swapped in before the open"
+    [ -L "$d/dangle.log" ] && ok || bad "$impl dangling-symlink fixture never installed the symlink"
 done
 
 echo "== a failed append past a rotation keeps the old log and its archive"
@@ -359,37 +378,67 @@ for impl in sh mjs py; do
     [ -z "$(ls "$f".new.* 2>/dev/null)" ] && ok || bad "$impl left a staged file behind"
 done
 
-echo "== rotation threshold reads the size with the platform's own stat"
+echo "== the shell writer runs python3, else node, and refuses with neither"
+bare="$root/bare"
+mkdir -p "$bare/none" "$bare/node"
+ln -s "$(command -v dirname)" "$bare/none/dirname"
+ln -s "$(command -v dirname)" "$bare/node/dirname"
+ln -s "$(command -v node)" "$bare/node/node"
 for l in aaaaaaaaaaaaaaaaaaaa bbbbbbbb c; do
     env PATH=/usr/bin:/bin /bin/bash "$SH" --max-bytes=30 "$root/sys-sh.log" "$l"
+    env PATH="$bare/node" /bin/bash "$SH" --max-bytes=30 "$root/node-sh.log" "$l"
 done
-cmp -s "$root/eq-sh.log" "$root/sys-sh.log" && ok || bad "system-PATH sh: live file differs at the cap boundary"
-cmp -s "$root/eq-sh.log.1" "$root/sys-sh.log.1" && ok || bad "system-PATH sh: rotated file differs at the cap boundary"
-if [ "$(uname -s)" = Darwin ]; then
-    /usr/bin/stat -c %s "$root" > /dev/null 2>&1 && bad "BSD stat accepted the GNU -c form" || ok # gnu-ok: asserts BSD stat rejects the GNU form
-    check "BSD stat -f %z reads the byte size" "$(/usr/bin/stat -f %z "$root/eq-sh.log.1")" "30"
-fi
+for v in sys node; do
+    cmp -s "$root/eq-sh.log" "$root/$v-sh.log" && ok || bad "$v sh: live file differs at the cap boundary"
+    cmp -s "$root/eq-sh.log.1" "$root/$v-sh.log.1" && ok || bad "$v sh: rotated file differs at the cap boundary"
+done
+env PATH="$bare/none" /bin/bash "$SH" "$root/none-sh.log" x 2>/dev/null
+check "sh with neither python3 nor node refuses" "$?" "1"
+[ ! -e "$root/none-sh.log" ] && [ ! -e "$root/none-sh.log.lock" ] && ok || bad "sh wrote without python3 or node"
 
 echo "== a failed publish after a rotation restores the live log and the archive; a directory swapped in is never written into"
 real_ln=$(command -v ln)
+real_mv=$(command -v mv)
 cat > "$shim/ln" <<EOF
 #!/bin/bash
 for a in "\$@"; do last=\$a; done
 if [ "\${LINK_KIND:-}" = nolink ]; then exit 1; fi
 if [ "\$last" = "\${LINK_TARGET:-}" ] && [ ! -e "\$last.hit" ]; then
     : > "\$last.hit"
-    if [ "\${LINK_KIND:-err}" = dir ]; then mkdir "\$last"; else exit 1; fi
+    case "\${LINK_KIND:-err}" in
+        dir) mkdir "\$last" ;;
+        dirswap)
+            mkdir "\$last"
+            "$real_ln" "\$@"
+            rc=\$?
+            "$real_mv" "\$last" "\$last.moved"
+            mkdir "\$last"
+            exit \$rc
+            ;;
+        *) exit 1 ;;
+    esac
 fi
 exec "$real_ln" "\$@"
 EOF
 chmod +x "$shim/ln"
-real_mv=$(command -v mv)
 cat > "$shim/mv" <<EOF
 #!/bin/bash
 last=\${!#}
-if [ -n "\${MV_FAIL:-}" ] && [ "\$last" = "\$MV_FAIL" ] && [ ! -e "\$MV_FAIL.mvhit" ]; then
+if [ -n "\${SWEEP_CLAIM:-}" ] && [ ! -e "\$SWEEP_LOCK.claimhit" ]; then
+    for a in "\$@"; do
+        if [ "\$a" = "\$SWEEP_LOCK" ]; then
+            : > "\$SWEEP_LOCK.claimhit"
+            : > "\$SWEEP_LOCK/p.\$SWEEP_CLAIM"
+        fi
+    done
+fi
+if [ -n "\${MV_FAIL:-}" ] && [ "\$last" = "\$MV_FAIL" ] && { [ -n "\${FAIL_ALL:-}" ] || [ ! -e "\$MV_FAIL.mvhit" ]; }; then
     : > "\$MV_FAIL.mvhit"
     exit 1
+fi
+if [ -n "\${RECREATE:-}" ] && [ "\$last" = "\${LINK_TARGET:-}" ] && [ ! -e "\$last.rchit" ]; then
+    : > "\$last.rchit"
+    printf 'FOREIGN\\n' > "\$last"
 fi
 exec "$real_mv" "\$@"
 EOF
@@ -397,88 +446,164 @@ chmod +x "$shim/mv"
 cat > "$hooks/fail-link.mjs" <<'EOF'
 import fs from 'node:fs';
 const t = process.env.LINK_TARGET;
-const link = fs.linkSync;
-const rename = fs.renameSync;
-let done = false;
-let renamed = false;
-fs.renameSync = function (a, b) {
-  if (!renamed && process.env.RENAME_FAIL && b === process.env.RENAME_FAIL) {
-    renamed = true;
+const kind = process.env.LINK_KIND;
+const failTo = process.env.RENAME_FAIL;
+const failAll = Boolean(process.env.FAIL_ALL);
+const recreate = Boolean(process.env.RECREATE);
+const { linkSync: link, renameSync: rename, openSync: open } = fs;
+let linked = false;
+let failed = false;
+let armed = false;
+let recreated = false;
+const movingInto = (dst) => {
+  if (failTo && dst === failTo && (failAll || !failed)) {
+    failed = true;
     throw Object.assign(new Error('injected'), { code: 'EACCES' });
   }
+  if (recreate && armed && !recreated && dst === t) {
+    recreated = true;
+    fs.writeFileSync(t, 'FOREIGN\n');
+  }
+};
+fs.renameSync = function (a, b) {
+  movingInto(b);
   return rename.call(this, a, b);
 };
+fs.openSync = function (p, flags, ...rest) {
+  if (typeof flags === 'number' && (flags & fs.constants.O_EXCL)) movingInto(p);
+  return open.call(this, p, flags, ...rest);
+};
 fs.linkSync = function (a, b) {
-  if (process.env.LINK_KIND === 'nolink') throw Object.assign(new Error('injected'), { code: 'EPERM' });
-  if (!done && b === t) {
-    done = true;
-    if (process.env.LINK_KIND === 'dir') fs.mkdirSync(t);
-    else throw Object.assign(new Error('injected'), { code: 'EEXIST' });
+  if (kind === 'nolink') {
+    if (b === t) armed = true;
+    throw Object.assign(new Error('injected'), { code: 'EPERM' });
+  }
+  if (!linked && b === t) {
+    linked = true;
+    if (kind === 'dir') fs.mkdirSync(t);
+    else if (kind === 'dirswap') {
+      fs.mkdirSync(t);
+      try {
+        return link.call(this, a, b);
+      } finally {
+        rename.call(fs, t, `${t}.moved`);
+        fs.mkdirSync(t);
+      }
+    } else throw Object.assign(new Error('injected'), { code: 'EEXIST' });
   }
   return link.call(this, a, b);
 };
 EOF
 cat > "$hooks/fail_link.py" <<'EOF'
+import ctypes
 import os
 import runpy
 import sys
 
 target = os.environ["LINK_TARGET"]
+kind = os.environ.get("LINK_KIND", "")
+fail_to = os.environ.get("RENAME_FAIL", "")
+fail_all = bool(os.environ.get("FAIL_ALL"))
+recreate = bool(os.environ.get("RECREATE"))
 real_link = os.link
 real_rename = os.rename
-done = []
-renamed = []
+real_open = os.open
+real_cdll = ctypes.CDLL
+state = {"linked": False, "failed": False, "armed": False, "recreated": False}
+
+
+def named(p, full):
+    return bool(full) and os.fsdecode(p) in (full, os.path.basename(full))
+
+
+def moving_into(dst):
+    if named(dst, fail_to) and (fail_all or not state["failed"]):
+        state["failed"] = True
+        raise PermissionError(13, "injected")
+    if recreate and state["armed"] and not state["recreated"] and named(dst, target):
+        state["recreated"] = True
+        with open(target, "w") as fh:
+            fh.write("FOREIGN\n")
 
 
 def failing_rename(src, dst, *a, **k):
-    if not renamed and os.environ.get("RENAME_FAIL") and dst == os.environ["RENAME_FAIL"]:
-        renamed.append(1)
-        raise PermissionError(13, "injected")
+    moving_into(dst)
     return real_rename(src, dst, *a, **k)
 
 
-os.rename = failing_rename
+def failing_open(path, flags, *a, **k):
+    if flags & os.O_CREAT and flags & os.O_EXCL:
+        moving_into(path)
+    return real_open(path, flags, *a, **k)
+
+
+class Lib(object):
+    def __init__(self, *a, **k):
+        self._lib = real_cdll(*a, **k)
+
+    def __getattr__(self, name):
+        fn = getattr(self._lib, name)
+        if name not in ("renameat2", "renameatx_np", "renamex_np"):
+            return fn
+
+        def call(*a):
+            moving_into(a[1] if name == "renamex_np" else a[3])
+            return fn(*a)
+
+        return call
 
 
 def failing_link(src, dst, *a, **k):
-    if os.environ.get("LINK_KIND") == "nolink":
+    if kind == "nolink":
+        if named(dst, target):
+            state["armed"] = True
         raise PermissionError(1, "injected")
-    if not done and dst == target:
-        done.append(1)
-        if os.environ.get("LINK_KIND") == "dir":
+    if not state["linked"] and named(dst, target):
+        state["linked"] = True
+        if kind == "dir":
             os.mkdir(target)
+        elif kind == "dirswap":
+            os.mkdir(target)
+            try:
+                return real_link(src, dst, *a, **k)
+            finally:
+                real_rename(target, target + ".moved")
+                os.mkdir(target)
         else:
             raise FileExistsError(17, "injected")
     return real_link(src, dst, *a, **k)
 
 
+os.rename = failing_rename
+os.open = failing_open
 os.link = failing_link
+ctypes.CDLL = Lib
 script = os.environ["LOG_APPEND_PY"]
 sys.argv = [script] + sys.argv[1:]
 runpy.run_path(script, run_name="__main__")
 EOF
 link_run() {
     local impl=$1 kind=$2 f=$3 fail_to=${4:-}
+    shift 3
+    [ $# -eq 0 ] || shift
     printf 'live-1\nlive-2\n' > "$f"
     printf 'ARCHIVE\n' > "$f.1"
     case "$impl" in
-        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" PATH="$shim:$PATH" tmo 20 bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" RENAME_FAIL="$fail_to" PY_HOOK="$hooks/fail_link.py" PATH="$shim:$pyshim:$PATH" tmo 20 env "$@" bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 env "$@" node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 env "$@" python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
     esac
 }
 for impl in sh mjs py; do
     d="$root/pub-$impl"
     mkdir -p "$d"
-    if [ "$impl" != sh ]; then
-        link_run "$impl" err "$d/a.log"
-        rc=$?
-        [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a failed publish"
-        check "$impl failed publish keeps the live log" "$(cat "$d/a.log")" "$(printf 'live-1\nlive-2')"
-        check "$impl failed publish keeps the archive" "$(cat "$d/a.log.1")" "ARCHIVE"
-        [ -z "$(ls "$d"/a.log.new.* "$d"/a.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file behind"
-        [ ! -e "$d/a.log.lock" ] && ok || bad "$impl leaked its lock on a failed publish"
-    fi
+    link_run "$impl" err "$d/a.log"
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a failed publish"
+    check "$impl failed publish keeps the live log" "$(cat "$d/a.log")" "$(printf 'live-1\nlive-2')"
+    check "$impl failed publish keeps the archive" "$(cat "$d/a.log.1")" "ARCHIVE"
+    [ -z "$(ls "$d"/a.log.new.* "$d"/a.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file behind"
+    [ ! -e "$d/a.log.lock" ] && ok || bad "$impl leaked its lock on a failed publish"
     link_run "$impl" nolink "$d/c.log"
     check "$impl on a filesystem without hard links: rotation succeeds" "$?" "0"
     check "$impl on a filesystem without hard links: the line lands" "$(cat "$d/c.log")" "newline-newline"
@@ -502,49 +627,28 @@ for impl in sh mjs py; do
     [ -d "$d/b.log" ] && [ -z "$(ls -A "$d/b.log")" ] && ok || bad "$impl wrote into a directory swapped in at the log path"
     check "$impl directory swap: the old live log survives in .1" "$(cat "$d/b.log.1")" "$(printf 'live-1\nlive-2')"
     check "$impl directory swap: the previous archive survives" "$(cat "$d"/b.log.bak.* 2>/dev/null)" "ARCHIVE"
+    link_run "$impl" dirswap "$d/m.log"
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 with a directory swapped in during the publish"
+    [ -d "$d/m.log.moved" ] && ok || bad "$impl directory-swap fixture never moved the directory"
+    [ -z "$(ls -A "$d/m.log.moved" 2>/dev/null)" ] && ok || bad "$impl left a stray link inside a directory swapped away during the publish"
+    [ -z "$(ls -A "$d/m.log" 2>/dev/null)" ] && ok || bad "$impl wrote into the directory swapped in during the publish"
+    check "$impl directory swapped during the publish: the old live log survives in .1" "$(cat "$d/m.log.1")" "$(printf 'live-1\nlive-2')"
+    link_run "$impl" nolink "$d/k.log" "$d/k.log.1" FAIL_ALL=1
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 when neither the move to .1 nor the archive restore worked"
+    check "$impl without hard links, failed move and failed restore: the live log stays" "$(cat "$d/k.log")" "$(printf 'live-1\nlive-2')"
+    check "$impl without hard links, failed move and failed restore: the archive survives" "$(cat "$d/k.log.1" "$d"/k.log.bak.* 2>/dev/null)" "ARCHIVE"
+    link_run "$impl" nolink "$d/n.log" "" RECREATE=1
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a live log reappeared under the publish"
+    check "$impl without hard links, a live log recreated under the publish is never clobbered" "$(cat "$d/n.log" 2>/dev/null)" "FOREIGN"
+    check "$impl without hard links, recreated live log: the old live log survives in .1" "$(cat "$d/n.log.1" 2>/dev/null)" "$(printf 'live-1\nlive-2')"
+    [ -z "$(ls "$d"/n.log.new.* 2>/dev/null)" ] && ok || bad "$impl left a staged file after a recreated live log"
 done
 
-echo "== the shell writer bounds only the open: a FIFO at the staging path is refused, a slow write is not killed, TERM stops the append"
 shim2="$root/shim2"
 mkdir -p "$shim2"
-real_mktemp=$(command -v mktemp)
-cat > "$shim2/mktemp" <<EOF
-#!/bin/bash
-p=\$("$real_mktemp" "\$@") || exit 1
-if [ -n "\${PLANT_FIFO:-}" ]; then rm -f "\$p"; mkfifo "\$p"; fi
-printf '%s\n' "\$p"
-EOF
-cat > "$shim2/stat" <<EOF
-#!/bin/bash
-case "\$*" in *"/dev/fd/9"*) [ -z "\${SLOW_STAT:-}" ] || sleep "\$SLOW_STAT" ;; esac
-exec "$real_stat" "\$@"
-EOF
-chmod +x "$shim2/mktemp" "$shim2/stat"
-f="$root/fifo-stage.log"
-printf 'live-1\nlive-2\n' > "$f"
-PLANT_FIFO=1 PATH="$shim2:$PATH" tmo 20 bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null
-check "sh FIFO at the staging path: refused, not hung" "$?" "2"
-check "sh FIFO at the staging path: live log untouched" "$(cat "$f")" "$(printf 'live-1\nlive-2')"
-[ ! -e "$f.lock" ] && ok || bad "sh left its lock after a FIFO at the staging path"
-[ -z "$(ls "$f".new.* 2>/dev/null)" ] && ok || bad "sh left the planted FIFO behind"
-f="$root/slow.log"
-SLOW_STAT=4 PATH="$shim2:$PATH" tmo 30 bash "$SH" "$f" "slow-line"
-check "sh slow write after the open is not killed" "$?" "0"
-check "sh slow write after the open lands its line" "$(cat "$f")" "slow-line"
-f="$root/term.log"
-SLOW_STAT=4 PATH="$shim2:$PATH" bash "$SH" "$f" "term-line" 2>/dev/null &
-w=$!
-n=0
-while [ -z "$(ls "$f.lock"/r.* 2>/dev/null)" ] && [ "$n" -lt 100 ]; do
-    sleep 0.05
-    n=$((n + 1))
-done
-kill -TERM "$w"
-wait "$w" 2>/dev/null
-check "sh TERM during the append exits 143" "$?" "143"
-sleep 5
-[ ! -s "$f" ] && ok || bad "sh append child kept writing after TERM"
-[ ! -e "$f.lock" ] && ok || bad "sh left its lock after TERM"
 
 echo "== a writer that cannot write its owner marker leaves no marker behind"
 pids=()
@@ -570,7 +674,7 @@ real_rmdir=$(command -v rmdir)
 cat > "$shim2/rmdir" <<EOF
 #!/bin/bash
 last=\${!#}
-if [ -n "\${SWEEP_LOCK:-}" ] && [ "\$last" = "\$SWEEP_LOCK" ] && [ ! -e "\$SWEEP_LOCK.hit" ]; then
+if [ -n "\${SWEEP_LOCK:-}" ] && [ -n "\${SWEEP_PUBLISH:-}\${SWEEP_VICTIM:-}" ] && [ "\$last" = "\$SWEEP_LOCK" ] && [ ! -e "\$SWEEP_LOCK.hit" ]; then
     : > "\$SWEEP_LOCK.hit"
     if [ -n "\${SWEEP_PUBLISH:-}" ]; then
         : > "\$SWEEP_LOCK/p.\$SWEEP_PUBLISH"
@@ -587,8 +691,17 @@ import fs from 'node:fs';
 const t = process.env.SWEEP_LOCK;
 const rmdir = fs.rmdirSync;
 let done = false;
+const rename = fs.renameSync;
+let claimed = false;
+fs.renameSync = function (a, b) {
+  if (!claimed && process.env.SWEEP_CLAIM && a === t) {
+    claimed = true;
+    fs.writeFileSync(`${t}/p.${process.env.SWEEP_CLAIM}`, '');
+  }
+  return rename.call(this, a, b);
+};
 fs.rmdirSync = function (p, ...rest) {
-  if (!done && p === t) {
+  if (!done && p === t && (process.env.SWEEP_PUBLISH || process.env.SWEEP_VICTIM)) {
     done = true;
     if (process.env.SWEEP_PUBLISH) {
       fs.writeFileSync(`${t}/p.${process.env.SWEEP_PUBLISH}`, '');
@@ -612,7 +725,7 @@ done = []
 
 
 def swapping_rmdir(path, *a, **k):
-    if not done and path == target:
+    if not done and path == target and (os.environ.get("SWEEP_PUBLISH") or os.environ.get("SWEEP_VICTIM")):
         done.append(1)
         if os.environ.get("SWEEP_PUBLISH"):
             open(os.path.join(target, "p." + os.environ["SWEEP_PUBLISH"]), "w").close()
@@ -623,6 +736,18 @@ def swapping_rmdir(path, *a, **k):
 
 
 os.rmdir = swapping_rmdir
+real_rename = os.rename
+claimed = []
+
+
+def claiming_rename(src, dst, *a, **k):
+    if not claimed and os.environ.get("SWEEP_CLAIM") and src == target:
+        claimed.append(1)
+        open(os.path.join(target, "p." + os.environ["SWEEP_CLAIM"]), "w").close()
+    return real_rename(src, dst, *a, **k)
+
+
+os.rename = claiming_rename
 script = os.environ["LOG_APPEND_PY"]
 sys.argv = [script] + sys.argv[1:]
 runpy.run_path(script, run_name="__main__")
@@ -637,7 +762,7 @@ for impl in sh mjs py; do
     printf 'junk\n' > "$f.lock/pid"
     printf 'marker\n' > "$f.lock/r.4242"
     case "$impl" in
-        sh) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" PATH="$shim2:$PATH" tmo 30 bash "$SH" "$f" "after-sweep" 2>/dev/null ;;
+        sh) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" PY_HOOK="$hooks/swap_rmdir.py" PATH="$shim2:$pyshim:$PATH" tmo 30 bash "$SH" "$f" "after-sweep" 2>/dev/null ;;
         mjs) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" tmo 30 node --import "$hooks/swap-rmdir.mjs" "$MJS" "$f" "after-sweep" 2>/dev/null ;;
         py) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" LOG_APPEND_PY="$PY" tmo 30 python3 "$hooks/swap_rmdir.py" "$f" "after-sweep" 2>/dev/null ;;
     esac
@@ -654,27 +779,37 @@ sleep 30 &
 live_owner=$!
 pids=()
 for impl in sh mjs py; do
-    d="$root/rescan-$impl"
-    mkdir -p "$d"
-    f="$d/r.log"
-    mkdir "$f.lock"
-    printf 'junk\n' > "$f.lock/pid"
-    case "$impl" in
-        sh) ( SWEEP_LOCK="$f.lock" SWEEP_PUBLISH="$live_owner" PATH="$shim2:$PATH" tmo 7 bash "$SH" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
-        mjs) ( SWEEP_LOCK="$f.lock" SWEEP_PUBLISH="$live_owner" tmo 7 node --import "$hooks/swap-rmdir.mjs" "$MJS" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
-        py) ( SWEEP_LOCK="$f.lock" SWEEP_PUBLISH="$live_owner" LOG_APPEND_PY="$PY" tmo 7 python3 "$hooks/swap_rmdir.py" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
-    esac
-    pids+=($!)
+    for when in rmdir rename; do
+        d="$root/rescan-$impl-$when"
+        mkdir -p "$d"
+        f="$d/r.log"
+        mkdir "$f.lock"
+        printf 'junk\n' > "$f.lock/pid"
+        if [ "$when" = rmdir ]; then
+            set -- SWEEP_PUBLISH="$live_owner"
+        else
+            set -- SWEEP_CLAIM="$live_owner"
+        fi
+        case "$impl" in
+            sh) ( SWEEP_LOCK="$f.lock" PY_HOOK="$hooks/swap_rmdir.py" PATH="$shim2:$shim:$pyshim:$PATH" tmo 7 env "$@" bash "$SH" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
+            mjs) ( SWEEP_LOCK="$f.lock" tmo 7 env "$@" node --import "$hooks/swap-rmdir.mjs" "$MJS" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
+            py) ( SWEEP_LOCK="$f.lock" LOG_APPEND_PY="$PY" tmo 7 env "$@" python3 "$hooks/swap_rmdir.py" "$f" "x" 2>/dev/null; echo $? > "$d/rc" ) & ;;
+        esac
+        pids+=($!)
+    done
 done
 wait "${pids[@]}"
 kill "$live_owner" 2>/dev/null
 wait "$live_owner" 2>/dev/null
 for impl in sh mjs py; do
-    d="$root/rescan-$impl"
-    f="$d/r.log"
-    check "$impl kept waiting on an owner that appeared during the sweep" "$(cat "$d/rc")" "124"
-    [ -e "$f.lock/p.$live_owner" ] && ok || bad "$impl removed the lock of an owner that appeared during the sweep"
-    [ -z "$(ls -d "$f".lock.stale.* 2>/dev/null)" ] && ok || bad "$impl renamed away a lock with a live owner marker"
+    for when in rmdir rename; do
+        d="$root/rescan-$impl-$when"
+        f="$d/r.log"
+        check "$impl kept waiting on an owner that claimed the lock before the sweep's $when" "$(cat "$d/rc")" "124"
+        [ -e "$f.lock/p.$live_owner" ] && ok || bad "$impl removed the lock of an owner that claimed it before the sweep's $when"
+        [ -z "$(ls -d "$f".lock.stale.* 2>/dev/null)" ] && ok || bad "$impl left a lock with a live owner marker renamed away ($when)"
+        [ ! -e "$f" ] && ok || bad "$impl wrote under a live owner's lock after the sweep's $when"
+    done
 done
 for impl in sh mjs py; do
     d="$root/junk-$impl"

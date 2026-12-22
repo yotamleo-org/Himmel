@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-# standalone-cli: operator — locked, size-bounded line append by hand; test-log-append-parity.sh holds it byte-identical with log-append.sh and log-append.mjs
+# standalone-cli: operator — locked, size-bounded line append by hand; log-append.sh runs it, and test-log-append-parity.sh holds it byte-identical with log-append.mjs
 """Usage: log_append.py [--max-bytes N] [--] FILE LINE
 
-Same contract as log-append.sh: append LINE + newline to FILE under the lock
-directory FILE.lock; rotate FILE to FILE.1 (one generation) when the append
-would pass N bytes (0 = never). Exit 0 ok, 2 refused (symlink / not regular),
-64 usage, 1 other failure.
+Append LINE + newline to FILE under the lock directory FILE.lock; rotate
+FILE to FILE.1 (one generation) when the append would pass N bytes
+(0 = never). Every open, link, rename and unlink of FILE and its siblings
+goes through one descriptor on FILE's directory and never follows a
+symlink. Exit 0 ok, 2 refused (symlink / not regular), 64 usage, 1 other
+failure.
 """
 import errno
 import os
@@ -30,11 +32,15 @@ def fail(m):
     sys.exit(1)
 
 
-def lstat(p):
+def lstat(p, dfd=None):
     try:
-        return os.lstat(p)
+        return os.stat(p, dir_fd=dfd, follow_symlinks=False)
     except OSError:
         return None
+
+
+def same(a, b):
+    return a is not None and b is not None and (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
 
 
 def alive(pid):
@@ -47,9 +53,9 @@ def alive(pid):
         return False
 
 
-def quietly(fn, *a):
+def quietly(fn, *a, **k):
     try:
-        fn(*a)
+        fn(*a, **k)
         return True
     except OSError:
         return False
@@ -105,6 +111,10 @@ def owner_files(lock):
         return []
 
 
+def has_owner(lock):
+    return any(n[2:].isascii() and n[2:].isdigit() for n in owner_files(lock))
+
+
 def claim(lock, mine_p):
     try:
         fd = os.open(mine_p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -118,6 +128,16 @@ def claim(lock, mine_p):
     finally:
         os.close(fd)
     return True
+
+
+def sweep(lock, aside):
+    if quietly(os.rmdir, lock) or has_owner(lock):
+        return
+    if not quietly(os.rename, lock, aside):
+        return
+    st = lstat(aside)
+    if st and stat.S_ISDIR(st.st_mode) and has_owner(aside):
+        quietly(os.rename, aside, lock)
 
 
 def acquire(lock):
@@ -159,9 +179,8 @@ def acquire(lock):
                 nopid += 1
                 if nopid > 150:
                     nopid = 0
-                    if not quietly(os.rmdir, lock) and not any(n[2:].isascii() and n[2:].isdigit() for n in owner_files(lock)):
-                        stale += 1
-                        quietly(os.rename, lock, "%s.stale.%d.%d" % (lock, os.getpid(), stale))
+                    stale += 1
+                    sweep(lock, "%s.stale.%d.%d" % (lock, os.getpid(), stale))
                     continue
             else:
                 nopid = 0
@@ -174,21 +193,69 @@ def acquire(lock):
 
 
 NO_LINK = (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOSYS)
-
-
-def place(src, dst):
-    try:
-        os.link(src, dst)
-    except OSError as e:
-        if e.errno not in NO_LINK or lstat(dst):
-            raise
-        os.rename(src, dst)
+NO_EXCL_RENAME = (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP)
 
 
 def write_all(fd, body):
     off = 0
     while off < len(body):
         off += os.write(fd, body[off:])
+
+
+def copy_new(src, dst, dfd):
+    sfd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    try:
+        if not stat.S_ISREG(os.fstat(sfd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", src)
+        tfd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+        try:
+            while True:
+                chunk = os.read(sfd, 65536)
+                if not chunk:
+                    break
+                write_all(tfd, chunk)
+        except OSError:
+            os.close(tfd)
+            quietly(os.unlink, dst, dir_fd=dfd)
+            raise
+        os.close(tfd)
+    finally:
+        os.close(sfd)
+    quietly(os.unlink, src, dir_fd=dfd)
+
+
+def rename_new(src, dst, dfd):
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == "darwin":
+            fn, flag = libc.renameatx_np, 0x4
+        else:
+            fn, flag = libc.renameat2, 0x1
+    except (ImportError, OSError, AttributeError):
+        copy_new(src, dst, dfd)
+        return
+    if fn(dfd, os.fsencode(src), dfd, os.fsencode(dst), flag) == 0:
+        return
+    e = ctypes.get_errno()
+    if e in NO_EXCL_RENAME:
+        copy_new(src, dst, dfd)
+        return
+    raise OSError(e, os.strerror(e), dst)
+
+
+def place(src, dst, dfd):
+    try:
+        os.link(src, dst, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)
+    except OSError as e:
+        if e.errno not in NO_LINK:
+            raise
+        rename_new(src, dst, dfd)
+
+
+def drop_backup(bak, rot, dfd):
+    b = lstat(bak, dfd)
+    return b is None or (same(b, lstat(rot, dfd)) and quietly(os.unlink, bak, dir_fd=dfd))
 
 
 def main():
@@ -198,6 +265,9 @@ def main():
     body = os.fsencode(line) + b"\n"
 
     d = os.path.dirname(file) or "."
+    name = os.path.basename(file)
+    if not name:
+        refuse(file)
     if not os.path.isdir(d):
         try:
             make_dirs(d)
@@ -207,56 +277,63 @@ def main():
 
     lock = file + ".lock"
     rot = file + ".1"
-    tmp = "%s.new.%d" % (file, os.getpid())
-    bak = "%s.bak.%d" % (file, os.getpid())
+    rot_n = name + ".1"
+    tmp_n = "%s.new.%d" % (name, os.getpid())
+    bak_n = "%s.bak.%d" % (name, os.getpid())
     mine_p = acquire(lock)
+    dfd = None
     try:
+        try:
+            dfd = os.open(d, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        except OSError as e:
+            fail("cannot open %s: %s" % (d, e))
         if not lstat(mine_p):
             fail("lost lock %s" % lock)
-        for p in (file, rot):
-            st = lstat(p)
+        for p, n in ((file, name), (rot, rot_n)):
+            st = lstat(n, dfd)
             if st and (stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode)):
                 refuse(p)
-        cur = lstat(file)
+        cur = lstat(name, dfd)
         size = cur.st_size if cur else 0
         if max_bytes > 0 and size > 0 and size + len(body) > max_bytes:
-            quietly(os.unlink, tmp)
+            quietly(os.unlink, tmp_n, dir_fd=dfd)
             try:
-                tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                tfd = os.open(tmp_n, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
                 try:
                     write_all(tfd, body)
                 finally:
                     os.close(tfd)
             except OSError as e:
-                fail("cannot stage %s: %s" % (tmp, e))
+                fail("cannot stage %s.new.%d: %s" % (file, os.getpid(), e))
             if not lstat(mine_p):
                 fail("lost lock %s" % lock)
-            kept = lstat(rot) is not None
+            kept = lstat(rot_n, dfd) is not None
             if kept:
                 try:
-                    place(rot, bak)
+                    place(rot_n, bak_n, dfd)
                 except OSError as e:
                     fail("cannot keep the archive %s: %s" % (rot, e))
             try:
-                os.rename(file, rot)
+                os.rename(name, rot_n, src_dir_fd=dfd, dst_dir_fd=dfd)
             except OSError as e:
-                if kept and not lstat(rot):
-                    quietly(os.rename, bak, rot)
-                quietly(os.unlink, bak)
+                if kept and not lstat(rot_n, dfd):
+                    quietly(os.rename, bak_n, rot_n, src_dir_fd=dfd, dst_dir_fd=dfd)
+                if not drop_backup(bak_n, rot_n, dfd):
+                    fail("cannot rotate %s: %s; the archive is kept as %s.bak.%d" % (file, e, file, os.getpid()))
                 fail("cannot rotate %s: %s" % (file, e))
             try:
-                place(tmp, file)
+                place(tmp_n, name, dfd)
             except OSError as e:
-                if quietly(place, rot, file):
+                if quietly(place, rot_n, name, dfd):
                     if kept:
-                        quietly(os.rename, bak, rot)
+                        quietly(os.rename, bak_n, rot_n, src_dir_fd=dfd, dst_dir_fd=dfd)
                     else:
-                        quietly(os.unlink, rot)
+                        quietly(os.unlink, rot_n, dir_fd=dfd)
                 fail("cannot replace %s: %s" % (file, e))
-            quietly(os.unlink, bak)
+            quietly(os.unlink, bak_n, dir_fd=dfd)
             return
         try:
-            fd = os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dfd)
         except OSError as e:
             if e.errno in (errno.ELOOP, errno.ENXIO):
                 refuse(file)
@@ -271,7 +348,9 @@ def main():
         finally:
             os.close(fd)
     finally:
-        quietly(os.unlink, tmp)
+        if dfd is not None:
+            quietly(os.unlink, tmp_n, dir_fd=dfd)
+            os.close(dfd)
         quietly(os.unlink, mine_p)
         quietly(os.rmdir, lock)
 
