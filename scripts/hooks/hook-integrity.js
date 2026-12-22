@@ -416,6 +416,34 @@ function channelReleaseHasBytes(gitDir, tip, relPath, actual) {
   return gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', `${commit}:${relPath}`])) === actual;
 }
 
+const ANCHOR_LINE_WINDOW = 256;
+
+function anchorLineAccepts(gitDir, tip, relPath, actual, pinned) {
+  const listing = gitInRecordedRepo(gitDir, [
+    'log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev',
+    '--format=commit %H', '-n', String(ANCHOR_LINE_WINDOW), tip, '--', `:(top)${relPath}`,
+  ]);
+  if (!listing || listing.status !== 0) return { ok: false, reason: 'the anchor line could not be read' };
+  let row = -1;
+  let firstActual = -1;
+  let firstPinned = -1;
+  for (const entry of listing.stdout.split('\n')) {
+    if (entry.startsWith('commit ')) { row += 1; continue; }
+    if (entry[0] !== ':') continue;
+    const post = entry.split('\t')[0].split(' ')[3];
+    if (post === actual && firstActual < 0) firstActual = row;
+    if (post === pinned && firstPinned < 0) firstPinned = row;
+  }
+  const window = `within ${ANCHOR_LINE_WINDOW} commits`;
+  if (firstActual >= 0 && (firstPinned < 0 || firstActual < firstPinned)) {
+    return firstPinned < 0
+      ? { ok: false, reason: `pinned blob is not on the first-parent anchor line ${window}` }
+      : { ok: true };
+  }
+  if (firstActual >= 0) return { ok: false, reason: 'disk bytes are older than the pinned blob on the anchor line' };
+  return { ok: false, reason: `disk bytes are not on the first-parent anchor line ${window}` };
+}
+
 function resolveMismatchInner(context) {
   const { projectDir, relPath, actual, record, sessionId } = context;
   const deny = (reason) => ({ ok: false, relPath, reason: reason || null });
@@ -454,7 +482,10 @@ function resolveMismatchInner(context) {
     }
 
     const atTip = gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', `${tip}:${relPath}`]));
-    if (atTip !== actual && !channelReleaseHasBytes(gitDir, tip, relPath, actual)) return deny('not the anchor tip');
+    if (atTip !== actual && !channelReleaseHasBytes(gitDir, tip, relPath, actual)) {
+      const line = anchorLineAccepts(gitDir, tip, relPath, actual, pinned);
+      if (!line.ok) return deny(line.reason);
+    }
 
     const ancestor = gitInRecordedRepo(gitDir, ['merge-base', '--is-ancestor', current.anchor, tip]);
     if (!ancestor || ancestor.status !== 0) return deny('anchor rewind');
@@ -1120,9 +1151,113 @@ function adoptUnpinnedLib(context) {
   }
 }
 
-function denyIntegrityMismatch(scriptPath, relPath, rawReason) {
+const REPAIR_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+const REPAIR_REMOTE_PREFIX = 'refs/remotes/origin/';
+
+function usableRepairBranch(name) {
+  return typeof name === 'string' && REPAIR_BRANCH.test(name) && !name.includes('..') && !name.endsWith('.lock');
+}
+
+function repairLiterals(record) {
+  if (!isV2Record(record)) return [];
+  const literals = ['git fetch origin'];
+  const anchorRef = record.anchor_ref;
+  const defaultBranch = anchorRef.startsWith(REPAIR_REMOTE_PREFIX) ? anchorRef.slice(REPAIR_REMOTE_PREFIX.length) : '';
+  if (usableRepairBranch(defaultBranch)) {
+    literals.push(`git merge origin/${defaultBranch}`, `git merge --no-edit origin/${defaultBranch}`);
+  }
+  literals.push('git merge --abort');
+  const start = record.start_branch;
+  if (usableRepairBranch(start)
+    && gitStdout(gitInRecordedRepo(record.git_dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${start}`]))) {
+    literals.push(`git checkout ${start}`);
+  }
+  return literals;
+}
+
+function repairCommand(hookInput) {
+  if (!hookInput || hookInput.hook_event_name !== 'PreToolUse' || hookInput.tool_name !== 'Bash') return null;
+  if (Object.prototype.hasOwnProperty.call(hookInput, 'himmel_lane')) return null;
+  const toolInput = hookInput.tool_input;
+  if (!toolInput || typeof toolInput !== 'object' || typeof toolInput.command !== 'string') return null;
+  return toolInput.command.replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+}
+
+function discoveryStopsBelow(top, dir) {
+  for (let cur = dir; cur !== top; cur = path.dirname(cur)) {
+    for (const entry of ['.git', 'HEAD']) {
+      try {
+        fs.lstatSync(path.join(cur, entry));
+        return true;
+      } catch (e) {
+        if (!e || e.code !== 'ENOENT') return true;
+      }
+    }
+  }
+  return false;
+}
+
+function repairPlace(record, hookInput, refuseEnv) {
+  try {
+    if (!isV2Record(record) || !path.isAbsolute(record.git_dir)) return null;
+    if ((refuseEnv || []).some((name) => process.env[name] !== undefined)) return null;
+    const projectDir = process.env.CLAUDE_PROJECT_DIR;
+    const cwd = hookInput && hookInput.cwd;
+    if (!nonEmptyString(projectDir) || !nonEmptyString(cwd) || !path.isAbsolute(cwd)) return null;
+    const top = fs.realpathSync(projectDir);
+    const realCwd = fs.realpathSync(cwd);
+    if (realCwd !== top && !isInside(top, realCwd)) return null;
+    if (discoveryStopsBelow(top, realCwd)) return null;
+    const commonDir = fs.realpathSync(record.git_dir);
+    if (!isLinkedWorktreeOf(commonDir, top)) return null;
+    return { commonDir, top, cwd };
+  } catch (_e) {
+    return null;
+  }
+}
+
+function repairSkip(hook, verdict, hookInput, sessionId, refuseEnv) {
+  try {
+    if (!verdict || verdict.ok || !isPinDrift(verdict.reason) || isNeverBypassHook(hook)) return false;
+    const command = repairCommand(hookInput);
+    if (command === null) return false;
+    const record = loadIntegrityRecord(sessionId);
+    if (!repairLiterals(record).includes(command)) return false;
+    const place = repairPlace(record, hookInput, refuseEnv);
+    if (!place) return false;
+    return appendBypassAudit(place.commonDir, `${JSON.stringify({
+      ts: new Date().toISOString(),
+      session: sessionNameFromProc(),
+      session_id: sessionId || null,
+      cwd: place.cwd,
+      worktree: place.top,
+      hook_paths: [resolveReal(hook)],
+      via: 'repair-literal',
+      command,
+    })}\n`);
+  } catch (_e) {
+    return false;
+  }
+}
+
+function repairHint(sessionId, hookInput, refuseEnv) {
+  try {
+    if (repairCommand(hookInput) === null) return '';
+    const record = loadIntegrityRecord(sessionId);
+    if (!repairPlace(record, hookInput, refuseEnv)) return '';
+    const literals = repairLiterals(record);
+    return literals.length
+      ? ` In-session repair: run exactly one of these, alone, from this worktree: ${literals.join(' | ')}.`
+      : '';
+  } catch (_e) {
+    return '';
+  }
+}
+
+function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookInput, refuseEnv) {
   const neverBypassed = typeof rawReason === 'string' && rawReason.indexOf(NEVER_BYPASS_PREFIX) === 0;
   const reason = neverBypassed ? rawReason.slice(NEVER_BYPASS_PREFIX.length) : rawReason;
+  const repair = () => (neverBypassed || isNeverBypassHook(scriptPath) ? '' : repairHint(sessionId, hookInput, refuseEnv));
   const bypassHint = neverBypassed
     ? `${NEVER_BYPASS_PREFIX}this hook is never bypassed; its edit takes effect for new sessions after it merges.`
     : `Legitimate mid-session hook edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}`;
@@ -1163,7 +1298,7 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason) {
       `run-hook-with-bash: DENY ${path.basename(scriptPath)} — a file it sources (${relPath}) cannot be vouched for: `
       + `${reason.slice(SOURCED_DENY.length)}. A guard runs every lib it sources, so an unverified lib is an `
       + 'unverified guard. '
-      + `${neverBypassed ? bypassHint : `Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}`}\n`,
+      + `${neverBypassed ? bypassHint : `Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}${repair()}`}\n`,
     );
     return;
   }
@@ -1180,7 +1315,7 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason) {
     + `git-committed version pinned at session start (${relPath}). A guard that fails this check cannot `
     + 'be trusted to run tampered, so the tool call it would have evaluated is refused instead. '
     + (reason ? `Re-pin refused: ${reason}. ` : '')
-    + `${bypassHint}\n`,
+    + `${bypassHint}${repair()}\n`,
   );
 }
 
@@ -1245,6 +1380,10 @@ module.exports = {
   persistIntegrityRecord,
   reclaimIfDead,
   releaseRecordLock,
+  repairCommand,
+  repairLiterals,
+  repairPlace,
+  repairSkip,
   sourcedClosure,
   takeUnvouchedNotice,
   takeWatchdogSkipNotice,
