@@ -607,6 +607,7 @@ sonnet_launch impl-flag worker-impl claude-sonnet-5-5 "--context-guard compact"
 contains "sonnet ceiling: an explicit --context-guard wins over the profile's" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
 sonnet_launch impl-none worker-impl claude-sonnet-5-5 "--context-guard none"
 not_contains "sonnet ceiling: --context-guard none turns the profile's guard off" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
+unset OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS
 for sl in "or-impl:worker-impl:claude-sonnet-5-5:--lane openrouter" \
           "or-eval:worker-eval:claude-sonnet-5-5:--lane openrouter" \
           "ds-impl:worker-impl:claude-sonnet-5-5:--lane deepseek" \
@@ -1055,7 +1056,7 @@ contains "openrouter: default Sonnet slug pinned" "$out" "OPENROUTER_MODEL=anthr
 contains "openrouter: backend is claude-openrouter" "$out" "claude-openrouter"
 contains "openrouter: alias route uses sonnet" "$out" " sonnet "
 contains "openrouter: recorder enabled" "$out" "recorder=1"
-rc=0; out="$(env -u OPENROUTER_SONNET WORKER_SESSION_LANE=openrouter bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-or "$some_doc" "$tmp/no-signal" "$PAST" "$tmp/or.log" claude-sonnet-5-5 2>&1)" || rc=$?
+rc=0; out="$(WORKER_SESSION_LANE=openrouter bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-or "$some_doc" "$tmp/no-signal" "$PAST" "$tmp/or.log" claude-sonnet-5-5 2>&1)" || rc=$?
 check "openrouter: ambient lane composes with profile" "$rc" "0"
 contains "openrouter: Claude id mapped" "$out" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5"
 contains "openrouter: a Sonnet 5.5 pin also pins the sonnet alias" "$out" "OPENROUTER_SONNET=anthropic/claude-sonnet-5.5"
@@ -1064,6 +1065,7 @@ rc=0; out="$(OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 bash "$SCRIPT" --dry-
 check "openrouter: a pin beside another OPENROUTER_SONNET launches" "$rc" "0"
 contains "openrouter: that launch still pins the session model" "$out" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5"
 contains "openrouter: that launch passes the slug, not the re-pointed alias" "$out" " anthropic/claude-sonnet-5.5 "
+contains "openrouter: an operator OPENROUTER_SONNET reaches the backend" "$out" "OPENROUTER_SONNET=anthropic/claude-sonnet-5.6"
 not_contains "openrouter: an operator OPENROUTER_SONNET is kept" "$out" "OPENROUTER_SONNET=anthropic/claude-sonnet-5.5"
 for bad_or_model in claude-haiku-4-5 gpt-6.1-sol claude-sonnet-99-9 anthropic/claude-haiku-4.5; do
   rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --lane openrouter PROJ-9999-or "$some_doc" "$tmp/no-signal" "$PAST" "$tmp/or.log" "$bad_or_model" 2>&1)" || rc=$?

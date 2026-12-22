@@ -1090,7 +1090,7 @@ inheritance remains **UNMEASURED**: no real session was launched for this audit.
 
 A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
 850000), `sonnetContextGuard` (`compact` or `handoff`) and `sonnetContextShare`. `headed-arm-worker.sh`
-resolves them **once**, and only for the **native lane on a Sonnet 5.6 model** (matched by id prefix, so an older 5.x pin gets them too):
+resolves them **once**, and only for the **native lane on a Sonnet 5.6 or older 5.x model** (matched by id prefix):
 `worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
 at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
 other lane, a pre-5 Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
