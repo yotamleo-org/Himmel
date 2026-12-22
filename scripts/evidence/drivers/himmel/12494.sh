@@ -22,13 +22,17 @@ echo "escalate: chief $first, chief again $second, worker $worker"
 [ "$first/$second/$worker" = 0/3/4 ] || fail "route.mjs escalate did not step once, then ask, and refuse a worker"
 [ "$(grep -c '"ruleId"' "$ledger")" = 3 ] || fail "a decision left no audit row"
 
-export HOME="$T/home" HANDOVER_DIR="$T/ho" USER_SLUG=tester NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_MAIN_REF=main
-export TICKET_STATUS_STATE_DIR="$T/none" HIMMEL_ADMISSIONS_LEDGER="$T/none.jsonl" NEXT_DISPATCH_GIT_DIR="$T/main" NEXT_DISPATCH_MIRROR="$T/mirror/ACME"
+export HOME="$T/home" HANDOVER_DIR="$T/ho" USER_SLUG=tester
+export NEXT_DISPATCH_GIT_DIR="$T/main"
+export NEXT_DISPATCH_MIRROR="$T/mirror/ACME"
+export TICKET_STATUS_STATE_DIR="$T/none"
+export HIMMEL_ADMISSIONS_LEDGER="$T/none.jsonl"
 mkdir -p "$HOME/.himmel" "$HANDOVER_DIR" "$NEXT_DISPATCH_MIRROR"
 printf 'v1.0.1\tfalse\t\n' >"$T/mirror/ACME.versions.tsv"
 printf '{"policy":{"HIMMEL_BUILD_WIP_CAP":1,"HIMMEL_PARKED_PR_CAP":4}}\n' >"$HOME/.himmel/config.json"
 git init -q -b main "$T/main"
 git -C "$T/main" -c user.name=ev -c user.email=ev -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init || fail "fixture main"
+git -C "$T/main" update-ref refs/remotes/origin/main HEAD || fail "fixture origin/main"
 cat >"$T/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
