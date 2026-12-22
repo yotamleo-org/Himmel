@@ -790,9 +790,16 @@ refused_before_send "--model" 'model "deepseek/ds-1" is blocked for salus'
 reviews "$SALUS_DIR"
 t "salus refuses a blocked vendor in --fallback-model= (exit 3)" 3 --fallback-model=sonnet,deepseek/ds-1
 refused_before_send "--fallback-model" 'model "deepseek/ds-1" is blocked for salus'
+TREE_OUTSIDE_GIT="$WORK/copied/scripts"; mkdir -p "$TREE_OUTSIDE_GIT"
+for e in "$HERE"/*; do
+  case "${e##*/}" in lib|claude-openrouter) cp -R "$e" "$TREE_OUTSIDE_GIT/" ;; *) ln -s "$e" "$TREE_OUTSIDE_GIT/" ;; esac
+done
 reviews "$SALUS_DIR"
-CLAUDE_CODE_SUBAGENT_MODEL=deepseek/ds-1 t "salus refuses a blocked subagent model (exit 3)" 3
+LAUNCHER="$TREE_OUTSIDE_GIT/claude-openrouter" CLAUDE_CODE_SUBAGENT_MODEL=deepseek/ds-1 t "salus refuses a blocked subagent model (exit 3)" 3
 refused_before_send "subagent model" 'CLAUDE_CODE_SUBAGENT_MODEL "deepseek/ds-1" is blocked for salus'
+reviews "$SALUS_DIR"
+LAUNCHER="$TREE_OUTSIDE_GIT/claude-openrouter" CLAUDE_CODE_SUBAGENT_MODEL=qwen/q-2 t "an allowed subagent model launches for salus" 0
+check "subagent model: the session marker did not switch the launcher to the account home" test "$(grep -c "HIMMEL_POLICY_FOLLOWS_HOME refused" "$WORK/out.txt")" = 0
 reviews "$SALUS_DIR"
 t "a tier alias in --model launches for salus" 0 --model 'opus[1m]'
 mkdir -p "$FAKEHOME/.config/claude-glm"; printf '%s\n' "$WORK/code" > "$FAKEHOME/.config/claude-glm/phi-roots"
