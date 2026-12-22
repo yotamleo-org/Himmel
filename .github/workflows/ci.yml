@@ -2376,7 +2376,7 @@ jobs:
           retention-days: 90
       - name: Nightly catch (local-tier reds a PR run skips)
         id: nightly_catch
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
         continue-on-error: true
         env:
           SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || 8 }}
@@ -2393,7 +2393,7 @@ jobs:
           { echo "### Nightly catch (${{ github.event.schedule }})"; echo '```'; cat nightly-catch.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cat nightly-catch.txt
       - name: Upload nightly catch
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && github.event.schedule == '17 7 * * *' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-catch
