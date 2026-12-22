@@ -12,13 +12,11 @@ cd "${EVIDENCE_REPO:-.}" || { echo "setup: no checkout"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13133.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-roles=scripts/lanes/plugin-profiles.json
-agy=scripts/t3/antigravity-profiles.json
 fresh() {
     local f
     rm -rf "$w/tree"
-    for f in "$roles" scripts/lanes/profile-matrix.json scripts/lanes/profile-launch-proof.json scripts/lanes/lanes.json \
-        "$agy" scripts/codex/codex-profiles.json scripts/verify/t3code-on-vm.sh docs/profiles-matrix.md \
+    for f in scripts/lanes/plugin-profiles.json scripts/lanes/profile-matrix.json scripts/lanes/profile-launch-proof.json scripts/lanes/lanes.json \
+        scripts/t3/antigravity-profiles.json scripts/codex/codex-profiles.json scripts/verify/t3code-on-vm.sh docs/profiles-matrix.md \
         scripts/hooks/antigravity-hook-adapter.sh .codex/hooks.json .codex/run-hook.sh .codex/codex-hook-adapter.sh; do
         mkdir -p "$w/tree/$(dirname "$f")"
         cp "$f" "$w/tree/$f" || { echo "setup: cannot copy $f"; exit 2; }
@@ -43,7 +41,7 @@ echo "worker-impl/antigravity: $got, --check exit $rc"
 if [ "$got" != hand ] || [ "$rc" -ne 0 ]; then bad="$bad control-hand"; fi
 
 echo "== 2. the same role with a Write deny Antigravity cannot enforce"
-edit "$roles" '.profiles["worker-impl"].disallowedTools = ["Write"]'
+edit scripts/lanes/plugin-profiles.json '.profiles["worker-impl"].disallowedTools = ["Write"]'
 got="$(cell worker-impl antigravity '"\(.decision): \(.reason)"')"
 matrix --check; rc=$?
 echo "worker-impl/antigravity: $got, --check exit $rc"
@@ -53,9 +51,9 @@ echo "worker-impl/antigravity: $got, --check exit $rc"
 echo "== 3. the Codex design proof hash and its Antigravity parent"
 fresh
 before="$(cell design codex .entryHash)"
-edit "$agy" '.profiles.design.purpose = "a purpose edit"'
+edit scripts/t3/antigravity-profiles.json '.profiles.design.purpose = "a purpose edit"'
 purpose="$(cell design codex .entryHash)"
-edit "$agy" '.profiles.design.excludePlugins += ["frontend-design@claude-plugins-official"]'
+edit scripts/t3/antigravity-profiles.json '.profiles.design.excludePlugins += ["frontend-design@claude-plugins-official"]'
 after="$(cell design codex .entryHash)"
 echo "before $before"
 echo "parent purpose edited: $([ "$purpose" = "$before" ] && echo same || echo changed)"
@@ -65,7 +63,7 @@ echo "parent exclusion added: $([ "$after" = "$before" ] && echo same || echo ch
 
 echo "== 4. an enable that is not a list"
 fresh
-edit "$roles" '.profiles["lane-impl"].enable = 5'
+edit scripts/lanes/plugin-profiles.json '.profiles["lane-impl"].enable = 5'
 matrix --check; rc=$?
 echo "exit $rc: $(grep -m1 -E 'lane-impl\.enable|TypeError' "$w/err")"
 if [ "$rc" -ne 1 ] || [ "$(cat "$w/err")" != "profile-matrix: lane-impl.enable: must be a list of strings" ]; then bad="$bad enable-diagnostic"; fi
