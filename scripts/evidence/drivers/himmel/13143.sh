@@ -5,6 +5,7 @@
 # not-shown: a live boat.dev account, real sandboxes, their own TTL stop and billing (https://docs.boat.dev/cli-reference.md)
 # not-shown: the prepublish reuse of passed suites and its evidence step ahead of the suites, which the prepublish suite covers (https://github.com/yotamleo-org/Himmel)
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
