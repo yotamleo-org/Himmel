@@ -1294,6 +1294,19 @@ echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)
 assert_eq "the real register holds nothing of this run" "" "$real_hits"
 
+echo "TEST: --notify-ready refuses before publishing when no chief wake target is reachable"
+printf 'feat(x): wake check\n' > "$TMP_ROOT/nr-title"
+printf '## User summary\nx\n' > "$TMP_ROOT/nr-body"
+env -u T3_DELEGATED_CHILD -u T3_PARENT_THREAD_ID -u HIMMEL_CHIEF_THREAD_ID \
+    bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --notify-ready >"$TMP_ROOT/nr.out" 2>"$TMP_ROOT/nr.err"; rc_nr=$?
+assert_eq "no wake target exits 2" "2" "$rc_nr"
+contains "no wake target says so" "$(cat "$TMP_ROOT/nr.err")" "READY-WAKE REFUSED: no chief wake target reachable"
+env -u T3_DELEGATED_CHILD -u T3_PARENT_THREAD_ID -u HIMMEL_CHIEF_THREAD_ID \
+    bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --chief-thread 'bad id' >/dev/null 2>&1; rc_bad=$?
+assert_eq "invalid chief thread exits 2" "2" "$rc_bad"
+bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --chief-thread >/dev/null 2>&1; rc_arg=$?
+assert_eq "--chief-thread without a value is a usage error" "1" "$rc_arg"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

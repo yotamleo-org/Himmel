@@ -303,6 +303,40 @@ marks the chief **unresolved** and names both. The worker then follows the stran
 themselves, and every rule in §1–§3; this adds a succession path, it does not
 renegotiate the threat model.
 
+## 3c. Sub-chief shard ownership and recovery
+
+A T3 lane chief (sub-chief, `docs/handover/t3-lane-chief-brief-template.md`) owns one **shard**: the
+picks of its provider lane. Per shard it owns its workers, its capacity (live-worker count against the
+lane's slots), its checkpoint (the `HIMMEL-<provider>-lane-chief-HANDOFF` file and its Results lines)
+and its waiter (the wake that ends its turn between children). One shard's retirement never touches
+another's.
+
+**Continuation.** A retiring sub-chief writes its handoff and `SUBCHIEF-RETIRING handoff=<path>`. Its
+successor resumes that shard alone, from the checkpoint: it re-reads the handoff and the Results lines,
+re-adopts each live worker, and starts no worker the checkpoint already lists. The other shards and the
+main chief keep running; a missing or stale checkpoint is `BLOCKED`, never rebuilt from memory.
+
+**Escalation.** A sub-chief escalates one step up only: a shard blocker or an operator-only matter goes
+to the main chief as one Results line (`BLOCKED ...` or `OPERATOR-ASK ...`); the main chief takes it to
+the operator. A sub-chief never writes to another shard's workers or the operator.
+
+**Approval authority.** The main-fleet GO and the merge stay with the main chief; a sub-chief's GO covers
+only its own shard's PRs, through the same `go.sh` and `merge-on-green.sh` gates. Provider lane authority
+is retained: a sub-chief widens no scope and holds no right the lane's provider rules withhold. Each
+approval a sub-chief records that the main chief has not seen counts as untransferred; at 3
+untransferred approvals the sub-chief pauses new approvals and raises `OPERATOR-ASK`
+`untransferred-approvals` until the main chief has taken them.
+
+**Tracking.** A sub-chief records each approval as a Results bullet `SHARD-APPROVAL shard=<id> pr=<n>`; the
+main chief's `SHARD-APPROVAL-TAKEN shard=<id> pr=<n>` bullet is the acknowledgement that transfers it. A
+retiring sub-chief writes `SUBCHIEF-RETIRING shard=<id> handoff=<path>` and its successor
+`SUBCHIEF-STARTED <thread> shard=<id>`; restarting one shard closes only its own succession duty and keeps its
+approvals. `chief-kit/chief-duty-sweep.sh` reads these per shard (`chief-kit/shard_state.py`) and, for a stalled
+succession, names retry, replace or escalate by attempt count; a missing checkpoint escalates. `fleet-fill.sh`
+refuses a duplicate shard, a manifest naming another shard or handed to the wrong shard
+(`STOP shard-duplicate`, `STOP shard-manifest-mismatch`) and stops a shard holding 3 untransferred approvals with
+`STOP shard-paused`; the main chief's own fill is not paused.
+
 ## 3b. himmel-bus delivery
 
 himmel-bus (`marketplace/plugins/himmel-bus`, see the glossary) adds a second

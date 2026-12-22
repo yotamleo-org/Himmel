@@ -3019,16 +3019,33 @@ def key_order(k):
     return (prefix, int(num) if num.isdigit() else 0)
 
 def dispatch_truth():
-    today = datetime.datetime.fromtimestamp(now_s, datetime.timezone.utc).strftime('%Y-%m-%d')
     overdue, track = [], []
+    sys.path.insert(0, os.path.dirname(os.environ['ND_OWE']))
+    import proof_wake
+    by_key = {}
     for a in owed_actions:
+        key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
+        proof = proof_wake.is_proof_row(a)
+        if proof:
+            by_key.setdefault(key, []).append(a)
         if a.get('closed'):
             continue
-        key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
-        if a.get('kind') == 'proof' and isinstance(a.get('due'), str) and a['due'] < today:
-            overdue.append((a['due'], key, 'owed:%s' % a.get('id', '?'), tidy(a.get('text', ''), 120)))
+        if proof:
+            overdue.append(('-', key, 'owed:%s' % a.get('id', '?'), tidy(a.get('text', ''), 120)))
         if 'proof-failed-on-done' in (a.get('kind'), a.get('action')):
             track.append(('PROOF-FAILED-ON-DONE', key, tidy(a.get('text', ''), 120)))
+
+    def settled(key, part):
+        if part['kind'] != 'owed' or part['handed'][0] != 'proof':
+            return False
+        pr = int(part['pr'])
+        prefix = '%s PR #%d: ' % (key, pr)
+        texts = {prefix + line['text'] for line in part.get('owed_lines', []) if line['who'] == 'proof'}
+        rows = [dict(r, source_pr=pr) if r.get('source_pr') is None and r.get('text') in texts else r
+                for r in by_key.get(key, [])]
+        owned = proof_wake.owned(rows, pr)
+        return bool(owned) and all(r['closed'] for r in owned)
+
     if not (pr_unknown or owners_unknown or rate_limited or timed_out):
         wanted = [(pr, k) for k, prs in partials.items() if k in issues and issues[k]['status'] in OPEN_WORK and not done_key(k) for pr in prs
                   if (pr, k) not in remainder_cache and (pr, k) not in git_answers]
@@ -3046,7 +3063,10 @@ def dispatch_truth():
             if i.get('owed_next') or not parts or any(p['kind'] == 'none' for p in parts):
                 continue
             hold = bool(i.get('owed_wait')) or k in disposition_gates or k in readiness_gates()
-            proofs = [(p['handed'][1], p['pr']) for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']
+            parts = [p for p in parts if not settled(k, p)]
+            if not parts:
+                continue
+            proofs = [p for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']
             if all(p['kind'] == 'handed-off' for p in parts):
                 for t, st in lost_targets([t for p in parts for t in p['handed']]):
                     track.append(('LOST-DEFERRAL', k, '%s -> %s (%s)' % (k, t, tidy(st, 40))))
@@ -3055,17 +3075,16 @@ def dispatch_truth():
                 pr = next(p['pr'] for p in parts if p['kind'] == 'remaining')
                 track.append(('PARTIAL-TODO' if i['status'] == 'To Do' else 'IN-PROGRESS', k, 'partial PR #%s: %s' % (pr, tidy(text, 80))))
             elif proofs:
-                due, pr = min(proofs)
-                track.append(('MERGED-PROOF-OWED', k, 'merged PR #%s, proof due %s' % (pr, due)))
-                if due < today and not hold and not any(r[1] == k for r in overdue):
-                    overdue.append((due, k, 'pr:#%s' % pr, tidy(next((p['text'] for p in parts if p['pr'] == pr), ''), 120)))
+                pr = proofs[0]['pr']
+                track.append(('MERGED-PROOF-OWED', k, 'merged PR #%s, proof open' % pr))
+                if not hold and not any(r[1] == k for r in overdue):
+                    overdue.append(('-', k, 'pr:#%s' % pr, tidy(next((p['text'] for p in parts if p['pr'] == pr), ''), 120)))
         cites = git_main_citations()
         for k in sorted(cites, key=key_order):
             i = issues[k]
             if cites[k]['complete'] and k not in partials and k not in done_pending and i['status'] in OPEN_WORK and not done_key(k) \
                     and i['type'] not in ('Epic', 'Sub-task') and k not in worker_keys and k not in pr_keys:
                 track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['sha'][:7]))
-    overdue.sort()
     if overdue:
         print('# overdue-proof total=%d listed=%d cut=%d' % (len(overdue), min(len(overdue), OVERDUE_LISTED), max(0, len(overdue) - OVERDUE_LISTED)))
         for due, key, src, text in overdue[:OVERDUE_LISTED]:

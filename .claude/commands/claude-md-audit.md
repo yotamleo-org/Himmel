@@ -112,6 +112,13 @@ separate verification steps in harness scaffolding. If the file contains them,
 that is a finding to **remove** — never a strength to credit. Same for standing
 instructions to delegate or to spawn subagents by default.
 
+### Flag outdated style rules
+
+Per the Opus 5.6 guidance, a rule that tells the model to drop grammar,
+articles or full sentences for brevity makes its writing hard to follow: that
+is a finding to **remove**. A cap on test runs (the changed tests once, the full
+suite once at the end) is not verification scaffolding: credit it.
+
 Notes:
 - Audit-only: the skill emits a report; edits are a separate, deliberate step you
   make in the worktree. Nothing is mutated automatically by invoking this command.

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# fake-boat-cli.sh — an offline stand-in for the boat CLI (https://docs.boat.dev/cli-reference.md): a sandbox is a local folder.
+# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb>, fail-git, list-garbage and list-bare switches, on-new and on-exec hooks).
+set -uo pipefail
+F="$(cd "$(dirname "$0")/.." && pwd)/fake"
+mkdir -p "$F/sandboxes"
+printf '%s\n' "$*" >>"$F/calls.log"
+compgen -e | tr '\n' ' ' >>"$F/env.log"
+printf '\n' >>"$F/env.log"
+
+verb="${1:-}"
+[ "$#" -eq 0 ] || shift
+refused() { [ ! -e "$F/fail-$verb" ] || { cat "$F/fail-$verb" >&2; exit 1; }; }
+box() { [ -f "$F/sandboxes/$1/running" ] || { echo "sandbox $1 is not running" >&2; exit 1; }; }
+local_path() { case "$2" in /*) printf '%s/sandboxes/%s/root%s' "$F" "$1" "$2" ;; *) printf '%s' "$2" ;; esac; }
+
+case "$verb" in
+    limits)
+        refused
+        cat "$F/limits.json" ;;
+    new)
+        refused
+        n=$(($(cat "$F/count" 2>/dev/null || echo 0) + 1))
+        echo "$n" >"$F/count"
+        id="bx_fake$n" labels='{}'
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --label) labels="$(jq -c --arg k "${2%%=*}" --arg v "${2#*=}" '. + {($k): $v}' <<<"$labels")"; shift 2 ;;
+                --type | --ttl | --environment | --from) shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        mkdir -p "$F/sandboxes/$id/root"
+        : >"$F/sandboxes/$id/running"
+        jq -cn --arg id "$id" --argjson l "$labels" '{id: $id, state: "idle", labels: $l}' >"$F/sandboxes/$id/meta.json"
+        [ ! -x "$F/on-new" ] || "$F/on-new"
+        if [ -e "$F/new-garbage" ]; then echo "created, see dashboard"; exit 0; fi
+        printf '{"event":"creating","id":"%s"}\n{"event":"ready","id":"%s","ip":"203.0.113.7","state":"idle"}\n' "$id" "$id" ;;
+    exec)
+        refused
+        id="$1" cwd=""
+        shift
+        box "$id"
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --cwd) cwd="$(local_path "$id" "$2")"; shift 2 ;;
+                --timeout) shift 2 ;;
+                --) shift; break ;;
+                *) break ;;
+            esac
+        done
+        [ "$#" -gt 0 ] || { echo "no command" >&2; exit 2; }
+        case "$*" in *git*) [ ! -e "$F/fail-git" ] || exit 1 ;; esac
+        [ ! -x "$F/on-exec" ] || "$F/on-exec"
+        args=()
+        for a in "$@"; do args+=("$(local_path "$id" "$a")"); done
+        if [ -n "$cwd" ]; then cd "$cwd" 2>/dev/null || { echo "no such directory" >&2; exit 1; }; fi
+        if [ "${#args[@]}" -eq 1 ]; then exec sh -c "${args[0]}"; fi
+        exec "${args[@]}" ;;
+    push)
+        refused
+        id="$1" src="$2" to="$(local_path "$id" "$4")"
+        box "$id"
+        mkdir -p "$to" && cp -R "$src/." "$to/" || exit 1
+        (cd "$src" && find . -type f | sed "s|^\./|$id |") >>"$F/pushed.log" ;;
+    extend)
+        refused
+        box "$1"
+        printf '%s\n' "$3" >"$F/sandboxes/$1/ttl" ;;
+    delete | stop)
+        refused
+        [ "${2:-}" = --yes ] || { echo "confirmation needed" >&2; exit 1; }
+        [ -d "$F/sandboxes/$1" ] || { echo "no such sandbox" >&2; exit 1; }
+        if [ "$verb" = delete ]; then rm -rf "$F/sandboxes/$1"; else rm -f "$F/sandboxes/$1/running"; fi
+        printf '%s %s\n' "$verb" "$1" >>"$F/ended.log" ;;
+    list)
+        refused
+        if [ -e "$F/list-garbage" ]; then echo '{"message":"moved"}'; exit 0; fi
+        want=""
+        while [ "$#" -gt 0 ]; do
+            case "$1" in --label) want="$2"; shift 2 ;; *) shift ;; esac
+        done
+        for m in "$F"/sandboxes/*/meta.json; do [ ! -f "$m" ] || cat "$m"; done |
+            jq -cs --arg k "${want%%=*}" --arg v "${want#*=}" --arg bare "$([ -e "$F/list-bare" ] && echo 1)" 'map(select($k == "" or .labels[$k] == $v)) | if $bare == "1" then map(del(.labels)) else . end' ;;
+    *) echo "unknown command" >&2; exit 2 ;;
+esac

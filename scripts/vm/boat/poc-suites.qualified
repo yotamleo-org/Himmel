@@ -1,0 +1,354 @@
+{
+ "list_sha256": "23f5ae41fc8e4ae255480dd8f65ccb31f00f65c075265a242226cf459ce471a6",
+ "widths": {
+  "2": {
+   "intervals": [
+    [
+     1797792853,
+     1797792902
+    ],
+    [
+     1797792853,
+     1797792870
+    ]
+   ],
+   "suites": {
+    "scripts/ci/test-check-commit-range.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-check-hardcoded-env-values.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-check-hooks-on-pr-range.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/ci/test-check-host-file-read-sinks.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-check-manifest-coverage.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/ci/test-check-removal-ratchets.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/ci/test-check-rename-diff.sh": {
+     "pass": true,
+     "seconds": 0
+    },
+    "scripts/ci/test-check-taught-search-forms.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/ci/test-check-vacuous-path-assert.sh": {
+     "pass": true,
+     "seconds": 0
+    },
+    "scripts/ci/test-pr-plan.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-shard-manifest-verify.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/ci/test-suite-ledger.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-tmp-sweep.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-cr-pending-audit.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-cr-round-metrics.sh": {
+     "pass": true,
+     "seconds": 22
+    },
+    "scripts/cr/test-critic-pre-existing-tag.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/cr/test-failure-classify.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-ledger-amend-auth.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-pr-check-collect.sh": {
+     "pass": true,
+     "seconds": 5
+    },
+    "scripts/cr/test-pr-check-env.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-pr-check-finish.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/cr/test-pr-check-step0.sh": {
+     "pass": true,
+     "seconds": 0
+    },
+    "scripts/cr/test-triviality-gate.sh": {
+     "pass": true,
+     "seconds": 1
+    }
+   }
+  },
+  "3": {
+   "intervals": [
+    [
+     1797792912,
+     1797792934
+    ],
+    [
+     1797792912,
+     1797792932
+    ],
+    [
+     1797792912,
+     1797792958
+    ]
+   ],
+   "suites": {
+    "scripts/ci/test-check-commit-range.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/ci/test-check-hardcoded-env-values.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-check-hooks-on-pr-range.sh": {
+     "pass": true,
+     "seconds": 5
+    },
+    "scripts/ci/test-check-host-file-read-sinks.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/ci/test-check-manifest-coverage.sh": {
+     "pass": true,
+     "seconds": 6
+    },
+    "scripts/ci/test-check-removal-ratchets.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/ci/test-check-rename-diff.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-check-taught-search-forms.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-check-vacuous-path-assert.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-pr-plan.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/ci/test-shard-manifest-verify.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/ci/test-suite-ledger.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-tmp-sweep.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-cr-pending-audit.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/cr/test-cr-round-metrics.sh": {
+     "pass": true,
+     "seconds": 27
+    },
+    "scripts/cr/test-critic-pre-existing-tag.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/cr/test-failure-classify.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/cr/test-ledger-amend-auth.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/cr/test-pr-check-collect.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/cr/test-pr-check-env.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-pr-check-finish.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/cr/test-pr-check-step0.sh": {
+     "pass": true,
+     "seconds": 0
+    },
+    "scripts/cr/test-triviality-gate.sh": {
+     "pass": true,
+     "seconds": 2
+    }
+   }
+  },
+  "6": {
+   "intervals": [
+    [
+     1797792990,
+     1797793006
+    ],
+    [
+     1797792990,
+     1797793001
+    ],
+    [
+     1797792990,
+     1797793028
+    ],
+    [
+     1797792990,
+     1797793003
+    ],
+    [
+     1797792990,
+     1797793005
+    ],
+    [
+     1797792990,
+     1797793000
+    ]
+   ],
+   "suites": {
+    "scripts/ci/test-check-commit-range.sh": {
+     "pass": true,
+     "seconds": 6
+    },
+    "scripts/ci/test-check-hardcoded-env-values.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-check-hooks-on-pr-range.sh": {
+     "pass": true,
+     "seconds": 6
+    },
+    "scripts/ci/test-check-host-file-read-sinks.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-check-manifest-coverage.sh": {
+     "pass": true,
+     "seconds": 8
+    },
+    "scripts/ci/test-check-removal-ratchets.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-check-rename-diff.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-check-taught-search-forms.sh": {
+     "pass": true,
+     "seconds": 3
+    },
+    "scripts/ci/test-check-vacuous-path-assert.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-pr-plan.sh": {
+     "pass": true,
+     "seconds": 5
+    },
+    "scripts/ci/test-shard-manifest-verify.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/ci/test-suite-ledger.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/ci/test-tmp-sweep.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-cr-pending-audit.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/cr/test-cr-round-metrics.sh": {
+     "pass": true,
+     "seconds": 27
+    },
+    "scripts/cr/test-critic-pre-existing-tag.sh": {
+     "pass": true,
+     "seconds": 5
+    },
+    "scripts/cr/test-failure-classify.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-ledger-amend-auth.sh": {
+     "pass": true,
+     "seconds": 2
+    },
+    "scripts/cr/test-pr-check-collect.sh": {
+     "pass": true,
+     "seconds": 4
+    },
+    "scripts/cr/test-pr-check-env.sh": {
+     "pass": true,
+     "seconds": 1
+    },
+    "scripts/cr/test-pr-check-finish.sh": {
+     "pass": true,
+     "seconds": 6
+    },
+    "scripts/cr/test-pr-check-step0.sh": {
+     "pass": true,
+     "seconds": 0
+    },
+    "scripts/cr/test-triviality-gate.sh": {
+     "pass": true,
+     "seconds": 1
+    }
+   }
+  }
+ },
+ "tools": {
+  "bash": "GNU bash, version 5.3.20(1)-release (x86_64-pc-linux-gnu)",
+  "git": "git version 2.56.1",
+  "curl": "curl 8.24.0 (x86_64-pc-linux-gnu) libcurl/8.24.0 OpenSSL/4.1.1 zlib/1.3.1.zlib-ng brotli/1.2.1 zstd/1.6.0 libidn2/2.3.8 libpsl/0.21.5 libssh2/1.11.1 nghttp2/1.71.0 ngtcp2/1.26.0 nghttp3/1.19.0 mit-krb5/1.22.3",
+  "jq": "jq-1.8.2",
+  "python3": "Python 3.14.10",
+  "node": "v26.15.1",
+  "bun": "1.5.0",
+  "bwrap": "bubblewrap 0.13.1",
+  "shellcheck": "version: 0.12.0"
+ }
+}

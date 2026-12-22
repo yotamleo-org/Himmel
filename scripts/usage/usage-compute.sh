@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/usage-compute.sh -- per-ticket usage records, computed once, append-only (schema: docs/internals/usage-records.md).
-# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--verdict-ledger <file> (default $CADENCE_USAGE_LEDGER, else ~/.himmel/cadence-ledger.jsonl; read only: the logins a phase-cost row's calls are stamped with)] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--max-units-per-commit <n> (default 40, 0 = one commit per day)] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
+# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--handover-dir <dir> (default $HANDOVER_DIR; where a leg's worker doc `<session name>.md` is found for its Leg kind; no doc = `leg_kind` null)] [--verdict-ledger <file> (default $CADENCE_USAGE_LEDGER, else ~/.himmel/cadence-ledger.jsonl; read only: the logins a phase-cost row's calls are stamped with)] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--max-units-per-commit <n> (default 40, 0 = one commit per day)] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 
@@ -11,6 +11,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 1
 BANK="$HERE/../lib/usage-attribution.sh"
+# shellcheck source=../lib/py-armor.sh
+. "$HERE/../lib/py-armor.sh" || exit 1
+GEN_BRIEFS="$HERE/../handover/chief-kit/gen-briefs.py"
 
 PROJECTS="${HOME}/.claude/projects"
 LEDGER=""
@@ -25,6 +28,7 @@ GH=""
 BUDGET=240
 MAXWIN=0
 MAXUNITS=40
+HANDOVER_ROOT="${HANDOVER_DIR:-}"
 VERDICT_LEDGER="${CADENCE_USAGE_LEDGER:-${HOME}/.himmel/cadence-ledger.jsonl}"
 
 need_val() { [ -n "${2:-}" ] || die "$1 needs a non-empty value"; }
@@ -37,6 +41,7 @@ while [ $# -gt 0 ]; do
     --range)    need_val "$@"; RANGE="$2"; shift 2 ;;
     --tickets)  need_val "$@"; TICKETS="$2"; shift 2 ;;
     --since)    need_val "$@"; SINCE="$2"; shift 2 ;;
+    --handover-dir) need_val "$@"; HANDOVER_ROOT="$2"; shift 2 ;;
     --verdict-ledger) need_val "$@"; VERDICT_LEDGER="$2"; shift 2 ;;
     --repo)     need_val "$@"; REPO="$2"; shift 2 ;;
     --gh)       need_val "$@"; GH="$2"; shift 2 ;;
@@ -184,7 +189,7 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
   | map(. as $e | $e.key as $name
         | (if ($name | test("-N[0-9]+[a-z]?-") | not) and (($name | test("console"; "i")) or ($name | test("-chief$"))) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
         | (keyof($name)) as $k
-        | ({name: $name, kind: $kind, ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
+        | ({name: $name, kind: $kind, leg_kind: (if $kind == "leg" then ($kinds[0][$name] // null) else null end), ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
 ) as $sessions
 
 | ( [ $ledger[] ] ) as $L
@@ -207,11 +212,12 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
     | (($byT[$t] // []) | sort_by(.name)) as $ss
     | select(($ss | length) > 0 or ($crt[$t] != null))
     | def tot($kind): reduce ($ss[] | select(.kind == $kind)) as $s (zero; addz(.; $s));
+      def totk($lk): reduce ($ss[] | select(.kind == "leg" and .leg_kind == $lk)) as $s (zero; addz(.; $s));
       ( ($vT[$t] // [])
         | group_by(.) | map({key: .[0], value: length}) | from_entries ) as $fc
       | { schema: 1, ticket: $t,
           legs: ($ss | map(del(.ticket))),
-          totals: {leg: tot("leg"), console: tot("console"), judge: tot("judge")},
+          totals: {leg: tot("leg"), design: totk("design"), build: totk("build"), console: tot("console"), judge: tot("judge")},
           cr: {rounds: ($crt[$t].rounds // 0), findings: $fc, est_tokens: ($crt[$t].est_tokens // 0)} } ]
 '
 
@@ -252,9 +258,56 @@ join_ticket() {
   CIJ="$(jq -c --argjson n "$(jq 'unique_by(.databaseId) | length' <<<"$all")" '.runs = $n' <<<"$CIJ")"
 }
 
+LEG_KINDS_PY='
+import importlib.util, json, os, sys
+root, names_file, gen_briefs = sys.argv[1:4]
+with open(names_file, encoding="utf-8") as f:
+    want = {ln.rstrip("\n") for ln in f if ln.strip()}
+best = {}
+rootdepth = root.rstrip("/").count("/")
+for d, dirs, files in os.walk(root):
+    if d.rstrip("/").count("/") - rootdepth >= 5:
+        dirs[:] = []
+    for fn in files:
+        b = fn[:-3]
+        p = os.path.join(d, fn)
+        if fn.endswith(".md") and b in want and not os.path.islink(p) and (b not in best or p < best[b]):
+            best[b] = p
+spec = importlib.util.spec_from_file_location("gen_briefs", gen_briefs)
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+kinds = {}
+for name, doc in best.items():
+    try:
+        k = gb.writer_keys_of_doc(doc).get("leg_kind")
+    except (SystemExit, Exception):
+        continue
+    if k in ("design", "build"):
+        kinds[name] = k
+json.dump(kinds, sys.stdout, sort_keys=True)
+'
+
+leg_kinds() {
+  echo '{}' > "$WORK/kinds.json"
+  if [ -z "$HANDOVER_ROOT" ] || [ ! -d "$HANDOVER_ROOT" ]; then
+    [ -f "$CF" ] || return 0
+    { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
+      | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
+      | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+    return 0
+  fi
+  [ -f "$GEN_BRIEFS" ] && command -v python3 >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -Rr 'select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not)) | .[2:-2] | split(" | ") | .[0] | sub(" \\(subagents\\)$"; "")' "$WORK/bank.md" | LC_ALL=C sort -u > "$WORK/leg-names.txt"
+  [ -s "$WORK/leg-names.txt" ] || return 0
+  PY_ARMOR_TIMEOUT=120 py_armor_capture -I -B -c "$LEG_KINDS_PY" "$HANDOVER_ROOT" "$WORK/leg-names.txt" "$GEN_BRIEFS" 2>/dev/null || return 0
+  printf '%s\n' "$PY_ARMOR_OUT" | jq -c . > "$WORK/kinds.json" 2>/dev/null || echo '{}' > "$WORK/kinds.json"
+}
+
 build_tickets() {
   jq -r '[.units[].rows[]] | join("\n")' "$1" > "$WORK/bank.md"
-  jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" \
+  leg_kinds
+  jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" --slurpfile kinds "$WORK/kinds.json" \
     "$BASE_PROGRAM" > "$WORK/base.json"
   if [ -n "$TICKETS" ] && [ "$(jq '[.[] | select(.ticket | startswith("_") | not)] | length' "$WORK/base.json")" = 0 ]; then die "--tickets matched no session or CR row: $TICKETS"; fi
   jq -cS '.[]' "$WORK/base.json" > "$WORK/recs.jsonl"

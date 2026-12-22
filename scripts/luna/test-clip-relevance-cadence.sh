@@ -51,6 +51,9 @@ export TZ=UTC HOME="$TMP/home"; mkdir -p "$HOME"
 export CLIP_RELEVANCE_CRONTAB="$STUB/crontab" CLIP_RELEVANCE_RUNNER_DIR="$TMP/runner" CLIP_RELEVANCE_NOTE_DIR="$TMP/notes"
 export CLIP_RELEVANCE_SEND_CMD="$STUB/send" CLIP_RELEVANCE_TODAY=2026-11-20 CLIP_RELEVANCE_PREFLIGHT="$STUB/preflight"
 export CLIP_RELEVANCE_ROOT="$REPO" CLIP_RELEVANCE_CLAUDE="$STUB/claude" JIRA_PROJECT_KEY=HIMMEL
+printf 'process.stdout.write(JSON.stringify({ model: "stub-routed-model" }));\n' >"$STUB/route-ok.mjs"
+printf 'process.exit(3);\n' >"$STUB/route-fail.mjs"
+export CLIP_RELEVANCE_ROUTE_MJS="$STUB/route-ok.mjs"
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/send" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
 export HIMMEL_JOBS_DIR="$TMP/jobs"
@@ -71,6 +74,8 @@ bash "$CAD" arm --dry-run >"$TMP/arm-dry.out" 2>&1
 check "arm --dry-run writes nothing" '[ ! -f "$CR/tab" ] && [ ! -e "$RUNNER" ] && grep -q "^DRY clip-relevance-cadence" "$TMP/arm-dry.out"'
 env -u JIRA_PROJECT_KEY bash "$CAD" arm >"$TMP/arm-nokey.out" 2>&1; rc=$?
 check "arm with no JIRA_PROJECT_KEY refuses (rc 2) and changes nothing" '[ "$rc" = 2 ] && grep -q JIRA_PROJECT_KEY "$TMP/arm-nokey.out" && [ ! -f "$CR/tab" ]'
+CLIP_RELEVANCE_ROUTE_MJS="$STUB/route-fail.mjs" bash "$CAD" arm >"$TMP/arm-noroute.out" 2>&1; rc=$?
+check "arm with a failing router refuses (rc 2), names route.mjs and changes nothing" '[ "$rc" = 2 ] && grep -q "route.mjs gave no model" "$TMP/arm-noroute.out" && [ ! -f "$CR/tab" ] && [ ! -e "$RUNNER" ]'
 bash "$CAD" arm >"$TMP/arm.out" 2>&1; rc=$?
 check "arm exits 0 and installs one tagged weekly row (Monday 08:15)" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-ClipRelevance$" "$CR/tab")" = 1 ] && grep -q "^15 08 \* \* 1 " "$CR/tab"'
 check "the runner is executable" '[ -x "$RUNNER" ]'
@@ -105,7 +110,7 @@ bash "$CAD" arm >/dev/null 2>&1
 REAL_PF="$TMP/real-pf-runner"
 env -u CLIP_RELEVANCE_PREFLIGHT bash "$CAD" arm --force >/dev/null 2>&1; cp "$RUNNER" "$REAL_PF"
 check "it asks scripts/lib/usage-preflight.sh before it spends" 'grep -q "scripts/lib/usage-preflight.sh" "$REAL_PF"'
-check "the model is pinned" 'grep -q -- "--model claude-sonnet-5-5" "$REAL_PF"'
+check "the model is the routed one" 'grep -q -- "--model stub-routed-model" "$REAL_PF" && ! grep -q -- "claude-sonnet" "$REAL_PF"'
 check "the permission mode is explicit and is not bypass" 'grep -q -- "--permission-mode dontAsk" "$REAL_PF" && ! grep -q -i "bypassPermissions" "$REAL_PF" && ! grep -q -- "--dangerously-skip-permissions" "$REAL_PF"'
 check "the result is JSON" 'grep -q -- "--output-format json" "$REAL_PF"'
 check "a looping agent is bounded by a turn cap" 'grep -q -E -- "--max-turns [0-9]+" "$REAL_PF"'
@@ -205,7 +210,7 @@ check "claude never sees an exported ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN (
 check "claude is handed exactly the expected --allowedTools set and --tools list" \
     '[ "$(allowed_in_argv "$TMP/claude.argv")" = "$ALLOWED_EXPECT" ] && [ "$(sed -n "/^--tools\$/{n;p;}" "$TMP/claude.argv")" = "Read,Grep,Write,Bash" ]'
 check "claude gets the runbook, the pinned model, the explicit mode and JSON output" \
-    'grep -q -- "/clip-relevance-weekly" "$TMP/claude.args" && grep -q -- "--model claude-sonnet-5-5" "$TMP/claude.args" && grep -q -- "--permission-mode dontAsk" "$TMP/claude.args" && grep -q -E -- "--max-turns [0-9]+" "$TMP/claude.args" && grep -q -- "--output-format json" "$TMP/claude.args" && grep -q -E -- "(^| )-p( |$)" "$TMP/claude.args"'
+    'grep -q -- "/clip-relevance-weekly" "$TMP/claude.args" && grep -q -- "--model stub-routed-model" "$TMP/claude.args" && grep -q -- "--permission-mode dontAsk" "$TMP/claude.args" && grep -q -E -- "--max-turns [0-9]+" "$TMP/claude.args" && grep -q -- "--output-format json" "$TMP/claude.args" && grep -q -E -- "(^| )-p( |$)" "$TMP/claude.args"'
 check "the note's Telegram block is sent once, as a cadence:clip-relevance message" \
     '[ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 1 ] && head -1 "$TMP/send.log" | grep -q "^cadence:clip-relevance|Clip relevance, week to 2026-11-20: 1 new of 2 candidates.$" && grep -q "1. Cap native message volume per session pair" "$TMP/send.log" && ! grep -q "^## " "$TMP/send.log"'
 check "a good run raises no alert" '[ ! -s "$TMP/alerts.log" ]'

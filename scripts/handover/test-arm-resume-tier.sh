@@ -259,8 +259,8 @@ HO_D1=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D1" --dry-run 2>&1)
 rc=$?
 assert_rc "d1: unpinned chief arm exits 0" 0 "$rc"
-assert_contains "d1: guard line reports the chief route" "arm-resume: model=claude-opus-5-5 (no --model given; route C1 for kind chief" "$out"
-assert_model_flag "d1: relaunch command carries Opus" claude-opus-5-5 "$out"
+assert_contains "d1: guard line reports the chief route" "arm-resume: model=claude-opus-5-6 (no --model given; route C1 for kind chief" "$out"
+assert_model_flag "d1: relaunch command carries Opus" claude-opus-5-6 "$out"
 assert_contains "d1: relaunch command carries the chief effort" "--effort medium " "$out"
 assert_not_matches "d1: the relaunch command carries no --model= spelling" '(^|[[:space:]])--model=' "$out"
 
@@ -275,7 +275,7 @@ HO_D3=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D3" --dry-run 2>&1)
 rc=$?
 assert_rc "d3: unpinned chief arm exits 0" 0 "$rc"
-assert_contains "d3: guard line reports the chief route" "arm-resume: model=claude-opus-5-5 (no --model given; route C1" "$out"
+assert_contains "d3: guard line reports the chief route" "arm-resume: model=claude-opus-5-6 (no --model given; route C1" "$out"
 HO_D4=$(make_handover "arm-guard-chief.md")
 out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D4" --model claude-fable-5 --dry-run 2>&1)
 rc=$?
@@ -348,7 +348,7 @@ HO_G1=$(make_handover "" '> **Leg kind:** design')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G1" --dry-run 2>&1)
 rc=$?
 assert_rc "g1: a design worker resume arms" 0 "$rc"
-assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-5 (no --model given; route W5 for kind design" "$out"
+assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-6 (no --model given; route W5 for kind design" "$out"
 assert_contains "g1: at medium effort" "--effort medium " "$out"
 HO_G2=$(make_handover "" '> **Leg kind:** build')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G2" --ship-only --dry-run 2>&1)

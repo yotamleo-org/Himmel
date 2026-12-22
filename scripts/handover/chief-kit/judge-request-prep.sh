@@ -10,7 +10,7 @@
 # `JUDGE-REQUEST <pr> <head>` bullet (a Results bullet, the pair judge-request.md asks the worker for)
 # from the worker documents the chief's fleet manifests (<bucket>/*.fleet.json) name, read-only; with
 # no such bullet (a T3 worker, a PR outside the manifests) the live head is judged all the same and the
-# brief names the PR in place of a worker document. Checks the PR's head is still <head> (gh pr view);
+# brief names the PR in place of a worker document. Checks <head> is the PR's head (gh pr view) or its unpushed local tip on top;
 # --letter prefixes the qid (<LETTER>j<pr><a-z>) and is passed to the generator as its --letter; the
 # re-judge flags (--supersedes, --ruling, --delta-class, --rejudge-reason) become the spec keys of the
 # same name and the generator judges them. Writes a judge spec under
@@ -82,16 +82,26 @@ fi
 [ -d "$BUCKET" ] || die "bucket $BUCKET is not a directory" 2
 
 GH_READ_BIN="$ANCHOR/scripts/lib/gh-read.sh"
-PRJSON="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
+PRJSON="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,headRefName,isCrossRepository,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
 CUR="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
+PR_BRANCH="$(printf '%s' "$PRJSON" | jq -r 'if .isCrossRepository == false then .headRefName // empty else empty end')"
 TITLE="$(printf '%s' "$PRJSON" | jq -r '.title // empty')"
 if [ -z "$HEAD_SHA" ]; then
     [ -n "$CUR" ] || die "PR $PR has no readable live head to judge"
     HEAD_SHA=$CUR
-elif [ "${#HEAD_SHA}" -lt 40 ]; then
-    case "$CUR" in "$HEAD_SHA"*) HEAD_SHA=$CUR ;; *) die "PR $PR head moved: the short head $HEAD_SHA is not a prefix of the PR's current head ${CUR:-an unreadable head}" ;; esac
 fi
-[ "$CUR" = "$HEAD_SHA" ] || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}"
+LOCAL_TIP=""
+[ -z "$PR_BRANCH" ] || LOCAL_TIP="$(git rev-parse --verify -q "refs/heads/$PR_BRANCH^{commit}")"
+if [ "${#HEAD_SHA}" -lt 40 ]; then
+    case "$CUR" in
+        "$HEAD_SHA"*) HEAD_SHA=$CUR ;;
+        *) case "$LOCAL_TIP" in "$HEAD_SHA"*) HEAD_SHA=$LOCAL_TIP ;; *) die "PR $PR head moved: the short head $HEAD_SHA is not a prefix of the PR's current head ${CUR:-an unreadable head} or its local tip" ;; esac ;;
+    esac
+fi
+if [ "$CUR" != "$HEAD_SHA" ]; then
+    { [ -n "$CUR" ] && [ "$LOCAL_TIP" = "$HEAD_SHA" ] && git merge-base --is-ancestor "$CUR" "$HEAD_SHA" 2>/dev/null; } \
+        || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}, and $HEAD_SHA is not the local tip of ${PR_BRANCH:-its branch} on top of it"
+fi
 
 DOC="$(python3 -I - "$BUCKET" "$PR" "$HEAD_SHA" <<'PY'
 import glob, json, os, re, sys
@@ -161,7 +171,7 @@ jq -e '.prompt and .model and .subagent_type' "$RUN/dispatch.json" >/dev/null 2>
 jq -r '.prompt' "$RUN/dispatch.json" > "$RUN/brief.md" || die "cannot write $RUN/brief.md"
 
 CLASS=first
-if grep -q '^DELTA-JUDGE: ' "$RUN/brief.md"; then CLASS=finding
+if head -n 1 "$RUN/brief.md" | grep -q '^ROUTE: judge re-judge finding '; then CLASS=finding
 elif grep -q 'gen-judge-brief: delta: trust against' "$RUN/gen.err"; then CLASS=trust; fi
 
 printf 'JUDGE-PREP %s\nclass: %s\npr: %s head: %s\nbrief: %s\nagent-input: %s\n' \
