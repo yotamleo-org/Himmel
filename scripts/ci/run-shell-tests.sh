@@ -1764,13 +1764,13 @@ ${_sel_list}
 tier pr"*)
       if [ "$SUITE_TIER_MODE" = "impacted" ]; then
         SUITE_TIER_MODE="pr"
-        printf 'selection: tier pr\n'
         if [ ! -r "${SUITE_TIERS_TSV:-}" ] \
            || ! tiers_local_nl=$(awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$SUITE_TIERS_TSV"); then
           echo "run-shell-tests.sh: tier pr: cannot read the tier list — running every tier" >&2
           manifest_hdr="mode full
 reason tier-list-unreadable"
         else
+          printf 'selection: tier pr\n'
           tiers_local_nl="
 ${tiers_local_nl}
 "

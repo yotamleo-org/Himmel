@@ -2378,8 +2378,13 @@ jobs:
         id: nightly_catch
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         continue-on-error: true
+        env:
+          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || 8 }}
         run: |
-          if ls shard-manifest/manifest-shard*.txt > /dev/null 2>&1; then
+          have=$(ls shard-manifest/manifest-shard*.txt 2>/dev/null | wc -l)
+          if [ "$have" -lt "$SHARD_TOTAL" ]; then
+            echo "nightly_catch_count unavailable (manifests $have of $SHARD_TOTAL)" > nightly-catch.txt
+          elif [ "$have" -gt 0 ]; then
             awk '$1 == "ran" && $2 != "0" { print $3 }' shard-manifest/manifest-shard*.txt | sort -u > nightly-red-suites.txt
             bash scripts/ci/nightly-catch.sh --red-file nightly-red-suites.txt > nightly-catch.txt || echo "nightly_catch_count unavailable" > nightly-catch.txt
           else
