@@ -1439,8 +1439,8 @@ test('model and job id with JSON-unsafe characters refuse before any spawn', () 
 test('a retired or unlisted model exits 2 naming the current one, with no spawn, no reservation and no subscription fallback', () => {
   const f = fixture();
   const args = (model) => ['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
-  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-5'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
-    ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-5']]) {
+  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-6'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
+    ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-6']]) {
     const r = f.run(args(model), { HIMMEL_API_FALLBACK: 'on' });
     assert.equal(r.status, 2, `${model}: ${r.stderr}`);
     assert.match(r.stderr, new RegExp(`refused: refusing --model ${model}: .* The current ${family} model is ${current}`), model);
@@ -1454,7 +1454,7 @@ test('a retired or unlisted model exits 2 naming the current one, with no spawn,
 });
 
 test('a current model id and the opus alias pass the model gate and reach the call', () => {
-  for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', 'opus']) {
+  for (const model of ['claude-opus-5-6', 'claude-haiku-5-5', 'opus']) {
     const f = fixture();
     const r = f.run(['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10']);
     assert.equal(r.status, 0, `${model}: ${r.stderr}`);
@@ -3241,7 +3241,8 @@ test('kind=probe without a reserved run is only a label, as measure-credit uses 
 });
 
 const PV = 'v1.1.3';
-const VALID_READ = { state: 'valid', usd: '10.000000', proofs: ['ACME-1'], base_id: 'O-R1-0001', topups: [], anchor: { rows: 2, last: 'O-R1-0002' }, seam_moved: true };
+const chainOf = (n, salt = '') => Array.from({ length: n }, (_, i) => createHash('sha256').update(`${salt}${i + 1}`).digest('hex'));
+const VALID_READ = { state: 'valid', usd: '10.000000', proofs: ['ACME-1'], base_id: 'O-R1-0001', topups: [], anchor: { rows: 2, last: 'O-R1-0002', chain: chainOf(2) }, seam_moved: true };
 function proofFixture(read = VALID_READ, { seed = true, tag = `${PV}:ACME-1` } = {}) {
   const f = fixture();
   writeFileSync(join(f.dir, 'key-A.env'), `ANTHROPIC_API_KEY=${DUMMY}\n`, { mode: 0o600 });
@@ -3250,7 +3251,7 @@ function proofFixture(read = VALID_READ, { seed = true, tag = `${PV}:ACME-1` } =
   const proofEnv = { ANTHROPIC_API_KEY: undefined, HIMMEL_API_PROOF: tag, HIMMEL_API_ALLOWANCE_READER: reader,
     READER_LOG: join(f.dir, 'reader.log'), READER_JSON: typeof read === 'string' ? read : JSON.stringify(read) };
   if (seed) {
-    const r = spawnSync(process.execPath, [STATE, 'proof-anchor', '--version', PV, '--rows', '2', '--last', 'O-R1-0002'], { env: f.env, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [STATE, 'proof-anchor', '--version', PV, '--rows', '2', '--last', 'O-R1-0002', '--chain', chainOf(2).join(',')], { env: f.env, encoding: 'utf8' });
     assert.equal(JSON.parse(r.stdout).verdict, 'PROCEED', r.stdout);
   }
   const run = (extra = {}, args = f.good) => f.run(args, { ...proofEnv, ...extra });
@@ -3309,7 +3310,7 @@ test('R11: a tagged call reserves under the proof job id with the mapped flags, 
   assert.equal(JSON.parse(f.record().trim()).job_id, `proof:${PV}:ACME-1:job-1`);
   assert.match(r.stderr, /claude-api: proof spend: .*"booked":"0\.012345".*"left":"9\.987655".*"by_proof":\{"ACME-1":"0\.012345"\}/);
   const state = JSON.parse(readFileSync(f.paths.state, 'utf8'));
-  assert.deepEqual(state.proof_anchors[PV], { rows: 2, last: 'O-R1-0002' });
+  assert.deepEqual(state.proof_anchors[PV], { rows: 2, last: 'O-R1-0002', digest: chainOf(2)[1] });
   assert.equal(state.accounts.A.jobs[`proof:${PV}:ACME-1:job-1`].status, 'settled');
 });
 
@@ -3364,11 +3365,51 @@ test('P-4: a ledger that never saw the version, with the reader showing rows, is
 });
 
 test('P-14: a reader chain shorter than the ledger anchor is refused as shrunk', () => {
-  const f = proofFixture({ ...VALID_READ, anchor: { rows: 1, last: 'O-R1-0001' } });
+  const f = proofFixture({ ...VALID_READ, anchor: { rows: 1, last: 'O-R1-0001', chain: chainOf(1) } });
   const r = f.run();
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /refused-allowance: reservation refused: chain shrank/);
   f.nothingHappened();
+});
+
+test('a reader chain that rewrote an earlier row but kept the row count and last id is refused as rewritten, with no spawn', () => {
+  const f = proofFixture({ ...VALID_READ, anchor: { rows: 2, last: 'O-R1-0002', chain: chainOf(2, 'forged-') } });
+  const r = f.run({ HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused-allowance: reservation refused: chain rewritten/);
+  f.nothingHappened();
+});
+
+test('a reader answer with no chain digest, a short one or a malformed one is allowance-reader-failed and nothing runs', () => {
+  const bad = [undefined, chainOf(1), [...chainOf(1), 'xyz'], chainOf(2).map((d) => d.toUpperCase())];
+  for (const chain of bad) {
+    const { chain: _drop, ...anchor } = VALID_READ.anchor;
+    const f = proofFixture({ ...VALID_READ, anchor: chain === undefined ? anchor : { ...anchor, chain } });
+    const r = f.run({ HIMMEL_API_FALLBACK: 'on' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /refused-allowance: allowance-reader-failed: the allowance answer carries no chain digest/);
+    f.nothingHappened();
+  }
+});
+
+test('proof spend settled before a cycle rollover still counts against the allowance for the next tagged call', () => {
+  const f = proofFixture({ ...VALID_READ, usd: '0.100000' });
+  const out = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.06, result: 'hi' });
+  assert.equal(f.run({ HIMMEL_API_JOB_ID: 'p1', STUB_OUT: out }).status, 0);
+  const cfg = JSON.parse(readFileSync(f.paths.config, 'utf8'));
+  cfg.accounts.A.cycle_id = '2026-12';
+  writeFileSync(f.paths.config, JSON.stringify(cfg));
+  const snap = JSON.parse(readFileSync(f.paths.snapshot, 'utf8'));
+  snap.accounts.A.cycle_id = '2026-12';
+  writeFileSync(f.paths.snapshot, JSON.stringify(snap));
+  const rolled = spawnSync(process.execPath, [STATE, 'rollover', '--cycle', '2026-12'], { env: f.env, encoding: 'utf8' });
+  assert.equal(JSON.parse(rolled.stdout).rollover, 'completed', rolled.stdout);
+  assert.deepEqual(f.jobs(), []);
+  rmSync(f.paths.log, { force: true });
+  const next = f.run({ HIMMEL_API_JOB_ID: 'p2', STUB_OUT: out, HIMMEL_API_FALLBACK: 'on' });
+  assert.equal(next.status, 2, next.stderr);
+  assert.match(next.stderr, /refused-allowance: .*over-allowance/);
+  assert.equal(f.called(), false);
 });
 
 test('P-16: spend books across calls and the call that would pass the allowance is refused without a spawn', () => {
