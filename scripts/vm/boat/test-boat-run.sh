@@ -186,6 +186,12 @@ checker base broken mutant; check "evidence-isolation-fault-rejected: on the hea
 checker base head broken; check "evidence-isolation-fault-rejected: on the mutant" rc_is 1
 checker base head head; check "evidence-transcripts: a mutant that holds is rejected" rc_is 1
 
+echo "== ledger identity across a reboot =="
+bash "$HERE/fixtures/ledger-cases.sh" "$WORK/ledger" >"$WORK/out" 2>"$WORK/err"; rc=$?
+grep -v '^ok ' "$WORK/out"
+check "ledger-identity: every case holds" rc_is 0
+check "ledger-identity: all 45 ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 45
+
 echo "== guard-proof preflight =="
 gp="$WORK/gp"
 mkdir -p "$gp/state" "$gp/evidence" "$gp/inputs"
