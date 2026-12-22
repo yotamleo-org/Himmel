@@ -2313,6 +2313,7 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FFL" "$FFH"' EX
 mkdir -p "$FFL/scripts/handover" "$FFL/scripts/parity" "$FFL/fixture-trust" "$FFL/plain" "$FFH/state"
 cp -R "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/cr" "$REPO_ROOT/scripts/lib" "$FFL/scripts/"
 cp "$IS" "$FFL/scripts/cr/impacted-suites.sh"
+printf 'suite_sem_dir() { printf "%%s\\n" "%s"; }\n' "$FFH/sem" >> "$FFL/scripts/lib/suite-semaphore.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FFL/scripts/handover/"
 find "$FFL/scripts" -name 'test-*.sh' -exec rm -f {} +
 printf '^fixture-trust/' > "$FFL/scripts/ci/ci-trust-paths.txt"
