@@ -1289,7 +1289,12 @@ function noteTrimmed(dir, through, cause) {
   try {
     const tmp = path.join(dir, `trimmed.json.${process.pid}.tmp`);
     fs.writeFileSync(tmp, JSON.stringify({ through, cause }), 'utf8');
-    fs.renameSync(tmp, path.join(dir, 'trimmed.json'));
+    try {
+      fs.renameSync(tmp, path.join(dir, 'trimmed.json'));
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      throw e;
+    }
     return true;
   } catch {
     return false;
@@ -1713,7 +1718,7 @@ function reportFile(opts) {
 
 function runReport(args) {
   const opts = parseOpts(args);
-  if (opts.file && opts.sessions) throw new Error('--file and --session cannot be combined');
+  if (opts.file && args.includes('--session')) throw new Error('--file and --session cannot be combined');
   const summary = opts.file ? reportFile(opts) : buildReport(opts);
   process.stdout.write(opts.json
     ? `${JSON.stringify(summary, null, 2)}\n`

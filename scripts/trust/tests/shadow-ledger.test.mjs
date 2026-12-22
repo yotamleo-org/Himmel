@@ -2800,5 +2800,9 @@ describe('trust recorder: review findings', () => {
       env: { ...process.env, HIMMEL_TRUST_LEDGER_DIR: dir }, encoding: 'utf8',
     });
     assert.equal(r.status, 1);
+    const empty = spawnSync(process.execPath, [SCRIPT, 'report', '--file', file, '--session', ''], {
+      env: { ...process.env, HIMMEL_TRUST_LEDGER_DIR: dir }, encoding: 'utf8',
+    });
+    assert.equal(empty.status, 1, 'an empty session id is still a session filter');
   });
 });

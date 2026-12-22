@@ -31,8 +31,10 @@ if (fs.existsSync(file) || fs.existsSync(hook)) {
 }
 
 let code = 1;
+let made = false;
 try {
-  const fd = fs.openSync(file, 'w');
+  const fd = fs.openSync(file, 'wx');
+  made = true;
   let prev = '0'.repeat(64);
   const pad = 'x'.repeat(13500);
   const start = Date.now() - rows * 1000;
@@ -100,7 +102,7 @@ try {
     process.stdout.write(`FAIL ${child.stderr.split('\n').filter((l) => l && !l.startsWith('MAXRSS')).slice(0, 3).join(' | ')}\n`);
   }
 } finally {
-  for (const f of [file, hook]) {
+  for (const f of made ? [file, hook] : []) {
     try {
       fs.rmSync(f, { force: true });
     } catch {
