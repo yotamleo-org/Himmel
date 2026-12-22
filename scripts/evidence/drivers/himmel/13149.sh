@@ -119,6 +119,8 @@ echo "claim 5: '$literal && true' is refused with exit 2"
 
 hook "$wt/scripts/hooks/g.sh" TAMPERED g
 run_path chain "$literal"
+rc=$?
+[ "$rc" -eq 0 ] || fail "the literal was refused over tampered bytes (exit $rc)"
 run_path chain 'printf harmless'
 rc=$?
 [ "$rc" -eq 2 ] || fail "tampered bytes were allowed after the literal (exit $rc)"

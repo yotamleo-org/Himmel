@@ -875,6 +875,14 @@ mkdir -p "$T/gitstub"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexit 1\n' "$T/gitstub.log" > "$T/gitstub/git"
 chmod +x "$T/gitstub/git"
 : > "$T/gitstub.log"
+write_record "$FX_OUT" h1ctl "$H1A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H1A"
+PATH="$T/gitstub:$PATH" launch "$FX_PROJ" "$FX_OUT" h1ctl "$LAUNCHER" --optional "$FX_PROJ/$REL"
+if [ -s "$T/gitstub.log" ]; then
+  ok "R13149-9 control: a drifted pin reaches the git stub"
+else
+  bad "R13149-9 control: the git stub was never called on the mismatch path"
+fi
+: > "$T/gitstub.log"
 PATH="$T/gitstub:$PATH" launch "$FX_PROJ" "$FX_OUT" h1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "R13149-9: the re-pinned hook is allowed again"
 if [ ! -s "$T/gitstub.log" ]; then
@@ -898,6 +906,18 @@ launch "$FX_PROJ" "$FX_OUT" h2 "$LAUNCHER" --optional "$FX_PROJ/$RY"
 expect_allow "R13149-2: race, two hooks — Y (unchanged since B) re-pins at the tip"
 launch "$FX_PROJ" "$FX_OUT" h2 "$LAUNCHER" --optional "$FX_PROJ/$RX"
 expect_allow "R13149-2: race, two hooks — X at B is still allowed after the anchor moved to C"
+
+fixture h31
+RG='scripts/hooks/g[1].sh'
+RGS='scripts/hooks/g1.sh'
+H31A="$(fx_commit_path "$RG" A c1)"; fx_publish "$H31A"; BLOB_H31A="$(fx_blob "$RG")"
+fx_commit_path "$RGS" SIBLING c2 >/dev/null
+H31C="$(fx_commit_path "$RG" C c3)"; fx_publish "$H31C"
+guard_write "$FX_PROJ/$RG" SIBLING
+write_record "$FX_OUT" h31 "$H31A" "$FX_REF" "$FX_GIT" "$RG" "$BLOB_H31A"
+launch "$FX_PROJ" "$FX_OUT" h31 "$LAUNCHER" --optional "$FX_PROJ/$RG"
+expect_deny "R13149-31: bytes of a sibling the hook's name globs are denied" "$OFFLINE"
+expect_pin "$FX_OUT/h31.json" "$RG" "$BLOB_H31A" "R13149-31: the pin is unchanged"
 
 fixture h3
 H3A="$(fx_commit A c1)"; fx_publish "$H3A"
@@ -1859,6 +1879,7 @@ expect_deny "row 70: only the channel's highest release re-pins; an older tag's 
 
 chan_fixture h29
 chan_tag v1.0.0 "$CA"
+chan_tag v1.5.0 "$CB"
 chan_tag v2.0.0 "$CC"
 write_record "$FX_OUT" h29 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" h29 "$LAUNCHER" --optional "$FX_PROJ/$REL"
@@ -2881,9 +2902,15 @@ wt_fixture wt14
 guard_write "$WW/scripts/hooks/g.sh" LOCAL-EDIT
 wt_chain "$LITERAL"
 expect_rc "R13149-14: the literal is skipped through over an uncommitted hook edit" 0
-git -C "$WW" merge -q --no-edit origin/main >/dev/null 2>&1
+if git -C "$WW" merge -q --no-edit origin/main >"$T/wt14.log" 2>&1; then
+  bad "R13149-14: the real merge overwrote the uncommitted hook edit"
+elif grep -qF 'would be overwritten by merge' "$T/wt14.log"; then
+  ok "R13149-14: the real merge refuses to overwrite the uncommitted hook edit"
+else
+  bad "R13149-14: the real merge failed for another reason: $(cat "$T/wt14.log")"
+fi
 wt_chain 'printf harmless'
-expect_rc "R13149-14: the edited hook still drifts and denies after the merge" 2
+expect_rc "R13149-14: the edited hook still drifts and denies after the merge attempt" 2
 expect_pin "$WREC" scripts/hooks/g.sh "$BLOB_WB" "R13149-14: the pin is unchanged"
 
 wt_fixture wt15

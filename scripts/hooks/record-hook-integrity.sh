@@ -245,7 +245,11 @@ if [ "$existing_shape" = "v2" ]; then
             then .lock_unverified = true else . end)')"
 else
     if [ "$v2_ok" -eq 1 ]; then
-        start_branch="$(git -C "$CLAUDE_PROJECT_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null)" # swallow-ok: a detached HEAD has no start branch and writes no field
+        start_branch="$(git -C "$CLAUDE_PROJECT_DIR" symbolic-ref --quiet HEAD 2>/dev/null)" # swallow-ok: a detached HEAD has no start branch and writes no field
+        case "$start_branch" in
+            refs/heads/*) start_branch="${start_branch#refs/heads/}" ;;
+            *) start_branch="" ;;
+        esac
         git check-ref-format --branch "$start_branch" >/dev/null 2>&1 || start_branch=""
         record="$(jq -nc \
             --arg sid "$session_id" \
