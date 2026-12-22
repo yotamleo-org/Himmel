@@ -943,6 +943,20 @@ write_record "$FX_OUT" h32 "$H32A" "$FX_REF" "$FX_GIT" "$RD" "$BLOB_H32A"
 launch "$FX_PROJ" "$FX_OUT" h32 "$LAUNCHER" --optional "$FX_PROJ/$RD"
 expect_deny "R13149-32: bytes of a file under a directory that once had the hook's name are denied" "$OFFLINE"
 expect_pin "$FX_OUT/h32.json" "$RD" "$BLOB_H32A" "R13149-32: the pin is unchanged"
+BLOB_H32I="$(fx_blob "$RD")"
+RS='scripts/hooks/s.sh'
+# shellcheck disable=SC2016 # literal shell text for the fixture, expanded by its reader
+printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/d.sh"\nexit 0\n' > "$FX_PROJ/$RS"
+write_record "$FX_OUT" h32lib "$H32A" "$FX_REF" "$FX_GIT" "$RS" "$(fx_blob "$RS")"
+launch "$FX_PROJ" "$FX_OUT" h32lib "$LAUNCHER" --optional "$FX_PROJ/$RS"
+expect_deny "R13149-32: an unpinned lib at a descendant's bytes is not adopted" 'it is on no commit of the anchor line'
+guard_write "$FX_PROJ/$RD" A
+launch "$FX_PROJ" "$FX_OUT" h32lib "$LAUNCHER" --optional "$FX_PROJ/$RS"
+expect_allow "R13149-32 control: the same lib at its own line version is adopted"
+guard_write "$FX_PROJ/$RD" C
+write_record "$FX_OUT" h32pin "$H32A" "$FX_REF" "$FX_GIT" "$RD" "$BLOB_H32I"
+launch "$FX_PROJ" "$FX_OUT" h32pin "$LAUNCHER" --optional "$FX_PROJ/$RD"
+expect_deny "R13149-32: a pin at a descendant's bytes does not re-pin to the tip" 'pinned blob is not on the anchor line'
 
 fixture h3
 H3A="$(fx_commit A c1)"; fx_publish "$H3A"
@@ -1906,10 +1920,11 @@ chan_fixture h29
 chan_tag v1.0.0 "$CA"
 chan_tag v1.5.0 "$CB"
 chan_tag v2.0.0 "$CC"
-if [ "$(git -C "$FX_PROJ" ls-remote origin refs/tags/v1.5.0 | cut -f1)" = "$CB" ]; then
-  ok "R13149-29 control: the middle release tag is published at B"
+if [ "$(git -C "$FX_PROJ" ls-remote origin refs/tags/v1.5.0 | cut -f1)" = "$CB" ] \
+  && [ "$(git -C "$FX_PROJ" ls-remote origin refs/tags/v2.0.0 | cut -f1)" = "$CC" ]; then
+  ok "R13149-29 control: the middle release tag is published at B, the highest at C"
 else
-  bad "R13149-29 control: origin has no v1.5.0 tag at B"
+  bad "R13149-29 control: origin lacks v1.5.0 at B or v2.0.0 at C"
 fi
 write_record "$FX_OUT" h29 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" h29 "$LAUNCHER" --optional "$FX_PROJ/$REL"
