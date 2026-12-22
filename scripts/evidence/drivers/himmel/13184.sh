@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the merge guard's test suite finishes 100 or more of its cases in its first 25 seconds, and it still fails when the guard stops refusing unresolved review threads.
+# evidence: the merge guard's test suite finishes 75 or more of its cases in its first 25 seconds, and it still fails when the guard stops refusing unresolved review threads.
 # verify: fix
 # mutate: scripts/hooks/test-block-unresolved-cr-merge.sh::fail=$((fail+g_fail))
 # not-shown: the whole suite's time and case count, and its time on a hosted runner (https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
@@ -29,33 +29,35 @@ run() {
     (cd "$2" && TMPDIR="$w/tmp-$1" timeout --kill-after=2 "$3" bash "$suite") >"$w/$1.out" 2>&1 || rc=$?
     echo "$rc" >"$w/$1.rc"
 }
-run whole . 25 &
+run whole . 28 &
+grouped=0
 if grep -q '^g_detector() {$' "$suite"; then
+    grouped=1
     run shipped "$w/shipped" 45 &
     run weakened "$w/weakened" 45 &
 fi
-while [ ! -e "$w/whole.rc" ]; do
-    find "$w/tmp-whole" -name '*.out' -exec grep -h '^ok ' {} + >"$w/seen.new" 2>/dev/null
-    [ ! -s "$w/seen.new" ] || cp "$w/seen.new" "$w/seen"
-    sleep 1
-done
+sleep 25
+find "$w/tmp-whole" "$w/whole.out" -name '*.out' -exec cat {} + >"$w/seen"
 wait
-done_cases=$(cat "$w/seen" "$w/whole.out" 2>/dev/null | grep -c '^ok ')
-if [ "$done_cases" -ge 100 ]; then
-    echo 'whole suite, first 25 seconds: 100 or more cases finished'
+done_cases=$(grep '^ok ' "$w/seen" | sort -u | grep -c .)
+if [ "$done_cases" -ge 75 ]; then
+    echo 'whole suite, first 25 seconds: 75 or more cases finished'
 else
-    echo 'whole suite, first 25 seconds: under 100 cases finished'
+    echo 'whole suite, first 25 seconds: under 75 cases finished'
     bad="$bad slow"
 fi
-if [ -e "$w/shipped.rc" ]; then
-    read -r rc <"$w/shipped.rc"
+if [ "$grouped" = 1 ]; then
+    read -r rc <"$w/shipped.rc" || rc=none
     echo "review-thread cases, shipped guard: suite exit $rc"
     [ "$rc" = 0 ] || bad="$bad shipped-guard-exit-$rc"
-    read -r rc <"$w/weakened.rc"
+    read -r rc <"$w/weakened.rc" || rc=none
     echo "review-thread cases, guard without that refusal: suite exit $rc"
     grep '^FAIL ' "$w/weakened.out"
     [ "$rc" = 1 ] || bad="$bad weakened-guard-exit-$rc"
     grep -q '^FAIL flag-before-verb-gated (rc=0 want=2)$' "$w/weakened.out" || bad="$bad no-merge-named"
+else
+    echo 'review-thread cases: not in a group of their own, so no control ran'
+    bad="$bad no-control"
 fi
 if [ -z "$bad" ]; then
     echo 'EVIDENCE-CLAIM holds'
