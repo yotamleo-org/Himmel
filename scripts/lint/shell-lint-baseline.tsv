@@ -558,7 +558,6 @@ scripts/lanes/stop-worker.sh	gnu-flag	1
 scripts/lib/adopt-test-fixture.sh	mktemp	1
 scripts/lib/usage-attribution.sh	errexit	1
 scripts/lib/branch-shipped.sh	mktemp	1
-scripts/lib/gh-graphql-budget.sh	gnu-flag	1
 scripts/lib/orphan-branches.sh	kill-after	1
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1

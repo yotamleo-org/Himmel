@@ -29,7 +29,7 @@ BIN="$ROOT/bin"
 mkdir -p "$BIN"
 mkdir -p "$ROOT/emptyroot"; : > "$ROOT/emptyroot/.env"
 export GH_READ_ENV_ROOT="$ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY GH_BUDGET_FLOOR GHQ_SCAN_FLOOR
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 # gh stub for test-gh-graphql-budget.sh. State dir: $GHB_STUB_DIR.
@@ -219,8 +219,8 @@ else
     calls=$(grep -c -- '-i' "$CASE_DIR/calls.log"); if [ "$calls" -eq 1 ]; then pass "7b exactly ONE preflight call"; else fail "7b call count" "$calls preflight calls"; fi
 
     new_case
-    export GHB_STUB_REMAINING=200; unit 900; rc=$?
-    if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/unit-sleeps.log" ]; then pass "7c remaining == floor (200): no wait"; else fail "7c floor edge" "rc=$rc"; fi
+    export GHB_STUB_REMAINING=500; unit 900; rc=$?
+    if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/unit-sleeps.log" ]; then pass "7c remaining == floor (500): no wait"; else fail "7c floor edge" "rc=$rc"; fi
     unset GHB_STUB_REMAINING
     echo "$(( $(date +%s) + 40 ))" > "$CASE_DIR/exhausted"
     unit 900; rc=$?
@@ -319,6 +319,11 @@ else
     scan_leg 0 "" read2;  leg_row "7o4 control, no set -a, read2: the scan is empty" "" read2
     scan_leg 0 ghp_GHBREADTOKEN read; leg_row "7o5 control: an exported LEAK_PROBE holding the fixture token is named by the scan" "LEAK_PROBE" read
 fi
+
+mkdir -p "$ROOT/alone"
+cp "$LIB" "$ROOT/alone/"
+got=$(bash -c '. "$1"; echo "rc=$?"' _ "$ROOT/alone/gh-graphql-budget.sh" 2>&1)
+if grep -q 'cannot load' <<<"$got" && grep -qx 'rc=1' <<<"$got"; then pass "8 without gh-quota.sh the wrapper says so and returns 1"; else fail "8 missing gh-quota.sh" "got [$got]"; fi
 
 echo
 echo "test-gh-graphql-budget: $PASS passed, $FAIL failed"

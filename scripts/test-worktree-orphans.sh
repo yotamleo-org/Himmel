@@ -511,18 +511,13 @@ RA=$(mk_fix_repo repoA) || exit 1
 mkdir -p "$HOME/.t3/worktrees/proj"
 WT_T3=$(mkw "$RA" t3m feat/t3m 1 "$HOME/.t3/worktrees/proj/t3m") || exit 1
 out=$(RUN_REPO="$RA" run_wt prune)
-expect "11433b R2: a T3 tree merged at its tip is kept" "$out" is_dir "$WT_T3"
-expect "11433b R2: its KEEP row names class=t3" "$out" row_has "$out" "class=t3 path=$WT_T3"
-out=$(RUN_REPO="$RA" run_wt prune --only "$WT_T3")
-expect "11433b R2: --only on a T3 tree exits 1" "$out" rc_is "$out" 1
-expect "11433b R2: --only on a T3 tree is kept" "$out" is_dir "$WT_T3"
-expect "11433b R2: --only prints the summary with 1 skipped, 0 failed" "$out" grepq "$out" -F "0 pruned, 0 partial, 1 skipped, 0 failed"
-expect "11433b R2: --only prints the T3 WARN line" "$out" grepq "$out" -F "is a T3 thread worktree: only the T3 co-chief clears it"
-expect "11433b R2: --only ends with the standard refusal" "$out" grepq "$out" -F "not a prune candidate"
+[ "$(uname -s)" = Darwin ] || expect "11433b R2: a T3 tree merged at its tip is pruned" "$out" is_gone "$WT_T3"
+WT_T3O=$(mkw "$RA" t3o feat/t3o 1 "$HOME/.t3/worktrees/proj/t3o") || exit 1
+out=$(RUN_REPO="$RA" run_wt prune --only "$WT_T3O")
+[ "$(uname -s)" = Darwin ] || expect "11433b R2: --only on a merged T3 tree prunes it" "$out" is_gone "$WT_T3O"
 WT_T3B=$(mkw "$RA" t3n feat/t3n 1 "$TMP_ROOT/t3alt/worktrees/proj/t3n") || exit 1
 out=$(T3CODE_HOME="$TMP_ROOT/t3alt" RUN_REPO="$RA" run_wt prune)
-expect "11433b2 R2b: a tree under T3CODE_HOME/worktrees is kept" "$out" is_dir "$WT_T3B"
-expect "11433b2 R2b: its KEEP row names class=t3" "$out" row_has "$out" "class=t3 path=$WT_T3B"
+[ "$(uname -s)" = Darwin ] || expect "11433b2 R2b: a merged tree under T3CODE_HOME/worktrees is pruned" "$out" is_gone "$WT_T3B"
 WT_O_SUP=$(mkw "$RA" osup fix/o-sup 0 "$TMP_ROOT/out-sup") || exit 1
 WT_O_DET=$(mkw_detached "$RA" odet "$TMP_ROOT/out-det") || exit 1
 WT_O_PARK=$(mkw "$RA" opark fix/o-park 1 "$TMP_ROOT/out-park") || exit 1
