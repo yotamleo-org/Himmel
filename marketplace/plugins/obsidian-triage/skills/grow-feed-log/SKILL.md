@@ -94,8 +94,9 @@ Map the colloquial name in the message ("the mint", "small tent") to the
 vessel string already used in `## Log` rows (e.g. `Small tent — mint
 (LECHUZA reservoir)`) by reading the existing rows — **not** a hardcoded
 table in this runbook (the operator may add more vessels over time). If no
-existing row's vessel plausibly matches, use the closest sensible label and
-flag the inference in your report; ask only when no label can be inferred.
+existing row's vessel plausibly matches, ask which vessel it is. When nobody
+can answer (auto-mode), use the closest sensible label and flag the inference
+in your report.
 
 ## Step 2 — extract the feed (when the message describes one)
 

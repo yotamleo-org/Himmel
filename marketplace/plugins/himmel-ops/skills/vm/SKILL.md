@@ -214,7 +214,7 @@ The `drive_claude` primitive keeps the invocation non-headless and billing-safe
   real machine), which never skips permissions and instead injects a curated
   allowlist+guardrail via `claude --settings <fragment>` (the grant-only
   auto-approve-safe-bash hook). **Skip permissions only on the disposable guest;
-a real machine always gets the allowlist.**
+  a real machine always gets the allowlist.**
 
 ## Typical session
 

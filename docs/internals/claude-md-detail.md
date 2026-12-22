@@ -83,7 +83,9 @@ rules it is a fresh child.
 **The reason line.** A helper call off its route, and a judge or closure agent
 off its recommended model, pass only with a line of their own `REASON: <why>`
 holding a real reason (not empty, not a placeholder such as `test` or `n/a`;
-decision 2074). `ESCALATION:` and a brief's `> **Tier:**` line still count.
+decision 2074). A brief's `> **Reason:**`, `> **Tier:**` or
+`> **Effort exception:**` line still counts; `ESCALATION:` and `DELTA-JUDGE:`
+lines are retired and do not.
 [enforced: guard-subagent-model, guard-agent-model]
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —

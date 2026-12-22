@@ -72,7 +72,8 @@ chain (decision 100), and names its ground.
 ## INTAKE / REVERSION / DISCHARGE — one procedure for every request
 
 Reference only: these steps are the parked judge's text, and `release claim`
-and `release rule` refuse. Run `jira release rm-run <R>` to place requests.
+and `release rule` refuse. To place requests, run
+`node <repo>/scripts/jira/dist/index.js release rm-run <R>`.
 
 The chief writes the request and sends `REQ <id>`. Then:
 
