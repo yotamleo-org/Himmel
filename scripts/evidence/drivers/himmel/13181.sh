@@ -7,13 +7,15 @@
 set -u
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
-hook=scripts/hooks/test-block-chokepoint-env-prefix.sh
-auto=scripts/handover/chief-kit/test-auto-go.sh
-glass=scripts/telegram/test-break-glass.sh
-bank=scripts/lib/test-bank-preflight.sh
-for f in "$hook" "$auto" "$glass" "$bank"; do
+set -- \
+    scripts/hooks/test-block-chokepoint-env-prefix.sh \
+    scripts/handover/chief-kit/test-auto-go.sh \
+    scripts/telegram/test-break-glass.sh \
+    scripts/lib/test-bank-preflight.sh
+for f in "$@"; do
     [ -f "$f" ] || { echo "setup: $f is absent"; exit 2; }
 done
+hook=$1 auto=$2 glass=$3 bank=$4
 command -v jq >/dev/null 2>&1 || { echo "setup: jq is absent"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13181.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
