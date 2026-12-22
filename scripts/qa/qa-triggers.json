@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "rules": [
+    { "id": "config-ui", "level": "Q1", "pattern": "^scripts/config-ui/", "except": "\\.css$", "reason": "renders station state for a person" },
+    { "id": "report-writer", "level": "Q1", "pattern": "^scripts/(afk/morning-report|handover/(generate-morning-briefing|morning-report-cadence)|hooks/(notify-chief-on-prompt|telegram-notification)|telegram/[^/]*digest)", "reason": "writes a report or notification a person reads as fact" },
+    { "id": "session-hook", "level": "Q3", "pattern": "^scripts/hooks/([^/]*sessionstart[^/]*|[^/]*session-end[^/]*|readiness-session)\\.(sh|mjs|js)$", "reason": "runs inside a real session start or end" },
+    { "id": "launcher", "level": "Q3", "pattern": "^scripts/handover/(headed-arm|arm-resume|chief-kit/(headed-arm-worker|launch-confirm|proof-launch))\\.sh$", "reason": "launches a real session" },
+    { "id": "daemon", "level": "Q3", "pattern": "(-launchd|-daemon|-service|-timer)[^/]*\\.(sh|mjs|py|ts)$|/(launchd|systemd)/", "reason": "runs as a station daemon" },
+    { "id": "installer", "level": "Q3", "pattern": "^scripts/(adopt|uninstall|himmel-update)\\.sh$|^scripts/(install|setup|machine-setup)/", "reason": "installs or removes station state" }
+  ]
+}

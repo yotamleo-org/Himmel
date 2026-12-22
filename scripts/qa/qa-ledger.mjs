@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+/*
+# standalone-cli: chief — record blackbox check runs, rulings and outside costs in one append-only ledger
+usage: qa-ledger.mjs run --ledger <f> --bundle <bundle.json> --by <checker> | ruling --ledger <f> --root <id> --disposition confirmed|false|duplicate|wontfix --by <chief> [--of <root>] [--caught-by none|tests|review|judge|unknown] --note <text> | cost --ledger <f> --label <id> --source <text> [--usd <n>] [--tokens <n>] [--vm-hours <n>] [--root <id>...]; exit 0 written, 2 refused */
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { dirname } from 'node:path';
+import { cli, fail, isObject, parseFlags, readJson } from './lib.mjs';
+import { scanTexts, stationIdentity } from './leak-scan.mjs';
+import { validateBundle } from './qa-verdict.mjs';
+
+const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+export const DISPOSITIONS = ['confirmed', 'false', 'duplicate', 'wontfix'];
+export const CAUGHT_BY = ['none', 'tests', 'review', 'judge', 'unknown'];
+
+export function readLedger(path) {
+  if (!existsSync(path)) return [];
+  return readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line, i) => {
+    let row;
+    try { row = JSON.parse(line); } catch { return fail(`ledger line ${i + 1} is not JSON`); }
+    if (!isObject(row) || row.v !== 1 || !['qa-run', 'qa-ruling', 'qa-cost'].includes(row.kind)) fail(`ledger line ${i + 1} is not a v1 row`);
+    return row;
+  });
+}
+
+export function append(path, row, { now = new Date(), identity = stationIdentity() } = {}) {
+  const found = scanTexts([{ file: 'row', text: JSON.stringify(row) }], identity);
+  if (found.length > 0) fail(`the row carries private text (${[...new Set(found.map((f) => f.class))].join(', ')}); nothing was written`);
+  if (!existsSync(dirname(path))) fail(`${dirname(path)} does not exist`);
+  const line = `${JSON.stringify({ v: 1, ts: now.toISOString(), host: hostname(), source: 'qa-ledger', ...row })}\n`;
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+  try {
+    if (!fstatSync(fd).isFile()) fail('the ledger is not a regular file');
+    if (writeSync(fd, line) !== Buffer.byteLength(line)) fail('the ledger row was cut short');
+  } finally { closeSync(fd); }
+}
+
+export function runRow(bundle, dir, by) {
+  const errors = validateBundle(bundle, dir);
+  if (errors.length > 0) fail(`the bundle is refused: ${errors.join('; ')}`);
+  if (!ID.test(by ?? '')) fail('--by names the checker');
+  const b = bundle;
+  return { kind: 'qa-run', run_id: b.run_id, by, phase: b.phase, pr: b.pr, case_id: b.case_id ?? null, base: b.base, head: b.head, level: b.level, trigger: b.trigger?.rule ?? null,
+    class: b.class ?? null, root: b.root ?? null, verdict: b.verdict, infra: b.infra ?? null, repro: b.repro?.cmd ?? b.repro?.schedule ?? null, artifacts: (b.artifacts ?? []).map((a) => a.sha256),
+    started: b.timing.started, wall_s: b.timing.wall_s, cost: b.cost, leak: b.leak === true, isolation_breach: b.isolation_breach === true };
+}
+
+export function rulingRow(o, rows) {
+  if (!ID.test(o.root ?? '')) fail('--root names the root cause');
+  if (!DISPOSITIONS.includes(o.disposition)) fail(`--disposition is one of ${DISPOSITIONS.join(', ')}`);
+  if (!ID.test(o.by ?? '')) fail('--by names the ruling chief');
+  const caught = o['caught-by'] ?? 'unknown';
+  if (!CAUGHT_BY.includes(caught)) fail(`--caught-by is one of ${CAUGHT_BY.join(', ')}`);
+  if ((o.note ?? '').trim().length < 10) fail('--note says why, in 10 characters or more');
+  const runs = rows.filter((r) => r.kind === 'qa-run' && r.root === o.root);
+  if (runs.length === 0) fail(`no recorded run names root ${o.root}`);
+  if (runs.some((r) => r.by === o.by)) fail('a checker cannot rule on its own finding');
+  if (o.disposition === 'confirmed' && !runs.some((r) => r.verdict === 'CONFIRMED')) fail('only a CONFIRMED run can be ruled confirmed');
+  if ((o.disposition === 'duplicate') !== (o.of !== undefined)) fail('--of goes with --disposition duplicate');
+  if (o.of !== undefined && (o.of === o.root || !rows.some((r) => r.kind === 'qa-run' && r.root === o.of))) fail('--of names another recorded root');
+  return { kind: 'qa-ruling', root: o.root, disposition: o.disposition, of: o.of ?? null, by: o.by, caught_by: caught, note: o.note.trim() };
+}
+
+const amount = (v, flag) => { if (v === undefined) return null; const n = Number(v); if (v.trim() === '' || !Number.isFinite(n) || n < 0) fail(`${flag} is a number, 0 or more`); return n; };
+
+export function costRow(o) {
+  if (!ID.test(o.label ?? '')) fail('--label names the wave or audit');
+  if (!(o.source ?? '').trim()) fail('--source says where the numbers come from');
+  const cost = { usd: amount(o.usd, '--usd'), tokens: amount(o.tokens, '--tokens'), vm_hours: amount(o['vm-hours'], '--vm-hours') };
+  if (Object.values(cost).every((v) => v === null)) fail('give at least one of --usd, --tokens and --vm-hours');
+  for (const r of o.root ?? []) if (!ID.test(r)) fail(`${r} is not a root id`);
+  return { kind: 'qa-cost', label: o.label, cost, roots: [...new Set(o.root ?? [])], note: o.source.trim() };
+}
+
+await cli(import.meta, ([verb, ...rest]) => {
+  const flags = {
+    run: { value: ['ledger', 'bundle', 'by'] },
+    ruling: { value: ['ledger', 'root', 'disposition', 'of', 'by', 'caught-by', 'note'] },
+    cost: { value: ['ledger', 'label', 'source', 'usd', 'tokens', 'vm-hours'], list: ['root'] },
+  }[verb] ?? fail('the first word is run, ruling or cost');
+  const o = parseFlags(rest, flags);
+  if (!o.ledger) fail('--ledger <file> is required');
+  const rows = readLedger(o.ledger);
+  let row;
+  if (verb === 'run') {
+    row = runRow(readJson(o.bundle ?? ''), dirname(o.bundle ?? '.'), o.by);
+    if (rows.some((r) => r.kind === 'qa-run' && r.run_id === row.run_id)) fail(`run ${row.run_id} is already recorded`);
+  } else if (verb === 'ruling') row = rulingRow(o, rows);
+  else {
+    row = costRow(o);
+    if (rows.some((r) => r.kind === 'qa-cost' && r.label === row.label)) fail(`cost ${row.label} is already recorded`);
+  }
+  append(o.ledger, row);
+  process.stdout.write(`recorded ${row.kind} ${row.run_id ?? row.root ?? row.label}\n`);
+  return 0;
+});

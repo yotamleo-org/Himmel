@@ -1,0 +1,132 @@
+# Blackbox checks: a second oracle that runs things
+
+Tests and reviews read the change. A blackbox check runs it: the page on station-sized data, the script under a stopped schedule, the model against the real code. It reports a bug only when a command shows it. The tools are in `scripts/qa/`.
+
+## What is live and what is on trial
+
+| Part | Level | State | What it can do to a pull request |
+|---|---|---|---|
+| TLA+ registry and real-code replay | Q2 | **Live workflow.** Active when Slice 2 wires it into `pr-check-prepublish.sh`, `model-check-report.sh` and the worker and Minerva pages. Until then a chief or worker runs it by hand | Exit 1 is a confirmed defect |
+| Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
+| Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
+
+This slice adds the commands and changes no gate. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
+
+## Which check a change needs
+
+```bash
+node scripts/qa/qa-select.mjs --base <rev> --head <rev> [--json]
+node scripts/qa/qa-select.mjs --files <path>...
+```
+
+No model is called. The same paths always give the same answer, with the rule, the matched paths and the reason.
+
+| Level | Meaning | Chosen by |
+|---|---|---|
+| Q0 | No check | Nothing below matches |
+| Q1 | Open the page or report on a sandbox station and compare it with the truth file | `qa-triggers.json` |
+| Q2 | Rerun the model and replay it on real code | A source path in `model-registry.json` |
+| Q3 | Run the proof in a real session, daemon or VM before the go | `qa-triggers.json` and `scripts/verify/live-targets.json` |
+
+A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 17 of 21, and the manifest marks the four it misses.
+
+## The verdict contract
+
+```bash
+node scripts/qa/qa-verdict.mjs <bundle.json> [--json]    # 0 valid, 1 refused, 2 unreadable
+```
+
+| Verdict | Needs | Product credit |
+|---|---|---|
+| `CONFIRMED` | A command or schedule, the breach twice from a clean state, expected and actual, the oracle, a passing control, hashed artifacts, and a base that passes or a new contract | 1 |
+| `PREEXISTING` | The same, with the breach on the base too | 0 |
+| `CLEAR-BOUNDED` | The command that ran, a passing control, the bounds and hashed artifacts | 0 |
+| `MODEL-ONLY` | A model witness that real code does not show, or that was not replayed | 0 |
+| `INCONCLUSIVE` | A reason | 0 |
+| `OUT` | Nothing in the change is covered | 0 |
+
+A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure.
+
+## Model replay
+
+```bash
+node scripts/qa/qa-model-replay.mjs --base <rev> --head <rev> [--pr <n>] [--json]
+node scripts/qa/qa-model-replay.mjs --files <path>...          # the committed HEAD against its merge base with main
+node scripts/qa/qa-model-replay.mjs audit                      # model files in the state repo that no entry registers
+node scripts/qa/qa-model-replay.mjs sync --model <id> --note <what was re-read>
+```
+
+| Exit | Meaning |
+|---|---|
+| 0 | `CLEAR-BOUNDED`, or `OUT` because no registered source changed |
+| 1 | `CONFIRMED`: real code fails twice on the head and passes on the base |
+| 2 | `MODEL-ONLY`, `INCONCLUSIVE`, `PREEXISTING` or an error |
+
+For each model whose sources changed, the runner:
+
+1. checks the model files against their registered hashes;
+2. runs TLC with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models go through that report script itself;
+3. runs the registered suites on a private checkout of the head. A failure is run again, then run on the base with the head's tests.
+
+The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
+
+### The registry
+
+`scripts/qa/model-registry.json` holds 25 checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. `SpendLedger.tla` is new and lives in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+
+What to expect today:
+
+- **Most models are behind the code.** Every model except `api-credit-ledger` was last matched to older source, so a model that holds gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
+- **Eleven checks have a known witness.** They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
+- **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
+
+## The sandbox station
+
+```bash
+node scripts/qa/build-sanitized-snapshot.mjs --out <new dir>                         # synthetic, 1,200 issues
+node scripts/qa/build-sanitized-snapshot.mjs --out <new dir> --from <home> --owed <owed.jsonl>
+```
+
+The directory holds a state database, an issue mirror, worker records, an owed ledger, a pull request list and a thread list. The command prints the environment that points a server at it. `truth.json` holds the counts a page must show. They come from the generated data, never from page code.
+
+- **Synthetic** carries the states that fooled the Status page: failing and conflicting pull requests, pull requests with no ticket, stale worker records, active threads, and an owed ledger with closed rows, repeated closes and repeated adds.
+- **From a real station** copies structure only. Keys, pull request numbers and document names are renumbered, states come from fixed lists, and every free text is dropped. Threads and pull request CI are not in the station's files, so `omitted` names them.
+
+The leak scan reads every file, file name and database cell for home paths, emails, tokens, this machine's user, host and git names, and any names given with `--identity <file>`. One finding refuses the snapshot and deletes it. The message names the class and the place, never the text.
+
+## Running the shadow trial
+
+1. Run the selector on the pull request. For Q1 or Q3, brief a checker that did not write the change. Give it the ticket's promise and the running surface, not the diff's own explanation.
+2. The checker writes a bundle for each finding, or one `CLEAR-BOUNDED` bundle.
+3. Record it, then rule it. Rerun the command before a `confirmed` ruling. A checker cannot rule on its own finding.
+
+```bash
+node scripts/qa/qa-ledger.mjs run --ledger <file> --bundle <bundle.json> --by <checker>
+node scripts/qa/qa-ledger.mjs ruling --ledger <file> --root <id> --disposition confirmed --caught-by none --by <chief> --note <why>
+node scripts/qa/qa-ledger.mjs cost --ledger <file> --label <wave or audit> --tokens <n> --vm-hours <n> --root <id> --source <where the numbers come from>
+node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]    # 1 when the breaker trips
+```
+
+`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. Keep the ledger outside the repository. It has no default path until Slice 2 registers it.
+
+### How the score is kept honest
+
+- A root cause counts once, however many runs or pull requests show it. A `duplicate` ruling folds one into another.
+- An alert nobody ruled counts against precision.
+- `MODEL-ONLY` and `INCONCLUSIVE` earn nothing, even when a ruling says otherwise.
+- A benchmark case that was not run is a miss. A run on the wrong commit or with another root cause earns nothing.
+- Bugs this method had already found are scored apart from the rest (`in_sample`).
+- A bug whose earlier gates are unknown never counts as added recall.
+- Costs that nobody recorded show as `at least`, never as zero.
+
+**The breaker** trips on two false root causes inside 20 pull requests, or on one leak or isolation breach. The scorecard then exits 1. Stop the trial and tell the operator.
+
+### The benchmark
+
+`scripts/qa/benchmark-manifest.json` freezes 22 escaped bugs and 8 clean cases with their commits. One bug is quarantined because its origin is unknown. All are `recorded`, taken from earlier audits. None becomes `verified` until its red and fixed sides have been replayed. The manifest also lists the two proof-drain waves and the Status page audit, with the VM hours that were written down. Their token counts were not. Log them with `qa-ledger.mjs cost` under the same label to replace the gap.
+
+## Left for Slice 2
+
+- Wire the replay into the prepublish check, the model-check report and the worker and Minerva pages.
+- Register the ledger in `scripts/observability/ledgers.json` and give it a default path.
+- Re-read and `sync` the models that are behind the code.
