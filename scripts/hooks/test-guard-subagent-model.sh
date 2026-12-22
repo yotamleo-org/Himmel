@@ -377,7 +377,10 @@ assert_rc "the reason is a logged deviation" "deviation REASON" "$(jq -r '.event
 rm -f "$TMP/led-esc2.jsonl"
 RC=$(run_hook rt-esc2 "$(payload_full judge fable high $'x\nESCALATION: the verdict turns on a new ruling')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc2.jsonl")
 assert_rc "a judge with only the retired ESCALATION line is DENIED" 2 "$RC"
-assert_empty "the retired ESCALATION line leaves no deviation row" "$(jq -r 'select(.event == "deviation")' "$TMP/led-esc2.jsonl" 2>/dev/null)"
+esc2_dev=""; esc2_jq=0
+[ ! -e "$TMP/led-esc2.jsonl" ] || esc2_dev=$(jq -r 'select(.event == "deviation")' "$TMP/led-esc2.jsonl") || esc2_jq=$?
+assert_rc "the ledger after the retired ESCALATION line is absent or parses" 0 "$esc2_jq"
+assert_empty "the retired ESCALATION line leaves no deviation row" "$esc2_dev"
 rm -f "$TMP/led-cj.jsonl"
 RC=$(run_hook rt-cj "$(payload_full console-judge opus high x)" HIMMEL_ROUTE_LEDGER="$TMP/led-cj.jsonl")
 assert_rc "a console-judge call with no ROUTE line is allowed" 0 "$RC"
