@@ -242,8 +242,8 @@ how you find out which is right, and silently switching would replace a measured
 figure with an unvalidated one while destroying the comparison that would have
 settled it. Collecting both is what makes that decision evidence-based. `permission_mode` is
 persisted on the row as the only interactivity-adjacent signal available — it is
-**stored, not interpreted**, and no count splits on it until that distinction
-can actually be shown.
+**stored, not interpreted**. `by_mode` counts by the stored value and claims nothing
+about whether a person was there.
 
 The commands invoke `node` directly rather than `bash`, so they are not exposed
 to the Windows bash-resolution failure (bare `bash`
@@ -266,41 +266,105 @@ terminal outcome observed — stranded or crashed. If the failure/denial keys ar
 NOT pasted, denials and failures fall back into it. The report cannot tell a
 wired-and-quiet harness from an unwired one, so its wording keeps both readings.
 
-**When the recorder loses an event, `report` says so.** Lock exhaustion and
-failed appends are recorded to `drops.jsonl`, a file deliberately outside the
-ledger's lock and hash chain — the events it holds are exactly the ones the
-ledger could not hold. **Any recorded drop suppresses the weekly rate**, and
-drops are deliberately NOT expired by timestamp — two review rounds showed a
-clock cannot be trusted to expire a known loss (a non-string `ts` escaped the
-window, and a backward clock step re-dated an in-window failure as old, both
-restoring a confident rate over missing events). An abandoned torn tail
-suppresses it too.
+**When the recorder loses an event, `report` says so.** A failed append is written to
+`drops.jsonl` in the folder of the day its row would have gone to, with the row's own
+clock reading and its `session_id`; only if that folder cannot be written does it go to
+the root `drops.jsonl`. A busy lock is **not** a drop: the event goes to an overflow file.
 
-There is deliberately **no acknowledgement path that restores the rate**.
-Deleting `drops.jsonl` does not make the lost event exist: the window still
-covers a gap, so the rate would return over data known to be incomplete.
-Restoring one honestly requires a durable `valid_since` checkpoint that moves
-the observation window past the loss — a planned follow-up, together with
-the collector-liveness heartbeat it shares machinery with. The hash chain can only attest rows that landed; it
-is structurally blind to rows that never did, and before outcome tracking existed that
-blindness produced an understated rate that looked exactly like a quiet week.
+A window is incomplete when any UTC day it touches has a drop, a damaged, missing or
+unreadable file, or an unreadable `drops.jsonl`. Then no weekly rate is shown, and the
+report names the days and the largest clean window (`complete with --days N`). Other
+windows are not affected. The report never suggests deleting a file: deleting
+`drops.jsonl` does not make the lost event exist.
 
-**The residual blind spot, stated rather than papered over.** `drops.jsonl`
-lives on the same volume as the ledger, so a volume-wide failure — ENOSPC, inode
-exhaustion, a directory permission change — can lose the ledger event *and* its
-drop row together. Recovery then leaves a chain that validates cleanly over an
-incomplete history. This is not fully solvable by a second file on the same
-disk, so it is documented instead of claimed away. What IS handled: a health
-channel that exists but cannot be READ (EACCES/EIO) counts as a drop and
-suppresses the rate, rather than reading as "no drops" — unknown must never
-present as clean. Set `HIMMEL_TRUST_LEDGER_DIR` to a volume you monitor if this
-residual matters for your deployment.
+Old rows are judged the same way. A root `drops.jsonl` row counts for the day of its
+`ts`; a row without a usable date counts for the days between the dated rows around it
+(back without limit if none comes before it); a root `drops.jsonl` that cannot be read
+makes every window incomplete. Damage in an old single file counts for the days around
+the bad row. Drops older than the oldest kept row are left out of a window that starts
+at the first row.
+
+**The residual blind spot, stated rather than papered over.** The drops files live on
+the same volume as the rows, so a volume-wide failure (ENOSPC, inode exhaustion, a
+permission change) can lose a row and its drop together. A file that exists but cannot
+be READ counts as damage and suppresses the rate: unknown must never present as clean.
+Set `HIMMEL_TRUST_LEDGER_DIR` to a volume you monitor if this residual matters.
 
 ## Where the ledger lives
 
-`~/.claude/himmel/trust/ledger.jsonl`, overridable with
-`HIMMEL_TRUST_LEDGER_DIR`. Outside the repo on purpose: it is machine-local
-measurement, not source.
+`~/.claude/himmel/trust/`, overridable with `HIMMEL_TRUST_LEDGER_DIR`. Outside the repo
+on purpose: it is machine-local measurement, not source.
+
+```text
+days/2026-12-22/
+  s-<session>.jsonl                rows of one session on one UTC day, one hash chain
+  s-<session>.<pid>-<random>.jsonl overflow, only when the session's lock is busy
+  s-<session>.lock
+  index.jsonl                      one line per row file, written before the file
+  drops.jsonl                      events lost that day
+legacy/2026-12-22.jsonl            the old single file, set aside on that day
+ledger.jsonl, drops.jsonl          still written by worktrees with the old recorder
+prune.stamp                        time of the last clean-up
+trimmed.json                       newest day removed by size, or the day an old file went to archive/
+archive/                           read only by `report --file`; never changed
+```
+
+The day is the UTC date of the row's own `ts`. The session name is the payload's
+`session_id` when it matches `[A-Za-z0-9_-]{1,80}`, else `x` plus 16 hex characters of its
+hash; a missing id is `none`. Sessions no longer share a lock; when a session's own lock
+stays busy for 200 ms the event goes to an overflow file instead of being dropped.
+
+The first row of a file chains to the hash of `himmel-trust-v2`, the day and the file
+name, so a file copied or renamed shows as damaged. An edited row, a moved file, a deleted
+file (the index names it) and a deleted or damaged index are all seen. Rows cut off the end
+of a file, and a whole day folder deleted by hand, are not. This finds accidents, not an
+attacker with write access.
+
+### Limits
+
+14 full days plus today, and 1 GB in total over `days/`, `legacy/` and `ledger.jsonl`.
+The session-start hook cleans up after its own row, at most once an hour: it sets the old
+single file aside (to `legacy/<today>.jsonl`, or to `archive/` when it is above 900 MB),
+deletes day folders and legacy files dated more than 14 days back, and if the total is still
+above 1 GB deletes the oldest until it is at or below 900 MB. Today's folder is never
+deleted. It touches only `days/YYYY-MM-DD` and `legacy/YYYY-MM-DD.jsonl`, never follows a
+symlink and never changes `archive/`. `trimmed.json` is written before anything is removed
+for size, so a report that reaches a removed day says `TRIMMED` and shows no rate. If the
+folder is above 1 GB because of today alone, the report prints `OVER LIMIT`. No window starts
+before 00:00 UTC of the day 14 days back.
+
+### Reading
+
+```sh
+node scripts/trust/shadow-ledger.mjs report [--days N] [--json] [--session ID[,ID]] [--file PATH]
+node scripts/trust/shadow-ledger.mjs rows --session ID
+```
+
+`report` reads one file at a time in 1 MB pieces, so its memory does not grow with file
+size. It keeps every earlier `--json` key and adds `by_mode` (counts per stored
+`permission_mode`, then per command class; the stored value says nothing about whether a
+person was there), `unreadable_files`, `missing_files`, `counts_are_floor`,
+`complete_with_days`, `over_limit_bytes`, `data_starts` and `trimmed`. A file that cannot
+be read prints its path and system error code, and counts print as `at least N`, or
+`unknown` (`null` in JSON) when none could be read. `--session` counts only the named
+sessions and publishes no rate. `--file PATH` reads one old-format file, such as one in
+`archive/`.
+
+`rows --session ID` prints that session's rows as JSON lines from old and new files, oldest
+first. It exits 1, with the reason on stderr, when it finds no row for the session, when the
+rows may have been removed early (`TRIMMED`), when a file of the session is damaged, missing
+or unreadable, or when a drop with that id or damage in a shared file on a day the session
+covers counts against it. It also exits 1 when it throws.
+
+### Old readers
+
+A worktree that has not merged this change keeps writing `ledger.jsonl` and cannot see
+`days/`. `tick.sh` runs the `parked-on-prompt.sh` beside it, so a chief whose checkout has
+not merged `main` prints `parked=none` for a worker on the new recorder. After the merge,
+each live chief's checkout merges `main` before any new worker starts. The report reads
+`days/`, `legacy/` and `ledger.jsonl` together; `parked-on-prompt.sh` reads the last row of a
+session's files under `days/`, the tail of `ledger.jsonl` and the tails of the two newest
+legacy files, and the newest row wins.
 
 ## Record shape
 
