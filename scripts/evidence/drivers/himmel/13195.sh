@@ -57,7 +57,9 @@ rc=$?
 runner_path="$(grep '^export PATH=' "$t/bat/graph-choices.sh" 2>/dev/null)"
 resolved="$(env -i PATH=/usr/bin:/bin sh -c "$runner_path
 command -v claude")"
-echo "3. arm: exit $rc; the runner resolves claude to ${resolved#"$t/"}"
+which=another
+[ "$resolved" != "$t/picked/claude" ] || which=chosen
+echo "3. arm: exit $rc; the runner finds the $which claude"
 [ "$rc" = 0 ] && [ "$resolved" = "$t/picked/claude" ] || fail runner-picks-the-wrong-claude
 
 echo "EVIDENCE-CLAIM holds"
