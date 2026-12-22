@@ -125,7 +125,8 @@ store_batch() {
 
 added=0; pending=0; refresh=0
 mkdir "$WORK/timing"; : > "$WORK/batch.jsonl"
-trap 'store_batch; exit 130' INT TERM HUP
+stopped=
+trap 'stopped=1' INT TERM HUP
 touch "$FILE" || die "cannot write $FILE"
 
 jq -c -s --slurpfile old "$FILE" '
@@ -136,6 +137,7 @@ jq -c -s --slurpfile old "$FILE" '
 
 jq -r '"\(.id) \(.refresh) \(tojson)"' "$WORK/new.jsonl" > "$WORK/new.txt" || die "unreadable run row"
 while read -r id again r; do
+  [ -z "$stopped" ] || break
   if timing="$("$GH" api "repos/$REPO/actions/runs/$id/timing" 2>"$WORK/gh.err")"; then :
   elif [[ "$(<"$WORK/gh.err")" =~ HTTP\ (404|410) ]]; then
     timing='{}'
@@ -143,10 +145,12 @@ while read -r id again r; do
     store_batch
     die "gh api runs/$id/timing failed: $(head -c 200 "$WORK/gh.err" | tr '\n' ' ')"
   fi
-  printf '%s\n' "$timing" > "$WORK/timing/$id"; printf '%s\n' "$r" >> "$WORK/batch.jsonl"
   [ "$again" != true ] || refresh=1
+  printf '%s\n' "$timing" > "$WORK/timing/$id" || die "cannot queue run $id"
+  printf '%s\n' "$r" >> "$WORK/batch.jsonl" || die "cannot queue run $id"
   added=$((added + 1)); pending=$((pending + 1))
   [ "$pending" -lt 50 ] || store_batch
 done < "$WORK/new.txt"
 store_batch
+[ -z "$stopped" ] || exit 130
 echo "ci-minutes: appended $added run(s), $(jq -s 'length' "$WORK/runs.jsonl") listed ($FILE)"

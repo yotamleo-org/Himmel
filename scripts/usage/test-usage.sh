@@ -414,6 +414,11 @@ case "$ep" in
   repos/o/r/actions/runs/*/timing)
     id="${ep#repos/o/r/actions/runs/}"; id="${id%/timing}"
     [ ! -e "$CIM_FIX/timing-fail" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+    if [ -e "$CIM_FIX/term-$id" ]; then
+      p=$PPID
+      while up="$(ps -o ppid= -p "$p" | tr -d ' ')"; ps -o args= -p "$up" | grep -q 'ci-minutes\.sh'; do p="$up"; done
+      kill -TERM "$p"
+    fi
     [ ! -e "$CIM_FIX/fail-$id" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
     IFS= read -r known < "$CIM_FIX/timing.json"
     { [ "$known" != '{}' ] && jq -ce --arg id "$id" '.[$id]' "$CIM_FIX/timing.json" 2>/dev/null; } || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -483,6 +488,10 @@ check "non-404 timing failure stored no unknown row" "0" "$(nrows "$CD/store-502
 F8="$CD/fx-part"; mkdir -p "$F8"; gen_runs 500000 3 1000 60 > "$F8/runs.json"; echo '{}' > "$F8/timing.json"; : > "$F8/fail-500002"
 check "timing failure on the third run aborts" "1" "$(circ "$F8" "$CD/store-part" write)"
 check "runs answered before the failure are stored" "500000 500001" "$(jq -r '.run_id' "$CD/store-part/ci-minutes.jsonl" 2>/dev/null | sort | paste -sd ' ' -)"
+F9="$CD/fx-term"; mkdir -p "$F9"; gen_runs 600000 3 1000 60 > "$F9/runs.json"; echo '{}' > "$F9/timing.json"; : > "$F9/term-600001"
+jq -nc --argjson real "$REAL" '{"600000": $real, "600001": $real, "600002": $real}' > "$F9/timing.json"
+check "a signal during a timing call stops the run" "130" "$(circ "$F9" "$CD/store-term" write)"
+check "a signal keeps the answered runs, the current one included" "600000 600001" "$(jq -r '.run_id' "$CD/store-term/ci-minutes.jsonl" 2>/dev/null | sort | paste -sd ' ' -)"
 F6="$CD/fx-rerun"; mkdir -p "$F6"
 jq -nc '[{id: 8001, name: "CI", run_attempt: 1, created_at: "2026-11-01T10:00:00Z", run_started_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:04:00Z"},
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"
