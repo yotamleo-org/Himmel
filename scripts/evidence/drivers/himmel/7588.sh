@@ -8,12 +8,13 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+bad=""
 
 at_least() { [ -n "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]; }
 
 check() {
     echo "   $1: ${3:-missing} (want $2 or later)"
-    at_least "$2" "$3" || fail "$1 is ${3:-missing}, below $2"
+    at_least "$2" "$3" || bad="$bad $1"
 }
 
 pins() {
@@ -32,7 +33,7 @@ echo "1. Pages upload action"
 pin='^[[:space:]]*- uses: actions/upload-pages-artifact@\([0-9a-f]\{40\}\) # v\([0-9][0-9.]*\)$'
 read -r sha tag <<< "$(sed -n "s|$pin|\1 \2|p" .github/workflows/pages.yml)"
 check upload-pages-artifact 5.0.1 "$tag"
-if [ "$tag" = 5.0.1 ] && [ "${sha:0:12}" != 184611a94951 ]; then fail "the commit pinned as v5.0.1 is not that release"; fi
+if [ "$tag" = 5.0.1 ] && [ "${sha:0:12}" != 184611a94951 ]; then bad="$bad upload-pages-artifact-commit"; fi
 
 echo "2. Lock files"
 pins .github/ci-image/requirements-ci.txt \
@@ -46,13 +47,13 @@ pins "$tools/requirements-whisper.txt" \
     idna:3.22 pyyaml:6.0.5
 grep -Eiq '^orjson([^a-z0-9_.-]|$)' "$tools/requirements-scrapling.txt"
 case $? in
-    0) fail "orjson is still in the scraping lock" ;;
-    1) ;;
+    0) bad="$bad orjson" ;;
+    1) echo "   orjson: not in the scraping lock" ;;
     *) fail "grep could not read the scraping lock" ;;
 esac
-echo "   orjson: not in the scraping lock"
 
 echo "3. Plugin version"
 check obsidian-triage 0.2.225 "$(sed -n 's/^[[:space:]]*"version": "\([0-9.]*\)",$/\1/p' marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json)"
 
+[ -z "$bad" ] || fail "stale or wrong:$bad"
 echo "EVIDENCE-CLAIM holds"
