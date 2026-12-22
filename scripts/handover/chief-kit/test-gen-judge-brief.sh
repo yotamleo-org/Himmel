@@ -150,9 +150,7 @@ gen_ok dfind
 [ "$gen_rc" = 0 ] && pass "a finding-class delta spec generates (rc 0)" || fail "finding delta rc=$gen_rc: $(cat "$WORK/dfind.err")"
 has "a finding delta prints model=claude-sonnet-5-5" "$gen_out" "model=claude-sonnet-5-5"
 has "a finding delta brief names the Sonnet judge" "$gen_doc" "You are the judge for \`j2599a\`, claude-sonnet-5-5"
-has "a finding delta brief carries the DELTA-JUDGE marker line for the head" "$gen_doc" "
-DELTA-JUDGE: $HEAD40
-"
+lacks "a finding delta brief carries no retired DELTA-JUDGE marker line" "$gen_doc" "DELTA-JUDGE:"
 has "a finding delta brief has a sonnet Tier line" "$gen_doc" "> **Tier:** sonnet — "
 lacks "a finding delta brief has no opus Tier line" "$gen_doc" "> **Tier:** opus"
 if [ -f "$DOC" ]; then
@@ -310,6 +308,7 @@ lacks "dispatch: no headed-session lock instruction" "$p" "queue-lock"
 lacks "dispatch: no RESUME instruction" "$p" "RESUME"
 lacks "dispatch: no scratch-file instruction for a judge with no Write tool" "$p" "Put every scratch file"
 lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
+lacks "dispatch: no ROUTE re-judge finding line on a first judge" "$p" "ROUTE: judge re-judge finding"
 lacks "dispatch: no REASON on a first judge" "$p" "REASON:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
     "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>\`"
@@ -336,9 +335,8 @@ has "dispatch: a spec with no PR head says the verdict is the reply" "$(jf promp
 
 dj dfind
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "dispatch: a finding delta maps to the alias sonnet" || fail "finding delta rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "dispatch: a finding delta carries its DELTA-JUDGE line" "$(jf prompt)" "
-DELTA-JUDGE: $HEAD40
-"
+[ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $HEAD40" ] && pass "dispatch: a finding delta opens its prompt with its ROUTE re-judge finding line" || fail "dispatch: finding delta first line: $(jf prompt | head -n 1)"
+lacks "dispatch: a finding delta carries no retired DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
 g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "dispatch: a finding delta passes both model guards" || fail "finding delta guards: $g"
 dj dtrust
@@ -407,9 +405,8 @@ has "no-persist: asks for one finding: line per finding" "$p" "one \`finding: <p
 djnp dfind
 p="$(jf prompt)"
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "no-persist: a finding delta keeps model sonnet" || fail "no-persist finding delta rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "no-persist: a finding delta keeps its DELTA-JUDGE line" "$p" "
-DELTA-JUDGE: $HEAD40
-"
+[ "$(printf '%s\n' "$p" | head -n 1)" = "ROUTE: judge re-judge finding $HEAD40" ] && pass "no-persist: a finding delta keeps its ROUTE re-judge finding line" || fail "no-persist: finding delta first line: $(printf '%s\n' "$p" | head -n 1)"
+lacks "no-persist: a finding delta carries no retired DELTA-JUDGE line" "$p" "DELTA-JUDGE:"
 has "no-persist: a finding delta carries the do-not line" "$p" "$DO_NOT_LINE"
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --no-persist --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/np.err"; rc=$?
@@ -516,13 +513,13 @@ dspec r1 101 "$NDOC" - 1;      drun r1
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q -- '--delta-noop' "$WORK/dj.err"; then pass "delta: a none delta after a GO is refused with the --delta-noop line"; else fail "delta none rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
 dspec r2 102 "$NSRC" - 0;      drun r2
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "delta: a finding delta after a GO runs on sonnet" || fail "delta finding rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "delta: a finding delta carries its DELTA-JUDGE line" "$(jf prompt)" "
-DELTA-JUDGE: $NSRC
-"
+[ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NSRC" ] && pass "delta: a finding delta opens its prompt with its ROUTE re-judge finding line" || fail "delta: finding delta first line: $(jf prompt | head -n 1)"
+lacks "delta: a finding delta carries no retired DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
 [ "$(jf effort)" = "high" ] && has "effort: a finding delta carries effort high and --effort high" "$(jf prompt)" "--effort high" || fail "effort finding delta: $(jf effort)"
 dspec r3 103 "$NCI" - 1;       drun r3
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a trust delta after a GO runs on opus" || fail "delta trust rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a trust delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
+lacks "delta: a trust delta carries no ROUTE re-judge finding line" "$(jf prompt)" "ROUTE: judge re-judge finding"
 dspec r4 104 "$NDOC" - 0;      drun r4
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "delta: a none delta after a NO-GO counts as finding (sonnet)" || fail "delta nogo rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 dspec r5 105 "$NCI" finding 0; drun r5
@@ -530,6 +527,7 @@ if [ "$dj_rc" = 1 ] && grep -q 'delta_class finding refused' "$WORK/dj.err"; the
 dspec r6 106 "$NDOC" none 1;   drun r6
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a declared none over a none delta dispatches opus" || fail "declared none rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a declared none delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
+lacks "delta: a declared none delta carries no ROUTE re-judge finding line" "$(jf prompt)" "ROUTE: judge re-judge finding"
 [ "$(jf effort)" = "medium" ] && has "effort: a declared none delta of a PR touching no trust path runs at medium" "$(jf prompt)" "--effort medium" || fail "effort declared none docs-only effort=$(jf effort)"
 dspec r7 107 "$NSRC" none 1;   drun r7
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'delta_class none refused' "$WORK/dj.err"; then pass "delta: a declared none over a finding delta is refused"; else fail "declared none vs finding rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
@@ -616,9 +614,7 @@ NC="$(printf 'b\nc\n' > "$DREPO/docs/c.md" && git -C "$DREPO" add -A && git -C "
 denv bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
     || fail "cannot write the chief-named NO-GO: $(cat "$WORK/dv.err")"
 dspec c1 109 "$NC" - 1;        drun c1
-[ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && has "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" "$(jf prompt)" "
-DELTA-JUDGE: $NC
-" || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
+[ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && [ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NC" ] && pass "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 
 SANCHOR="$(cd "$HERE/../../.." && pwd)"
 # shellcheck disable=SC2016  # the inner shell expands its own arguments
