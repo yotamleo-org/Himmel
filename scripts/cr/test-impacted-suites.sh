@@ -2372,6 +2372,22 @@ if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=0 fail=1 '; then pa
 ff_change plain/other.txt more
 ff_is --plan "$ff_base..HEAD"
 if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/docs/test-workflow-page-drift\.sh'; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
+ff_contract="scripts/ci/test-check-manifest-coverage.sh scripts/ci/test-ci-main-cron.sh scripts/models/test-prompt-targets.sh"
+mkdir -p "$FFL/scripts/models"
+for s in $ff_contract; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$FFL/$s"
+    awk -F '\t' -v s="$s" '$1 == s' "$REPO_ROOT/scripts/ci/suite-durations.tsv" >> "$FFL/scripts/ci/suite-durations.tsv"
+done
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: contract-suite fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change fixture-trust/rule.txt fine
+ff_is --plan "$ff_base..HEAD"
+for s in $ff_contract; do
+    fl_expect "FA4 full selection plans $s LOCAL-FAST on its committed ledger row" "^LOCAL-FAST ${s//./\\.} "
+done
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST scripts/test-ff-plain\.sh'; then pass 'FA4b an unlisted fast suite stays out'; else fail "FA4b unlisted suite joined the class: rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="
