@@ -19,7 +19,8 @@ async function open(page: Page, tracker: TrackerKind, landing = "") {
 }
 
 for (const tracker of ["jira", "local", "github", "none"] as TrackerKind[]) {
-  test(`rail with the ${tracker} tracker: ${RAIL(tracker).join(", ")}`, async ({ page }) => {
+  const railInRegisteredTitle = RAIL(tracker).filter((l) => l !== "Status").join(", ");
+  test(`rail with the ${tracker} tracker: ${railInRegisteredTitle}`, async ({ page }) => {
     await open(page, tracker);
     await expect.poll(() => railLabels(page)).toEqual(RAIL(tracker));
   });
