@@ -24,16 +24,14 @@
 # that matches a thread (same head+file+line, or the same file and a similar
 # title) counts as that thread and is neither duplicated nor rewritten.
 #
-# Rate limits: each GraphQL answer carries rateLimit{remaining,resetAt}. Under
-# ghq_floor graphql (gh-quota.sh) a token is parked until its reset and the next
-# one is used; with none left the run sleeps to the earliest reset, or exits 3 when
-# that is beyond CR_RECORDER_MAX_WAIT (default 3900 s). A re-run resumes cleanly.
+# Rate limits: each GraphQL answer carries rateLimit{remaining,resetAt}. Under ghq_floor graphql (gh-quota.sh)
+# a token is parked until its reset and the next one is used; with none left the run sleeps to the earliest
+# reset, or exits 3 when that is beyond CR_RECORDER_MAX_WAIT (default 3900 s). A re-run resumes cleanly.
 #
 # Env: CR_LEDGER (ledger path), GH_CMD (gh seam), CR_RECORDER_REPO (owner/name),
 #      CR_RECORDER_GH_TOKENS (extra read-only GitHub tokens, comma/space separated,
-#      tried after the ambient gh auth; never printed),
-#      CR_RECORDER_MAX_WAIT, CR_RECORDER_LIST_CAP (search cap, default 1000, a test seam),
-#      CR_RECORDER_SLEEP_CMD (test seam, default sleep).
+#      tried after the ambient gh auth; never printed), CR_RECORDER_MAX_WAIT,
+#      CR_RECORDER_LIST_CAP (search cap, default 1000, a test seam), CR_RECORDER_SLEEP_CMD (test seam, default sleep).
 # Exit: 0 done, 1 usage, 2 cannot run, 3 stopped early (budget, or a PR unreadable).
 #
 set -uo pipefail

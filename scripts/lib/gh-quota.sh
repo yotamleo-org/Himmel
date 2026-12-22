@@ -18,7 +18,7 @@
 #                                       marked timed-out) and after 20 s in all
 #   ghq_read <token> <bucket>           no network; sets GHQ_REMAINING GHQ_LIMIT GHQ_RESET
 #                                       GHQ_OBSERVED GHQ_STATE; rc 1 = no such row
-#   ghq_low <bucket>                    rc 0 when the last ghq_read row is refused, has no number or is under ghq_floor
+#   ghq_low <bucket> [<floor>]          rc 0 when the last ghq_read row is refused, has no number or is under ghq_floor
 #   ghq_scan_gate <token> <bucket> <caller>
 #                                       rc 0 proceed; rc 75 paused, the line printed on stdout
 #   ghq_line <token> <bucket> <caller> rate-limit [<refused-at epoch>]
@@ -80,14 +80,6 @@ ghq_floor() {
     [ "${1:-}" != graphql ] || v="${GH_BUDGET_FLOOR:-$v}"
     case "$v" in ''|*[!0-9]*) v=500 ;; esac
     printf '%s' "$v"
-}
-
-ghq_low() {
-    case "$GHQ_STATE" in
-        refused) return 0 ;;
-        ok) [ -z "$GHQ_REMAINING" ] || [ "$GHQ_REMAINING" -lt "$(ghq_floor "${1:-}")" ] ;;
-        *) return 1 ;;
-    esac
 }
 
 _ghb_bounded() {
@@ -336,12 +328,20 @@ ghq_scan_gate() {
             return 75 ;;
         unreadable) return 0 ;;
     esac
-    if ghq_low "$bucket"; then
+    if ghq_low "$bucket" "$floor"; then
         printf 'QUOTA-PAUSE github %s token=%s remaining=%s floor=%s reset=%s caller=%s nothing-was-judged\n' \
             "$bucket" "$tok" "${GHQ_REMAINING:-unknown}" "$floor" "$(_ghq_reset_words "$GHQ_RESET")" "$caller"
         return 75
     fi
     return 0
+}
+
+ghq_low() {
+    case "$GHQ_STATE" in
+        refused) return 0 ;;
+        ok) [ -z "$GHQ_REMAINING" ] || [ "$GHQ_REMAINING" -lt "${2-$(ghq_floor "${1:-}")}" ] ;;
+        *) return 1 ;;
+    esac
 }
 
 _ghq_put_row_locked() {

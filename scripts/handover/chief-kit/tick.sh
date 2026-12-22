@@ -1964,7 +1964,9 @@ if [ "$quota_ready" -eq 1 ]; then
             case "$GHQ_STATE" in
                 timed-out) quota_stall "$q_tok.$q_bucket"; tick_reads_off ;;
                 refused) quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-0}@$(tick_epoch_hm "$GHQ_RESET")" ;;
-                ok) if ghq_low "$q_bucket"; then quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+                ok) if ghq_low "$q_bucket"; then
+                        quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"
+                    fi ;;
             esac
         done
     done

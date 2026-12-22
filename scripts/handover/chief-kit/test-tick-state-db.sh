@@ -369,7 +369,9 @@ case "$quota_floor" in '' | *[!0-9]*) quota_floor=500 ;; esac
 tick_reads_off() { export GH_READ_OFF=1; }
 POOL
     cat > "$SCR/tk8-pool7.new" <<'POOL'
-                ok) if ghq_low "$q_bucket"; then quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+                ok) if ghq_low "$q_bucket"; then
+                        quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"
+                    fi ;;
 POOL
     cat > "$SCR/tk8-pool7.old" <<'POOL'
                 ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
