@@ -30,7 +30,7 @@ done
 echo "2. bash scripts/lib/test-vm-guest-excludes.sh;"
 out="$(bash scripts/lib/test-vm-guest-excludes.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' | sed 's/ (rc=.*//; s/:.*//; s/$/;/'
+printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' | sed '/^FAIL/s/ (rc=.*//; /^FAIL/s/:.*//; s/$/;/'
 echo "   exit $rc;"
 printf '%s\n' "$out" | grep -qF "PASS T8f loop profile: a password inside a registry URL in .npmrc is found (host and guest agree)" \
     || fail "no passing row: T8f"
