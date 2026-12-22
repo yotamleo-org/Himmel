@@ -388,7 +388,7 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
       const delivered = deliveredDecisions(now, mirror, claimed, ctx.deliveredPr);
       const asked = claimed.filter((q) => !isPullRequest(q) && !delivered.has(q.req));
       const history = now.requests.verified;
-      const required_parent = requiredParentOf(history);
+      const required_parent = requiredParentOf(history, now.rulings.verified);
       const keys = new Set(asked.map((r) => r.key));
       const followUpOf = (q: RequestRow): string[] => {
         const p = (q.evidence && typeof q.evidence === 'object' ? (q.evidence as { follow_up_of?: unknown }).follow_up_of : undefined);

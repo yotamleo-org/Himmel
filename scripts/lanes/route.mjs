@@ -14,6 +14,7 @@ import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankC
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
+import { main as runBalanceMachines } from './balance-machines.mjs';
 import { loadTrust } from './cloud-route.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
@@ -2000,6 +2001,7 @@ export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
   try {
+    if (command === 'machine') return runBalanceMachines(argv.slice(argv.indexOf('machine') + 1));
     if (command === 'deviations') return deviations(ledgerPath(), flags);
     const table = loadTable(flags.table ?? (process.env.HIMMEL_ROUTE_TABLE || TABLE_PATH));
     const path = ledgerPath();
@@ -2072,7 +2074,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|deviations|facts|record|explain|ladder|frontier> [flags]');
+        fail('usage: route.mjs <ask|verify|deviations|facts|record|explain|ladder|frontier|machine> [flags]');
         return 2;
     }
   } catch (e) {
