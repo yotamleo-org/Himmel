@@ -11,12 +11,13 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/statusline/usage-cache-producer.sh ] || fail "no producer at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13097.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+stub="$(mktemp -d "$PWD/ev-13097-stub.XXXXXX")" || { echo "setup: no stub directory"; exit 2; } # prim-ok: the macOS sandbox runs files from the checkout only
+trap 'rm -rf "$w" "$stub"' EXIT
 export HOME="$w/home"
 mkdir -p "$HOME/.t3/caches"
 unset CLAUDE_ACCOUNT_CONFIG CLAUDE_CONFIG_DIR USAGE_OAUTH_CMD
 
-cat > "$w/null-claude.js" <<'EOF'
+cat > "$stub/null-claude.js" <<'EOF'
 #!/usr/bin/env node
 const { createInterface } = require("node:readline");
 const reply = (id, response) => process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: id, response } }) + "\n");
@@ -26,12 +27,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (m.request.subtype === "get_usage") reply(m.request_id, { rate_limits_available: true, rate_limits: null });
 });
 EOF
-chmod +x "$w/null-claude.js"
-printf '#!/usr/bin/env bash\ntrue\n' > "$w/no-fleet.sh"
-chmod +x "$w/no-fleet.sh"
+chmod +x "$stub/null-claude.js"
 
 export CLAUDE_USAGE_CACHE="$w/cache.json" HUD_USAGE_SNAPSHOT="$w/hud.json"
-export CLAUDE_USAGE_PROBE_BIN="$w/null-claude.js" "CLAUDE_USAGE_PROBE_""TIMEOUT_MS=4000"
+export CLAUDE_USAGE_PROBE_BIN="$stub/null-claude.js" "CLAUDE_USAGE_PROBE_""TIMEOUT_MS=4000"
 marker="${CLAUDE_USAGE_CACHE}.probe-failed"
 reason='claude-usage-probe: CLI has no rate limits to report right now'
 
@@ -53,7 +52,7 @@ expect_verdict() {
     local got
     stale_cache
     got="$(CADENCE_USAGE_CACHE="$CLAUDE_USAGE_CACHE" CADENCE_USAGE_LEDGER="$w/ledger.jsonl" CADENCE_USAGE_WORKER=ev CADENCE_USAGE_LANE=native \
-        CADENCE_USAGE_STATUS_CMD="$w/no-fleet.sh" FLEET_PS_CMD="$w/no-fleet.sh" HIMMEL_FLEET_SLOTS="$w/slots" HIMMEL_POLICY_FOLLOWS_HOME=1 \
+        CADENCE_USAGE_STATUS_CMD=true FLEET_PS_CMD=true HIMMEL_FLEET_SLOTS="$w/slots" HIMMEL_POLICY_FOLLOWS_HOME=1 \
         bash scripts/lib/usage-preflight.sh </dev/null 2> "$w/err")"
     echo "$2: $got"
     [ "$got" = "$1" ] || { cat "$w/err"; fail "$2 gave $got, not $1"; }
