@@ -44,6 +44,12 @@ test("a promise opens its epics and areas, by title", () => {
   expect(rowsOf(model, { epics, promise: "1" }).map((r) => r.kind)).toEqual(["epic", "area"]);
 });
 
+test("promises that share a heading are told apart by number and sentence", () => {
+  const promises = model.promises.map((p) => ({ ...p, part: "Also in this version" }));
+  const names = rowsOf({ ...model, promises }, { epics }).map((r) => r.name);
+  expect(names).toEqual([...model.promises.map((p) => `${p.n}. ${p.text}`), "Outside the promises"]);
+});
+
 test("a priority opens its promises, and the last level has no rows", () => {
   expect(rows({ by: "prio" })).toEqual([["Highest", 3], ["High", 6], ["Medium", 3], ["Low", 1]]);
   expect(rows({ by: "prio", prio: "High" })).toEqual([["Calendar", 3], ["Reports", 2], ["Outside the promises", 1]]);

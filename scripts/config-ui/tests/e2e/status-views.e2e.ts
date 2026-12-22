@@ -129,6 +129,15 @@ test("Workflow draws 55 steps in four looks and opens a step", async ({ page }) 
   const building = page.locator('.pele-node[data-id="s8"]');
   await expect(building).toContainText("1 ticket");
   await expect(page.locator(".w21-kw")).not.toContainText("000 tickets");
+  await expect(building.locator(".w21-mk")).toHaveText("Agent · Worktree");
+  const bar = page.locator(".w21-wfsum");
+  for (const name of ["Who does it", "Where it runs"]) {
+    const select = bar.getByRole("combobox", { name });
+    expect(await select.evaluate((e) => getComputedStyle(e).appearance), name).toBe("none");
+    expect((await select.boundingBox())!.width, name).toBeLessThanOrEqual(180);
+    expect((await bar.locator("label").filter({ hasText: name }).boundingBox())!.width, `${name} takes only the room it needs`).toBeLessThan(300);
+    expect(await bar.locator("label").filter({ hasText: name }).evaluate((e) => getComputedStyle(e, "::before").content), `${name} has no amber dot`).toBe("none");
+  }
   await building.click();
   await expect(page.locator(".w21-spop")).toBeVisible();
   await expect(page.locator(".w21-spop > b")).toHaveText("Building");

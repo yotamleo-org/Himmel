@@ -36,6 +36,11 @@ function off(want: unknown, got: unknown, at = "w21"): string[] {
 test("the page keeps the mock-up's sizes, fonts and step colours", async ({ page }) => {
   await open(page);
   expect(off(JSON.parse(readFileSync(METRICS, "utf8")), await measure(page))).toEqual([]);
+  await button(page, "Breakdown").click();
+  for (const head of await page.locator(".w21-sh").all()) {
+    const [mark, bar] = await head.evaluate((e) => [".w21-sw", ".w21-shb > i"].map((s) => { const x = e.querySelector(s); return x && getComputedStyle(x).backgroundColor; }));
+    if (bar) expect(bar, "a step's bar has the colour of its mark").toBe(mark);
+  }
 });
 
 test("no sideways scroll at 1440 and 390 px in any view", async ({ page }) => {
@@ -73,6 +78,7 @@ if (W21_MOCKUP && STATUS_LIVE_URL && W21_SHOTS) test("ten pictures show the desi
       for (const p of [design, live]) {
         await button(p, name === "Ticket" ? "Waves" : name).click();
         if (name === "Ticket") await p.locator(".nd .ndt, .w21-nd .w21-ndt").first().click();
+        if (name === "Workflow") await p.locator(".pele-node").first().waitFor();
         await p.waitForTimeout(600);
         shots.push((await p.screenshot({ animations: "disabled" })).toString("base64"));
       }

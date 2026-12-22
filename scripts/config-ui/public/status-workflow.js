@@ -117,14 +117,15 @@ function drawing(look, read, ui, fits, choose) {
     g.setAttribute("aria-label", [n.t, kind === "rep" ? read.label(n) : KINDS[kind][0], ...read.marks(n).map(([text]) => text)].join(", "));
     if (ui.wn === id) g.classList.add("w21-on");
     if (!fits(n)) g.classList.add("w21-dim");
+    const back = lines.findIndex((line) => line.textContent.startsWith("↩")), last = (back < 0 ? lines.length : back) - 1;
     let counted = false;
     lines.forEach((line, i) => {
       if (line.textContent === "000 tickets") {
         line.textContent = read.label(n);
         line.setAttribute("class", "w21-cnt");
         counted = true;
-      } else if (line.textContent.startsWith("↩")) line.setAttribute("class", "w21-bk");
-      else if (i === lines.length - 1 && n.who?.length) {
+      } else if (i > last) line.setAttribute("class", "w21-bk");
+      else if (i === last && n.who?.length) {
         line.textContent = line.textContent.split("·").map((part) => DRAWN[part] ?? part).join(" · ");
         line.setAttribute("class", "w21-mk");
       }
@@ -132,7 +133,7 @@ function drawing(look, read, ui, fits, choose) {
     const tags = [counted ? "" : kind === "plan" || kind === "wip" ? KINDS[kind][0] : read.label(n), ...read.marks(n).map(([text]) => text)].filter(Boolean);
     if (tags.length && rect) {
       const t = document.createElementNS(NS, "text");
-      t.setAttribute("class", "w21-ktag");
+      t.setAttribute("class", read.marks(n).length ? "w21-ktag w21-marked" : "w21-ktag");
       t.setAttribute("x", Number(rect.getAttribute("x")) + 1);
       t.setAttribute("y", Number(rect.getAttribute("y")) - 3);
       t.textContent = tags.join(" · ");
@@ -201,7 +202,7 @@ export function workflow(model, ui, go) {
   }
   for (const [label, why] of read.legend) legend.append(tip(make("span", "w21-mark", label), why));
   const whos = [...new Set(ids.flatMap((k) => read.who(nodes[k])))], places = Object.entries(PLACE).filter(([p]) => ids.some((k) => (nodes[k].where ?? []).includes(p)));
-  const field = (label, options, value, fn) => { const f = make("label", "w21-pick"); f.append(make("span", "w21-lbl", label), pick(label, options, value ?? "", fn)); return f; };
+  const field = (label, options, value, fn) => { const f = make("label", "w21-field"); f.append(make("span", "w21-lbl", label), pick(label, options, value ?? "", fn)); return f; };
   legend.append(field("Who does it", [["", "Anyone"], ...whos.map((w) => [w, w])], ui.ww, (v) => go({ ww: v })), field("Where it runs", [["", "Anywhere"], ...places], ui.wp, (v) => go({ wp: v })));
   root.append(bar, legend, make("div", "w21-wfnote", "Under each name: who does the step and where it runs. No place means it runs on this local machine. A dash: nothing reports the step."));
 

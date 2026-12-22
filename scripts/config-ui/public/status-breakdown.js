@@ -52,7 +52,12 @@ export const depth = (ui) => {
   const [first, second] = levels(ui);
   return has(ui[first]) ? (has(ui[second]) ? 2 : 1) : 0;
 };
-const promiseName = (model, n) => (String(n) === "0" ? "Outside the promises" : model.promises.find((p) => String(p.n) === String(n))?.part ?? `Promise ${n}`);
+/** Its heading; its number and sentence when another promise has the same heading. */
+const promiseName = (model, n) => {
+  if (String(n) === "0") return "Outside the promises";
+  const p = model.promises.find((x) => String(x.n) === String(n));
+  return !p ? `Promise ${n}` : model.promises.some((x) => x !== p && x.part === p.part) ? `${p.n}. ${p.text}` : p.part;
+};
 const promiseText = (model, n) => model.promises.find((p) => String(p.n) === String(n))?.text ?? "";
 const groupName = (model, g) => (g.startsWith("area:") ? g.slice(5) : titleOf(model, g));
 const nameOf = (model, field, v) => (field === "promise" ? promiseName(model, v) : field === "group" ? groupName(model, v) : v);
@@ -138,7 +143,7 @@ export function filters(model, ui, go) {
   const promised = all.filter((t) => t.step !== DROPPED && kept(t, { ...drill, group: "" }));
   const unset = (k) => (v) => go({ [k]: v });
   const chooser = (label, key, any, values, name) => pick(label, [["", any], ...options(scope, values, ui[key], name)], ui[key], unset(key));
-  const promises = [...model.promises.map((p) => [String(p.n), p.part]), ["0", "Outside the promises"]];
+  const promises = [...model.promises.map((p) => [String(p.n), promiseName(model, p.n)]), ["0", "Outside the promises"]];
   bar.append(
     field("Find a ticket", "w21-fld-find", searchBox(ui, go)),
     field("Group by", "", seg("Group by", [["promise", "Promise"], ["prio", "Priority"]], byPrio(ui) ? "prio" : "promise", (by) => go({ by, promise: "", group: "", prio: "", step: "" }))),
@@ -290,6 +295,7 @@ function stageHead(model, ui, go, s, c, unread) {
   const top = press(btn("w21-shb", "", ids.length ? () => go({ step: toggle(ui, ids, all) }) : null), all), l = make("span", "w21-shl"), bar = make("i");
   h.dataset.stage = s.id;
   top.disabled = empty;
+  paint(bar, s.id);
   bar.style.setProperty("width", `${Math.max(2, Math.round((100 * n) / Math.max(1, c.total)))}%`);
   l.append(sw(s.id), s.label);
   top.append(l, make("b", "", wait || empty ? "–" : ui.prefs?.pct ? pct(n, c.total) : fmt(n)));

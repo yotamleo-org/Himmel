@@ -28,7 +28,7 @@ export const seg = (label, options, value, fn) => {
   return g;
 };
 export const pick = (label, options, value, fn) => {
-  const s = make("select");
+  const s = make("select", "w21-pick");
   s.setAttribute("aria-label", label);
   for (const [v, text] of options) {
     const o = make("option", "", text);
