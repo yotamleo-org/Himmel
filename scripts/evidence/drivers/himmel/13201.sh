@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a recorded merged GO step exports with a derived-key marker and rebuilds with zero differences, while a secret-shaped note on the same kind of row still stops the export.
+# evidence: a merged GO step recorded by go_step_record exports with a derived-key marker and rebuilds with zero differences, while a secret-shaped note on the same kind of row still stops the export.
 # not-shown: the station's own state database and bucket, and the hourly state-ledger unit and doctor check C131 firing on them
 # mutate: scripts/state/ledger.mjs::const goDerived = (r, body) =>
 set -u
@@ -7,10 +7,13 @@ set -u
 CLI=scripts/state/himmel-state.mjs
 [ -f "$CLI" ] || { echo "setup: $CLI is absent"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "setup: node is absent"; exit 2; }
+# shellcheck source=scripts/lib/go-step-record.sh
+. scripts/lib/go-step-record.sh || { echo "setup: the GO step recorder is absent"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13201.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HIMMEL_TMP_ROOT="$w"
+unset HIMMEL_GO_STEP_OFF
 head40=0123456789abcdef0123456789abcdef01234567
 bad=""
 out=""
@@ -25,17 +28,6 @@ state() {
     rc=$?
     show "$out"
 }
-record() {
-    # shellcheck disable=SC2016
-    HEAD40="$head40" NOTE="$1" node --input-type=module -e '
-        const M = await import(process.cwd() + "/scripts/state/db.mjs");
-        const db = M.openWriter(process.env.HIMMEL_STATE_DB_DIR + "/himmel-state.db");
-        M.acquireLease(db, "ev-run");
-        const { HEAD40: head_sha, NOTE: note } = process.env;
-        M.setGoStep(db, { ticket: "PROJ-1", number: 7, head_sha, step: "merged", note },
-            { fence: { generation: 1, run: "ev-run" }, actor: "ev", actor_role: "ingest", trust: "claim", source: "evidence", source_key: `go-merged-7-${head_sha}` });
-    ' || { echo "setup: the GO step was not recorded"; exit 2; }
-}
 fixture() {
     rm -rf "${w:?}/home" "$w/db" "$w/ledger"
     mkdir -p "$w/home" || { echo "setup: no fixture directory"; exit 2; }
@@ -46,19 +38,23 @@ fixture() {
 
 echo "== 1. a merged GO step exports and rebuilds =="
 fixture
-record "merged"
+go_step_record PROJ-1 7 "$head40" merged
 state export "$w/ledger"
 [ "$rc" -eq 0 ] || bad="$bad export"
 line="$(grep -h '"kind":"pr.go_step"' "$w"/ledger/events-*.jsonl 2>/dev/null)"
-printf 'exported source_key: %s\n' "$(printf '%s' "$line" | sed -nE 's/.*"source_key":(\{[^}]*\}|"[^"]*"|null).*/\1/p')"
-case "$line" in *'"source_key":{"derived":"go-step"}'*) ;; *) bad="$bad marker" ;; esac
+case "$line" in
+    *'"source_key":{"derived":"go-step"}'*) echo 'the pr.go_step line carries the marker {"derived":"go-step"}' ;;
+    *) bad="$bad marker" ;;
+esac
 state rebuild "$w/ledger"
 { [ "$rc" -eq 0 ] && case "$out" in *"zero differences"*) true ;; *) false ;; esac; } || bad="$bad zero-diff"
 
 echo
 echo "== 2. control: a secret-shaped note on the same kind of row =="
 fixture
-record "$(printf 'token gh%s%s' 'p_' 'R7kQ2mX9vB4nL8sT1wZ6cH3dF5gJ0yA2eU4i')"
+note="token gh$(printf 'p_')$(printf 'driver' | sha256sum | cut -c1-36)"
+node "$CLI" go-step set PROJ-1 7 "$head40" merged "$note" --source-key "go-merged-7-$head40" >/dev/null 2>&1 ||
+    { echo "setup: the GO step was not recorded"; exit 2; }
 state export "$w/ledger"
 [ "$rc" -eq 4 ] || bad="$bad secret-stops"
 [ -z "$(ls "$w/ledger" 2>/dev/null)" ] || bad="$bad nothing-written"
