@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the graphify fork pin names the rebased fork tip, the registry rows agree with it, and the bun sha table and both CI bun pins cover the .bun-version.
+# evidence: the graphify fork pin names the rebased fork tip, the registry rows agree with it, and the bun sha table and both CI bun pins cover the CI bun version.
 # verify: fix
 # mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-d02852
 # not-shown: the fork tag on GitHub, the fork suite, a real install of graphify and the ast-grep and bun downloads (https://bun.sh)
