@@ -21,7 +21,7 @@ lanes() {
     _suite_num() { echo "$2"; }
     _ncpu=$1
     sandbox_active=0
-    GITHUB_ACTIONS=true
+    declare GITHUB_ACTIONS=true
     unset HIMMEL_TEST_FIXTURE
     if [ -n "${2:-}" ]; then SUITE_JOBS=$2; else unset SUITE_JOBS; fi
     eval "$(printf '%s\n' "$block" | sed 's/getconf _NPROCESSORS_ONLN/getconf '"$1"'/')"
