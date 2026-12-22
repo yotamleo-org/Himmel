@@ -314,13 +314,13 @@ seed_claude_only_critics() {
     echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
     return 0
   fi
-  mkdir -p "$(dirname "$dest")"
-  (set -C; cat > "$dest" <<'JSON'
+  local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
+  (set -C; mkdir -p "$(dirname "$dest")" && cat > "$dest" <<JSON
 {
   "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
   "panel": [
     { "slug": "codex", "mode": "best-effort", "required": false },
-    { "slug": "claude", "model": "claude-opus-5-6", "provider": "claude-subscription", "effort": "medium", "mode": "hard" }
+    $row
   ]
 }
 JSON
@@ -1523,6 +1523,19 @@ record_given_project() {
   if ! node "$HIMMEL_ROOT/scripts/himmelctl/lib/state.js" add-target "$TARGET" --items "$items"; then
     echo "  WARNING: $TARGET was not listed as a given project (see above)" >&2
   fi
+}
+
+claude_critic_row() {
+  local route model effort
+  if command -v node >/dev/null 2>&1; then
+    route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
+  else
+    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/cr/critics.json" 2>/dev/null) || return 1
+  fi
+  model=$(printf '%s' "$route" | jq -r '.model // empty' 2>/dev/null) || return 1
+  effort=$(printf '%s' "$route" | jq -r '.effort // empty' 2>/dev/null) || return 1
+  [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$effort" =~ ^[a-z]+$ ]] || return 1
+  printf '{ "slug": "claude", "model": "%s", "provider": "claude-subscription", "effort": "%s", "mode": "hard" }' "$model" "$effort"
 }
 
 do_core() {

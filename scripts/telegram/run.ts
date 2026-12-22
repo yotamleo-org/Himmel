@@ -367,21 +367,34 @@ async function drain(stream: ReadableStream<Uint8Array>, onChunk?: (s: string) =
   return acc;
 }
 
-const EFFORT_LEVELS = new Set(["low", "medium", "high", "xhigh", "max"]);
+type RoutingTable = { alias?: Record<string, string>; efforts?: string[] };
+const NOT_A_CLI_EFFORT = "persistent";
+function loadRoutingTable(): RoutingTable {
+  try { return JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8")); }
+  catch { return {}; }
+}
+export function tierPins(table: RoutingTable | null = loadRoutingTable()): Record<string, string> {
+  const alias = table?.alias;
+  if (!alias || typeof alias !== "object") return {};
+  return Object.fromEntries(Object.entries(alias).filter(([, id]) => typeof id === "string"));
+}
+export function effortLevels(table: RoutingTable | null = loadRoutingTable()): Set<string> {
+  return new Set(Array.isArray(table?.efforts) ? table.efforts.filter((e) => e !== NOT_A_CLI_EFFORT) : []);
+}
 type LaneRegistry = { lanes: { id: string; class?: string; effort?: string }[] };
 function loadLanes(): LaneRegistry {
   try { return JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "lanes.json"), "utf8")); }
   catch { return { lanes: [] }; }
 }
-export function laneEffort(model: string, registry: LaneRegistry = loadLanes()): string | undefined {
+export function laneEffort(model: string, registry: LaneRegistry = loadLanes(), table: RoutingTable | null = loadRoutingTable()): string | undefined {
   if (!Array.isArray(registry?.lanes)) return undefined;
   const tier = registry.lanes.find((l) => l?.class === "claude-tier" && (model === l.id || model.startsWith(`claude-${l.id}-`)));
-  return tier?.effort && EFFORT_LEVELS.has(tier.effort) ? tier.effort : undefined;
+  return tier?.effort && effortLevels(table).has(tier.effort) ? tier.effort : undefined;
 }
 
-const TIER_PIN: Record<string, string> = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-5" };
 export function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun) {
-  const model = modelOverride === undefined ? undefined : (Object.hasOwn(TIER_PIN, modelOverride) ? TIER_PIN[modelOverride] : modelOverride);
+  const pins = tierPins();
+  const model = modelOverride === undefined ? undefined : (Object.hasOwn(pins, modelOverride) ? pins[modelOverride] : modelOverride);
   const { cmd } = buildRunArgs(prompt, permissionMode, model, settings, mcpConfig, bridge);
   const effort = laneEffort(cmd[2], registry);
   const env = sessionEnv(effort ? { CLAUDE_CODE_EFFORT_LEVEL: effort, ...(extraEnv ?? {}) } : extraEnv);
