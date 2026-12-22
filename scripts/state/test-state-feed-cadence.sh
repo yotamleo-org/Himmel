@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
+# Promise: the state-feed cadence feeds observe with the open PRs and no chief doc, releases holds even when the feed fails, and arm/disarm manage exactly one */5 entry.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CAD="$HERE/state-feed-cadence.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/state-feed-cadence-test.XXXXXX")" || { echo "test-state-feed-cadence: mktemp -d failed" >&2; exit 1; }
+TMP="$(mktemp -d "${TMPDIR:?}/state-feed-cadence-test.XXXXXX")" || { echo "test-state-feed-cadence: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 PASS=0; FAIL=0
