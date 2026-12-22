@@ -53,7 +53,7 @@ if [ "$rc_ok" = 0 ] && grep -q 'UNPUBLISHED head' "$w/j77a.out" && [ "$rc_side" 
     && grep -q 'is not the live head of PR 78' "$w/j78a.err"; then
     echo 'EVIDENCE-CLAIM holds'
 else
-    sed -n '1,5p' "$w/j77a.err" "$w/j78a.err"
+    head -n 5 "$w/j77a.err" "$w/j78a.err"
     echo 'EVIDENCE-CLAIM fails: the generator refused the unpushed local tip or briefed a non-descendant'
     exit 1
 fi
