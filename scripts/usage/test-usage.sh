@@ -414,6 +414,7 @@ case "$ep" in
   repos/o/r/actions/runs/*/timing)
     id="${ep#repos/o/r/actions/runs/}"; id="${id%/timing}"
     [ ! -e "$CIM_FIX/timing-fail" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+    [ ! -e "$CIM_FIX/fail-$id" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
     IFS= read -r known < "$CIM_FIX/timing.json"
     { [ "$known" != '{}' ] && jq -ce --arg id "$id" '.[$id]' "$CIM_FIX/timing.json" 2>/dev/null; } || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     ;;
@@ -479,6 +480,9 @@ check "report: run count beside gh total_count" "yes" "$(grep -qx 'runs: 4  gh_t
 F5="$CD/fx-502"; mkdir -p "$F5"; gen_runs 400000 3 1000 60 > "$F5/runs.json"; echo '{}' > "$F5/timing.json"; : > "$F5/timing-fail"
 check "non-404 timing failure aborts the run" "1" "$(circ "$F5" "$CD/store-502" write)"
 check "non-404 timing failure stored no unknown row" "0" "$(nrows "$CD/store-502/ci-minutes.jsonl")"
+F8="$CD/fx-part"; mkdir -p "$F8"; gen_runs 500000 3 1000 60 > "$F8/runs.json"; echo '{}' > "$F8/timing.json"; : > "$F8/fail-500002"
+check "timing failure on the third run aborts" "1" "$(circ "$F8" "$CD/store-part" write)"
+check "runs answered before the failure are stored" "500000 500001" "$(jq -r '.run_id' "$CD/store-part/ci-minutes.jsonl" 2>/dev/null | sort | paste -sd ' ' -)"
 F6="$CD/fx-rerun"; mkdir -p "$F6"
 jq -nc '[{id: 8001, name: "CI", run_attempt: 1, created_at: "2026-11-01T10:00:00Z", run_started_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:04:00Z"},
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"
