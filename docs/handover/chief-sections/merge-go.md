@@ -51,6 +51,8 @@ End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or
 
 To merge a held PR, remove the hold, then press. Lift another chief's hold only on that chief's word.
 
+`merge-on-green.sh` exits 28 when it merged nothing because a stop file stands, another press holds the PR's lock, GitHub auto-merge is armed or cannot be read, or the stop-file check did not load. Clear the cause, then press again.
+
 **Arming** (once; merging the timer arms nothing):
 
 1. On a test VM, `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`, see two passes end 0 or 1 in `journalctl --user -u himmel-merge-runner`, then `disarm --unit merge-runner`.
