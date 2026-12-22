@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: The Pages upload action, the CI image lock and the obsidian-triage scraping and transcription locks are at the bumped releases, orjson is gone from the scraping lock, and the plugin version is raised so an update picks the locks up.
+# not-shown: installing the locks and the Pages deploy, which need the network (https://pip.pypa.io/en/stable/topics/secure-installs/)
 # mutate: marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json::"version"
 set -u
 
@@ -21,9 +22,9 @@ pins() {
     [ -f "$file" ] || fail "no $file"
     echo "$file"
     for spec in "$@"; do
-        name=${spec%=*}
+        name=${spec%:*}
         got=$(sed -n "s/^$name\(\[[^]]*\]\)\{0,1\}==\([0-9][0-9.]*\)\([ ;\\].*\)\{0,1\}$/\2/p" "$file")
-        check "$name" "${spec#*=}" "$got"
+        check "$name" "${spec#*:}" "$got"
     done
 }
 
@@ -35,13 +36,14 @@ if [ "$tag" = 5.0.1 ] && [ "${sha:0:12}" != 184611a94951 ]; then fail "the commi
 
 echo "2. Lock files"
 pins .github/ci-image/requirements-ci.txt \
-    filelock=4.6.1 platformdirs=4.15.1 python-discovery=1.9.14 pyyaml=6.0.5 virtualenv=21.18.1
+    filelock:4.6.1 platformdirs:4.15.1 python-discovery:1.9.14 pyyaml:6.0.5 "virtualenv:21.18.1"
+
 tools=marketplace/plugins/obsidian-triage/tools
 pins "$tools/requirements-scrapling.txt" \
-    scrapling=0.5.4 browserforge=2.0.1 playwright=1.66.1 playwright-blocker=1.2.0 netaddr=1.3.0 idna=3.22 soupsieve=4.1.5
+    scrapling:0.5.4 browserforge:2.0.1 playwright:1.66.1 playwright-blocker:1.2.0 netaddr:1.3.0 idna:3.22 soupsieve:4.1.5
 pins "$tools/requirements-whisper.txt" \
-    ctranslate2=4.9.4 filelock=4.7.0 flatbuffers=26.12.11 huggingface-hub=2.8.0 protobuf=7.37.1 tqdm=4.70.2 \
-    idna=3.22 pyyaml=6.0.5
+    ctranslate2:4.9.4 filelock:4.7.0 flatbuffers:26.12.11 huggingface-hub:2.8.0 protobuf:7.37.1 tqdm:4.70.2 \
+    idna:3.22 pyyaml:6.0.5
 grep -Eiq '^orjson([^a-z0-9_.-]|$)' "$tools/requirements-scrapling.txt"
 case $? in
     0) fail "orjson is still in the scraping lock" ;;
@@ -51,7 +53,6 @@ esac
 echo "   orjson: not in the scraping lock"
 
 echo "3. Plugin version"
-manifest=marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json
-check obsidian-triage 0.2.225 "$(sed -n 's/^[[:space:]]*"version": "\([0-9.]*\)",$/\1/p' "$manifest")"
+check obsidian-triage 0.2.225 "$(sed -n 's/^[[:space:]]*"version": "\([0-9.]*\)",$/\1/p' marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json)"
 
 echo "EVIDENCE-CLAIM holds"
