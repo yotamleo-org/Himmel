@@ -11,11 +11,11 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/vm/test-builder-vm-loop.sh ] || fail "no builder-vm-loop suite at this ref"
 [ -f scripts/lib/test-vm-guest-excludes.sh ] || fail "no vm-guest-excludes suite at this ref"
 
-echo "1. bash scripts/vm/test-builder-vm-loop.sh"
+echo "1. bash scripts/vm/test-builder-vm-loop.sh;"
 out="$(bash scripts/vm/test-builder-vm-loop.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(FAIL|builder-vm-loop:)'
-echo "   exit $rc"
+printf '%s\n' "$out" | grep -E '^(FAIL |builder-vm-loop: [0-9]+ passed)' | sed 's/$/;/'
+echo "   exit $rc;"
 
 for row in "sync: a token typed in after the scan does not reach the guest" "sync: the guest holds the bytes that were scanned" \
     "sync: no delete goes through a guest folder swapped for a link" "sync: a guest link in place of a folder refuses the sync (exit 3)" \
@@ -27,11 +27,11 @@ for row in "sync: a token typed in after the scan does not reach the guest" "syn
 done
 [ "$rc" -eq 0 ] || fail "the builder-vm-loop suite failed"
 
-echo "2. bash scripts/lib/test-vm-guest-excludes.sh"
+echo "2. bash scripts/lib/test-vm-guest-excludes.sh;"
 out="$(bash scripts/lib/test-vm-guest-excludes.sh 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)'
-echo "   exit $rc"
+printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' | sed 's/$/;/'
+echo "   exit $rc;"
 printf '%s\n' "$out" | grep -qF "PASS T8f loop profile: a password inside a registry URL in .npmrc is found (host and guest agree)" \
     || fail "no passing row: T8f"
 [ "$rc" -eq 0 ] || fail "the vm-guest-excludes suite failed"
