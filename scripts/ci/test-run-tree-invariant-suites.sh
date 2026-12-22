@@ -34,8 +34,10 @@ printf '# only a comment\n\n' > "$W/empty.txt"
 out="$(bash "$RUNNER" "$W/empty.txt" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "6. a list with no suite: exit 2"; else bad "6. a list with no suite: exit 2" "rc=$rc out=$out"; fi
 
-out="$(TREE_SUITE_SKIP="$W/s/test-red.sh" bash "$RUNNER" "$W/one-red.txt" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "7. a skipped suite does not run: red suite skipped, exit 0"; else bad "7. a skipped suite does not run: red suite skipped, exit 0" "rc=$rc out=$out"; fi
+printf '#!/usr/bin/env bash\ntouch "%s/ran"\n' "$W" > "$W/s/test-mark.sh"
+printf '%s\t^x$\n%s\t^x$\n' "$W/s/test-mark.sh" "$W/s/test-red.sh" > "$W/mark-red.txt"
+out="$(TREE_SUITE_SKIP="$W/s/test-red.sh" bash "$RUNNER" "$W/mark-red.txt" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -e "$W/ran" ]; then ok "7. a skipped suite does not run: red suite skipped, the kept suite ran, exit 0"; else bad "7. a skipped suite does not run: red suite skipped, the kept suite ran, exit 0" "rc=$rc out=$out"; fi
 
 out="$(TREE_SUITE_SKIP="$W/s/test-red.sh $W/s/test-green.sh" bash "$RUNNER" "$W/one-red.txt" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "8. skipping every suite: exit 2"; else bad "8. skipping every suite: exit 2" "rc=$rc out=$out"; fi
