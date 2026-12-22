@@ -51,7 +51,16 @@ mkpr() {
     git checkout -q --detach HEAD
   ) || { echo "FAIL: fixture setup for $d"; exit 1; }
 }
-run() { ( cd "$1" && shift && env -u GITHUB_EVENT_NAME bash "$W" "$@" 2>&1 ); }
+run() { ( cd "$1" && shift && env -u GITHUB_EVENT_NAME -u GITHUB_REF bash "$W" "$@" 2>&1 ); }
+mkfwd() {
+  local main pr
+  if ! { main="$(git -C "$1" rev-parse 'HEAD^1')" && pr="$(git -C "$1" rev-parse 'HEAD^2')" \
+    && git -C "$1" update-ref refs/remotes/origin/main "$main" \
+    && git -C "$1" checkout -q --detach "$pr" \
+    && git -C "$1" merge -q --no-ff --no-edit -m "Merge remote-tracking branch 'origin/main'" "$main"; }; then
+    echo "FAIL: merge-forward fixture setup for $1"; exit 1
+  fi
+}
 mk() { local t; t="$(fixture_mktemp_dir)" || exit 1; echo "$t"; }
 
 TRAIL=$'\n\nPlatforms tested: linux\nSecurity reviewed: manual — read the diff'
@@ -329,6 +338,39 @@ setup_rc=$?
 [ "$setup_rc" -eq 0 ] || fail "backdated fixture setup"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "backdated attested commit counts (no first commit) -> rc0" 0 "$rc" "$out"
+rm -rf "$t"
+
+t="$(mk)"; mkpr "$t" "feat: ACME-1 attested$TRAIL"; mkfwd "$t"
+up="$(git -C "$t" rev-parse origin/main)"
+out="$(run "$t" $(attest_args platforms --base "$up"))"; rc=$?
+expect "merge-forward tip, attested branch, --base -> platforms rc0" 0 "$rc" "$out"
+out="$(run "$t" $(attest_args security --base "$up"))"; rc=$?
+expect "merge-forward tip, attested branch, --base -> security rc0" 0 "$rc" "$out"
+out="$(run "$t" $(attest_args platforms))"; rc=$?
+expect "merge-forward tip, attested branch, origin/main only -> rc0" 0 "$rc" "$out"
+out="$( cd "$t" && GITHUB_REF=refs/pull/1/merge env -u GITHUB_EVENT_NAME bash "$W" $(attest_args platforms --base "$up") 2>&1 )"; rc=$?
+expect "GITHUB_REF=refs/pull/N/merge keeps HEAD^1..HEAD^2 (base side unattested) -> rc1" 1 "$rc" "$out"
+rm -rf "$t"
+
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"; mkfwd "$t"
+up="$(git -C "$t" rev-parse origin/main)"
+out="$(run "$t" $(attest_args platforms --base "$up"))"; rc=$?
+expect "merge-forward tip, unattested branch, --base -> rc1" 1 "$rc" "$out"
+out="$(run "$t" $(attest_args platforms))"; rc=$?
+expect "merge-forward tip, unattested branch, origin/main only -> rc1" 1 "$rc" "$out"
+rm -rf "$t"
+
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
+git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1'
+out="$(run "$t" $(attest_args platforms))"; rc=$?
+expect "synthetic merge ref with origin/main, unattested PR -> rc1" 1 "$rc" "$out"
+rm -rf "$t"
+t="$(mk)"; mkpr "$t" "feat: ACME-1 attested$TRAIL"
+git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1'
+out="$(run "$t" $(attest_args platforms))"; rc=$?
+expect "synthetic merge ref with origin/main, attested PR -> rc0" 0 "$rc" "$out"
+out="$( cd "$t" && GITHUB_REF=refs/pull/1/merge env -u GITHUB_EVENT_NAME bash "$W" $(attest_args security) 2>&1 )"; rc=$?
+expect "synthetic merge ref under GITHUB_REF, attested PR -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
 
 job_has_full_fetch() {

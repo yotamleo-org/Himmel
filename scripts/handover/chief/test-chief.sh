@@ -2089,6 +2089,8 @@ next120() {
 }
 doc_outside() { LC_ALL=C awk '{ b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b } END { print w - db }' "$1"; }
 doc_whole() { wc -c "$1" | awk '{ print $1 }'; }
+TMP_FIXED_LEN_STANDIN="/home/runner/himmel_tmp/chief-test.XXXXXX"
+doc_tmp_fixed_len() { LC_ALL=C awk -v p="$tmp" -v r="$TMP_FIXED_LEN_STANDIN" '{ s = $0; o = ""; while ((i = index(s, p)) > 0) { o = o substr(s, 1, i - 1) r; s = substr(s, i + length(p)) } print o s }' "$1"; }
 section_of() { awk -v h="## $2" '$0 == h { f = 1; next } f && /^## / { exit } f' "$1"; }
 seg_of() { printf '%s\n' "$1" | sed -n 's/^queue: //p' | tr '|' '\n' | grep -F -- "$2" | head -n 1 | sed 's/^ *//; s/ *$//'; }
 
@@ -2100,8 +2102,9 @@ python3 -I "$FIXB" "$docA120" "$fx120" "$root" "$sid120"
 predq120="$(grep '^queue:' "$docA120")"
 rc120=0; next120 b120 >"$tmp/next120.out" 2>"$tmp/next120.err" || rc120=$?
 check "120 next on the 28 November shape writes the successor" "$rc120" "0"
-outside120="$(doc_outside "$docB120")"; whole120="$(doc_whole "$docB120")"
-echo "# 120 measure: predecessor=$(doc_whole "$docA120") successor=$whole120 outside-direction=$outside120"
+doc_tmp_fixed_len "$docB120" > "$tmp/docB120.fixed-tmp.md"
+outside120="$(doc_outside "$tmp/docB120.fixed-tmp.md")"; whole120="$(doc_whole "$docB120")"
+echo "# 120 measure: predecessor=$(doc_whole "$docA120") successor=$whole120 outside-direction=$outside120 (raw $(doc_outside "$docB120"), tmp ${#tmp} bytes -> ${#TMP_FIXED_LEN_STANDIN}, $(grep -oF -- "$tmp" "$docB120" | wc -l | tr -d ' ') uses)"
 check "120 T1 the bytes outside ## Current direction are at most 26000" "$([ "$outside120" -le 26000 ] && echo yes)" "yes"
 check "120 T1 the block names the full ACTION ZERO output file beside the doc" "$(grep -cF "DEMO-nextleg-${today}B-chief.action-zero.txt" "$docB120")" "1"
 check "120 T1 the full output file holds the raw lock rows the doc leaves out" "$(grep -c '^slug=sl' "${docB120%.md}.action-zero.txt")" "26"

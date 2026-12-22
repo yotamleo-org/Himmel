@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# evidence: boat-pool.sh runs three commands on one sandbox with a single start, pushes the plain files but no secret path, deletes the sandbox once it has idled for its TTL and not a second sooner, and sends no start while the account's extra starts are not set to fail, all against a fake boat CLI.
-# verify: feature
-# mutate: scripts/vm/boat/boat-pool.sh::.npmrc | .netrc | .pypirc
+# evidence: boat-pool.sh reuses one sandbox for three commands, pushes the plain files but no secret path, <name>.env, credentials-<name> and secrets.<ext> files included, deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
+# verify: fix
+# mutate: scripts/ci/check-hooks-on-pr-range.sh::--is-ancestor 'HEAD^2'::+1
 # not-shown: a live boat.dev account, real sandboxes, their own TTL stop and billing (https://docs.boat.dev/cli-reference.md)
 # not-shown: the prepublish reuse of passed suites and its evidence step ahead of the suites, which the prepublish suite covers (https://github.com/yotamleo-org/Himmel)
+# not-shown: the GitHub Actions run itself (a real refs/pull/<N>/merge checkout), set here through GITHUB_REF on a local fixture (https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+# not-shown: the test-chief.sh 120 T1 temp-path normalization, a test-only change proved by its own suite (https://github.com/yotamleo-org/Himmel)
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
@@ -37,6 +39,7 @@ echo "$t0" >"$case_dir/clock"
     echo 'placeholder' >conf/app.local.json
     echo 'placeholder' >.npmrc
     echo 'placeholder' >keys/id_rsa
+    for p in bots.env credentials-prod.json conf/credentials_backup.yaml conf/secrets.json; do echo 'placeholder' >"$p"; done
 ) || fail setup-worktree
 
 pool() {
@@ -64,7 +67,7 @@ echo "starts sent for three runs: $(starts)"
 echo "pushed: $(cut -d' ' -f2 "$fake/pushed.log" | sort -u | tr '\n' ' ')"
 grep -qx 'bx_fake1 a.txt' "$fake/pushed.log" || fail plain-file-not-pushed
 grep -qx 'bx_fake1 conf/app.json' "$fake/pushed.log" || fail plain-config-not-pushed
-if grep -qE ' (\.npmrc|conf/app\.local\.json|keys/id_rsa)$' "$fake/pushed.log"; then fail secret-path-pushed; fi
+if grep -qE ' (\.npmrc|conf/app\.local\.json|keys/id_rsa|bots\.env|credentials-prod\.json|conf/credentials_backup\.yaml|conf/secrets\.json)$' "$fake/pushed.log"; then fail secret-path-pushed; fi
 
 echo $((t0 + 599)) >"$case_dir/clock"
 pool reap
@@ -80,5 +83,40 @@ limits wallet
 pool run --billed --worktree "$wt" -- true
 echo "extra starts on the wallet: exit $rc, $(grep -o 'admission refused: .*' "$case_dir/err"), starts sent $(starts)"
 [ "$rc" = 125 ] && grep -q 'extra-starts-not-fail' "$case_dir/err" && [ "$(starts)" = 1 ] || fail start-sent-without-extra-starts-fail
+
+range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
+export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1
+unset GITHUB_REF GITHUB_EVENT_NAME TICKET_ID_TRUSTED_AUTHOR COMMIT_RANGE_BASE
+git config --global user.name t || fail setup-git-config
+git config --global user.email t@localhost || fail setup-git-config
+trailers=$'\n\nPlatforms tested: linux\nSecurity reviewed: manual, read the diff'
+forward() {
+    local d="$case_dir/$1"
+    (
+        mkdir -p "$d/scripts" && cd "$d" && git init -q -b main . &&
+            echo base >scripts/base.sh && git add -A && git commit -q -m "chore: base" &&
+            git checkout -q -b feature && echo new >scripts/new.sh && git add -A && git commit -q -m "$2" &&
+            git checkout -q main && echo main >scripts/main-only.sh && git add -A && git commit -q -m "feat: ACME-2 squash on main" &&
+            git update-ref refs/remotes/origin/main main && git checkout -q feature &&
+            git merge -q --no-ff --no-edit -m "Merge remote-tracking branch 'origin/main'" main
+    ) >/dev/null 2>&1
+}
+attest() {
+    local d="$case_dir/$1"
+    shift
+    out="$(cd "$d" && env "$@" bash "$range_check" --attest platforms --base "$(git rev-parse origin/main)" 2>&1)"
+    rc=$?
+}
+forward attested "feat: ACME-1 attested$trailers" || fail setup-attested-branch
+forward unattested "feat: ACME-1 no trailers" || fail setup-unattested-branch
+attest attested
+echo "merge-forward tip, attested branch: exit $rc ($out)"
+[ "$rc" = 0 ] || fail "attested-merge-forward-refused-$rc"
+attest unattested
+echo "merge-forward tip, unattested branch: exit $rc ($out)"
+[ "$rc" = 1 ] || fail "unattested-merge-forward-exit-$rc"
+attest attested GITHUB_REF=refs/pull/1/merge
+echo "the same tip read as refs/pull/1/merge: exit $rc ($out)"
+[ "$rc" = 1 ] || fail "pull-merge-ref-exit-$rc"
 
 echo "EVIDENCE-CLAIM holds"

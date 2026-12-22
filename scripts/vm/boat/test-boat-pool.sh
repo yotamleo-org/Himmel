@@ -72,6 +72,7 @@ new_case() {
         echo 'private' >keys/server.pem
         echo 'private' >.aws/credentials
         echo 'private' >.aws/config
+        for p in bots.env conf/prod.env credentials-prod.json conf/credentials_backup.yaml secrets.json conf/secrets.yaml; do echo 'private' >"$p"; done
         echo 'noise' >ignored.log
         printf '#!/usr/bin/env bash\necho ok-suite\nexit 0\n' >scripts/t/test-ok.sh
         cp scripts/t/test-ok.sh scripts/t/test-ok2.sh
@@ -128,6 +129,10 @@ core() {
     check "a tracked file is pushed" pushed a.txt
     check "the example env file is pushed" pushed '\.env\.example'
     check "no secret path is pushed" not_pushed '(\.env$|\.env\.production|local\.json|\.npmrc|id_rsa|\.pem|credentials|\.aws/)'
+    check "no <name>.env file is pushed" not_pushed '(bots|prod)\.env$'
+    check "no credentials-<name> file is pushed" not_pushed 'credentials-prod\.json'
+    check "no credentials_<name> file is pushed" not_pushed 'credentials_backup\.yaml'
+    check "no secrets.<ext> file is pushed" not_pushed 'secrets\.(json|yaml)'
     check "no ignored file is pushed" not_pushed 'ignored\.log'
     check "no secret file lands on the sandbox" test -z "$(find "$F/sandboxes" -name .env -o -name '*.local.json' -o -name id_rsa -o -name .npmrc -o -name credentials)"
     check "the CLI sees no station variable" bash -c '! grep -qE "HIMMEL_|GH_TOKEN|CLAUDE|ANTHROPIC" "$0"' "$F/env.log"
@@ -194,7 +199,27 @@ check "a paid next start: refused" said "next-start-paid"
 fake '.nextStartDollars = 0 | .starts.day.used = 160'
 pool acquire --billed
 check "the day window at 80%: refused" said "remote-window-day"
-fake '.starts.day.used = 3 | del(.activeSandboxes)'
+fake '.starts.day.used = 3 | .starts.hour.used = 48'
+pool acquire --billed
+check "the hour window at 80%: exit 4" rc_is 4
+check "the hour window at 80%: refused" said "admission refused: remote-window-hour"
+fake '.starts.hour.used = 0 | .starts.minute.used = 9'
+pool acquire --billed
+check "the minute window at 80%: exit 4" rc_is 4
+check "the minute window at 80%: refused" said "admission refused: remote-window-minute"
+fake '.starts.minute.used = 0 | .canStart = false'
+pool acquire --billed
+check "an account that cannot start: exit 4" rc_is 4
+check "an account that cannot start: refused" said "admission refused: account-cannot-start"
+fake '.canStart = true | .teamId = "team_1"'
+pool acquire --billed
+check "a team account: exit 4" rc_is 4
+check "a team account: refused" said "admission refused: account-cannot-start"
+fake 'del(.teamId) | .activeSandboxes = 100'
+pool acquire --billed
+check "the active sandbox cap: exit 4" rc_is 4
+check "the active sandbox cap: refused" said "admission refused: active-cap"
+fake 'del(.activeSandboxes)'
 pool acquire --billed
 check "a missing counter: refused" said "missing-counter"
 fake '.activeSandboxes = 0 | .trialComputeUsedSeconds = 89000'
@@ -326,9 +351,11 @@ check "a sandbox that cannot be extended: dropped" grep -q '^delete bx_fake' "$F
 rm "$F/fail-extend"
 
 echo "== drain and malformed state =="
+mkdir -p "$F/sandboxes/bx_other"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
 pool drain
 check "drain: exit 0" rc_is 0
-check "drain: every sandbox is deleted" test -z "$(ls "$F/sandboxes")"
+check "drain: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
 check "drain: the pool is empty" state_is '.sandboxes | length' 0
 run -- true
 : >"$F/calls.log"
@@ -346,7 +373,7 @@ run -- true
 check "an empty state file is malformed too" rc_is 2
 pool drain
 check "drain on a malformed state: exit 0" rc_is 0
-check "drain on a malformed state: the labelled sandbox is deleted" test -z "$(ls "$F/sandboxes")"
+check "drain on a malformed state: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
 check "drain on a malformed state: the file is set aside" compgen -G "$CASE/pool/default/pool.json.malformed.*"
 run -- true
 check "after the drain the pool works again" rc_is 0
@@ -387,6 +414,14 @@ check "a replacement the day budget refuses: exit 125" rc_is 125
 check "a replacement the day budget refuses: named" said "admission refused: local-day-budget; idle bx_fake1 is kept"
 check "a replacement the day budget refuses: the idle sandbox is kept" state_is '.sandboxes[0].state' warm
 check "a replacement the day budget refuses: nothing deleted" test ! -e "$F/ended.log"
+fake '.keepGoing.mode = "wallet"'
+run --type default --max-sandboxes 1 -- true
+check "a replacement the account refuses: exit 125" rc_is 125
+check "a replacement the account refuses: named" said "admission refused: extra-starts-not-fail; idle bx_fake1 is kept"
+check "a replacement the account refuses: the idle sandbox stays warm and free" state_is '.sandboxes[0] | [.state, .busy] | tostring' '["warm",null]'
+check "a replacement the account refuses: no start sent" calls_are new 1
+check "a replacement the account refuses: nothing deleted" test ! -e "$F/ended.log"
+fake '.keepGoing.mode = "fail"'
 run --type default --max-sandboxes 1 -- true
 check "a full pool with an idle sandbox of another type: exit 0" rc_is 0
 check "a full pool with an idle sandbox of another type: it is replaced" said "of another configuration to make room"
