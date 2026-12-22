@@ -303,8 +303,8 @@ cat > "$TMP/repo/.git/cr-critic-scores.jsonl" <<EOF
 {"kind":"avail","branch":"feat/example","head":"$REVIEWED","model":"codex","status":"ok"}
 {"kind":"finding","branch":"feat/example","head":"$REVIEWED","model":"codex","finding_id":"local-1","verdict":"fixed"}
 EOF
-git -C "$TMP/repo" branch feat/same "$REVIEWED"
-git -C "$TMP/repo" branch feat/side "$(git -C "$TMP/repo" commit-tree -m side "$REVIEWED^{tree}")"
+git -C "$TMP/repo" branch feat/same "$REVIEWED" || { echo "FAIL 13148 fixture: feat/same"; FAILED=$((FAILED + 1)); }
+git -C "$TMP/repo" branch feat/side "$(git -C "$TMP/repo" commit-tree -m side "$REVIEWED^{tree}")" || { echo "FAIL 13148 fixture: feat/side"; FAILED=$((FAILED + 1)); }
 out=$(PR_HEAD="$REVIEWED" PR_BRANCH=feat/same grant_delta); rc=$?
 assert_rc "13148 grant refuses a reviewed PR head with no local work on top" 15 "$rc"
 out=$(PR_HEAD="$REVIEWED" PR_BRANCH=feat/side grant_delta); rc=$?

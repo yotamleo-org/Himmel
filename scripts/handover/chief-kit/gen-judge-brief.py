@@ -386,7 +386,7 @@ def local_descendant(branch, head, live):
     def git(*a):
         return subprocess.run(['git'] + list(a), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, text=True, timeout=60, env=env)
-    if not branch:
+    if not re.fullmatch(r'[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*', branch or ''):
         return False
     try:
         tip = git('rev-parse', '--verify', '-q', 'refs/heads/%s^{commit}' % branch)
@@ -884,11 +884,11 @@ def evidence_text(s):
         out.append('%d. %s' % (n, text))
     if s.get('_unpublished'):
         ub, ul = s['_unpublished']
-        item('UNPUBLISHED head `%s`: the local tip of branch `%s`, %s. It is not on origin yet, as review runs before '
-             'the push: check `git rev-parse refs/heads/%s` prints the head and `git cat-file -t %s` prints `commit` (no '
-             'fetch reaches it), then read it by sha as the next item says. A live head that differs is expected here.'
-             % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip', ub,
-                s['head']))
+        item('UNPUBLISHED head `%s`: the local tip of branch `%s`, %s. It is not published yet, as review runs before '
+             'the push, so the next item\'s live-head check prints %s instead: that is expected, and no fetch reaches '
+             'the head. Check only that `git cat-file -t %s` prints `commit`, then read it by sha as the next item says.'
+             % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip',
+                ('`%s`' % ul) if ul else 'nothing', s['head']))
     if s.get('pr'):
         item('PR %s at head `%s`: the change under review. Read the diff at that head, not main '
              '(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints `commit`, '

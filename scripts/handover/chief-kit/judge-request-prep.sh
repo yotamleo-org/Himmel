@@ -89,12 +89,16 @@ TITLE="$(printf '%s' "$PRJSON" | jq -r '.title // empty')"
 if [ -z "$HEAD_SHA" ]; then
     [ -n "$CUR" ] || die "PR $PR has no readable live head to judge"
     HEAD_SHA=$CUR
-elif [ "${#HEAD_SHA}" -lt 40 ]; then
-    case "$CUR" in "$HEAD_SHA"*) HEAD_SHA=$CUR ;; *) die "PR $PR head moved: the short head $HEAD_SHA is not a prefix of the PR's current head ${CUR:-an unreadable head}" ;; esac
+fi
+LOCAL_TIP=""
+[ -z "$PR_BRANCH" ] || LOCAL_TIP="$(git rev-parse --verify -q "refs/heads/$PR_BRANCH^{commit}")"
+if [ "${#HEAD_SHA}" -lt 40 ]; then
+    case "$CUR" in
+        "$HEAD_SHA"*) HEAD_SHA=$CUR ;;
+        *) case "$LOCAL_TIP" in "$HEAD_SHA"*) HEAD_SHA=$LOCAL_TIP ;; *) die "PR $PR head moved: the short head $HEAD_SHA is not a prefix of the PR's current head ${CUR:-an unreadable head} or its local tip" ;; esac ;;
+    esac
 fi
 if [ "$CUR" != "$HEAD_SHA" ]; then
-    LOCAL_TIP=""
-    [ -z "$PR_BRANCH" ] || LOCAL_TIP="$(git rev-parse --verify -q "refs/heads/$PR_BRANCH^{commit}")"
     { [ -n "$CUR" ] && [ "$LOCAL_TIP" = "$HEAD_SHA" ] && git merge-base --is-ancestor "$CUR" "$HEAD_SHA" 2>/dev/null; } \
         || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}, and $HEAD_SHA is not the local tip of ${PR_BRANCH:-its branch} on top of it"
 fi

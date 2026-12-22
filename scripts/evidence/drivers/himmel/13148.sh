@@ -48,7 +48,8 @@ printf 'unpushed local tip on top of the live head: rc=%s\n' "$rc_ok"
 sed -n 's/^gen-judge-brief: \(unpublished\|head\)/\1/p' "$w/j77a.err" | sed "s/$tip/<tip>/g; s/$live/<live>/g"
 printf 'local tip that does not descend from the live head: rc=%s\n' "$rc_side"
 grep -o 'is not the live head of PR 78' "$w/j78a.err"
-if [ "$rc_ok" = 0 ] && grep -q 'UNPUBLISHED head' "$w/j77a.out" && [ "$rc_side" = 1 ] && [ ! -s "$w/j78a.out" ]; then
+if [ "$rc_ok" = 0 ] && grep -q 'UNPUBLISHED head' "$w/j77a.out" && [ "$rc_side" = 1 ] && [ ! -s "$w/j78a.out" ] \
+    && grep -q 'is not the live head of PR 78' "$w/j78a.err"; then
     echo 'EVIDENCE-CLAIM holds'
 else
     sed -n '1,5p' "$w/j77a.err"

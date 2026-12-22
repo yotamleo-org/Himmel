@@ -905,6 +905,11 @@ printf '%s\n' "$DJ" > "$GH_STUB_DIR/422"
 lspec p4 422 "$NDOC" jp422a; prun p4
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ]; then pass "13148 PR: a PR whose branch gh does not name is refused off its live head"
 else fail "13148 PR p4 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+git -C "$DREPO" branch -qf "ev\$(id)" "$NDOC" || fail "13148: cannot make the shell-syntax branch fixture"
+printf '%s %s\n' "$DJ" "ev\$(id)" > "$GH_STUB_DIR/423"
+lspec p6 423 "$NDOC" jp423a; prun p6
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 423' "$WORK/dj.err"; then pass "13148 PR: a branch name carrying shell syntax is never accepted as the local tip"
+else fail "13148 PR p6 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 lspec p5 420 "$NDOC" jp420c; srun p5
 if [ "$s_rc" = 1 ] && [ -z "$s_out" ]; then pass "13148 PR: a checkout without the branch refuses the unpushed head"
 else fail "13148 PR p5 rc=$s_rc err: $(cat "$WORK/s.err")"; fi
