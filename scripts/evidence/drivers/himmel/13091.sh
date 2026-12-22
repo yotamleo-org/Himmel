@@ -2,7 +2,7 @@
 # evidence: Jira filing omits the backlog label and recognizes Backlog without a label and the legacy label only on To Do, excluding started and closed work (https://bun.sh/docs/test/mocks).
 # verify: fix
 # tools: bun
-# mutate: scripts/jira/src/release/filing-rules.ts:4
+# mutate: scripts/jira/src/release/filing-rules.ts::if (status.toLowerCase() === 'backlog') return true;
 # not-shown: live Jira transitions and migration (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
 set -uo pipefail
 
