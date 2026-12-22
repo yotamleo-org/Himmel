@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the allowance verb refuses before it signs a row when a sibling release cannot be read, two processes writing one version through two releases at one row below the limit write one row and not two, and a write below the limit beside a readable sibling still succeeds (https://github.com/yotamleo-org/Himmel)
-# verify: feature
+# verify: fix
 # mutate: scripts/jira/src/release/allowance.ts::if (held.state === 'unreadable') throw new Error(
 # tools: bun
 # not-shown: the real limit of 2000 rows (the driver passes a limit of 2), the commander wiring of the verb, and two stations writing one synced release root (https://github.com/yotamleo-org/Himmel)
