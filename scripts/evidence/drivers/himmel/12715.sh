@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/lib/ticket-status.sh::stat -f '%z:%Fm:%i'
 # not-shown: The macOS-only home lookup in the worker readiness check and the test-suite changes (https://man.freebsd.org/cgi/man.cgi?query=stat&sektion=1)
-set -uo pipefail
+set -o pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup_error() { echo "fixture setup failed: $1" >&2; exit 2; }
