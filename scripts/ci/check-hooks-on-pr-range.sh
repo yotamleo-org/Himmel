@@ -30,7 +30,7 @@
 #
 # Range: a PR merge ref (HEAD^2 exists, not already in the base) -> HEAD^1..HEAD^2,
 # as check-commit-range.sh --merge-ref; a local merge-forward (HEAD^2 in the base, or in
-# origin/main, else master, whose merge base is then the base) and a plain HEAD -> <base>..HEAD.
+# origin's default branch, whose merge base is then the base) and a plain HEAD -> <base>..HEAD.
 # GITHUB_REF=refs/pull/<N>/merge is always a merge ref. No base -> exit 0, but under
 # GITHUB_EVENT_NAME=pull_request an unresolved or empty range, or a shallow checkout,
 # is exit 2: a dropped fetch-depth: 0 must fail the gate, never pass it vacuously.
@@ -96,8 +96,9 @@ if git rev-parse --verify --quiet 'HEAD^2' >/dev/null 2>&1; then
   case "${GITHUB_REF:-}" in
     refs/pull/*/merge) ;;
     *)
-      default=refs/remotes/origin/main
-      git rev-parse --verify --quiet "$default" >/dev/null 2>&1 || default=refs/remotes/origin/master
+      # shellcheck source=../lib/review-default-base.sh
+      . "$HOOKS/scripts/lib/review-default-base.sh" || { echo "ERR hooks-on-range: cannot load scripts/lib/review-default-base.sh" >&2; exit 2; }
+      default="$(cr_default_base_ref)" || default=""
       for upstream in "$want" "$default"; do
         [ -n "$upstream" ] || continue
         if git merge-base --is-ancestor 'HEAD^2' "$upstream" 2>/dev/null; then

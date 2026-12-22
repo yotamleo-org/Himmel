@@ -366,6 +366,13 @@ rm -rf "$t"
 t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"; mkfwd "$t" "chore: main attested$TRAIL"
 out="$(run "$t" $(attest_args platforms --base "$(git -C "$t" merge-base 'HEAD^1' 'HEAD^2')"))"; rc=$?
 expect "merge-forward tip, unattested branch, attested main, --base older than the merged main -> rc1" 1 "$rc" "$out"
+if ! { git -C "$t" update-ref refs/remotes/origin/master refs/remotes/origin/main \
+  && git -C "$t" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master \
+  && git -C "$t" update-ref refs/remotes/origin/main "$(git -C "$t" merge-base 'HEAD^1' 'HEAD^2')"; }; then
+  fail "origin/master default fixture setup"
+fi
+out="$(run "$t" $(attest_args platforms))"; rc=$?
+expect "merge-forward of a default origin/master, unattested branch, older origin/main -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
 t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
