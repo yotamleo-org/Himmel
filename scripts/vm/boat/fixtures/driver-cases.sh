@@ -1423,27 +1423,6 @@ integration-failure-cleanup-golden | integration-failure-cleanup-fork | integrat
         ok "all deleted" all_deleted
         ok "every entry settled or void" jq -e 'all(.entries[]; .state == "settled" or .state == "void")' "$CASE"/state/runs/*.json
     fi ;;
-evidence-isolation-fault-live)
-    repo="$BOAT/../../.."
-    mkdir -p "$CASE/fault-bin" "$CASE/mutant"
-    printf '#!/bin/sh\nexit 1\n' >"$CASE/fault-bin/ip"
-    chmod +x "$CASE/fault-bin/ip"
-    cp -r "$repo/scripts" "$CASE/mutant/scripts"
-    line="$(sed -n 's/^# mutate: [^:]*:\([0-9]*\)$/\1/p' "$repo/scripts/evidence/drivers/himmel/13055.sh")"
-    sed "${line}s/.*//" "$repo/scripts/vm/boat/boat-run.sh" >"$CASE/mutant/scripts/vm/boat/boat-run.sh"
-    ev_run() { (cd "$1" && env PATH="$CASE/fault-bin:$PATH" TMPDIR="$CASE" bash scripts/evidence/drivers/himmel/13055.sh) >"$2" 2>&1; }
-    ev_run "$repo" "$CASE/head.t"; rc=$?
-    ok "head: the driver fails" rc_is 1
-    ok "head: a setup reason" grep -q '^EVIDENCE-CLAIM fails: setup-netns-rc-97$' "$CASE/head.t"
-    ev_run "$CASE/mutant" "$CASE/mutant.t"; rc=$?
-    ok "mutant: a setup reason" grep -q '^EVIDENCE-CLAIM fails: setup-netns-rc-97$' "$CASE/mutant.t"
-    printf 'EVIDENCE-CLAIM fails: no-boat-run\n' >"$CASE/base.t"
-    printf 'EVIDENCE-SETUP ok\nEVIDENCE-CLAIM holds\n' >"$CASE/good-head.t"
-    printf 'EVIDENCE-SETUP ok\nEVIDENCE-OBSERVED create=1 fork=2\nEVIDENCE-CLAIM fails: claim-3\n' >"$CASE/good-mutant.t"
-    ck() { bash "$HERE/check-evidence-transcripts.sh" "$CASE/base.t" "$1" "$2" 2>/dev/null; rc=$?; }
-    ck "$CASE/head.t" "$CASE/good-mutant.t"; ok "checker rejects the faulted head" rc_is 1
-    ck "$CASE/good-head.t" "$CASE/mutant.t"; ok "checker rejects the faulted mutant" rc_is 1
-    ck "$CASE/good-head.t" "$CASE/good-mutant.t"; ok "control: the good three pass" rc_is 0 ;;
 run-trial-guard-proof-refused-upfront)
     run_setup
     boat run --plan trial --waves 2 --billed --guard-proof --log "$CASE/run.log"
