@@ -377,6 +377,9 @@ t="$(mk)"; mkpr "$t" "feat: ACME-1 attested$TRAIL"
 git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1' || fail "origin/main fixture setup"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "synthetic merge ref with origin/main, attested PR -> rc0" 0 "$rc" "$out"
+git -C "$t" update-ref refs/remotes/origin/master 'HEAD^2' || fail "origin/master fixture setup"
+out="$(run "$t" $(attest_args platforms --base "$(git -C "$t" rev-parse 'HEAD^1')"))"; rc=$?
+expect "synthetic merge ref whose PR tip is in origin/master, origin/main present -> rc0" 0 "$rc" "$out"
 out="$( cd "$t" && GITHUB_REF=refs/pull/1/merge env -u GITHUB_EVENT_NAME bash "$W" $(attest_args security) 2>&1 )"; rc=$?
 expect "synthetic merge ref under GITHUB_REF, attested PR -> rc0" 0 "$rc" "$out"
 rm -rf "$t"
