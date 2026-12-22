@@ -42,12 +42,20 @@ case "$*" in
             sa-once) [ "$(grep -c '^GCLOUD compute instances create' "$STUB_LOG")" -gt 1 ] || { echo "$sa_err" >&2; exit 1; } ;;
             sa-always) echo "$sa_err" >&2; exit 1 ;;
             quota) echo "ERROR: (gcloud.compute.instances.create) Quota 'CPUS' exceeded." >&2; exit 1 ;;
+            conflict) echo "ERROR: (gcloud.compute.instances.create) HTTPError 409: The resource already exists" >&2; exit 1 ;;
+            conflict) echo "ERROR: (gcloud.compute.instances.create) HTTPError 409: The resource already exists" >&2; exit 1 ;;
         esac ;;
     *"add-iam-policy-binding"*)
         sa_err="ERROR: (gcloud.secrets.add-iam-policy-binding) INVALID_ARGUMENT: Service account hw-x@p.iam.gserviceaccount.com does not exist."
         case "${STUB_BIND:-}" in
             sa-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "$sa_err" >&2; exit 1; } ;;
             denied) echo "ERROR: PERMISSION_DENIED: setIamPolicy" >&2; exit 1 ;;
+            conflict-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1; } ;;
+            aborted-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) ABORTED: There were concurrent policy changes. Please retry the whole read-modify-write with exponential backoff." >&2; exit 1; } ;;
+            conflict-always) echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1 ;;
+            conflict-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1; } ;;
+            aborted-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) ABORTED: There were concurrent policy changes. Please retry the whole read-modify-write with exponential backoff." >&2; exit 1; } ;;
+            conflict-always) echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1 ;;
         esac ;;
     *"instances delete"*) [ "${STUB_FAIL:-}" = delete ] && { echo "ERROR: PERMISSION_DENIED: deletion protection" >&2; exit 1; } ;;
     *"remove-iam-policy-binding"*) [ "${STUB_FAIL:-}" = bindinggone ] && { echo "ERROR: Policy binding with the specified principal, role, and condition not found!" >&2; exit 1; } ;;
@@ -162,6 +170,7 @@ has "$out" "install.sh | sh" && ok "bootstrap installs tailscale" || bad "bootst
 has "$out" "claude-code-releases/$CLAUDE_VERSION/linux-x64/claude" && has "$out" "echo \"$CLAUDE_LINUX_X64_SHA256 " && ok "the bootstrap installs the pinned claude CLI, checked" || bad "bootstrap lacks the pinned claude CLI"
 grep -Eq '^apt-get install .* bubblewrap gh ' <<< "$out" && has "$(part "$out" /etc/apparmor.d/bwrap)" "userns," && has "$out" "apparmor_parser -r /etc/apparmor.d/bwrap" \
     && ok "the bootstrap installs gh and a bwrap allowed to create user namespaces" || bad "bootstrap lacks gh, bwrap or its AppArmor profile"
+grep -qxF 'ln -sfn bun /usr/local/bin/bunx' <<< "$out" && ok "the bootstrap links bunx beside bun" || bad "bootstrap does not link bunx"
 guard_unit="$(part "$out" /etc/systemd/system/himmel-worker-guard.service)"
 has "$guard_unit" "Type=oneshot" && ok "guard is a oneshot unit" || bad "guard unit not oneshot"
 
@@ -415,6 +424,14 @@ STUB_BIND=sa-once STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
 [ "$rc" = 0 ] && [ "$(binds)" = 2 ] && [ "$(creates)" = 1 ] && has "$err" "retry 1 of 12" && ok "up retries the secret binding while the new service account propagates" || bad "bind retry: rc=$rc binds=$(binds) err=$err"
 STUB_BIND=denied STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
 [ "$rc" = 1 ] && [ "$(binds)" = 1 ] && [ "$(creates)" = 0 ] && has "$err" "secret binding failed" && ok "any other binding error fails at once" || bad "bind denied: rc=$rc binds=$(binds) err=$err"
+for mode in conflict-once aborted-once; do
+    STUB_BIND=$mode STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+    [ "$rc" = 0 ] && [ "$(binds)" = 2 ] && [ "$(creates)" = 1 ] && has "$err" "retry 1 of 12" && ok "up retries a secret binding after a $mode 409" || bad "$mode: rc=$rc binds=$(binds) err=$err"
+done
+STUB_BIND=conflict-always STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0 GCP_WORKER_SA_RETRIES=2" sut "${P[@]}" up
+[ "$rc" = 1 ] && [ "$(binds)" = 3 ] && [ "$(creates)" = 0 ] && ok "a conflict that never clears fails after the retry limit" || bad "409 exhaustion: rc=$rc binds=$(binds) err=$err"
+STUB_CREATE=conflict STUB_VM=none XENV="GCP_WORKER_SA_SLEEP=0" sut "${P[@]}" up
+[ "$rc" = 1 ] && [ "$(creates)" = 1 ] && ok "a 409 on the instance create is not retried" || bad "create 409: rc=$rc creates=$(creates) err=$err"
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

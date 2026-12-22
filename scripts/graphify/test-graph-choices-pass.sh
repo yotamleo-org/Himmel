@@ -559,6 +559,20 @@ cad status
 has "K5 status says not armed" "$OUT" "not armed  HIMMEL-GraphChoices"
 cad arm --time 25:99
 check "K6 a bad time is refused" "$RC" 1
+cad disarm
+check "K6 disarm before the shadowing row" "$RC" 0
+mkdir -p "$FX/picked" "$FX/bunhome"
+printf '#!/bin/sh\nexit 0\n' >"$FX/picked/claude"
+cp "$FX/picked/claude" "$FX/bunhome/claude"
+cp "$FX/picked/claude" "$FX/bunhome/bun"
+chmod +x "$FX/picked/claude" "$FX/bunhome/claude" "$FX/bunhome/bun"
+base_path="$BASE_PATH"
+BASE_PATH="$FX/picked:$FX/bunhome:$base_path"
+cad arm
+BASE_PATH="$base_path"
+resolved="$(env -i PATH=/usr/bin:/bin sh -c "$(grep '^export PATH=' "$FX/bat-gc/graph-choices.sh")
+command -v claude")"
+check "K7 the runner resolves the claude chosen at arm, not one beside bun" "$resolved" "$FX/picked/claude"
 
 echo
 [ "$fails" -eq 0 ] && echo "all rows passed" || echo "$fails row(s) failed"
