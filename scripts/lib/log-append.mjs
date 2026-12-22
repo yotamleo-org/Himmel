@@ -29,7 +29,7 @@ const [file, line] = args;
 if (!file || !/^[0-9]+$/.test(max) || max.length > 15 || line.includes('\n')) usage();
 const maxBytes = Number(max);
 
-const lstat = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
+const lstat = (p, opts) => { try { return fs.lstatSync(p, opts); } catch { return null; } };
 const ownerFiles = (d = lock) => { try { return fs.readdirSync(d).filter((n) => /^p\./.test(n)); } catch { return []; } };
 const hasOwner = (d) => ownerFiles(d).some((n) => /^p\.[0-9]+$/.test(n));
 const sweep = (aside) => {
@@ -125,9 +125,9 @@ const copyNew = (src, dst) => {
       const buf = Buffer.alloc(65536);
       for (let n = fs.readSync(sfd, buf); n > 0; n = fs.readSync(sfd, buf)) writeAll(tfd, buf.subarray(0, n));
     } catch (e) {
-      const made = fs.fstatSync(tfd);
+      const made = fs.fstatSync(tfd, { bigint: true });
       fs.closeSync(tfd);
-      if (same(made, lstat(dst))) fs.rmSync(dst, { force: true });
+      if (same(made, lstat(dst, { bigint: true }))) fs.rmSync(dst, { force: true });
       throw e;
     }
     fs.closeSync(tfd);
@@ -144,8 +144,8 @@ const place = (src, dst) => {
 };
 const same = (a, b) => a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
 const dropBackup = () => {
-  const b = lstat(bak);
-  return b === null || (same(b, lstat(rot)) && quietly(() => fs.unlinkSync(bak)));
+  const b = lstat(bak, { bigint: true });
+  return b === null || (same(b, lstat(rot, { bigint: true })) &&quietly(() => fs.unlinkSync(bak)));
 };
 
 stillLocked();

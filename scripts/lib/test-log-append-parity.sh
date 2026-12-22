@@ -452,7 +452,10 @@ const kind = process.env.LINK_KIND;
 const failTo = process.env.RENAME_FAIL;
 const failAll = Boolean(process.env.FAIL_ALL);
 const recreate = Boolean(process.env.RECREATE);
-const { linkSync: link, renameSync: rename, openSync: open } = fs;
+const writeSwap = Boolean(process.env.WRITE_SWAP);
+const { linkSync: link, renameSync: rename, openSync: open, writeSync: write } = fs;
+const copies = new Set();
+let swapped = false;
 let linked = false;
 let failed = false;
 let armed = false;
@@ -460,6 +463,7 @@ let recreated = false;
 const movingInto = (dst) => {
   if (failTo && dst === failTo && (failAll || !failed)) {
     failed = true;
+    fs.appendFileSync(`${failTo}.hits`, 'hit\n');
     throw Object.assign(new Error('injected'), { code: 'EACCES' });
   }
   if (recreate && armed && !recreated && dst === t) {
@@ -472,8 +476,22 @@ fs.renameSync = function (a, b) {
   return rename.call(this, a, b);
 };
 fs.openSync = function (p, flags, ...rest) {
-  if (typeof flags === 'number' && (flags & fs.constants.O_EXCL)) movingInto(p);
+  if (typeof flags === 'number' && (flags & fs.constants.O_EXCL)) {
+    movingInto(p);
+    const fd = open.call(this, p, flags, ...rest);
+    if (p === t) copies.add(fd);
+    return fd;
+  }
   return open.call(this, p, flags, ...rest);
+};
+fs.writeSync = function (fd, ...rest) {
+  if (writeSwap && copies.has(fd) && !swapped) {
+    swapped = true;
+    fs.unlinkSync(t);
+    fs.writeFileSync(t, 'FOREIGN\n');
+    throw Object.assign(new Error('injected'), { code: 'EIO' });
+  }
+  return write.call(this, fd, ...rest);
 };
 fs.linkSync = function (a, b) {
   if (kind === 'nolink') {
@@ -507,11 +525,14 @@ kind = os.environ.get("LINK_KIND", "")
 fail_to = os.environ.get("RENAME_FAIL", "")
 fail_all = bool(os.environ.get("FAIL_ALL"))
 recreate = bool(os.environ.get("RECREATE"))
+write_swap = bool(os.environ.get("WRITE_SWAP"))
 real_link = os.link
+real_write = os.write
 real_rename = os.rename
 real_open = os.open
 real_cdll = ctypes.CDLL
-state = {"linked": False, "failed": False, "armed": False, "recreated": False}
+state = {"linked": False, "failed": False, "armed": False, "recreated": False, "swapped": False}
+copies = set()
 
 
 def named(p, full):
@@ -521,6 +542,8 @@ def named(p, full):
 def moving_into(dst):
     if named(dst, fail_to) and (fail_all or not state["failed"]):
         state["failed"] = True
+        with open(fail_to + ".hits", "a") as fh:
+            fh.write("hit\n")
         raise PermissionError(13, "injected")
     if recreate and state["armed"] and not state["recreated"] and named(dst, target):
         state["recreated"] = True
@@ -536,7 +559,21 @@ def failing_rename(src, dst, *a, **k):
 def failing_open(path, flags, *a, **k):
     if flags & os.O_CREAT and flags & os.O_EXCL:
         moving_into(path)
+        fd = real_open(path, flags, *a, **k)
+        if named(path, target):
+            copies.add(fd)
+        return fd
     return real_open(path, flags, *a, **k)
+
+
+def failing_write(fd, data):
+    if write_swap and fd in copies and not state["swapped"]:
+        state["swapped"] = True
+        os.unlink(target)
+        with open(target, "w") as fh:
+            fh.write("FOREIGN\n")
+        raise OSError(5, "injected")
+    return real_write(fd, data)
 
 
 class Lib(object):
@@ -549,10 +586,10 @@ class Lib(object):
             return fn
 
         def call(*a):
-            moving_into(a[1] if name == "renamex_np" else a[3])
             if os.environ.get("NOEXCL"):
                 ctypes.set_errno(22)
                 return -1
+            moving_into(a[1] if name == "renamex_np" else a[3])
             return fn(*a)
 
         return call
@@ -581,6 +618,7 @@ def failing_link(src, dst, *a, **k):
 
 os.rename = failing_rename
 os.open = failing_open
+os.write = failing_write
 os.link = failing_link
 ctypes.CDLL = Lib
 script = os.environ["LOG_APPEND_PY"]
@@ -594,9 +632,9 @@ link_run() {
     printf 'live-1\nlive-2\n' > "$f"
     printf 'ARCHIVE\n' > "$f.1"
     case "$impl" in
-        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" RENAME_FAIL="$fail_to" PY_HOOK="$hooks/fail_link.py" PATH="$shim:$pyshim:$PATH" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= "$@" bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= "$@" node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= "$@" python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" RENAME_FAIL="$fail_to" PY_HOOK="$hooks/fail_link.py" PATH="$shim:$pyshim:$PATH" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= WRITE_SWAP= "$@" bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= WRITE_SWAP= "$@" node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= WRITE_SWAP= "$@" python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
     esac
 }
 for impl in sh mjs py; do
@@ -644,6 +682,7 @@ for impl in sh mjs py; do
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 when neither the move to .1 nor the archive restore worked"
     check "$impl without hard links, failed move and failed restore: the live log stays" "$(cat "$d/k.log")" "$(printf 'live-1\nlive-2')"
     check "$impl without hard links, failed move and failed restore: the archive survives" "$(cat "$d/k.log.1" "$d"/k.log.bak.* 2>/dev/null)" "ARCHIVE"
+    check "$impl without hard links, failed move and failed restore: both the move and the restore were tried" "$(wc -l < "$d/k.log.1.hits" 2>/dev/null | tr -d ' ')" "2"
     link_run "$impl" nolink "$d/n.log" "" RECREATE=1
     rc=$?
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a live log reappeared under the publish"
@@ -659,6 +698,11 @@ for impl in sh mjs py; do
     rc=$?
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a live log reappeared under a copy publish"
     check "$impl without a no-replace rename, a live log recreated under the publish is never clobbered" "$(cat "$d/y.log" 2>/dev/null)" "FOREIGN"
+    link_run "$impl" nolink "$d/w.log" "" NOEXCL=1 WRITE_SWAP=1
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a failed write to its publish copy"
+    check "$impl a file swapped in under a failed publish copy is never deleted" "$(cat "$d/w.log" 2>/dev/null)" "FOREIGN"
+    check "$impl a failed publish copy: the old live log survives in .1" "$(cat "$d/w.log.1" 2>/dev/null)" "$(printf 'live-1\nlive-2')"
 done
 
 shim2="$root/shim2"
