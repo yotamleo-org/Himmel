@@ -5501,28 +5501,32 @@ check_c143_agent_store_sizes() {
 }
 
 check_c146_cronie_compat() {
-    local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp dir=/etc/systemd/system/cronie.service.d fix
+    local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp pproc why="" dir=/etc/systemd/system/cronie.service.d fix
     if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
         show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below
     elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
         emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
         return 0
     else
-        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
     fi
     load="$(sed -n 's/^LoadState=//p' <<< "$show")"
     mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"
     ptmp="$(sed -n 's/^PrivateTmp=//p' <<< "$show")"
+    pproc="$(sed -n 's/^ProtectProc=//p' <<< "$show")"
     if [ -n "$load" ] && [ "$load" != loaded ]; then
         emit OK C146-cronie-compat "cronie.service is not loaded on this host (LoadState=$load)"
         return 0
     fi
-    fix="as root, add the drop-in and restart cronie (the doctor never does): sudo mkdir -p $dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\n' | sudo tee $dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
-    case "$mdwe:$ptmp" in
-        yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown})" "$fix" ;;
-        no:yes) emit WARN C146-cronie-compat "cronie.service runs with PrivateTmp=yes, so cron jobs get their own /tmp and share no file there with your sessions" "$fix" ;;
-        no:no) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no and PrivateTmp=no)" ;;
-        *) emit INFO C146-cronie-compat "the sandbox settings of cronie.service could not be read, so they were not judged" "systemctl show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp" ;;
+    fix="as root, add the drop-in and restart cronie (the doctor never does): sudo mkdir -p $dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+    case "$mdwe:$ptmp:$pproc" in
+        yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown}, ProtectProc=${pproc:-unknown})" "$fix" ;;
+        no:yes:* | no:*:invisible)
+            [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get their own /tmp and share no file there with your sessions"
+            [ "$pproc" = invisible ] && why="${why:+$why; and with }ProtectProc=invisible, so cron jobs cannot see other users' processes and himmel's process-ancestry check refuses them"
+            emit WARN C146-cronie-compat "cronie.service runs with $why" "$fix" ;;
+        no:no:?*) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=$pproc)" ;;
+        *) emit INFO C146-cronie-compat "the sandbox settings of cronie.service could not be read, so they were not judged" "systemctl show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc" ;;
     esac
 }
 

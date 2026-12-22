@@ -516,12 +516,14 @@ the script only WARNs and the dependency chain stops at the first green PR. `.en
 on this invocation; an explicit flag always wins over it.
 
 **Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
-`cronie.service` can run with `MemoryDenyWriteExecute=yes` and
-`PrivateTmp=yes`. V8 needs memory that is both writable and executable, so with
-the first setting every scheduled job that starts Node dies with `SIGTRAP` in
-`v8::Isolate::Initialize`. With the second, cron jobs get their own `/tmp` and
-share no file there with your sessions. Turn both off in a drop-in, which a
-package update leaves alone:
+`cronie.service` can run with `MemoryDenyWriteExecute=yes`, `PrivateTmp=yes`
+and `ProtectProc=invisible`. V8 needs memory that is both writable and
+executable, so with the first setting every scheduled job that starts Node dies
+with `SIGTRAP` in `v8::Isolate::Initialize`. With the second, cron jobs get
+their own `/tmp` and share no file there with your sessions. With the third, a
+cron job cannot see other users' processes, so himmel's process-ancestry check
+refuses it. Turn all three off in one drop-in, which a package update leaves
+alone. Write the whole file, because a file with one line drops the other two:
 
 ```bash
 sudo mkdir -p /etc/systemd/system/cronie.service.d
@@ -529,15 +531,16 @@ sudo tee /etc/systemd/system/cronie.service.d/10-himmel-compat.conf <<'EOF'
 [Service]
 MemoryDenyWriteExecute=no
 PrivateTmp=no
+ProtectProc=default
 EOF
 sudo systemctl daemon-reload
 sudo systemctl restart cronie.service
 ```
 
-This lifts two of the sandbox limits on every cron job on the machine, not only himmel's.
+This lifts three of the sandbox limits on every cron job on the machine, not only himmel's.
 Check the result with `bash scripts/himmel-doctor.sh --only C146`: the
-**C146-cronie-compat** check fails on the first setting, warns on the second and
-prints the same fix. It only reads the unit and never runs `sudo`.
+**C146-cronie-compat** check fails on the first setting, warns on the other two
+and prints the same fix. It only reads the unit and never runs `sudo`.
 
 **Jira CLI.** No env-assignment prefix on the invocation other than a bare
 literal `JIRA_PROJECT_KEY=<KEY>` and the innocuous

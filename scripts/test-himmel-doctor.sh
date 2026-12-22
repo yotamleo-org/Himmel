@@ -2717,10 +2717,10 @@ printf '%s\n' "$*" >> "$d/calls"
 [ -f "$d/show" ] && cat "$d/show"
 EOF
 chmod +x "$t/mac/uname" "$t/systemctl"
-c146_show() { printf 'LoadState=%s\nMemoryDenyWriteExecute=%s\nPrivateTmp=%s\n' "$1" "$2" "$3" > "$t/show"; }
+c146_show() { printf 'LoadState=%s\nMemoryDenyWriteExecute=%s\nPrivateTmp=%s\nProtectProc=%s\n' "$1" "$2" "$3" "${4:-default}" > "$t/show"; }
 c146_run() { env PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --root "$REPO_ROOT" --only C146 --no-color 2>&1; }
 c146_dir=/etc/systemd/system/cronie.service.d
-c146_fix="sudo mkdir -p $c146_dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\n' | sudo tee $c146_dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+c146_fix="sudo mkdir -p $c146_dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $c146_dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
 for c146_ptmp in yes no; do
     c146_show loaded yes "$c146_ptmp"
     c146_out="$(c146_run)"; c146_rc=$?
@@ -2729,15 +2729,24 @@ done
 c146_show loaded no yes
 c146_out="$(c146_run)"; c146_rc=$?
 if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with PrivateTmp=yes' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only PrivateTmp=yes -> WARN, exit 0, with the same drop-in command"; else fail "C146 warn (rc=$c146_rc) -> $c146_out"; fi
+c146_show loaded no no invisible
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with ProtectProc=invisible' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only ProtectProc=invisible -> WARN, exit 0, with the same drop-in command"; else fail "C146 protectproc (rc=$c146_rc) -> $c146_out"; fi
+c146_show loaded yes yes default
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=default alone does not lift MemoryDenyWriteExecute=yes -> FAIL"; else fail "C146 protectproc-only drop-in (rc=$c146_rc) -> $c146_out"; fi
 c146_show loaded no no
 c146_out="$(c146_run)"; c146_rc=$?
-if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat: .*MemoryDenyWriteExecute=no and PrivateTmp=no'; then pass "C146 both settings off -> OK"; else fail "C146 ok (rc=$c146_rc) -> $c146_out"; fi
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat: .*MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default'; then pass "C146 all three settings compatible -> OK"; else fail "C146 ok (rc=$c146_rc) -> $c146_out"; fi
 c146_show not-found yes yes
 c146_out="$(c146_run)"; c146_rc=$?
 if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'OK   C146-cronie-compat: cronie.service is not loaded'; then pass "C146 cronie.service not loaded -> OK"; else fail "C146 not-found (rc=$c146_rc) -> $c146_out"; fi
 printf 'LoadState=loaded\nPrivateTmp=no\n' > "$t/show"
 c146_out="$(c146_run)"; c146_rc=$?
 if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 a setting systemctl does not report -> INFO, not OK"; else fail "C146 no property (rc=$c146_rc) -> $c146_out"; fi
+printf 'LoadState=loaded\nMemoryDenyWriteExecute=no\nPrivateTmp=no\n' > "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 ProtectProc not reported -> INFO, not OK"; else fail "C146 no ProtectProc (rc=$c146_rc) -> $c146_out"; fi
 rm "$t/show"
 c146_out="$(c146_run)"; c146_rc=$?
 if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 systemctl that cannot answer -> INFO, not OK"; else fail "C146 unreadable (rc=$c146_rc) -> $c146_out"; fi
