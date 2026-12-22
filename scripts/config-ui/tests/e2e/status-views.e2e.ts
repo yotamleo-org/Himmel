@@ -28,12 +28,13 @@ const HOST_HTML = `<!doctype html><meta name="viewport" content="width=device-wi
 ${["theme", "app", "status", "status-flow"].map((f) => `<link rel="stylesheet" href="/${f}.css">`).join("")}
 <nav><button>Live</button><button>Waves</button><button>Workflow</button></nav><div id="host"></div><script type="module" src="/w21-host.js"></script>`;
 
-/** Stands in for the 55-step file when the host page runs alone. */
+/** The chain file, or a made-up one of 55 steps while the file is still the short stub. */
 function hostChain() {
   const base = JSON.parse(readFileSync(join(__dirname, "../../public/chain-w21.json"), "utf8"));
+  if (Object.keys(base.nodes).length > 55) return base;
   const kinds = ["todo", "agent", "built", "review", "checks", "go", "done"], nodes: Record<string, object> = {};
   for (let i = 0; i < 52; i++) nodes[`n${i}`] = { t: `Step number ${i}`, c: kinds[i % 7], id: null, o: 100 + i, who: ["chief"], where: ["worktree"], back: i % 9 ? [] : [["s8", "it goes back"]] };
-  for (let i = 0; i < 6; i++) nodes[`a${i}`] = { t: `Change ${i}`, c: "across", id: null, back: [], key: "PROJ-104" };
+  for (let i = 0; i < 6; i++) nodes[`a${i}`] = { t: `Change ${i}`, c: "across", id: null, back: [], planned: true };
   const all = { ...base.nodes, ...nodes }, ids = Object.keys(all).filter((k) => !k.startsWith("a"));
   const draw = (keys: string[], root: string) => `<svg class="pele ${root}" viewBox="0 0 640 ${Math.ceil(keys.length / 4) * 80}"><g class="pele-nodes">${keys.map((k, i) =>
     `<g class="pele-node" data-id="${k}" transform="translate(${80 + (i % 4) * 160},${40 + Math.floor(i / 4) * 80})"><rect class="pele-r" x="-70" y="-25" width="140" height="50"/><text class="pele-label" text-anchor="middle"><tspan x="0" y="-8">000 tickets</tspan><tspan x="0" y="6">${(all[k] as { t: string }).t}</tspan><tspan x="0" y="20">Chief·Worktree</tspan></text></g>`).join("")}</g></svg>`;

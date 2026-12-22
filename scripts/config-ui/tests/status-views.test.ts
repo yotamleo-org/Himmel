@@ -91,7 +91,7 @@ test("a live step with no ticket is a zero, not a dash", () => {
 });
 
 test("a title with markup is text in Live, Waves and Workflow", () => {
-  const evil = "<img src=x onerror=alert(1)>", m = model();
+  const evil = "<img src=x onerror=alert(1)>", m = model({ chainNotes: { changes: { Building: ["PROJ-8"] } } });
   for (const t of m.tickets) { t.title = `${evil} ${t.key}`; for (const s of t.sessions) s.title = evil; t.note = evil; }
   for (const o of Object.values(m.outside) as any[]) { o.title = evil; o.version = evil; }
   const views: [string, El][] = [

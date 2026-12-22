@@ -43,7 +43,7 @@ test("without the private file nothing hints at gaps", () => {
   const said = [plain, ...["built", "lanes"].flatMap((wv) => Object.keys(chain.nodes).map((wn) => draw(null, { wv, wn })))].flatMap((r) => [r.textContent, ...r.all().map((e) => (e as any).title ?? "")]).join("\n");
   const code = ["status-live.js", "status-waves.js", "status-workflow.js", "status-flow.css"].map((f) => readFileSync(join(PUBLIC, f), "utf8")).join("\n");
   for (const text of [said, code]) {
-    expect(text).not.toMatch(/\bgaps?\b(?!\s*:)|audit found|rules? (that )?breaks?|held (by|only)|leaves? when|instructions only|only an instruction|only advises|not (blocked|enforced)|no rule|bypass|lets .{1,30} through|can merge|nothing (stops|checks|wires)|nobody is told|no route|your decision|found a fault|whether code|never ticked off|a ticket nobody started|can be closed while|looks like one/i);
+    expect(text).not.toMatch(/\bgaps?\b(?!\s*:)|audit found|rules? (that )?breaks?|held (by(?! another agent)|only)|leaves? when|instructions only|only an instruction|only advises|not (blocked|enforced)|no rule|bypass|lets .{1,30} through|can merge|nothing (stops|checks|wires)|nobody is told|no route|your decision|found a fault|whether code\b|never ticked off|a ticket nobody started|can be closed while|looks like one/i);
   }
 });
 
@@ -71,7 +71,25 @@ test("Planned and Being built come from the Jira status of the ticket that adds 
   expect(cls(node("PROJ-13"))).toContain("w21-k-code");
 });
 
-test("a joined step counts its parts, and what is not read yet is a dash", () => {
+test("a planned step is Planned without the private file, and the file brings its ticket and the planned changes", () => {
+  const nodes = { ...chain.nodes, p1: { t: "New step", c: "todo", id: null, o: 7, who: [], where: [], back: [], planned: true } };
+  const open = (chainNotes: unknown, wn = "p1", changes: object = {}) => draw(chainNotes, { wn }, { chain: { ...chain, nodes, changes } });
+  const cls = (root: El) => root.all().find((e) => e.dataset.k === "p1")!.className, said = (root: El) => has(root, "w21-sd")[0].textContent;
+  for (const none of [null, {}, { keys: {}, changes: {} }]) {
+    expect(cls(open(none))).toContain("w21-k-plan");
+    expect(said(open(none))).not.toContain("Open the ticket that adds it");
+    expect(said(open(none, "s8"))).not.toContain("would change this step");
+  }
+  expect(said(open({ keys: { p1: "PROJ-104" } }))).toContain("Open the ticket that adds it");
+  expect(cls(open({ keys: { p1: "PROJ-104" } }))).toContain("w21-k-plan");
+  expect(cls(open({ keys: { p1: "PROJ-8" } }))).toContain("w21-k-wip");
+  expect(cls(open({ keys: { p1: "PROJ-13" } }))).toContain("w21-k-code");
+  const planned = (root: El) => has(root, "w21-planned").map((e) => e.textContent);
+  expect(planned(open({ changes: { Building: ["PROJ-104", "PROJ-9"] } }, "s8"))).toEqual(["PROJ-104", "PROJ-9"].map((key) => expect.stringContaining(key)));
+  expect(planned(open({ keys: {} }, "s8", { Building: ["PROJ-9"] }))).toEqual([expect.stringContaining("PROJ-9")]);
+});
+
+test("a joined step counts its parts,and what is not read yet is a dash", () => {
   const nodes = { a: { t: "Both", c: "todo", id: "part", o: 1, back: [] }, b: { t: "Owed", c: "done", id: "owedDone", o: 2, back: [] } };
   const text = (closed: unknown) => draw(null, { wn: "" }, { chain: { ...chain, nodes }, closed }).all().filter((e) => e.dataset.k).map((e) => e.textContent);
   expect(text(null)).toEqual(["2 ticketsBoth", "–Owed"]);

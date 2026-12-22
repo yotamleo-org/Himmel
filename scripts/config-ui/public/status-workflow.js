@@ -24,7 +24,8 @@ const ROLES = [
 
 /** Everything the looks ask about a step of the chain, over one model. */
 function reader(model) {
-  const { nodes, tips, inner, changes } = model.chain, notes = model.chainNotes ?? {};
+  const { tips, inner } = model.chain, notes = model.chainNotes ?? {}, changes = notes.changes ?? model.chain.changes;
+  const nodes = Object.fromEntries(Object.entries(model.chain.nodes).map(([id, n]) => [id, { ...n, key: n.key ?? notes.keys?.[id] }]));
   const steps = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x])));
   const sum = (...ids) => (ids.every((id) => steps.get(id)?.live) ? ids.reduce((n, id) => n + steps.get(id).count, 0) : null);
   const JOINED = { part: () => sum("todo/part", "todo/last"), owedDone: () => (model.closed ? model.closed.filter((t) => t.owed).length : null), "done/owed": () => model.counts.owed };
@@ -33,7 +34,7 @@ function reader(model) {
   const count = (n) => (Object.hasOwn(JOINED, n.id) ? JOINED[n.id]() : sum(n.id));
   const kind = (n) => {
     if (Object.hasOwn(JOINED, n.id) || steps.get(n.id)?.live) return "rep";
-    if (!n.key && n.c !== "across") return "code";
+    if (!n.planned && !n.key && n.c !== "across") return "code";
     const t = ticket(n.key), status = t?.jira ?? "To Do";
     if (t && (t.done || t.step?.startsWith("done/"))) return "code";
     return status === "To Do" || status === "Backlog" ? "plan" : "wip";
