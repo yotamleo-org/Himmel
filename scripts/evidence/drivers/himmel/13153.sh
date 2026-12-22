@@ -50,7 +50,8 @@ row() {
     n="$(jq --arg id "$1" '[.sites[] | select(.id == $id)] | length' "$sites")" || n=unreadable
     file="$(jq -r --arg id "$1" '.sites[] | select(.id == $id) | .file | strings' "$sites")" || file=unreadable
     anchor="$(jq -r --arg id "$1" '.sites[] | select(.id == $id) | .anchor | strings' "$sites")" || anchor=""
-    check "row-$1" "1 $2" "$n $file"
+    check "row-$1" 1 "$n"
+    check "file-$1" yes "$([ "$file" = "$2" ] && echo yes)"
     check "anchor-$1" yes "$([ -n "$anchor" ] && has "$2" "$anchor")"
 }
 row gemini4-prompt-design-output-budget "$g4"
