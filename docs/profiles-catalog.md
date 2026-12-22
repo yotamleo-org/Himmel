@@ -65,7 +65,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | comment-sicko | agent | sonnet | medium | Read, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent comment-sicko` |
 | edit-runner | agent | haiku | medium | Read, Edit, Write, Bash, WebFetch, WebSearch | - | default | `claude --agent edit-runner` |
 | haiku-worker | agent | haiku | medium | -; deny: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task | - | default | `claude --agent haiku-worker` |
-| judge | agent | opus | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent judge` |
+| judge | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge` |
 | judge-ro | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
 | page-reviewer | agent | sonnet | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent page-reviewer` |
 | ticket-auditor | agent | haiku | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent ticket-auditor` |
@@ -111,7 +111,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 Overlaps found in the sources above. Nothing is pruned or changed here; a later decision owns that.
 
 - `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-gcp, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
-- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds Write.
+- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) have the same tools.
 - `design`, `creative`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
 - Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.
 
