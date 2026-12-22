@@ -1,3 +1,4 @@
+// Promise: a collector pass over a ledger past the size bound leaves it under the bound with the same folded state
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, statSync, readdirSync } from 'node:fs';
