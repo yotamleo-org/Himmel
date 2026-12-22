@@ -772,6 +772,9 @@ for m in claude-sonnet-9-9 claude-fable-5-2 gpt-6.3-astra ""; do
 done
 jq '.models |= map(select(.id != "claude-sonnet-5-6"))' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
 assert_eq "13205: an uncommitted list edit changes nothing, the list is read at HEAD" "accepted" "$(model_check claude-sonnet-5-6)"
+jq '.models |= [{family: "sonnet"}] + .' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
+g -C "$R" commit -q -am noid
+assert_eq "13205: an entry with no id does not drop the ids listed after it" "accepted" "$(model_check claude-sonnet-5-6)"
 g -C "$R" rm -q -f scripts/models/supported-models.json && g -C "$R" commit -q -m nolist
 assert_eq "13205: no list at HEAD refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
 

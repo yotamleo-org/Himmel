@@ -158,7 +158,7 @@ L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "can
 L_LIB=$(gitd rev-parse --verify -q "$HEAD_SHA:$LIB_REL" 2>/dev/null) || L_LIB=''
 L_MODELS=$(gitd rev-parse --verify -q "$HEAD_SHA:$MODELS_REL" 2>/dev/null) || L_MODELS=''
 MODEL_IDS=''
-[ -z "$L_MODELS" ] || MODEL_IDS=$(gitd cat-file blob "$L_MODELS" 2>/dev/null | jq -r '.models[] | select(.lanes == null and (.family == "haiku" or .family == "sonnet" or .family == "opus") and (.id | startswith("claude-"))) | .id' 2>/dev/null)
+[ -z "$L_MODELS" ] || MODEL_IDS=$(gitd cat-file blob "$L_MODELS" 2>/dev/null | jq -r '.models[] | select(.lanes == null and (.family == "haiku" or .family == "sonnet" or .family == "opus") and (.id | strings | startswith("claude-"))) | .id' 2>/dev/null)
 model_ok() { [ -n "$model" ] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 L_SS=()
 for p in "${SS_RELS[@]}"; do L_SS+=("$(gitd rev-parse --verify -q "$HEAD_SHA:$p" 2>/dev/null)"); done
