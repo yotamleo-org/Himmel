@@ -50,11 +50,12 @@ exec sleep 60
 STUB
 
 repo="$T/repo"
-mkdir -p "$repo/scripts/vm/microvm" "$repo/scripts/station-ops" "$repo/scripts/lib"
+mkdir -p "$repo/scripts/vm/microvm" "$repo/scripts/station-ops" "$repo/scripts/lib" "$repo/scripts/machine-setup"
 cp "$ROOT/scripts/vm/microvm/poc.sh" "$repo/scripts/vm/microvm/"
 cp -R "$ROOT/scripts/vm/microvm/image" "$repo/scripts/vm/microvm/"
 cp "$ROOT/scripts/station-ops/gcp-worker.sh" "$repo/scripts/station-ops/"
 cp "$ROOT/scripts/lib/prim.sh" "$repo/scripts/lib/"
+cp "$ROOT/scripts/machine-setup/installer-pins.sh" "$repo/scripts/machine-setup/"
 g() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 { g init -q && g add -A && g commit -qm pin; } || exit 1
 pin="$(g rev-parse HEAD)"
