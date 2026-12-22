@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: himmel-secrets keeps both of two overlapping approvals, leaves the registry unchanged when a write is cut short, refuses a helper swapped after its hash check, and starts an approved helper with a fixed PATH and none of the caller's exported functions
-# verify: feature
+# verify: fix
 # mutate: scripts/lib/himmel-secrets-helpers.sh::_hs_reg_lock || {
 # not-shown: another user racing the swap, and the lock timeout, which scripts/lib/test-himmel-secrets-helpers.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
