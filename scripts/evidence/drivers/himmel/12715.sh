@@ -13,7 +13,7 @@ src=scripts/handover/chief-kit/test-not-ready.sh
 [ -f "$src" ] || setup_error "missing $src"
 command -v python3 >/dev/null 2>&1 || setup_error python3
 
-base="$(mktemp -d "${TMPDIR:-/tmp}/ev12715.XXXXXX")" || setup_error tmpdir # prim-ok: private fixture dir
+base="$(mktemp -d "${TMPDIR:-$HOME}/ev12715.XXXXXX")" || setup_error tmpdir # prim-ok: private fixture dir
 trap 'rm -rf -- "$base"' EXIT
 base="$(cd "$base" && pwd -P)" || setup_error tmpdir
 

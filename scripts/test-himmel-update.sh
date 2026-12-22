@@ -15,7 +15,7 @@ if [ ! -f "$SCRIPT" ]; then
     exit 1
 fi
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update.XXXXXX")" || exit 1
+TMP="$(mktemp -d "${TMPDIR:-$HOME}/himmel-update.XXXXXX")" || exit 1
 TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
