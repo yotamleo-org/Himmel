@@ -21,6 +21,7 @@ PR_JQ='.[] | [.number, .headRefName, .isDraft, .author.login, .isCrossRepository
 
 resolve_primary() {
     local common
+    [ -z "${STATE_FEED_ROOT:-}" ] || { printf '%s\n' "$STATE_FEED_ROOT"; return 0; }
     common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
     [ -n "$common" ] || return 1
     (cd "$(dirname "$common")" 2>/dev/null && pwd)

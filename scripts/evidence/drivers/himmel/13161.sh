@@ -27,7 +27,7 @@ printf 'console.log("stub");\n' > "$w/stub/alert.ts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/stub/notify"
 chmod +x "$w"/stub/*
 
-export HOME="$w/home" STATE_FEED_CRONTAB="$w/stub/crontab" STATE_FEED_RUNNER_DIR="$w/runner" STATE_FEED_GH_READ="$w/stub/gh" \
+export HOME="$w/home" STATE_FEED_ROOT="$w" STATE_FEED_CRONTAB="$w/stub/crontab" STATE_FEED_RUNNER_DIR="$w/runner" STATE_FEED_GH_READ="$w/stub/gh" \
     STATE_FEED_OBSERVE="$w/stub/observe" STATE_FEED_HOLD_RELEASE="$w/stub/hold" STATE_FEED_RESET_ALERT="$w/stub/alert.ts" \
     CADENCE_ALERT_FILE="$w/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$w/sent" CADENCE_ALERT_SEND_CMD="$w/stub/notify"
 
