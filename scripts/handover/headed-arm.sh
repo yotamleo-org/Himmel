@@ -588,9 +588,7 @@ while :; do
     if [ -e "$SIGNAL" ]; then echo "$(date +%F_%T) signal seen" >> "$LOG"; break; fi
     now="$(date +%s)"
     if [ "$now" -ge "$DEADLINE" ]; then echo "$(date +%F_%T) deadline reached" >> "$LOG"; break; fi
-    remaining=$(( 10#$DEADLINE - now ))
-    [ "$remaining" -le 30 ] || remaining=30
-    sleep "$remaining"
+    sleep 1
 done
 
 # shellcheck disable=SC2016

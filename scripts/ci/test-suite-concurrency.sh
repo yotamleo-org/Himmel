@@ -3068,6 +3068,20 @@ else
   fail "S2d: expected rc 0 after a wait, got $rcS; output: $outS"
 fi
 
+hold_slot "$lockS2.2"
+( sleep 3; rm -rf "$lockS2.2" ) &
+rel_pid=$!
+startS=$(date +%s)
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" SUITE_LOCK_WAIT=90 bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+elapsedS=$(( $(date +%s) - startS ))
+wait "$rel_pid" 2>/dev/null
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && [ "$elapsedS" -lt 30 ] \
+    && [ "$(printf '%s\n' "$outS" | grep -c '^WAITING:')" -eq 1 ]; then
+  pass "S2e: on the default 60s interval a freed lock is taken early, with one WAITING line"
+else
+  fail "S2e: rc=$rcS elapsed=${elapsedS}s (want <30s, one WAITING); output: $outS"
+fi
+
 echo "== Case S3: with no flock, S1 and S2 run at one slot and queue =="
 noflock() { SUITE_SLOTS=2 HIMMEL_TEST_FIXTURE=1 SUITE_HOST_LOCK_FLOCK=/nonexistent bash "$RUNNER" "$@" 2>&1; }
 clamp='WARN: SUITE_SLOTS=2 needs the host suite lock for run-alone exclusion — using 1 slot'
