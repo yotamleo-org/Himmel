@@ -20,4 +20,5 @@ run_one() {
 }
 export -f run_one
 export LOGS="$logs"
-xargs -P "${TREE_SUITE_JOBS:-4}" -I{} bash -c 'run_one {}' < "$suites"
+# shellcheck disable=SC2016
+xargs -P "${TREE_SUITE_JOBS:-4}" -I{} bash -c 'run_one "$1"' _ {} < "$suites"

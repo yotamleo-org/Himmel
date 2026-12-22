@@ -71,7 +71,7 @@ echo "change B alone (a role enables it, row present): exit $b_rc"
 git -C "$r" merge -q --no-edit a >/dev/null 2>&1 || { bad="$bad merge-conflict"; echo "merge conflicted"; }
 run_suite "$r"; both_rc=$?
 echo "A and B merged: exit $both_rc"
-[ "$both_rc" -ne 0 ] || { bad="$bad both-green"; echo "the merged tree was green"; }
+if [ "$both_rc" -eq 0 ] || ! grep -q 'zzdemo@himmel: no pluginPortability row' "$w/pm.out"; then bad="$bad both-not-red-for-the-row"; echo "the merged tree was not red for the missing row"; fi
 grep -m1 -o -E 'zzdemo@himmel: no pluginPortability row' "$w/pm.out"
 if grep -qF 'scripts/lanes/tests/profile-matrix.test.mjs' scripts/ci/tree-invariant-suites.txt; then echo "the push job runs this suite: it is a row of tree-invariant-suites.txt"; else bad="$bad not-in-list"; echo "the suite is not in the list"; fi
 
