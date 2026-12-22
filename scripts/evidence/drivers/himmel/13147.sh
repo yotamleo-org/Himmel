@@ -2,6 +2,7 @@
 # evidence: grant-delta.sh signs a round grant when the PR's live head is <from> and <to> is an unpushed local commit that descends from it, and still exits 15 when <to> is an older commit, a missing commit, or the live head is neither
 # verify: fix
 # mutate: scripts/handover/chief-kit/grant-delta.sh::merge-base --is-ancestor
+# not-shown: review-round.sh start consuming the pre-push grant and the real pre-push hook; descent is git merge-base --is-ancestor (https://git-scm.com/docs/git-merge-base)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -9,14 +10,14 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 fx="$(mktemp -d "${TMPDIR:?}/ev-13147.XXXXXX")" || fail "no fixture dir" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf -- "$fx"' EXIT
 kit="$fx/kit"
-mkdir -p "$kit/scripts/handover" "$kit/scripts/guardrails" "$fx/home/.config/himmel" "$fx/hroot" "$fx/bin" || fail "no fixture tree"
+mkdir -p "$kit/scripts/handover" "$kit/scripts/guardrails" "$fx/hm/.config/himmel" "$fx/hroot" "$fx/bin" || fail "no fixture tree"
 cp -R scripts/lib "$kit/scripts/lib" || fail "cannot copy scripts/lib"
 cp -R scripts/handover/chief-kit "$kit/scripts/handover/chief-kit" || fail "cannot copy chief-kit"
 cp scripts/guardrails/lib.sh "$kit/scripts/guardrails/lib.sh" || fail "cannot copy guardrails/lib.sh"
 cp scripts/chokepoints.json "$kit/scripts/chokepoints.json" || fail "cannot copy the seam registry"
 git -c init.defaultBranch=main init -q "$kit" || fail "cannot init the kit repo"
-printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$fx/home/.config/himmel/go-hmac.key"
-chmod 600 "$fx/home/.config/himmel/go-hmac.key"
+printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$fx/hm/.config/himmel/go-hmac.key"
+chmod 600 "$fx/hm/.config/himmel/go-hmac.key"
 
 repo="$fx/repo"
 git -c init.defaultBranch=main init -q "$repo" || fail "cannot init the PR repo"
@@ -37,11 +38,11 @@ STUB
 chmod +x "$fx/bin/gh"
 
 grant() {
-    out="$(cd "$kit" && env -i PATH=/usr/bin:/bin HOME="$fx/home" HANDOVER_DIR="$fx/hroot" USER_SLUG=tuser \
-        HIMMEL_SECRETS_KEYRING=off CLAUDE_CODE_SESSION_ID=chief-1 GRANT_DELTA_GH="$fx/bin/gh" GRANT_DELTA_PRIMARY="$repo" \
+    out="$(cd "$kit" && env -i PATH=/usr/bin:/bin HOME="$fx/hm" HANDOVER_DIR="$fx/hroot" USER_SLUG=tuser \
+        CLAUDE_CODE_SESSION_ID=chief-1 GRANT_DELTA_GH="$fx/bin/gh" GRANT_DELTA_PRIMARY="$repo" \
         LIVE="$1" bash "$kit/scripts/handover/chief-kit/grant-delta.sh" 7 "$2" "$3" --reason "one more round" </dev/null 2>&1)"
     rc=$?
-    echo "live=${1:0:7} from=${2:0:7} to=${3:0:7} -> rc $rc: $out"
+    echo "live=${1:0:7} from=${2:0:7} to=${3:0:7} -> rc $rc: ${out//"$fx"/<fx>}"
 }
 
 grant "$from" "$from" "$older"
