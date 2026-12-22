@@ -120,7 +120,7 @@
 #                      A cap overrun is rerun only if a full cap still fits
 #                      inside it, or inside HOME_CANARY_TIMEOUT when smaller
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
-#                      runner the CPU count, capped at 2, except on Windows).
+#                      runner the CPU count, capped at 2, except non-POSIX).
 #                      Each suite keeps its own log, rc, cap and retry; its
 #                      output prints as one block when it finishes
 #   SUITE_PARALLEL_DENY the list of suites that run alone (default

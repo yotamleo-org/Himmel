@@ -2,7 +2,7 @@
 # evidence: on a GitHub Actions runner the shell-suite runner starts at most two suites at once, on 4 CPUs and on 16, one on 1 CPU, and an explicit SUITE_JOBS still wins.
 # verify: feature
 # mutate: scripts/ci/run-shell-tests.sh::[ "$suite_jobs" -le 2 ] || suite_jobs=2
-# not-shown: a real run on a GitHub runner, its time to a green run and its retry count (the pull request's CI runs measure those; runner sizes: https://docs.github.com/en/actions/using-github-hosted-runners/using-github-hosted-runners/about-github-hosted-runners), the CPU count and the Windows probe are stubbed.
+# not-shown: a real run on a GitHub runner, its time to a green run and its retry count (the pull request's CI runs measure those; runner sizes: https://docs.github.com/en/actions/using-github-hosted-runners/using-github-hosted-runners/about-github-hosted-runners), the CPU count and the platform probe are stubbed.
 # shellcheck disable=SC2016,SC2034,SC2154,SC2329
 set -u
 
