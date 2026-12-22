@@ -515,6 +515,30 @@ the script only WARNs and the dependency chain stops at the first green PR. `.en
 `ARMAUTOMERGE` is only the **default** used when `--automerge` was not passed
 on this invocation; an explicit flag always wins over it.
 
+**Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
+`cronie.service` can run with `MemoryDenyWriteExecute=yes` and
+`PrivateTmp=yes`. V8 needs memory that is both writable and executable, so with
+the first setting every scheduled job that starts Node dies with `SIGTRAP` in
+`v8::Isolate::Initialize`. With the second, cron jobs get their own `/tmp` and
+share no file there with your sessions. Turn both off in a drop-in, which a
+package update leaves alone:
+
+```bash
+sudo mkdir -p /etc/systemd/system/cronie.service.d
+sudo tee /etc/systemd/system/cronie.service.d/10-himmel-compat.conf <<'EOF'
+[Service]
+MemoryDenyWriteExecute=no
+PrivateTmp=no
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart cronie.service
+```
+
+This lifts two of the sandbox limits on every cron job on the machine, not only himmel's.
+Check the result with `bash scripts/himmel-doctor.sh --only C146`: the
+**C146-cronie-compat** check fails on the first setting, warns on the second and
+prints the same fix. It only reads the unit and never runs `sudo`.
+
 **Jira CLI.** No env-assignment prefix on the invocation other than a bare
 literal `JIRA_PROJECT_KEY=<KEY>` and the innocuous
 `LANG`/`LANGUAGE`/`LC_*`/`TZ` locale prefixes:
@@ -1221,6 +1245,9 @@ fires:
 - **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
   (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
   enable --now atd`. (crontab is only a weaker fallback when `at` is absent.)
+  On Arch/CachyOS, `cronie.service` can also stop every Node cron job: the
+  **C146-cronie-compat** check finds it, and the fix is under "Node cron jobs
+  crash under cronie on Arch/CachyOS" above.
 - **macOS:** uses `crontab`, which ships with the system. Armed resumes use cron
   there, not `at`. There is nothing to install or enable. Cron cannot read
   `~/Documents`, `~/Desktop` or `~/Downloads`: see the macOS notes under
