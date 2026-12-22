@@ -46,7 +46,6 @@ REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 FAILS=""
 
 usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [--rows] [<threads.json>]" >&2; exit 2; }
-brief_kind() { sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$1" | sed -n 1p; }
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
@@ -155,30 +154,20 @@ EOF
     done
 }
 
+brief_kind() { sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$1" | sed -n 1p; }
 check_lint() {
-    local brief="$1" profile="$2" ticket projects="" out note reason rc=0 bypass=(-u HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
+    local brief="$1" profile="$2" ticket projects="" out reason rc=0 bypass=(-u HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
     [ -z "$ticket" ] || projects="${ticket%%-*}"
     [ "$profile" != maintainer-hooks ] || bypass=(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)
     out="$(env "${bypass[@]}" ${projects:+JIRA_PROJECTS="$projects"} bash "$LINT" --core-only --skip-bucket --guard-root "$ROOT" "$brief" 2>&1)" || rc=$?
-    note="$(printf '%s\n' "$out" | sed -n 's/^brief-lint: guard-lib //p' | sed -n 1p)"
-    [ "$rc" -ne 0 ] || [ -n "$note" ] || note="skipped=no-answer brief-lint printed no guard-lib line"
-    case "$note" in skipped=*) echo "PREFLIGHT WARN GUARD-LIB $note" >&2 ;; esac
+    warn_guard_skip "$rc" "$out"
     [ "$rc" -ne 0 ] || return 0
-    out="$(printf '%s\n' "$out" | grep -v '^brief-lint: guard-lib ')"
-    reason="$(printf '%s\n' "$out" | grep -F "brief-lint: $brief: " | sed -n 1p)"
-    [ -n "$reason" ] || reason="$(printf '%s\n' "$out" | sed -n 1p)"
+    reason="$(lint_reason "$brief" "$out")"
     case "$out" in
         *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*|*"pinned guards"*|*"cannot read hook command"*) refuse G "GUARD-LIB $reason" ;;
         *) refuse C "CORE-SPEC $reason" ;;
     esac
-}
-
-check_writes() {
-    local brief="$1" kind="$2"
-    case " $kind $(brief_kind "$brief") " in *" build "*) ;; *) return 0 ;; esac
-    awk '/^(```|~~~)/ { fence = !fence; next } !fence && /^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ { found = 1 } END { exit !found }' "$brief" \
-        || refuse W "WRITES the build brief has no filled Writes line: add \`> **Writes:** <path> <path>\` in exactly that form, naming every file the worker edits, repo-relative and on that one line (or \`none named\`)"
 }
 
 check_route() {
@@ -254,6 +243,27 @@ check_bank() {
     else
         refuse B "BANK defer until=$until used_percent=$used threshold=$threshold"
     fi
+}
+
+warn_guard_skip() {
+    local rc="$1" note
+    note="$(printf '%s\n' "$2" | sed -n 's/^brief-lint: guard-lib //p' | sed -n 1p)"
+    [ "$rc" -ne 0 ] || [ -n "$note" ] || note="skipped=no-answer brief-lint printed no guard-lib line"
+    case "$note" in skipped=*) echo "PREFLIGHT WARN GUARD-LIB $note" >&2 ;; esac
+}
+
+lint_reason() {
+    local reason
+    reason="$(printf '%s\n' "$2" | grep -F "brief-lint: $1: " | sed -n 1p)"
+    [ -n "$reason" ] || reason="$(printf '%s\n' "$2" | grep -v '^brief-lint: guard-lib ' | sed -n 1p)"
+    printf '%s\n' "$reason"
+}
+
+check_writes() {
+    local brief="$1" kind="$2"
+    case " $kind $(brief_kind "$brief") " in *" build "*) ;; *) return 0 ;; esac
+    awk '/^(```|~~~)/ { fence = !fence; next } !fence && /^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ { found = 1 } END { exit !found }' "$brief" \
+        || refuse W "WRITES the build brief has no filled Writes line: add \`> **Writes:** <path> <path>\` in exactly that form, naming every file the worker edits, repo-relative and on that one line (or \`none named\`)"
 }
 
 verb="${1:-}"
