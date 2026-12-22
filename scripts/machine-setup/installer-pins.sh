@@ -31,6 +31,7 @@ bun_sha256() {
   case "$1" in
     1.4.4) echo "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c" ;;
     1.4.5) echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" ;;
+    1.5.0) echo "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" ;;
     *) echo "ERROR: no pinned sha256 for bun $1 — add it to installer-pins.sh after verifying the release on a VM" >&2; return 1 ;;
   esac
 }
