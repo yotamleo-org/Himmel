@@ -15,8 +15,8 @@ stage — you decide when each critic runs and when to advance.
 
 **One front door.** grill / stress-test / interrogate / brainstorm
 / "build / design / implement X" / `/minerva` all land here when X is a new
-idea or feature, or a draft of any size to stress-test; a bug fix, a small change
-or work with an approved spec or plan goes straight to implementation. The grilling
+idea or feature with no approved spec or plan, or a draft of any size to stress-test.
+Anything else (a bug fix, a small change, approved work) goes straight to implementation. The grilling
 stance is minerva's Stage 1a, not a second skill: when
 `lean-skills:grilling` runs, finish its rounds as Stage 1a; Stage 1a says
 where the run goes next. A standalone
