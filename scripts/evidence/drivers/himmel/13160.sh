@@ -17,7 +17,7 @@ today="$(date -u +%Y-%m-%d)"
 cat > "$w/hold.mjs" <<'EOF'
 import fs from 'node:fs';
 import path from 'node:path';
-const dir = process.env.HIMMEL_TRUST_LEDGER_DIR;
+const dir = process.env['HIMMEL_TRUST_LEDGER_DIR'];
 const day = new Date().toISOString().slice(0, 10);
 const locks = [path.join(dir, '.ledger.lock'), path.join(dir, 'days', day, 's-A.lock')];
 for (const l of locks) {
