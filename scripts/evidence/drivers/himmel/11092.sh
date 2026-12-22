@@ -1,24 +1,61 @@
 #!/usr/bin/env bash
-# evidence: Cursor's superpowers entry pins the native version 7.0.2, check-plugin-drift.sh --harness-plugins reports it DRIFT against an installed 6.1.1 and CURRENT against 7.0.2, and the registry loader refuses an unknown plugins value.
+# evidence: Slice 1: the first-pass critic builds a dedicated review prompt for a Gemini model (with explicit permission to report zero findings) and for a Grok model (numbered imperatives and a citation re-check), while Claude, GPT and unknown models keep their own prompts. Slice 2: Cursor's superpowers entry pins the native version 7.0.2, check-plugin-drift.sh --harness-plugins reports it DRIFT against an installed 6.1.1 and CURRENT against 7.0.2, and the registry loader refuses an unknown plugins value.
 # verify: feature
-# mutate: scripts/check-plugin-drift.sh::value.startswith('native @ ')
+# mutate: scripts/check-plugin-drift.sh::isinstance(value, str) and value.startswith(
+# not-shown: a live Gemini or Grok critic run, which needs the provider lanes and quota (https://github.com/yotamleo-org/Himmel)
 # not-shown: a live Cursor install and a real installed-versions record, which has no writer yet (https://cursor.com/docs)
-# billed-exempt: hermetic Check 25 driver; reads descriptor data and a scratch record with no network and no model call
+# billed-exempt: hermetic Check 25 driver; prints critic prompts without sending them and reads descriptor data and a scratch record, with no network and no model call
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+[ -f scripts/cr/critic-first-pass.sh ] || fail "no critic script at this ref"
 [ -f scripts/check-plugin-drift.sh ] || fail "no check-plugin-drift.sh at this ref"
 [ -f scripts/harnesses/registry.jq ] || fail "no registry.jq at this ref"
 
 scratch="$(mktemp -d "${TMPDIR:?}/ev-11092.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$scratch"' EXIT
 
-echo "1. the shipped cursor descriptor pins superpowers at the native version 7.0.2"
+echo "== Slice 1: per-family critic prompts =="
+
+diff_in='diff --git a/x.sh b/x.sh
+--- a/x.sh
++++ b/x.sh
+@@ -1,1 +1,2 @@
+ echo a
++echo b'
+
+pp() { printf '%s\n' "$diff_in" | bash scripts/cr/critic-first-pass.sh --model "$1" --print-prompt 2>/dev/null; }
+
+round() {
+    echo "$1. the family prompts"
+    g="$(pp gemini-4-neon)"
+    k="$(pp x-ai/grok-4.7)"
+    c="$(pp claude-opus-5-5)"
+    p="$(pp gpt-5.5)"
+    o="$(pp some/unknown-model)"
+    case "$g" in *"zero findings is a correct and complete answer"*) ;; *) fail "the Gemini prompt has no zero-finding permission" ;; esac
+    case "$g" in *"reproduce precisely"*) fail "the Gemini prompt fell through to the open framing" ;; esac
+    case "$k" in *"Drop any finding whose citation you cannot confirm"*) ;; *) fail "the Grok prompt has no citation re-check" ;; esac
+    case "$k" in *"1. Read only the content"*) ;; *) fail "the Grok prompt has no numbered steps" ;; esac
+    case "$k" in *"reproduce precisely"*) fail "the Grok prompt fell through to the open framing" ;; esac
+    case "$c" in *"IMPORTANT:"*) ;; *) fail "the Claude prompt changed" ;; esac
+    case "$p" in *"<task>"*) ;; *) fail "the GPT prompt changed" ;; esac
+    case "$o" in *"reproduce precisely"*) ;; *) fail "the open prompt changed" ;; esac
+    echo "   gemini, grok, claude, gpt and open prompts as expected"
+}
+
+round 1
+round 2
+
+echo "== Slice 2: harness plugin pins and drift =="
+
+echo "3. the shipped cursor descriptor pins superpowers at the native version 7.0.2"
 pin="$(jq -r '.plugins.superpowers' scripts/harnesses/cursor.json)" || fail "cannot read cursor.json"
-echo "superpowers: ${pin/ @ / pin }"
-[ "$pin" = "native @ 7.0.2" ] || fail "cursor superpowers pin is not the native version 7.0.2"
+pin="${pin/ @ / pin }"
+echo "superpowers: $pin"
+[ "$pin" = "native pin 7.0.2" ] || fail "cursor superpowers pin is not the native version 7.0.2"
 
 drift() {
     printf '{"cursor":{"superpowers":"%s"}}\n' "$1" > "$scratch/installed.json"
@@ -28,17 +65,17 @@ drift() {
     echo "rc=$rc"
 }
 
-echo "2. installed 6.1.1 reports DRIFT (exit 2)"
+echo "4. installed 6.1.1 reports DRIFT (exit 2)"
 drift 6.1.1
 [ "$rc" = 2 ] || fail "installed 6.1.1 exited $rc, not 2"
 grep -q 'cursor/superpowers: DRIFT.*7\.0\.2.*6\.1\.1' "$scratch/out.txt" || fail "no DRIFT line naming 7.0.2 and 6.1.1"
 
-echo "3. installed 7.0.2 reports CURRENT and no drift"
+echo "5. installed 7.0.2 reports CURRENT and no drift"
 drift 7.0.2
 grep -q 'cursor/superpowers: CURRENT' "$scratch/out.txt" || fail "no CURRENT line for 7.0.2"
 if grep -q 'cursor/superpowers: DRIFT' "$scratch/out.txt"; then fail "7.0.2 reported as drift"; fi
 
-echo "4. the registry loader refuses an unknown plugins value"
+echo "6. the registry loader refuses an unknown plugins value"
 mkdir "$scratch/h" || fail "no scratch descriptor directory"
 for f in scripts/harnesses/*.json; do
     cp "$f" "$scratch/h/" || fail "cannot copy $f"

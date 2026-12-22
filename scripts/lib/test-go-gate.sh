@@ -1582,11 +1582,11 @@ lg -C "$CHK" checkout -q -- scripts/ci/ci-trust-paths.txt
 
 NSID="55555555-5555-4555-8555-555555555555"
 newrid; ask_row "$RID" deep first trust "$J"; RJN=$RID
-printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
+printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
 bash "$REAL/scripts/handover/launch-record.sh" dal-nat bare native judge "$NSID" opus "$RJN" high --head "$J" --branch "$BR" --pr "$PRN" >/dev/null || dfail "fixture: native launch"
 njd="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" n)"; printf 'native checked %s\n' "$J" > "$njd/ev.md"
 (cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
-    --model claude-opus-5-5 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
+    --model claude-opus-5-6 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
 mkH dah-nat "$HF" daqn; VNAT=$HV
 out=$(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK" cross-family); rc=$?
 d_no "DA11a: a same-family native verdict at J anchoring a cross-family admission" "$rc" "$out"; d_has "DA11a: reason" "$out" "anchor not verified cross-family"

@@ -1,0 +1,450 @@
+#!/usr/bin/env bash
+# test-boat-pool.sh — offline self-test for boat-pool.sh against a fake boat CLI.
+# Promise: a warm sandbox is reused without a start, no secret path is pushed, an idle sandbox is deleted, and a refused start or a malformed state stops the pool.
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+POOL_SH="$HERE/boat-pool.sh"
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/tmp"
+
+FAILED=0
+CASES=0
+T0=1797768000
+ACCT=acct_1
+SHELL_UNDER_TEST=bash
+check() {
+    local label="$1"
+    shift
+    CASES=$((CASES + 1))
+    if "$@"; then echo "PASS $label"; else echo "FAIL $label (rc=${rc:-}) $(head -c 400 "$CASE/err" 2>/dev/null)"; FAILED=$((FAILED + 1)); fi
+}
+rc_is() { [ "$rc" -eq "$1" ]; }
+said() { grep -qF -- "$1" "$CASE/err"; }
+printed() { grep -qF -- "$1" "$CASE/out"; }
+calls() { grep -c -- "^$1" "$F/calls.log" 2>/dev/null; }
+calls_are() { [ "$(calls "$1")" = "$2" ]; }
+no_calls() { [ ! -s "$F/calls.log" ]; }
+state() { jq -r "$1" "$CASE/pool/default/pool.json"; }
+state_is() { [ "$(state "$1")" = "$2" ]; }
+pushed() { grep -qE -- " $1\$" "$F/pushed.log"; }
+not_pushed() { ! grep -qE -- "$1" "$F/pushed.log"; }
+clock() { echo "$1" >"$CASE/clock"; }
+fake() { jq -c "$1" "$F/limits.json" >"$F/limits.tmp" && mv "$F/limits.tmp" "$F/limits.json"; }
+
+gate() {
+    local file="$1" kind="$2" plan="$3" decision="$4" date="${5:-2026-12-19T09:00:00Z}"
+    jq -cn --arg g "$kind" --arg p "$plan" --arg d "$decision" --arg date "$date" --arg a "$ACCT" \
+        '{gate: $g, decision: $d, account_id: $a, plan: $p, date: $date, recorded_by: "operator",
+          key_sha256: ("0" * 64), key_id: "key_1", trial_end: "2026-12-27T00:00:00Z"}' >"$CASE/evidence/gates/$file.json"
+}
+new_case() {
+    CASE="$WORK/$1"
+    F="$CASE/fake"
+    WT="$CASE/wt"
+    mkdir -p "$CASE/bin" "$F" "$CASE/state" "$CASE/evidence/gates" "$CASE/home" "$WT/scripts/t" "$WT/conf" "$WT/keys" "$WT/.aws"
+    cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat"
+    jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
+    gate golive go-live both yes
+    gate oc1 oc1 trial yes
+    gate oc4 oc4 both yes
+    gate oc5 oc5 both yes
+    jq -cn '{canStart: true, billingStatus: "trialing", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 100, sandboxPlanKey: "trial",
+        keepGoing: {mode: "fail"}, trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
+        starts: {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 3}}}' >"$F/limits.json"
+    clock "$T0"
+    (
+        cd "$WT" && git init -q . && printf '*.log\n' >.gitignore
+        echo alpha >a.txt
+        echo beta >b.txt
+        echo 'TEMPLATE=1' >.env.example
+        echo 'TOKEN=hunter2' >.env
+        echo 'TOKEN=hunter2' >.env.production
+        echo '{"token":"hunter2"}' >conf/app.local.json
+        echo '//registry/:_authToken=hunter2' >.npmrc
+        echo 'private' >keys/id_rsa
+        echo 'private' >keys/server.pem
+        echo 'private' >.aws/credentials
+        echo 'private' >.aws/config
+        for p in bots.env conf/prod.env credentials-prod.json conf/credentials_backup.yaml secrets.json conf/secrets.yaml; do echo 'private' >"$p"; done
+        echo 'noise' >ignored.log
+        printf '#!/usr/bin/env bash\necho ok-suite\nexit 0\n' >scripts/t/test-ok.sh
+        cp scripts/t/test-ok.sh scripts/t/test-ok2.sh
+        printf '#!/usr/bin/env bash\necho red-suite\nexit 7\n' >scripts/t/test-red.sh
+        git add a.txt b.txt .gitignore .env.example .npmrc scripts && git -c user.name=t -c user.email=t@localhost commit -qm base
+    ) || exit 1
+}
+pool() {
+    env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" \
+        HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" HIMMEL_BOAT_POOL_STATE="$CASE/pool" \
+        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/out" 2>"$CASE/err"
+    rc=$?
+}
+run() { pool run --billed --worktree "$WT" "$@"; }
+
+echo "== refusals before any CLI call =="
+new_case refuse
+pool run --worktree "$WT" -- true
+check "no opt-in: exit 2" rc_is 2
+check "no opt-in: named" said "--billed or HIMMEL_BILLED_OK=1"
+EXTRA_ENV="GH_TOKEN=x" run -- true
+check "a station token in the environment: exit 2" rc_is 2
+check "a station token in the environment: named" said "refused environment variable GH_TOKEN"
+run -- echo "ghp""_0123456789abcdefghijklmnopqrstuvwxyz"
+check "a key-shaped argument: exit 2" rc_is 2
+env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_BIN="$CASE/bin/boat" bash "$POOL_SH" status >"$CASE/out" 2>"$CASE/err"; rc=$?
+check "a test seam outside test mode: exit 2" rc_is 2
+check "a test seam outside test mode: named" said "refused environment variable HIMMEL_BOAT_BIN"
+rm "$CASE/evidence/gates/golive.json"
+run -- true
+check "no go-live record: exit 2" rc_is 2
+check "no go-live record: named" said "gate go-live is not yes"
+gate golive go-live both yes
+gate withdrawn go-live both no 2026-12-20T09:00:00Z
+run -- true
+check "a later go-live no: exit 2" rc_is 2
+rm "$CASE/evidence/gates/withdrawn.json"
+gate oc5 oc5 both yes 2026-12-21T09:00:00+01:00
+run -- true
+check "a gate dated after now is not yet a yes" said "gate oc5 is not yes"
+gate oc5 oc5 both yes 2026-12-20T12:30:00+01:00
+check "none of the refusals reached the CLI" no_calls
+run -- true
+check "a gate date with a UTC offset is read on this host" rc_is 0
+
+core() {
+    echo "== scale-up, warm reuse and the secret fence ($SHELL_UNDER_TEST) =="
+    new_case "core-$1"
+    run -- sh -c 'cat a.txt'
+    check "first run: exit 0" rc_is 0
+    check "first run: ran in the pushed checkout" printed alpha
+    check "first run: one start" calls_are new 1
+    check "the start sends --no-env, the small type and a TTL" grep -qE '^new --type small --ttl 900 --no-env --label himmel-pool=default-[0-9a-f]{16} --label himmel-pool-slot=[A-Za-z0-9-]+ --json$' "$F/calls.log"
+    check "a tracked file is pushed" pushed a.txt
+    check "the example env file is pushed" pushed '\.env\.example'
+    check "no secret path is pushed" not_pushed '(\.env$|\.env\.production|local\.json|\.npmrc|id_rsa|\.pem|credentials|\.aws/)'
+    check "no <name>.env file is pushed" not_pushed '(bots|prod)\.env$'
+    check "no credentials-<name> file is pushed" not_pushed 'credentials-prod\.json'
+    check "no credentials_<name> file is pushed" not_pushed 'credentials_backup\.yaml'
+    check "no secrets.<ext> file is pushed" not_pushed 'secrets\.(json|yaml)'
+    check "no ignored file is pushed" not_pushed 'ignored\.log'
+    check "no secret file lands on the sandbox" test -z "$(find "$F/sandboxes" -name .env -o -name '*.local.json' -o -name id_rsa -o -name .npmrc -o -name credentials)"
+    check "the CLI sees no station variable" bash -c '! grep -qE "HIMMEL_|GH_TOKEN|CLAUDE|ANTHROPIC" "$0"' "$F/env.log"
+    check "the run extends the TTL to its timeout plus the idle TTL" grep -qx 'extend bx_fake1 --ttl 2400' "$F/calls.log"
+    check "the idle TTL is restored after the run" grep -qx 600 "$F/sandboxes/bx_fake1/ttl"
+    : >"$F/pushed.log"
+    echo gamma >"$WT/a.txt"
+    rm "$WT/b.txt"
+    run -- sh -c 'cat a.txt; test ! -e b.txt'
+    check "second run: exit 0 on the changed tree" rc_is 0
+    check "second run: the new content" printed gamma
+    check "second run: reused" said "reused bx_fake1 (0 starts)"
+    check "second run: still one start" calls_are new 1
+    check "second run: only the changed file is pushed" test "$(cat "$F/pushed.log")" = "bx_fake1 a.txt"
+    run -- sh -c 'exit 7'
+    check "the remote exit code is returned" rc_is 7
+    check "three runs, one start" calls_are new 1
+    check "the start is counted once" state_is '.starts | length' 1
+    run -- sh -c 'echo tampered >a.txt'
+    run -- sh -c 'cat a.txt'
+    check "a file the last run changed remotely is synced back" printed gamma
+    check "a remote change forces a whole sync" said "changed since its last sync"
+    run -- sh -c 'echo committed >a.txt && git -c user.name=t -c user.email=t@localhost commit -qam remote && test -z "$(git status --porcelain)"'
+    check "the remote commit leaves a clean checkout" rc_is 0
+    run -- sh -c 'cat a.txt'
+    check "a change the last run committed remotely is synced back" printed gamma
+    check "a remote commit forces a whole sync" said "changed since its last sync"
+    chmod +x "$WT/a.txt"
+    run -- sh -c 'test -x a.txt'
+    check "an executable bit set without a content change reaches the sandbox" rc_is 0
+    echo one >"$WT/d"
+    run -- true
+    rm "$WT/d"
+    mkdir "$WT/d"
+    echo two >"$WT/d/e"
+    run -- sh -c 'cat d/e'
+    check "a file that became a directory: exit 0" rc_is 0
+    check "a file that became a directory: its content" printed two
+    rm -r "$WT/d"
+    echo three >"$WT/d"
+    run -- sh -c 'cat d'
+    check "a directory that became a file: exit 0" rc_is 0
+    check "a directory that became a file: its content" printed three
+    check "no start for the reshaped tree" calls_are new 1
+    starts="$(calls new)"
+    run --type default -- true
+    check "another sandbox type is never served by a warm small sandbox" calls_are new $((starts + 1))
+}
+core default
+
+echo "== admission fails closed =="
+new_case admit
+fake '.keepGoing.mode = "wallet"'
+run -- true
+check "extra starts on the wallet: run exits 125" rc_is 125
+check "extra starts on the wallet: named" said "admission refused: extra-starts-not-fail"
+fake 'del(.keepGoing)'
+pool acquire --billed
+check "no extra-starts mode in the limits: acquire exits 4" rc_is 4
+check "no extra-starts mode in the limits: named" said "extra-starts-not-fail"
+fake '.keepGoing.mode = "fail" | .nextStartDollars = 0.03'
+pool acquire --billed
+check "a paid next start: refused" said "next-start-paid"
+fake '.nextStartDollars = 0 | .starts.day.used = 160'
+pool acquire --billed
+check "the day window at 80%: refused" said "remote-window-day"
+fake '.starts.day.used = 3 | .starts.hour.used = 48'
+pool acquire --billed
+check "the hour window at 80%: exit 4" rc_is 4
+check "the hour window at 80%: refused" said "admission refused: remote-window-hour"
+fake '.starts.hour.used = 0 | .starts.minute.used = 9'
+pool acquire --billed
+check "the minute window at 80%: exit 4" rc_is 4
+check "the minute window at 80%: refused" said "admission refused: remote-window-minute"
+fake '.starts.minute.used = 0 | .canStart = false'
+pool acquire --billed
+check "an account that cannot start: exit 4" rc_is 4
+check "an account that cannot start: refused" said "admission refused: account-cannot-start"
+fake '.canStart = true | .teamId = "team_1"'
+pool acquire --billed
+check "a team account: exit 4" rc_is 4
+check "a team account: refused" said "admission refused: account-cannot-start"
+fake 'del(.teamId) | .activeSandboxes = 100'
+pool acquire --billed
+check "the active sandbox cap: exit 4" rc_is 4
+check "the active sandbox cap: refused" said "admission refused: active-cap"
+fake 'del(.activeSandboxes)'
+pool acquire --billed
+check "a missing counter: refused" said "missing-counter"
+fake '.activeSandboxes = 0 | .trialComputeUsedSeconds = 89000'
+pool acquire --billed
+check "no included compute left: refused" said "included-hours"
+fake '.trialComputeUsedSeconds = 0 | .sandboxPlanKey = "box_20"'
+pool acquire --billed
+check "another plan than the config names: refused" said "plan-mismatch"
+fake '.sandboxPlanKey = "trial"'
+cp "$F/limits.json" "$F/limits.good"
+echo 'not json' >"$F/limits.json"
+pool acquire --billed
+check "unreadable limits: refused" said "limits-unreadable"
+check "no refusal sent a start" calls_are new 0
+cp "$F/limits.good" "$F/limits.json"
+echo 'start refused: extra starts are set to fail' >"$F/fail-new"
+pool acquire --billed
+check "a start the platform refuses: exit 4" rc_is 4
+check "a start the platform refuses: not retried" calls_are new 1
+check "a start the platform refuses: reason shown" said "extra starts are set to fail"
+check "a start the platform refuses: no sandbox recorded" state_is '.sandboxes | length' 0
+check "a start the platform refuses: still counted" state_is '.starts | length' 1
+rm "$F/fail-new"
+pool acquire --billed --max-starts-per-day 1
+check "the local day budget: exit 4" rc_is 4
+check "the local day budget: named" said "local-day-budget"
+check "the local day budget: no start sent" calls_are new 1
+: >"$F/new-garbage"
+pool acquire --billed
+check "a start with no readable id: exit 4" rc_is 4
+check "a start with no readable id: its sandbox is deleted by label" grep -qx 'delete bx_fake1' "$F/ended.log"
+check "a start with no readable id: nothing recorded" state_is '.sandboxes | length' 0
+rm "$F/new-garbage"
+pool acquire --billed
+check "acquire prints the warm sandbox" printed bx_fake2
+jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+run --max-sandboxes 1 -- true
+check "a full and busy pool: exit 125" rc_is 125
+check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
+
+echo "== idle sandboxes are deleted =="
+new_case reap
+run -- true
+clock $((T0 + 599))
+pool reap
+check "before the idle TTL: reap exits 0" rc_is 0
+check "before the idle TTL: nothing deleted" test ! -e "$F/ended.log"
+pool status
+check "status shows the idle seconds" printed "idle 599s of 600s"
+check "status shows the remote start count and the extra-starts mode" printed "remote: 3/200 starts today, extra starts fail"
+pool status --json
+check "status --json counts the start" test "$(jq -r '.starts_last_day' "$CASE/out")" = 1
+clock $((T0 + 600))
+pool reap
+check "at the idle TTL: reap exits 0" rc_is 0
+check "at the idle TTL: the sandbox is deleted" grep -qx 'delete bx_fake1' "$F/ended.log"
+check "at the idle TTL: the pool is empty" state_is '.sandboxes | length' 0
+check "the burn is recorded" test "$(jq -r .seconds "$CASE/pool/default/burn.jsonl")" = 600
+run -- true
+clock $((T0 + 1400))
+run -- true
+check "an expired sandbox is never reused" said "started bx_fake3"
+check "an expired sandbox is deleted by the next command" grep -qx 'delete bx_fake2' "$F/ended.log"
+jq '.sandboxes[0].busy = {pid: 2147483646, since: .sandboxes[0].last_used, until: (.sandboxes[0].last_used + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+clock $((T0 + 2100))
+pool reap
+check "a lease of a dead process does not keep a sandbox alive" grep -qx 'delete bx_fake3' "$F/ended.log"
+run -- true
+: >"$F/fail-delete"
+clock $((T0 + 3000))
+pool reap
+check "a failed delete: exit 6" rc_is 6
+check "a failed delete: the sandbox stays recorded" state_is '.sandboxes[0].state' reaping
+check "a failed delete: a stop is tried" grep -q '^stop bx_fake4 --yes$' "$F/calls.log"
+run -- true
+check "a sandbox being reaped is not reused" said "started bx_fake5"
+rm "$F/fail-delete"
+pool reap --idle-ttl-secs 1
+check "the retried delete: exit 0" rc_is 0
+check "the retried delete: gone" test ! -d "$F/sandboxes/bx_fake4"
+mkdir -p "$F/sandboxes/bx_stray" "$F/sandboxes/bx_other"
+jq -cn --arg l "$(cat "$CASE/pool/default/id")" '{id: "bx_stray", state: "idle", labels: {"himmel-pool": $l, "himmel-pool-slot": "s-unknown"}}' >"$F/sandboxes/bx_stray/meta.json"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
+pool reap
+check "an unrecorded sandbox of this pool is deleted" test ! -d "$F/sandboxes/bx_stray"
+check "a same-named pool of another station is left alone" test -d "$F/sandboxes/bx_other"
+rm -rf "$F/sandboxes/bx_other" "$F/sandboxes/bx_fake5"
+clock $((T0 + 4000))
+pool reap
+check "a sandbox deleted outside the pool: reap exits 0" rc_is 0
+check "a sandbox deleted outside the pool: it is forgotten" state_is '.sandboxes | length' 0
+
+echo "== the watcher deletes an idle sandbox and exits =="
+new_case watch
+run -- true
+pool reap --watch --interval 100
+check "the watcher exits 0 once the pool is empty" rc_is 0
+check "the watcher deleted the idle sandbox" grep -qx 'delete bx_fake1' "$F/ended.log"
+check "the watcher waited out the idle TTL" test "$(cat "$CASE/clock")" -ge $((T0 + 600))
+check "the watcher left no pid file" test ! -e "$CASE/pool/default/watcher.pid"
+clock "$T0"
+EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
+check "a run starts a watcher that deletes its sandbox" grep -qx 'delete bx_fake2' "$F/ended.log"
+
+echo "== fanout =="
+new_case fanout
+printf '%s\n' scripts/t/test-ok.sh '# a comment' scripts/t/test-red.sh scripts/t/test-ok2.sh >"$CASE/suites"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 2
+check "fanout with a red suite: exit 1" rc_is 1
+check "fanout scales up to the cap" calls_are new 2
+check "fanout reports a pass with its exit code" printed "[PASS] scripts/t/test-ok.sh (rc=0, bx_fake"
+check "fanout reports the exact failing exit code" printed "[FAIL] scripts/t/test-red.sh (rc=7, bx_fake"
+check "fanout shows the failing suite's output" printed red-suite
+check "fanout leaves no sandbox leased" state_is '[.sandboxes[] | select(.busy != null)] | length' 0
+printf '%s\n' scripts/t/test-ok.sh scripts/t/test-ok2.sh >"$CASE/suites"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 2
+check "a green fanout: exit 0" rc_is 0
+check "a second fanout starts nothing" calls_are new 2
+echo '../outside/test-x.sh' >"$CASE/suites"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+check "a suite path outside the worktree: exit 2" rc_is 2
+printf '%s\n' scripts/t/test-ok.sh >"$CASE/suites"
+: >"$F/fail-extend"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+check "a sandbox that cannot be extended: exit 125" rc_is 125
+check "a sandbox that cannot be extended: reported, not passed" printed "[ERROR] scripts/t/test-ok.sh"
+check "a sandbox that cannot be extended: dropped" grep -q '^delete bx_fake' "$F/ended.log"
+rm "$F/fail-extend"
+
+echo "== drain and malformed state =="
+mkdir -p "$F/sandboxes/bx_other"
+echo '{"id":"bx_other","state":"idle","labels":{"himmel-pool":"default-0123456789abcdef","himmel-pool-slot":"s-unknown"}}' >"$F/sandboxes/bx_other/meta.json"
+pool drain
+check "drain: exit 0" rc_is 0
+check "drain: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
+check "drain: the pool is empty" state_is '.sandboxes | length' 0
+run -- true
+: >"$F/calls.log"
+echo '{"version":1,"sandboxes":"none"}' >"$CASE/pool/default/pool.json"
+run -- true
+check "a malformed state: run exits 2" rc_is 2
+check "a malformed state: named" said "the pool state is malformed"
+pool acquire --billed
+check "a malformed state: acquire exits 2" rc_is 2
+pool status
+check "a malformed state: status exits 2" rc_is 2
+check "a malformed state: nothing is started or dispatched" bash -c '! grep -qE "^(new|exec|push)" "$0"' "$F/calls.log"
+: >"$CASE/pool/default/pool.json"
+run -- true
+check "an empty state file is malformed too" rc_is 2
+pool drain
+check "drain on a malformed state: exit 0" rc_is 0
+check "drain on a malformed state: only the sandbox of another station is left" test "$(ls "$F/sandboxes")" = bx_other
+check "drain on a malformed state: the file is set aside" compgen -G "$CASE/pool/default/pool.json.malformed.*"
+run -- true
+check "after the drain the pool works again" rc_is 0
+: >"$F/fail-delete"
+: >"$F/fail-stop"
+pool drain
+check "a drain that cannot delete: exit 6" rc_is 6
+check "a drain that cannot delete: the sandbox stays recorded" state_is '.sandboxes | length' 1
+rm "$F/fail-delete" "$F/fail-stop"
+: >"$F/list-garbage"
+: >"$CASE/pool/default/pool.json"
+pool drain
+check "a list response of another shape: drain exits 6" rc_is 6
+check "a list response of another shape: named" said "cannot list the pool's sandboxes"
+rm "$F/list-garbage"
+
+echo "== races and failed syncs =="
+new_case race
+printf '#!/usr/bin/env bash\njq %s %s >%s.tmp && mv %s.tmp %s\n' "'.sandboxes |= map(select(.state != \"starting\"))'" \
+    "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" >"$F/on-new"
+chmod +x "$F/on-new"
+pool acquire --billed
+check "a slot dropped while its start runs: exit 4" rc_is 4
+check "a slot dropped while its start runs: the new sandbox is deleted" grep -qx 'delete bx_fake1' "$F/ended.log"
+new_case takeover
+printf '#!/usr/bin/env bash\njq --argjson p %s %s %s >%s.tmp && mv %s.tmp %s\n' "$$" "'.sandboxes |= map(if .busy != null then .busy.pid = \$p else . end)'" \
+    "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" "$CASE/pool/default/pool.json" >"$F/on-exec"
+chmod +x "$F/on-exec"
+run -- true
+check "a lease taken over during the run: the run still returns its code" rc_is 0
+check "a lease taken over during the run: the new owner keeps it" state_is '.sandboxes[0].busy.pid' "$$"
+check "a lease taken over during the run: its TTL is not shortened" bash -c 'grep -qx "extend bx_fake1 --ttl 600" "$0"; [ "$?" = 1 ]' "$F/calls.log"
+rm "$F/on-exec"
+new_case evict
+run -- true
+run --type default --max-sandboxes 1 --max-starts-per-day 1 -- true
+check "a replacement the day budget refuses: exit 125" rc_is 125
+check "a replacement the day budget refuses: named" said "admission refused: local-day-budget; idle bx_fake1 is kept"
+check "a replacement the day budget refuses: the idle sandbox is kept" state_is '.sandboxes[0].state' warm
+check "a replacement the day budget refuses: nothing deleted" test ! -e "$F/ended.log"
+fake '.keepGoing.mode = "wallet"'
+run --type default --max-sandboxes 1 -- true
+check "a replacement the account refuses: exit 125" rc_is 125
+check "a replacement the account refuses: named" said "admission refused: extra-starts-not-fail; idle bx_fake1 is kept"
+check "a replacement the account refuses: the idle sandbox stays warm and free" state_is '.sandboxes[0] | [.state, .busy] | tostring' '["warm",null]'
+check "a replacement the account refuses: no start sent" calls_are new 1
+check "a replacement the account refuses: nothing deleted" test ! -e "$F/ended.log"
+fake '.keepGoing.mode = "fail"'
+run --type default --max-sandboxes 1 -- true
+check "a full pool with an idle sandbox of another type: exit 0" rc_is 0
+check "a full pool with an idle sandbox of another type: it is replaced" said "of another configuration to make room"
+check "a full pool with an idle sandbox of another type: one sandbox left" state_is '.sandboxes | length' 1
+: >"$F/fail-delete"
+: >"$F/fail-stop"
+: >"$F/list-bare"
+clock $((T0 + 5000))
+pool reap
+check "a failed delete with an unlabelled list row: exit 6" rc_is 6
+check "a failed delete with an unlabelled list row: the sandbox stays recorded" state_is '.sandboxes | length' 1
+rm "$F/fail-delete" "$F/fail-stop" "$F/list-bare"
+new_case failsync
+: >"$F/fail-git"
+run -- true
+check "a checkout that cannot be recorded: exit 125" rc_is 125
+check "a checkout that cannot be recorded: named" said "cannot record the synced checkout"
+check "a checkout that cannot be recorded: both sandboxes deleted" test "$(grep -c '^delete ' "$F/ended.log")" = 2
+
+if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
+    SHELL_UNDER_TEST=/bin/bash
+    core bash3
+fi
+
+echo "boat-pool: $((CASES - FAILED)) passed, $FAILED failed"
+[ "$FAILED" = 0 ]
