@@ -151,8 +151,12 @@ assert_eq "$j_rc" 3 "NEG: a judge session is refused the grant verb (rc 3)"
 gstart "$gc" "$gc_h4"
 assert_eq "$gs_rc" 8 "NEG: after the refused worker grants the delta round is still refused"
 
-_="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason "stale head")"; o_rc=$?
-assert_eq "$o_rc" 15 "a grant for a head that is not the live PR head is refused (rc 15)"
+_="$(GG_HEAD_OVERRIDE="$gc_h2" grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason "stale head")"; o_rc=$?
+assert_eq "$o_rc" 15 "a grant when the live PR head is neither <from> nor <to> is refused (rc 15)"
+_="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 77 "$gc_h3" "$gc_h2" --reason "older to")"; o_rc=$?
+assert_eq "$o_rc" 15 "live head <from> with a <to> that does not descend from it is refused (rc 15)"
+_="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 77 "$gc_h3" 0123456789abcdef0123456789abcdef01234567 --reason "no such to")"; o_rc=$?
+assert_eq "$o_rc" 15 "live head <from> with a <to> missing from local git is refused (rc 15)"
 _="$(grant bash "$GD" 77 "$gc_h3" "$gc_h4")"; b_rc=$?
 assert_eq "$b_rc" 1 "a grant with no --reason is refused (rc 1)"
 _="$(grant bash "$GD" 77 "$gc_h3" "$gc_h4" --reason $'two\nlines')"; m_rc=$?
@@ -191,6 +195,19 @@ gavail "$gc" "$gc_h4"
 gadd lib/a.sh 30 e; gc_h5="$g_h"
 gstart "$gc" "$gc_h5"
 assert_eq "$gs_rc" 8 "a used grant buys no second round (rc 8)"
+
+t1_h4="$gc_h4"
+
+capped t3
+_="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$t1_h4" --reason "other branch")"; u_rc=$?
+assert_eq "$u_rc" 15 "live head <from> with a <to> on another branch is refused (rc 15)"
+p_out="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$gc_h4" --reason "grant before the push")"; p_rc=$?
+assert_eq "$p_rc" 0 "GREEN: live head <from> with an unpushed local descendant <to> writes the grant (rc 0: $p_out)"
+p_file="$(printf '%s\n' "$p_out" | tail -n 1)"
+assert_has "$(cat "$p_file" 2>/dev/null)" "to: $gc_h4" "GREEN: the pre-push grant names the unpushed <to>"
+gstart "$gc" "$gc_h4"
+assert_eq "$gs_rc" 0 "GREEN: the delta round runs on the pre-push grant (err: $gs_err)"
+assert_has "$(sread "$gc" delta)" "grant:pr79-" "GREEN: the pre-push grant is the delta trigger"
 
 capped t2
 _="$(grant bash "$GD" 78 "$gc_h2" "$gc_h4" --reason "wrong from head")"; x_rc=$?
