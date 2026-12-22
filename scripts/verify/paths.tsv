@@ -2,6 +2,10 @@ ui	^scripts/config-ui/
 ui	^site/src/
 ui	(^|/)(public|static|pages|components|ui)/
 ui	\.(tsx|jsx|vue|svelte|css|scss|html)$
+non-ui	^marketplace/plugins/
+non-ui	^docs/
+non-ui	^scripts/evidence/
+non-ui	^scripts/eval/
 t2	^scripts/(setup|uninstall|himmel-doctor|himmel-update)\.sh$
 t2	^scripts/machine-setup/
 t3	^scripts/vm/

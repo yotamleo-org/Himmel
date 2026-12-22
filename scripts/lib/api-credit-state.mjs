@@ -127,6 +127,17 @@ function ledgerCheck(state) {
       id(version);
       if (!object(p) || !Number.isSafeInteger(p.rows) || p.rows < 0) refuse('invalid-ledger');
       id(p.last);
+      if (own(p, 'digest') && !(typeof p.digest === 'string' && PROOF_DIGEST.test(p.digest))) refuse('invalid-ledger');
+    }
+  }
+  if (own(state, 'proof_carry')) {
+    if (!object(state.proof_carry)) refuse('invalid-ledger');
+    for (const [version, v] of Object.entries(state.proof_carry)) {
+      id(version);
+      if (!object(v) || !PROOF_VERSION.test(version)) refuse('invalid-ledger');
+      money(v.usd);
+      if (!object(v.by)) refuse('invalid-ledger');
+      for (const [key, amount] of Object.entries(v.by)) { id(key); money(amount); }
     }
   }
   for (const [name, a] of Object.entries(state.accounts)) {
@@ -260,6 +271,8 @@ function save(statePath, state, lock, sentinels) {
 const PROOF_VERSION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const PROOF_KEY = /^[A-Z][A-Z0-9]+-[1-9][0-9]*$/;
 const PROOF_ROWS = /^(0|[1-9][0-9]{0,8})$/;
+const PROOF_DIGEST = /^[0-9a-f]{64}$/;
+const PROOF_MAX_ROWS = 2000;
 const proofPrefix = (version) => `proof:${version}:`;
 function proofVersion(value) {
   if (typeof value !== 'string' || !PROOF_VERSION.test(value)) refuse('invalid-identity');
@@ -273,6 +286,11 @@ function proofBook(state, version) {
   const prefix = proofPrefix(version);
   const by = {};
   let booked = 0n;
+  const carried = own(state.proof_carry ?? {}, version) ? state.proof_carry[version] : null;
+  if (carried) {
+    for (const [key, amount] of Object.entries(carried.by)) by[key] = (by[key] ?? 0n) + money(amount);
+    booked += money(carried.usd);
+  }
   for (const a of Object.values(state.accounts)) {
     for (const [jobId, j] of Object.entries(a.jobs)) {
       if (!jobId.startsWith(prefix)) continue;
@@ -285,15 +303,31 @@ function proofBook(state, version) {
   }
   return { booked, by };
 }
-const proofSeen = (state, version) => Object.values(state.accounts).some((a) => Object.keys(a.jobs).some((j) => j.startsWith(proofPrefix(version))));
+const proofSeen = (state, version) => own(state.proof_carry ?? {}, version) || Object.values(state.accounts).some((a) => Object.keys(a.jobs).some((j) => j.startsWith(proofPrefix(version))));
 const proofStored = (state, version) => (own(state.proof_anchors ?? {}, version) ? state.proof_anchors[version] : undefined);
+function proofChain(value, rows) {
+  if (typeof value !== 'string') refuse('invalid-arguments');
+  const list = value.split(',');
+  if (list.length !== rows || rows > PROOF_MAX_ROWS || list.some((d) => !PROOF_DIGEST.test(d))) refuse('invalid-arguments');
+  return list;
+}
+function proofCheck(stored, anchor, chain) {
+  if (!stored) return;
+  if (anchor.rows < stored.rows) refuse('chain shrank');
+  if (stored.digest === undefined) {
+    if (anchor.rows === stored.rows && anchor.last !== stored.last) refuse('chain shrank');
+    return;
+  }
+  if (stored.rows > 0 && chain[stored.rows - 1] !== stored.digest) refuse('chain rewritten');
+  if (anchor.rows === stored.rows && anchor.last !== stored.last) refuse('chain shrank');
+}
 const proofLeft = (allow, booked) => (allow > booked ? allow - booked : 0n);
 
 function proofGate(options, state) {
-  const given = ['proof', 'allowance_usd', 'allowance_proofs', 'allowance_anchor'].filter((k) => own(options, k));
+  const given = ['proof', 'allowance_usd', 'allowance_proofs', 'allowance_anchor', 'allowance_chain'].filter((k) => own(options, k));
   const proofJob = typeof options.id === 'string' && options.id.startsWith('proof:');
   if (given.length === 0 && !proofJob) return null;
-  if (given.length !== 4 || typeof options.id !== 'string') refuse('invalid-identity');
+  if (given.length !== 5 || typeof options.id !== 'string') refuse('invalid-identity');
   const [version, key, ...rest] = options.proof.split(':');
   proofVersion(version);
   if (rest.length > 0 || !PROOF_KEY.test(key ?? '') || !options.id.startsWith(`${proofPrefix(version)}${key}:`)) refuse('invalid-identity');
@@ -303,9 +337,11 @@ function proofGate(options, state) {
   const at = options.allowance_anchor.indexOf(':');
   if (at < 0) refuse('invalid-arguments');
   const anchor = { rows: proofRows(options.allowance_anchor.slice(0, at)), last: id(options.allowance_anchor.slice(at + 1)) };
+  const chain = proofChain(options.allowance_chain, anchor.rows);
+  anchor.digest = chain[anchor.rows - 1];
   const stored = proofStored(state, version);
   if (anchor.rows > 0 && !stored && !proofSeen(state, version)) refuse('proof state unseeded');
-  if (stored && (anchor.rows < stored.rows || (anchor.rows === stored.rows && anchor.last !== stored.last))) refuse('chain shrank');
+  proofCheck(stored, anchor, chain);
   const need = money(options.usd);
   const { booked } = proofBook(state, version);
   if (anchor.rows === 0) refuse('no-allowance', 'SKIPPED-ALLOWANCE');
@@ -323,12 +359,14 @@ function proofCommand(command, options, env, { config, state, statePath, lock, s
       by_proof: Object.fromEntries(Object.entries(by).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, v]) => [k, usd(v)])) };
   }
   const anchor = { rows: proofRows(options.rows), last: id(options.last) };
+  const chain = proofChain(options.chain, anchor.rows);
+  anchor.digest = chain[anchor.rows - 1];
   const stored = proofStored(state, version);
   const reset = options.reset === true;
   if (!reset && own(options, 'carry_usd')) refuse('invalid-arguments');
   if (reset && env.CLAUDECODE) refuse('agent-session');
-  if (!reset && stored && anchor.rows <= stored.rows) {
-    if (anchor.rows < stored.rows || anchor.last !== stored.last) refuse('chain shrank');
+  if (!reset) proofCheck(stored, anchor, chain);
+  if (!reset && stored && stored.digest !== undefined && anchor.rows === stored.rows) {
     return { verdict: 'PROCEED', version, anchor: stored, changed: false };
   }
   if (reset && own(options, 'carry_usd')) {
@@ -346,6 +384,19 @@ function proofCommand(command, options, env, { config, state, statePath, lock, s
   state.proof_anchors = { ...(state.proof_anchors ?? {}), [version]: anchor };
   save(statePath, state, lock, sentinels);
   return { verdict: 'PROCEED', version, anchor, changed: true };
+}
+
+function carryProof(state, a) {
+  for (const [jobId, j] of Object.entries(a.jobs)) {
+    if (!jobId.startsWith('proof:')) continue;
+    const [, version, key] = jobId.split(':');
+    const actual = j.status === 'settled' && !j.released ? money(j.actual_usd) : 0n;
+    const amount = actual > 0n ? actual : money(j.maximum_usd);
+    state.proof_carry ??= {};
+    const book = state.proof_carry[version] ??= { usd: usd(0n), by: {} };
+    book.usd = usd(money(book.usd) + amount);
+    book.by[key] = usd(money(book.by[key] ?? '0') + amount);
+  }
 }
 
 const stateRoot = () => join(userInfo().homedir, '.himmel/state/api-credit');
@@ -421,6 +472,7 @@ export function creditState(command, options = {}, env = process.env) {
       if (unsettled.length > 0) refuse('unsettled-jobs', 'BANK-UNKNOWN', unsettled.slice(0, 5).join(','));
       const { spent } = totals(a);
       const prevCycle = a.cycle_id;
+      carryProof(state, a);
       const now = Math.floor(Date.now() / 1000);
       const history = Array.isArray(a.prior_cycles) ? [...a.prior_cycles] : [];
       history.push({ cycle_id: prevCycle, closed_at: now, settled_usd: usd(spent), job_count: Object.keys(a.jobs).length });
@@ -480,7 +532,7 @@ export function creditState(command, options = {}, env = process.env) {
         ...(intent ? { intent } : {}),
       };
       const stored = proof ? proofStored(state, proof.version) : undefined;
-      if (proof && !(stored && stored.rows >= proof.anchor.rows)) state.proof_anchors = { ...(state.proof_anchors ?? {}), [proof.version]: proof.anchor };
+      if (proof && !(stored && stored.digest !== undefined && stored.rows >= proof.anchor.rows)) state.proof_anchors = { ...(state.proof_anchors ?? {}), [proof.version]: proof.anchor };
       save(statePath, state, lock, sentinels);
       return { ...result, verdict: 'PROCEED', job_id: options.id,
         ...(proof ? { allowance: { usd: usd(proof.allow), booked: usd(proof.booked), left: usd(proofLeft(proof.allow, proof.booked)) } } : {}),
@@ -796,7 +848,7 @@ function main() {
   }
   if (command === 'accounts') { console.log(JSON.stringify(accountTags(process.env))); return; }  const options = {};
   const valued = ['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle', '--keep-usd', '--version', '--rows', '--last',
-    '--carry-usd', '--proof', '--allowance-usd', '--allowance-proofs', '--allowance-anchor'];
+    '--carry-usd', '--proof', '--allowance-usd', '--allowance-proofs', '--allowance-anchor', '--allowance-chain', '--chain'];
   for (let i = 0; i < args.length;) {
     const name = args[i]?.slice(2).replace(/-/g, '_');
     if (args[i] === '--reset' && command === 'proof-anchor' && !own(options, 'reset')) { options.reset = true; i += 1; continue; }

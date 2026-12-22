@@ -2,16 +2,18 @@
 
 Read on demand: `worker-preface.md` names this file when the context guard denies a call. Moved verbatim from the preface.
 
-**Context past 75 % of your `--autocompact` ceiling, when the context guard
-is on:** checkpoint or hand off. The guard (`guard-worker-context-handoff.sh`) is **off by default**: it runs only when your chief
-launched you with `--context-guard compact|handoff`, which sets
-`HIMMEL_WORKER_SESSION_CONTEXT_MODE`, or when your profile turns it on (a native Sonnet 5.5
-`worker-impl` or `worker-eval` launch compacts, at an 850000 ceiling; a native
-Opus 5.5 launch on any `worker-*` profile compacts, at an 850000 ceiling
-with the deny at 740000 tokens); you cannot
-change it in-session. The one reference is
-`docs/internals/worker-context-guard.md`. The threshold is 75 % of the ceiling by default
-(73 on a Sonnet profile, 87 on an Opus one; the deny names yours), not of the window: an opus worker pinned at 200000 runs on a 1000000-token window, so it
+**When the context guard denies a call, checkpoint or hand off.** The guard
+(`guard-worker-context-handoff.sh`) runs when your chief sets
+`--context-guard compact|handoff` or your profile enables it. The launcher sets
+`HIMMEL_WORKER_SESSION_CONTEXT_MODE`. Native Sonnet 5.5
+on `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
+default to compaction with a 400000 ceiling and a 70 % share, a deny at
+280000 tokens. If the handover root is unavailable or contains
+`.context-defaults-off`, the ceiling is 850000 and the deny is 630000 for
+Sonnet (73 %) or 740000 for Opus (87 %). You cannot change the mode in-session.
+See `docs/internals/worker-context-guard.md`. Without a profile share the
+threshold is 75 % of the ceiling. For example, an Opus worker pinned at 200000
+runs on a 1000000-token window, so the guard
 fires at 15 % fill (150k tokens), 7k before the earliest observed compaction
 (none fired below 157k of 200k). Past it the hook denies every call
 but the hand-off ones; its deny names your mode and exactly what unlocks it.

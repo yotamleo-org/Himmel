@@ -524,6 +524,11 @@ contains 'retask 3c: escalation goes one step up only' "$shard" 'one step up onl
 contains 'retask 3c: main-fleet GO and merge stay with the main chief' "$shard" 'main-fleet GO and the merge stay with the main chief'
 contains 'retask 3c: provider lane authority is retained' "$shard" 'Provider lane authority is retained'
 contains 'retask 3c: the pause threshold is 3 untransferred approvals' "$shard" 'at 3 untransferred approvals the sub-chief pauses'
+contains 'retask 3c: a sub-chief records an approval as SHARD-APPROVAL' "$shard" "\`SHARD-APPROVAL shard=<id> pr=<n>\`"
+contains 'retask 3c: the main chief SHARD-APPROVAL-TAKEN bullet is the transfer acknowledgement' "$shard" "\`SHARD-APPROVAL-TAKEN shard=<id> pr=<n>\` bullet is the acknowledgement"
+contains 'retask 3c: the sweep names retry, replace or escalate per shard' "$shard" 'retry, replace or escalate'
+contains 'retask 3c: fleet fill refuses duplicate shards and mismatched manifests' "$shard" 'a duplicate shard, a manifest naming another shard'
+contains 'retask 3c: a shard at 3 untransferred approvals gets STOP shard-paused' "$shard" "\`STOP shard-paused\`"
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-succession-docs.sh'

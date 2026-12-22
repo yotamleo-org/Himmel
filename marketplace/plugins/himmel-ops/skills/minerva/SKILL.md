@@ -70,6 +70,8 @@ wrapper as the whole command: no `cd`, pipe, redirect or chained command.
 **Round 1 asks why.** When the request does not state the goal
 behind it, round 1 asks why, open-ended, even when you can guess; the answer
 feeds `effort-assess --goal`. Never re-ask what the request already settled.
+This wins over superpowers 7.1.0's "state your reading of the why" ("I think ..."):
+a guess is not the goal, so ask.
 
 **Facts are your job, never the operator's.** Where `lean-skills:grilling`
 sends a sub-agent for every fact, look it up inline when a handful of tool
@@ -179,6 +181,11 @@ the Work", pick brainstorming step "A project" (the full written design) and say
 never let it settle on a small change or take its short design, and never take its
 skip-the-questions opt-out. Those end without the full document, and the Stage-2 gate
 and the terminal lint both read the written spec.
+
+**Ignore superpowers 7.1.0's brainstorming shortcuts.** Its "design in the first
+reply" (the design offered at the end of the first message) and "a change you showed
+whole" (no design doc) never apply here: Stage 1a (grill) and the Stage-2 gate need
+the full written spec.
 
 **Optional, non-trivial designs only: base and graft.** Use it when the 1a grill
 left two or more architectures open, or the design adds a surface or contract

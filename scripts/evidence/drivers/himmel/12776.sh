@@ -82,7 +82,7 @@ route() { node scripts/lanes/route.mjs ask --kind judge --phase "$1" --delta-cla
 r=$(route first)
 judge() {
     bash scripts/api-lane/judge-call.sh --branch feat/review --qid "$1" --head "$h" --route-id "$2" --lane-rubric \
-        --question-file "$w/q" --model claude-opus-5-5 --effort "${EFFORT:-high}" --max-budget-usd 0.10 "${@:3}"
+        --question-file "$w/q" --model claude-opus-5-6 --effort "${EFFORT:-high}" --max-budget-usd 0.10 "${@:3}"
 }
 bind_trust() { bash "$kit/write-verdict.sh" good GO "$h" --bind --pr 7; }
 bind_lane() { bash "$kit/write-verdict.sh" lane-pr7 GO "$h" --lane --bind --source-qid good --pr 7; }
@@ -124,7 +124,7 @@ for f in "$logs/judge-call-good.json" "$logs/judge-question-good.txt" "$src"; do
     refuse 6 "$reason" bind_trust
     cp "$w/save" "$f"
 done
-echo 'role=worker branch=feat/review model=claude-opus-5-5' > "$logs/author.log"
+echo 'role=worker branch=feat/review model=claude-opus-5-6' > "$logs/author.log"
 refuse 6 'matches author family' bind_trust
 echo "role=worker branch=feat/review session_id=$T3_THREAD_ID" > "$logs/author.log"
 refuse 6 'written by an author session' bind_trust
@@ -175,7 +175,7 @@ refuse 2 'branch does not resolve' judge wrong "$r2" --head "$(git rev-parse mai
 git remote set-url origin invalid
 refuse 2 'cannot read the origin' judge wrong "$r2"
 git remote set-url origin https://example.org/example/himmel.git
-echo 'role=worker branch=feat/review model=claude-opus-5-5' > "$logs/author.log"
+echo 'role=worker branch=feat/review model=claude-opus-5-6' > "$logs/author.log"
 refuse 2 'matches author family' judge weak "$r2"
 rm "$logs/author.log"
 EFFORT=low refuse 2 'review effort low is below' judge weak "$r2"
@@ -200,7 +200,7 @@ echo 'class: shell-parsing' > "$history/old"
 printf 'R1: one\nR2: two\nR3: three\nR4: four\n' >> "$history/old"
 old=$(git rev-parse main)
 lane_write() {
-    bash "$kit/write-verdict.sh" history "$1" "$2" --lane --branch feat/history --base main --model claude-opus-5-5 --effort high --evidence-file "$history/old"
+    bash "$kit/write-verdict.sh" history "$1" "$2" --lane --branch feat/history --base main --model claude-opus-5-6 --effort high --evidence-file "$history/old"
 }
 lane_write NO-GO "$old" >/dev/null || fail "earlier lane rejection"
 corrected=$(lane_write GO "$h") || fail "corrected lane verdict"
