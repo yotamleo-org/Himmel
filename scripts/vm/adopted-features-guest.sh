@@ -357,7 +357,7 @@ row_11() {
 }
 
 row_12() {
-  local nm="session end hook" p="$P12" v="$WORK/vault-12" s n cmd tr ts note="" i line envs=()
+  local nm="session end hook" p="$P12" v="$WORK/vault-12" s n cmd tr ts note="" i line out envs=()
   s="$p/.claude/settings.local.json"
   n=$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | contains("end-session-wiki"))] | length' "$s")
   [ "${n:-0}" -ge 1 ] || { _fail 12 "$nm" "no SessionEnd entry for end-session-wiki.sh in $s (adopt --profile all did not wire the session end hook)"; return 0; }

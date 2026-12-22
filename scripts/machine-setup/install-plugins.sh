@@ -362,7 +362,9 @@ while IFS= read -r NAME; do
   AU_WANT=$(jq -r --arg n "$NAME" 'if has($n) then .[$n] else true end' <<<"$AU_PRE_JSON" | tr -d '\r')
   # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
   AU_NOW=$(jq -r --arg n "$NAME" '(.extraKnownMarketplaces // {})[$n].autoUpdate' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_NOW=""
-  if [[ "$AU_WANT" == null || "$AU_NOW" == "$AU_WANT" ]]; then
+  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
+  AU_HAD=$(jq -r --arg n "$NAME" 'has($n)' <<<"$AU_PRE_JSON" | tr -d '\r')
+  if [[ "$AU_WANT" == null || "$AU_NOW" == "$AU_WANT" || ( "$AU_HAD" == true && -n "$AU_NOW" && "$AU_NOW" != null ) ]]; then
     echo "  skip: '$NAME' was already declared in $MKT_FILE — left as it is"
     continue
   fi

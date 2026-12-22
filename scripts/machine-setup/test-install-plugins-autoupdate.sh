@@ -45,6 +45,9 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "marketplace" ] && [ "${3:-}" = "add"
   jq --arg n "$n" --arg r "$4" '.extraKnownMarketplaces[$n] = {source: {source: "github", repo: $r}}' "$f" >"$f.stub" 2>/dev/null \
     && mv "$f.stub" "$f"
   rm -f "$f.stub"
+  if [ "$n" = "${STUB_EDIT_NAME:-}" ]; then
+    jq --arg n "$n" '.extraKnownMarketplaces[$n].autoUpdate = false' "$f" >"$f.stub" && mv "$f.stub" "$f"
+  fi
 fi
 exit 0
 STUB
@@ -121,6 +124,12 @@ PRE_OP="$(jq -c '.extraKnownMarketplaces.flagged' "$SF")"
 [ "$(jq -c '.extraKnownMarketplaces.unflagged | [.source.repo, .autoUpdate]' "$SF")" = '["a/unflagged",true]' ] \
   || fail "the operator's value on an entry the template does not flag was lost"
 [ "$FAILED" -eq 0 ] && echo "ok: an operator's pre-existing entry is left as it was"
+
+( cd "$WORK" && STUB_EDIT_NAME=unflagged PATH="$STUB_DIR:$PATH" bash "$script" --scope local --template "$TEMPLATE" ) \
+  >/dev/null 2>&1 || fail "edit-during-run exited non-zero"
+[ "$(jq -r '.extraKnownMarketplaces.unflagged.autoUpdate' "$SF")" = "false" ] \
+  || fail "a value set while the installer ran was overwritten with the earlier one"
+[ "$FAILED" -eq 0 ] && echo "ok: a value set while the installer runs is kept"
 
 cat > "$SF" <<'JSON'
 {}
