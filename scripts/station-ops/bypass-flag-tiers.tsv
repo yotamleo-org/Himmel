@@ -139,6 +139,7 @@ LEDGER_OK	none	scripts/uninstall.sh:1087	an internal variable or option flag, no
 LIB_OK	none	scripts/hooks/block-terminal-write-fence.sh:112	an internal variable or option flag, not an env switch
 MACOS_OK	none	scripts/ci/check-macos-nightly-health.sh:29	an internal variable or option flag, not an env switch
 MAC_OK	none	scripts/handover/chief-kit/go.sh:831	an internal variable or option flag, not an env switch
+MERGED_SCRATCH_OK	none	scripts/worktree.sh:599	an internal variable or option flag, not an env switch
 MINERVA_HOOK_DISABLE	floor	marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh:38	an env off-switch or override read at its source; not registered, so no go code grants it
 NODE_MAJOR_DRIFT_OK	floor	scripts/himmel-doctor.sh:855	an env off-switch or override read at its source; not registered, so no go code grants it
 ORIGIN_PR_CACHE_OK	none	scripts/worktree.sh:276	an internal variable or option flag, not an env switch
