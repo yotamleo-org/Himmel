@@ -1943,7 +1943,13 @@ if [ "$LANE" = "openrouter" ]; then
     export HEADED_ARM_LAUNCHER="$LANE_BIN"
     worker_env_drop_token OPENROUTER_MODEL
     worker_propagate_env OPENROUTER_MODEL "$OR_MODEL"
-    if [ -n "$OR_TIER" ] && [ -z "${!OR_TIER:-}" ]; then worker_propagate_env "$OR_TIER" "$OR_MODEL"; fi
+    if [ -n "$OR_TIER" ]; then
+        if [ -z "${!OR_TIER:-}" ]; then
+            worker_propagate_env "$OR_TIER" "$OR_MODEL"
+        elif [ "${!OR_TIER}" != "$OR_MODEL" ]; then
+            MODEL="$OR_MODEL"
+        fi
+    fi
     worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "${WORKER_SESSION_EFFORT:-medium}"
     export HEADED_ARM_RECORDER=1
 fi

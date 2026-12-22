@@ -1093,7 +1093,7 @@ A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
 resolves them **once**, and only for the **native lane on a Sonnet 5.6 model** (matched by id prefix, so an older 5.x pin gets them too):
 `worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
 at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
-other lane, an older Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
+other lane, a pre-5 Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
 no guard, and Opus takes its own fields below. The wrapper hands the value to `headed-arm.sh` in `HEADED_ARM_SONNET_AUTOCOMPACT`
 (same PID pairing as the A/B marker); the renderer never re-derives it from a model string
 the wrapper may have rewritten. `WORKER_SESSION_CONTEXT=1m` drops the profile's ceiling
