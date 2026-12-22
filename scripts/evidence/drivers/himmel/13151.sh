@@ -23,7 +23,7 @@ printf '#!/usr/bin/env bash\n! grep -q DRIFT plain/data.txt\n' > "$r/scripts/doc
 printf 'scripts/parity/test-ws5-invariants.sh\t1\nscripts/docs/test-workflow-page-drift.sh\t1\n' > "$r/scripts/ci/suite-durations.tsv" || broken "ledger"
 for f in fixture-trust/rule.txt plain/data.txt plain/other.txt; do printf 'ok\n' > "$r/$f" || broken "seed $f"; done
 for d in templates marketplace packaging; do { mkdir "$r/$d" && : > "$r/$d/.gitkeep"; } || broken "seed $d"; done
-g() { git -C "$r" -c user.email=fixture@example.test -c user.name=Fixture -c commit.gpgSign=false "$@"; }
+g() { git -C "$r" -c user.email=fixture -c user.name=Fixture -c commit.gpgSign=false "$@"; }
 g init -q || broken "git init"
 g add -A || broken "git add"
 g commit -qm 'chore: fixture base' || broken "base commit"
