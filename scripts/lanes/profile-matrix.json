@@ -313,7 +313,7 @@
       },
       "codex": {
         "state": "missing",
-        "reason": "the ARMAUTOMERGE grant is not givable on codex ids (provider-instances.sh refuses it) and codex-profiles.sh refuses the name chief; the follow-up ticket is filed by the chief"
+        "reason": "the ARMAUTOMERGE grant is not givable on codex ids (provider-instances.sh refuses it) and codex-profiles.sh refuses the name chief; tracked by the hand-cell restriction and parent proof hash ticket"
       }
     }
   },
