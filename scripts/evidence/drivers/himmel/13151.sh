@@ -59,11 +59,14 @@ plan plain/other.txt "$w/plan2"; rc=$?
 [ "$rc" -eq 0 ] || { cat "$w/plan2"; broken "impacted-suites.sh --plan exited $rc on the other.txt range"; }
 ran "$w/plan2" 'other.txt range'
 grep -E '^(LOCAL|LOCAL-FAST|CI) |^impacted-suites: plan ' "$w/plan2"
-if grep -q -e '^LOCAL-FAST ' -e 'scripts/docs/test-workflow-page-drift\.sh' "$w/plan2"; then
+grep -q -e '^LOCAL-FAST ' -e 'scripts/docs/test-workflow-page-drift\.sh' "$w/plan2"; grc=$?
+if [ "$grc" -eq 0 ]; then
     echo 'fails a listed check CI does not select was planned anyway'
     fail="${fail:-a listed check ran for a range CI does not select it for}"
-else
+elif [ "$grc" -eq 1 ]; then
     echo 'ok    a listed check CI does not select stays out of the plan'
+else
+    broken "reading the other.txt plan failed (grep exit $grc)"
 fi
 if [ -z "$fail" ]; then echo 'EVIDENCE-CLAIM holds'; exit 0; fi
 echo "EVIDENCE-CLAIM fails: $fail"
