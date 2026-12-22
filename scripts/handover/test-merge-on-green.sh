@@ -428,7 +428,7 @@ case "$verb" in
             ( . "$(dirname "$0")/../scripts/lib/flock.sh"; exec 9>>"$(git rev-parse --path-format=absolute --git-common-dir)/merge-on-green.owner-repo.77.lock"
               if himmel_flock -n 9; then echo free; else echo held; fi ) > "$GH_LOG.lock"
         fi
-        [ "${STUB_MERGE_SNAPSHOT:-0}" != "1" ] || cp"$TICKET_STATUS_STATE_DIR/status-events.jsonl" "$GH_LOG.rows-at-merge" 2>/dev/null || : > "$GH_LOG.rows-at-merge"
+        [ "${STUB_MERGE_SNAPSHOT:-0}" != "1" ] || cp "$TICKET_STATUS_STATE_DIR/status-events.jsonl" "$GH_LOG.rows-at-merge" 2>/dev/null || : > "$GH_LOG.rows-at-merge"
         # STUB_MERGE_KILL=before|after: SIGKILL the outermost merge-on-green.sh below the suite before the merge lands / right after it did.
         if [ "${STUB_MERGE_KILL:-}" = "before" ] || [ "${STUB_MERGE_KILL:-}" = "after" ]; then
             [ "$STUB_MERGE_KILL" != "after" ] || echo "merged"

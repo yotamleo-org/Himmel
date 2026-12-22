@@ -14,7 +14,8 @@ trap 'rm -rf -- "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || setup "no scratch directory"
 
 co="$w/checkout" home="$w/home" root="$w/handovers" st="$w/stub"
-mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$home/.himmel/state/cp" "$home/.config/himmel" "$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
+cp="$w/cp"
+mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$cp" "$home/.config/himmel""$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
 cp -R "$ROOT/scripts/lib" "$co/scripts/lib" || setup "copy lib"
 cp -R "$ROOT/scripts/handover/chief-kit" "$co/scripts/handover/chief-kit" || setup "copy chief kit"
 cp "$ROOT/scripts/t3/thread-list.sh" "$co/scripts/t3/thread-list.sh" || setup "copy thread list"
@@ -75,7 +76,7 @@ for n in 77 78; do
 done
 
 printf '# chief\n\n## Live state\n\n## Results\n- 01:00 LIVE\n' > "$w/chief.md"
-printf '{"v":1,"chiefs":{"c1":{"nwo":"owner/repo","mode":"t3","threadId":"chief-1","doc":"%s","registered_epoch":1}}}\n' "$w/chief.md" > "$home/.himmel/state/cp/chief-target.json"
+printf '{"v":1,"chiefs":{"c1":{"nwo":"owner/repo","mode":"t3","threadId":"chief-1","doc":"%s","registered_epoch":1}}}\n' "$w/chief.md" > "$cp/chief-target.json"
 python3 -I - "$home/.t3/userdata/statev2.sqlite" "$co" <<'PY' || setup "thread database"
 import json, sqlite3, sys
 db, repo = sys.argv[1:3]
@@ -95,8 +96,8 @@ PY
 pass() {
     (cd "$co" && env HOME="$home" PATH="$st/bin:$PATH" HANDOVER_DIR="$root" USER_SLUG=ev HIMMEL_TEST_FIXTURE=1 JIRA_CMD="$st/jira.sh" \
         T3_SEND_BIN="$st/t3-cli.sh" T3_USERDATA="$home/.t3/userdata" CHIEF_SILENT_GO_READY_CHECK="$st/ready.sh" \
-        CHIEF_WAIT_PAGE_CMD=true GH_READ_ENV_ROOT="$w/no-env" GH_READ_QUIET=1 \
-        bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state "$home/.himmel/state/cp/merge-runner.log")
+        CHIEF_WAIT_PAGE_CMD=true GH_READ_ENV_ROOT="$w/no-env" GH_READ_QUIET=1 CP_STATE_DIR="$cp" \
+        bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state "$cp/merge-runner.log")
 }
 
 pass

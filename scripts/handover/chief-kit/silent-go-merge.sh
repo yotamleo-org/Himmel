@@ -42,7 +42,7 @@
 # Exit 0 when it printed a line; 1 when there was nothing new; 2 on a usage error or a failed scan read.
 # Seams (tests): CHIEF_SILENT_GO_READY_CHECK (replaces ready-check.sh),
 # CHIEF_SILENT_GO_PS (prints `<pid> <args>` lines instead of ps),
-# CHIEF_SILENT_GO_QUEUE_LOCK (replaces queue-lock.sh), CHIEF_SILENT_GO_CLOCK (fixture only).
+# CHIEF_SILENT_GO_QUEUE_LOCK (replaces queue-lock.sh), CHIEF_SILENT_GO_CLOCK and CP_STATE_DIR (fixture only).
 # CHIEF_SILENT_GO_TIMEOUT bounds the merge (seconds, default 900). On expiry the
 # merge's process group and descendants are killed and it is reported as rc=124.
 #
@@ -344,8 +344,8 @@ go_scan() {
     . "$REPO/scripts/lib/flock.sh" || exit 2
     GH_BIN="$REPO/scripts/lib/gh-read.sh"
     [ -f "$GH_BIN" ] || GH_BIN=gh
-    [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || unset JIRA_CMD CHIEF_SILENT_GO_CLOCK
-    REG="$HOME/.himmel/state/cp/chief-target.json"
+    [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || unset JIRA_CMD CHIEF_SILENT_GO_CLOCK CP_STATE_DIR
+    REG="${CP_STATE_DIR:-$HOME/.himmel/state/cp}/chief-target.json"
     printed=0 pressed=0 T0="$(now_s)"
     if [ "$dry" -eq 0 ]; then
         mkdir -p "$(dirname "$state")" && exec 9>>"$state.lock" || exit 2
