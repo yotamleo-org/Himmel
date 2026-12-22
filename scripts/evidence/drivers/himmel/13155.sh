@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the audited Claude instruction files and skills carry no all-caps emphasis words outside code, the handover skill triggers only on tracked work, every .agents skill description parses as a YAML scalar, and the stale --admin merge, guard-marker, Haiku-leaf and Opus-default text is gone.
+# evidence: the audited Claude instruction files and skills carry no all-caps emphasis words outside code (bar the one span the steering-cull eval pins), the handover skill triggers only on tracked work, every .agents skill description parses as a YAML scalar, and the stale --admin merge, guard-marker, Haiku-leaf and Opus-default text is gone.
 # verify: fix
 # mutate: scripts/agents-md/skills-manifest.json::{ "name": "handover", "source":
 # not-shown: how Opus 5.6, Sonnet 5.6, Fable 5.2 or Haiku 5.5 behave on the reworded text; that needs a live model run (https://platform.claude.com/docs)
@@ -25,6 +25,8 @@ for plugin in ("himmel-ops", "handover", "obsidian-triage"):
     roots += sorted(glob.glob(os.path.join("marketplace/plugins", plugin, "skills/*", "SKILL.md")))
 skip = {".claude/commands/profile.md", os.path.join("marketplace/plugins/himmel-ops/skills/add-model", "SKILL.md")}
 emph = re.compile(r"(?<![A-Za-z0-9_\-/.$`'])(NOT|NEVER|MUST|BEFORE|EVERY|ONCE|BOTH|SAME)(?![A-Za-z0-9_\-/`'(])")
+# The steering-cull eval keeps this span byte for byte (row r4-billing).
+pinned = {"CLAUDE.md": "draws the SAME 5-hour /"}
 protect = re.compile(r"`[^`]*`|\"[^\"\n]*\"|\]\([^)]*\)|<!--.*?-->")
 for path in roots:
     if path in skip or not os.path.isfile(path):
@@ -43,7 +45,7 @@ for path in roots:
             continue
         if fence:
             continue
-        bare = protect.sub("", line)
+        bare = protect.sub("", line.replace(pinned[path], "", 1) if path in pinned else line)
         m = emph.search(bare)
         if m:
             fails.append(f"{at(path)}, line {n}: emphasis caps {m.group(1)!r}")
