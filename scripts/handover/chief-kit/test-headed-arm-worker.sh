@@ -1143,6 +1143,10 @@ contains "openrouter backend: OPUS model independent" "$out" "ANTHROPIC_DEFAULT_
 contains "openrouter backend: OPUS label" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=anthropic/claude-opus-5.6"
 contains "openrouter backend: client auto classifier" "$out" "CLAUDE_CODE_AUTO_MODE_SERVER=0"
 contains "openrouter backend: credit and cap minimum logged" "$out" "effective balance \$12.00 (key limit_remaining)"
+rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model anthropic/claude-sonnet-5.5 2>&1)" || rc=$?
+check "openrouter backend: a pin beside another OPENROUTER_SONNET launches stub" "$rc" "0"
+contains "openrouter backend: the child gets the pinned session model" "$out" "ANTHROPIC_MODEL=anthropic/claude-sonnet-5.5"
+contains "openrouter backend: the child gets the operator's Sonnet tier" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6"
 
 or_primary="$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")"
 check "openrouter onboarding: completed" "$(jq -r '.hasCompletedOnboarding' "$or_home/.claude-openrouter/.claude.json")" "true"

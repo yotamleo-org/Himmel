@@ -5063,7 +5063,7 @@ with `opusContextGuard` (every `worker-*` profile compacts, at
 400000 with the deny at 280000 tokens). One
 reference: [`worker-context-guard.md`](worker-context-guard.md).
 
-**Threshold — 75 % of the autocompact ceiling, not of the window (70 % on the profiles above).** The ceiling
+**Threshold — 75 % of the autocompact ceiling, not of the window (70 % by default on the profiles above).** The ceiling
 is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when numeric (it outranks the flag), else
 `HIMMEL_WORKER_SESSION_AUTOCOMPACT` (the launcher's resolved `--autocompact`; unset = the
 200000 pin, `auto` = the window, junk = the window with a warning), clamped to
