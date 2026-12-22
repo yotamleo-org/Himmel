@@ -519,6 +519,14 @@ age_row scripts/up2.sh
 w "$KA" "$WT/scripts/up2.sh" "$WT"
 same "untagged claim: a dead one refuses nobody" "$RC" 0
 same "untagged claim: the writer takes the tree's row" "$(cut -f1 "$(rowf scripts/up2.sh)$tag")" "$KA"
+printf '%s\told lbl\t%s\tclaim\t\n' "$KB" "$(docof "$KB")" > "$(rowf scripts/up2.sh)"
+w "$KA" "$WT/scripts/up2.sh" "$WT"
+same "untagged claim: a later one does not take a file from the tree's own holder" "$RC" 0
+printf '%s\told lbl\t%s\tclaim\t\n' "$KB" "$(docof "$KB")" > "$(rowf scripts/up3.sh)"
+printf '%s\tdead\t\tclaim\t\n' "$K4" > "$(rowf scripts/up3.sh)$tag"
+python3 -I -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$(rowf scripts/up3.sh)$tag"
+w "$KA" "$WT/scripts/up3.sh" "$WT"
+same "untagged claim: a dead row of the tree does not hide it" "$RC" 2
 
 long="$(printf 'd%.0s' {1..120})/$(printf 'n%.0s' {1..122})"
 w "$KB" "$WT/$long" "$WT"
@@ -531,6 +539,10 @@ printf '%s\tlbl\t%s\tclaim\t\n' "$KA" "$(docof "$KA")" > "$(rowf scripts/ci/ask-
 w "$KA" "$W/wt2/scripts/ci/ask-12908.sh" "$W/wt2"
 same "a trust path the key holds in another worktree: refused without a grant" "$RC" 2
 contains "... and the chief's asks list it" "$(hp asks --repo "$R" 2>/dev/null)" "$(printf '%s\tscripts/ci/ask-12908.sh' "$KA")"
+git -C "$R" worktree add -q -b wt-branch3 "$W/wt3"
+w "$KA" "$W/wt3/scripts/ci/ask-12908.sh" "$W/wt3"
+cp "$(rowf scripts/ci/ask-12908.sh)$tag" "$(rowf scripts/ci/ask-12908.sh)%T$(printf '%s' "$W/wt3" | git -C / hash-object --stdin | cut -c1-12)"
+same "... once, and still after a later ask of the same key in a third worktree is met" "$(hp asks --repo "$R" 2>/dev/null | grep -c "^$KA.scripts/ci/ask-12908.sh")" 1
 tag2="%T$(printf '%s' "$W/wt2" | git -C / hash-object --stdin | cut -c1-12)"
 cp "$(rowf scripts/ci/ask-12908.sh)$tag" "$(rowf scripts/ci/ask-12908.sh)$tag2"
 lacks "... until the key holds it in the asking tree" "$(hp asks --repo "$R" 2>/dev/null)" "scripts/ci/ask-12908.sh"

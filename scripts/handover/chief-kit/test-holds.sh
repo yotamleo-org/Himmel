@@ -1373,7 +1373,13 @@ put_row c2.txt "$K1" alpha "$gcdoc_a" claim "" "$GC"
 ( cd "$GW2" && echo o >> c2.txt && git add c2.txt )
 run asw "$GW2" "$K2" "$gcdoc_b" beta git commit -q -m untagged-claim
 same "T5 a live untagged claim, whose tree is unknown, refuses a commit in any worktree" "$((RC != 0))" 1
-git -C "$GW2" reset -q; rm -f "$GW2/c2.txt" "$(rowf c2.txt "$GC")"
+contains "T5 ... naming its holder" "$ERR" "c2.txt is held by $K1"
+put_row c3.txt "$K1" alpha "$gcdoc_a" claim "" "$GC"
+( cd "$GW2" && git reset -q && echo o >> c3.txt && git add c3.txt )
+run asw "$GW2" "$K2" "$gcdoc_b" beta env HOLDS_QUEUE_LOCK="$W/bin/no-such-ql" git commit -q -m unknown-holder
+same "T5 an untagged claim of unproven liveness passes the commit" "$RC" 0
+same "T5 ... and the tree's own row is still taken" "$(cut -f1 "$(trowf "$GW2" c3.txt "$GC")" 2>/dev/null)" "$K2"
+git -C "$GW2" reset -q; rm -f "$GW2/c2.txt" "$(rowf c2.txt "$GC")" "$(rowf c3.txt "$GC")"
 rm -f "$(trowf "$GW2" c1.txt "$GC")"
 ( cd "$GW" && echo r >> c1.txt && git add c1.txt )
 run asw "$GW" "$K1" "$gcdoc_a" alpha git commit -q -m rival
