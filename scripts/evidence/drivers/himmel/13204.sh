@@ -61,4 +61,5 @@ for kind in empty relative traversal misnamed; do
     [ ! -e "$dir/confirmation.json" ] || fail "startup adopted on a $kind transcript path"
 done
 
-echo "EVIDENCE-CLAIM holds: adoption at SessionStart without a transcript file, refusal at the act until it exists, no adoption on a bad path"
+echo "adoption at SessionStart without a transcript file, refusal at the act until it exists, no adoption on a bad path"
+echo "EVIDENCE-CLAIM holds"
