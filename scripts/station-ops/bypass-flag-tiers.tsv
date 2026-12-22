@@ -126,6 +126,7 @@ GH_READ_OFF	floor	scripts/handover/chief-kit/tick.sh:303	an env off-switch or ov
 HANDOVER_WORKER_SPLIT_OK	floor	scripts/handover/auto-commit.sh:364	an env off-switch or override read at its source; not registered, so no go code grants it
 HEADED_ARM_BRAKE_OFF	none	scripts/handover/chief-kit/headed-arm-worker.sh:512	an internal variable or option flag, not an env switch
 HEAD_OK	none	scripts/handover/chief-kit/verdict-go.sh:84	an internal variable or option flag, not an env switch
+HIMMEL_GO_STEP_OFF	floor	scripts/lib/go-step-record.sh:11	an env off-switch or override read at its source; not registered, so no go code grants it
 HIMMEL_LAUNCH_UNBOUND_OK	floor	scripts/handover/chief-kit/headed-arm-worker.sh:2887	an env off-switch or override read at its source; not registered, so no go code grants it
 HIMMEL_MACOS_LANE_OK	floor	scripts/macos/macos-lane.sh:7	an env off-switch or override read at its source; not registered, so no go code grants it
 HIMMEL_STOP_QUEUE_OFF	floor	scripts/lib/detach.sh:79	an env off-switch or override read at its source; not registered, so no go code grants it
