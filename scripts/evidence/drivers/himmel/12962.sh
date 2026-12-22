@@ -42,14 +42,14 @@ sel() { (cd "$fx" && env SUITE_TIER_MODE="$1" bash scripts/ci/impacted-selection
 
 out="$(sel impacted conf)"
 echo "non-selector trust path under impacted:"
-printf '%s\n' "$out" | sed -n '1,2p;/^tier /p;/^suite /p'
+printf '%s\n' "$out" | sed -n '1p;/^tier /p;/^suite /p'
 printf '%s\n' "$out" | grep -qx 'mode impacted' || fail "a non-selector trust-path edit did not stay impacted"
 printf '%s\n' "$out" | grep -qx 'tier pr' || fail "a non-selector trust-path edit carries no pr tier line"
 printf '%s\n' "$out" | grep -qx 'suite scripts/test-conf.sh' || fail "the impacted suite was not selected"
 
 out="$(sel impacted tiers)"
 echo "selector path (the tier list) under impacted:"
-printf '%s\n' "$out" | sed -n '1,2p'
+printf '%s\n' "$out" | sed -n '1p'
 printf '%s\n' "$out" | grep -qx 'mode full' || fail "a tier list edit no longer forces the full sweep"
 if printf '%s\n' "$out" | grep -qx 'tier pr'; then fail "a full verdict carries a pr tier line"; fi
 
