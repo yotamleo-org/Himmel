@@ -17,12 +17,19 @@ real_node="$(command -v node)" || setup "no node"
 
 kit=scripts/handover/chief-kit
 mkdir -p "$work/bin" || setup "scratch folders"
+cat > "$work/home.cjs" <<'EOF'
+const os = require('node:os');
+const real = os.userInfo;
+os.userInfo = (...args) => ({ ...real(...args), homedir: process.env.EV_DISK_HOME });
+require('node:module').syncBuiltinESMExports();
+EOF
+export EV_DISK_HOME="$HOME"
 cat > "$work/bin/node" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = --test ]; then
     shift
     case "\$*" in
-        *judge-call.test.mjs | *bulk-call.test.mjs) set -- --test --test-reporter=tap --test-name-pattern="a timed-out call is TIMEOUT" "\$@" ;;
+        *judge-call.test.mjs | *bulk-call.test.mjs) set -- --require "$work/home.cjs" --test --test-reporter=tap --test-name-pattern="a timed-out call is TIMEOUT" "\$@" ;;
         *) exit 0 ;;
     esac
 fi
