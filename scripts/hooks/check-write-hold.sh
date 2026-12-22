@@ -78,7 +78,7 @@ holds_real() {
 clean() { local s=${1//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "${s//$'\n'/ }"; }
 
 event() {
-    mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3" >> "$ROOT/events.log"
+    mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3${4:+$'\t'$4}" >> "$ROOT/events.log"
 }
 
 warn_once() {
@@ -185,9 +185,10 @@ tag=""
 if [ "$top" != "$primary" ]; then
     tree=$(printf '%s' "$top" | git -C / hash-object --stdin) && tag="%T${tree:0:12}"
 fi
+[ "$((${#name} + ${#tag}))" -le 255 ] || tag=""
 row="$base$tag"
 
-if [ "$((${#name} + ${#tag}))" -gt 255 ]; then
+if [ "${#name}" -gt 255 ]; then
     event fault "$rel" 'path name over 255 bytes'
     exit 0
 fi
@@ -219,7 +220,11 @@ seeded=""
 holder="no one"
 [ -z "${seeded:-}" ] || [[ "$seeded" == "$KEY"$'\t'* ]] || holder="no one in this worktree (${seeded%%$'\t'*} holds it in the primary register)"
 
-if [ ! -e "$row" ]; then
+any_tree=""
+claim_row=$'^[^\t]+\t[^\t]*\t[^\t]*\tclaim\t'
+[[ "$seeded" == "$KEY"$'\t'* ]] || [ -e "$base.grant.$KEY" ] || [[ ! "$seeded" =~ $claim_row ]] || any_tree=1
+
+if [ ! -e "$row" ] && [ -z "$any_tree" ]; then
     if [ ! -e "$base.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-$HOME}/himmel-hold.XXXXXX"); then
         route=any
         if bounded 2 "$scratch" /dev/null python3 -I "$HOLDS" grant-route --repo "$primary" -- "$rel"; then
@@ -227,7 +232,7 @@ if [ ! -e "$row" ]; then
         fi
         case "$route" in
             chief|operator)
-                event deny "$rel" nobody
+                event deny "$rel" nobody "$tag"
                 free_deny "$route"
                 ;;
         esac
@@ -284,6 +289,7 @@ if [ "$refused" != 1 ]; then
 fi
 
 IFS= read -r now < "$row" && held=$now
+[ -n "$held" ] || held=$seeded
 h_key=${held%%$'\t'*}
 h_rest=${held#*$'\t'}
 h_label=${h_rest%%$'\t'*}

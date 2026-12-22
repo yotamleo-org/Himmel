@@ -508,6 +508,33 @@ w "$KA" "$WT/d02.txt" "$WT"
 same "a free write from a linked worktree: exit 0" "$RC" 0
 if [ -e "$(rowf d02.txt)%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)" ]; then pass "a row from a linked worktree lands in the primary's register under the tree's name"; else fail "no tree-named row for d02.txt"; fi
 
+printf '%s\told lbl\t%s\tclaim\t\n' "$KB" "$(docof "$KB")" > "$(rowf scripts/up1.sh)"
+w "$KA" "$WT/scripts/up1.sh" "$WT"
+same "untagged claim: a live one refuses another key in a linked worktree" "$RC" 2
+contains "untagged claim: the deny names its holder" "$ERR" "scripts/up1.sh is held by $KB (old lbl, claim)"
+w "$KB" "$WT/scripts/up1.sh" "$WT"
+same "untagged claim: its own key still writes from the worktree" "$RC" 0
+printf '%s\told lbl\t\tclaim\t\n' "$KB" > "$(rowf scripts/up2.sh)"
+age_row scripts/up2.sh
+w "$KA" "$WT/scripts/up2.sh" "$WT"
+same "untagged claim: a dead one refuses nobody" "$RC" 0
+same "untagged claim: the writer takes the tree's row" "$(cut -f1 "$(rowf scripts/up2.sh)$tag")" "$KA"
+
+long="$(printf 'd%.0s' {1..120})/$(printf 'n%.0s' {1..122})"
+w "$KB" "$WT/$long" "$WT"
+same "a 245-byte row name in a linked worktree: the first key writes" "$RC" 0
+w "$KA" "$WT/$long" "$WT"
+same "a 245-byte row name in a linked worktree: a second key is refused" "$RC" 2
+
+git -C "$R" worktree add -q -b wt-branch2 "$W/wt2"
+printf '%s\tlbl\t%s\tclaim\t\n' "$KA" "$(docof "$KA")" > "$(rowf scripts/ci/ask-12908.sh)$tag"
+w "$KA" "$W/wt2/scripts/ci/ask-12908.sh" "$W/wt2"
+same "a trust path the key holds in another worktree: refused without a grant" "$RC" 2
+contains "... and the chief's asks list it" "$(hp asks --repo "$R" 2>/dev/null)" "$(printf '%s\tscripts/ci/ask-12908.sh' "$KA")"
+tag2="%T$(printf '%s' "$W/wt2" | git -C / hash-object --stdin | cut -c1-12)"
+cp "$(rowf scripts/ci/ask-12908.sh)$tag" "$(rowf scripts/ci/ask-12908.sh)$tag2"
+lacks "... until the key holds it in the asking tree" "$(hp asks --repo "$R" 2>/dev/null)" "scripts/ci/ask-12908.sh"
+
 w "$KA" "$R/d10.txt"
 touch "$WT/.single-writer"
 w "$KA" "$WT/d10.txt" "$WT"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a PR whose file another worker holds is warned with the file name instead of refused and can be written from a separate worktree, while a write to it in the same tree is still refused.
 # verify: fix
-# mutate: scripts/handover/chief-kit/holds.py:2157
+# mutate: scripts/handover/chief-kit/holds.py:2183
 set -u
 # not-shown: no real pull request or worker register; the commit and push hooks (https://git-scm.com/docs/githooks) are not driven.
 
@@ -40,6 +40,7 @@ out=$(python3 -I "$src/scripts/handover/chief-kit/holds.py" narrow --check --key
 grep -q '^WARN holds: scripts/a.sh is also held by ACME-2' "$T/err" || fail "no warning naming the file"
 echo "$out"
 head -n 1 "$T/err"
+[ -r "$src/scripts/lanes/worker-pr-open.sh" ] || fail "worker-pr-open.sh is unreadable"
 grep -q 'holds_narrow_check gate' "$src/scripts/lanes/worker-pr-open.sh" && fail "the PR open still gates on the hold"
 
 echo "2. the same held file, written in the same tree ."
