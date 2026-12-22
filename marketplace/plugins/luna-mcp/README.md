@@ -124,8 +124,9 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
 
 * In the shared index it is refused, and it is never part of `all` or of a default search. The refusal
   also covers a shared collection under another name that the corpus map assigns to `salus`.
-* A call that names no collection uses the key's first collection other than `salus`. It uses `salus`
-  only when the key holds nothing else.
+* A read (`read_doc`, `multi_read`, `list_dir`, `recent_docs`) that names no collection uses the key's
+  first collection other than `salus`, and `salus` only when the key holds nothing else. A search must
+  always name it: send `collections: ["salus"]`, also with a key that holds only `salus`.
 * Inside that index every markdown note is readable, in any folder: a `repo: salus` tag, or a header
   that does not parse, refuses nothing there. The exemption belongs to the salus corpus of the named
   index, not to the key, so the tag still refuses a note in `luna` and in every other collection.
