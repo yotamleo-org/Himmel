@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the judge, judge-ro and auditor agents are recorded as tuned for Opus 5.6, no judge prompt asks for its reasoning, and the wording inventory holds the twelve new Opus 5.6 claims with every anchor present in its file.
+# evidence: the judge, judge-ro and auditor agents are recorded as tuned for Opus 5.6, no agent file or judge brief template says 'your reasoning', and the wording inventory holds the twelve new Opus 5.6 claims with every anchor present in its file.
 # verify: feature
 # mutate: scripts/models/wording-sites.json::"id": "auditor-opus56-other-agents"
 # not-shown: a live judge or auditor turn on claude-opus-5-6; the driver reads the prompts and registries, not model behaviour (https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6)
@@ -20,10 +20,10 @@ for a in judge judge-ro auditor; do
     [ "$got" = "opus 5.6 5.6" ] || fail "$a.md is not recorded for Opus 5.6"
 done
 
-echo "2. no judge prompt asks for reasoning in the response"
-if grep -n -i 'your reasoning' .claude/agents/*.md docs/handover/judge-brief-template.md; then
-    fail "a judge prompt still asks for reasoning"
-fi
+echo "2. the phrase 'your reasoning' is in no agent file and not in the judge brief template"
+grep -n -i 'your reasoning' .claude/agents/*.md docs/handover/judge-brief-template.md; rc=$?
+[ "$rc" != 0 ] || fail "a prompt still says 'your reasoning'"
+[ "$rc" = 1 ] || fail "the prompts could not all be read (grep rc=$rc)"
 echo "no match for 'your reasoning'"
 
 echo "3. the inventory holds the twelve new claims"

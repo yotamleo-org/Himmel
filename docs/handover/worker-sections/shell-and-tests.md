@@ -135,7 +135,8 @@ harmless allow twin passes. (c) A static scan: one planted break turns it red.
 A control that cannot fail is not evidence.
 
 **Run each suite once per head.** Run it again only after a change to a file it
-references. Do not benchmark, or compare old against new beyond the
+references, or when the last run stopped before it gave a result (a missing tool,
+a busy slot, a timeout). Do not benchmark, or compare old against new beyond the
 failing-first output, unless your brief asks. A bug that is hard to reproduce
 or a migration gets as many checks as it needs.
 
