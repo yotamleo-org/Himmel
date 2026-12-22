@@ -875,6 +875,7 @@ bspec u1 bry "$NDOC" ju1; urun u1
 if [ "$dj_rc" = 0 ] && grep -q 'unpublished' "$WORK/dj.err"; then pass "13148 branch: the local tip on top of the pushed tip dispatches, marked unpublished"
 else fail "13148 branch u1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 has "13148 branch: the brief names the unpublished head and the pushed tip" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
+lacks "13148 branch: an unpublished brief asks for no ls-remote check" "$(jf prompt)" "git ls-remote origin"
 bspec u2 brz "$NDOC" ju2; urun u2
 [ "$dj_rc" = 0 ] || fail "13148 branch u2 rc=$dj_rc err: $(cat "$WORK/dj.err")"
 has "13148 branch: a branch the remote lacks dispatches at its local tip" "$(jf prompt)" "with no published tip"
@@ -894,6 +895,8 @@ lspec p1 420 "$NDOC" jp420a; prun p1
 if [ "$dj_rc" = 0 ] && grep -q "unpublished: head $NDOC is the local tip of bry" "$WORK/dj.err"; then pass "13148 PR: the local tip on top of the PR's live head dispatches, marked unpublished"
 else fail "13148 PR p1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 has "13148 PR: the brief names the unpublished head and the live head" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
+lacks "13148 PR: an unpublished brief asks for no live-head check" "$(jf prompt)" "headRefOid\` equals the head"
+has "13148 PR: an unpublished brief still checks the head is a local commit" "$(jf prompt)" "(check \`git cat-file -t $NDOC\` prints \`commit\`; then"
 lspec p2 420 "$NSRC" jp420b; prun p2
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 420' "$WORK/dj.err"; then pass "13148 PR: a descendant of the live head that is not the local tip is refused"
 else fail "13148 PR p2 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi

@@ -882,26 +882,30 @@ def evidence_text(s):
         nonlocal n
         n += 1
         out.append('%d. %s' % (n, text))
-    if s.get('_unpublished'):
-        ub, ul = s['_unpublished']
+    unpub = s.get('_unpublished')
+    if unpub:
+        ub, ul = unpub
         item('UNPUBLISHED head `%s`: the local tip of branch `%s`, %s. It is not published yet, as review runs before '
-             'the push, so the next item\'s live-head check prints %s instead: that is expected, and no fetch reaches '
-             'the head. Check only that `git cat-file -t %s` prints `commit`, then read it by sha as the next item says.'
-             % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip',
-                ('`%s`' % ul) if ul else 'nothing', s['head']))
+             'the push, so no live-head check or fetch reaches it.'
+             % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip'))
+    if unpub:
+        live_check = '(check `git cat-file -t %s` prints `commit`; ' % s.get('head')
+    elif s.get('pr'):
+        live_check = ('(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints '
+                      '`commit`, a bare `git fetch origin` if not, never a refspec fetch; ' % (s['pr'], s.get('head')))
+    else:
+        live_check = ('(check `git ls-remote origin refs/heads/%s` prints the head and `git cat-file -t %s` prints '
+                      '`commit`, a bare `git fetch origin` if not, never a refspec fetch; ' % (s.get('branch'), s.get('head')))
     if s.get('pr'):
         item('PR %s at head `%s`: the change under review. Read the diff at that head, not main '
-             '(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints `commit`, '
-             'a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...%s`, '
-             '`git show %s:<path>` or `git archive %s` for a tree; '
+             '%sthen `git diff origin/main...%s`, `git show %s:<path>` or `git archive %s` for a tree; '
              'never FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
-             % (s['pr'], s['head'], s['pr'], s['head'], s['head'], s['head'], s['head']))
+             % (s['pr'], s['head'], live_check, s['head'], s['head'], s['head']))
     if s.get('branch'):
         item('Branch `%s` at head `%s` (it has no PR yet): the change under review. Read the diff at that head, not '
-             'main (check `git ls-remote origin refs/heads/%s` prints the head and `git cat-file -t %s` prints '
-             '`commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...%s`, '
-             '`git show %s:<path>` or `git archive %s` for a tree; never FETCH_HEAD, which a parallel judge\'s '
-             'fetch overwrites).' % (s['branch'], s['head'], s['branch'], s['head'], s['head'], s['head'], s['head']))
+             'main %sthen `git diff origin/main...%s`, `git show %s:<path>` or `git archive %s` for a tree; never '
+             'FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
+             % (s['branch'], s['head'], live_check, s['head'], s['head'], s['head']))
     if s.get('head'):
         item('Recorded ceilings for the touched files, as `bash %s --range origin/main...%s` printed them when this '
              'brief was written (re-run it if the header says `not read`): context to verify, not a verdict. Check each '

@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/handover/chief-kit/gen-judge-brief.py::return live is None or (live != head and git('merge-base', '--is-ancestor', live, head).returncode == 0)
 set -uo pipefail
+# not-shown: a real PR on GitHub (https://cli.github.com/manual/gh_pr_view) and a judge reading the brief; a gh stub answers the live head
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 tree="$(pwd -P)"
@@ -52,7 +53,7 @@ if [ "$rc_ok" = 0 ] && grep -q 'UNPUBLISHED head' "$w/j77a.out" && [ "$rc_side" 
     && grep -q 'is not the live head of PR 78' "$w/j78a.err"; then
     echo 'EVIDENCE-CLAIM holds'
 else
-    sed -n '1,5p' "$w/j77a.err"
+    sed -n '1,5p' "$w/j77a.err" "$w/j78a.err"
     echo 'EVIDENCE-CLAIM fails: the generator refused the unpushed local tip or briefed a non-descendant'
     exit 1
 fi
