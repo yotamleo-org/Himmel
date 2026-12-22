@@ -262,7 +262,7 @@ lint_reason() {
 check_writes() {
     local brief="$1" kind="$2"
     case " $kind $(brief_kind "$brief") " in *" build "*) ;; *) return 0 ;; esac
-    awk '/^(```|~~~)/ { fence = !fence; next } !fence && /^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ { found = 1 } END { exit !found }' "$brief" \
+    awk '/^(```|~~~)/ { fence = !fence; next } !fence && /^> \*\*Writes:\*\*[[:space:]]+[^[:space:]<]/ && /:\*\*[[:space:]]+none named|:\*\*.*([[:alnum:]_]\/|[.\/][[:alnum:]_])/ { found = 1 } END { exit !found }' "$brief" \
         || refuse W "WRITES the build brief has no filled Writes line: add \`> **Writes:** <path> <path>\` in exactly that form, naming every file the worker edits, repo-relative and on that one line (or \`none named\`)"
 }
 
