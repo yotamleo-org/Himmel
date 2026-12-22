@@ -268,7 +268,7 @@ rc=$?
 assert_rc "e1: chief handover, no --context, exits 0" 0 "$rc"
 assert_contains "e1: guard line defaults chief to 1m" 'context=1m (default)' "$out"
 assert_contains_either "e1: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
-assert_contains "e1: unpinned chief takes its routed Opus, 1M with no suffix" 'model=claude-opus-5-5 runs 1M without a suffix' "$out"
+assert_contains "e1: unpinned chief takes its routed Opus, 1M with no suffix" 'model=claude-opus-5-6 runs 1M without a suffix' "$out"
 
 HO_E1C=$(make_handover "arm-context-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_E1C" --dry-run 2>&1)

@@ -113,7 +113,7 @@ test('verify --helper on an allowed plain judge line leaves one ask row carrying
   assert.deepEqual([got[0].event, got[0].session, got[0].tool_use_id, got[0].rule], ['ask', 'sess-1', 'toolu_judge1', 'F-J1']);
   assert.equal(got[0].route_id, JSON.parse(r.stdout).route.route_id);
   assert.equal(got[0].asked.head, HEAD);
-  assert.deepEqual([got[0].model, got[0].effort], ['claude-opus-5-5', 'high']);
+  assert.deepEqual([got[0].model, got[0].effort], ['claude-opus-5-6', 'high']);
 });
 
 test('a build ask row says whether an estimate came with it, and holds no estimate content', () => {

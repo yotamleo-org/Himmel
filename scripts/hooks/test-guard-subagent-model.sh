@@ -609,7 +609,7 @@ RC=$(run_hook g1-weak "$(payload_full '' fable medium $'ROUTE: research\nREASON:
 assert_rc "G1: a junk reason does not count" 2 "$RC"
 assert_contains "G1: the deny says why the reason did not count" "distinct words" "$(errof g1-weak)"
 
-RC=$(run_hook g3-yes "$(payload_full '' claude-opus-5-6 medium "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}")
+RC=$(run_hook g3-yes "$(payload_full '' claude-opus-5-9 medium "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}")
 assert_rc "G3: an unregistered Claude id with a reason is allowed" 0 "$RC"
 assert_contains "G3: it is warned as unregistered-model" "unregistered-model" "$(errof g3-yes)"
 for p in "ROUTE: research"$'\n'"$WHY" "$(RP research)"; do

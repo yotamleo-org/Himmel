@@ -14,7 +14,7 @@
     { "id": "opus",   "label": "Opus",    "class": "claude-tier", "bestFor": "multi-step reasoning; default parent", "effort": "medium", "context": { "windowTokens": 1000000, "overflow": "hard-limit" }, "probe": { "kind": "always" }, "quota": { "bank": "claude", "accessPaths": [{ "kind": "subscription", "windows": ["5h", "weekly"] }], "activeAccessPath": 0 },
       "provider": "anthropic",
       "models": [{ "id": "claude-opus-5-6", "model_class": "deep", "chains": ["impl", "think", "chief", "helper", "api"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "docs/internals/lane-calibration.md#tier-semantics" },
-        { "id": "claude-opus-5-5", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "ticket 13142 (superseded by claude-opus-5-6)" }] },
+        { "id": "claude-opus-5-5", "model_class": "deep", "chains": ["impl", "think", "chief", "helper", "api"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "docs/internals/lane-calibration.md#tier-semantics" }] },
     { "id": "fable",  "label": "Fable",   "class": "claude-tier", "bestFor": "judgment, taste — the ~10% hardest calls; escalation target", "effort": "medium", "context": { "windowTokens": 1000000, "overflow": "hard-limit" }, "probe": { "kind": "always" }, "quota": { "bank": "claude", "accessPaths": [{ "kind": "subscription", "windows": ["5h", "weekly"] }], "activeAccessPath": 0 },
       "provider": "anthropic",
       "models": [{ "id": "claude-fable-5-2", "model_class": "top", "chains": ["impl", "think", "chief", "helper", "api"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "docs/internals/lane-calibration.md#tier-semantics" }] },
