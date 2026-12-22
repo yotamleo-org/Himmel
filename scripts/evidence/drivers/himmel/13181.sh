@@ -50,6 +50,7 @@ contains() { case "$2" in *"$3"*) echo "ok" ;; *) echo "FAIL $1" ;; esac; }
 lacks() { case "$2" in *"$3"*) echo "FAIL $1" ;; *) echo "ok" ;; esac; }
 EOF
     sed -n '/^REAL_DATE=/,/^PE=/p' "$auto"
+    printf '%s\n' 'date() { case "$PATH" in "$tmp/dateshim":*) "$BASH" "$tmp/dateshim/date" "$@" ;; *) command date "$@" ;; esac; }'
     grep -A2 -F -- '- 3500))"' "$auto"
 } > "$w/marker.sh"
 "$BASH" "$w/marker.sh" "$w" > "$w/marker.out" 2>&1
