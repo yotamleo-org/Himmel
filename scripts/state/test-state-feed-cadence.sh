@@ -42,6 +42,26 @@ mkdir -p "$TMP/root/scripts/state" && : >"$TMP/root/scripts/state/state-feed-cad
 unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC
 export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
+cat >"$STUB/worktree" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/worktree.calls"
+case "\$1" in
+    pr-cache) [ "\${STUB_PRCACHE_RC:-0}" = 0 ] || exit "\$STUB_PRCACHE_RC"; echo '{"prs":[]}' ;;
+    prune) exit "\${STUB_PRUNE_RC:-0}" ;;
+esac
+EOF
+cat >"$STUB/plan-index" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/plan.calls"
+case "\$1" in
+    --check) exit "\${STUB_PLAN_CHECK_RC:-1}" ;;
+    --refresh) exit "\${STUB_PLAN_REFRESH_RC:-0}" ;;
+esac
+EOF
+chmod +x "$STUB"/*
+mkdir -p "$TMP/plan"
+export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
+    STATE_FEED_PLAN_DIR="$TMP/plan" STATE_FEED_MIRROR_DIR="$TMP/mirror"
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
@@ -81,6 +101,23 @@ STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
+check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'
+check "run-hourly refreshes the plan index when the check reads stale" 'grep -q "^--refresh --plan-dir $TMP/plan " "$TMP/plan.calls"'
+: >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
+STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
+check "a fresh PR cache is reused and a fresh plan index is left alone" '! grep -q "^pr-cache" "$TMP/worktree.calls" && grep -q "^prune " "$TMP/worktree.calls" && ! grep -q "^--refresh" "$TMP/plan.calls"'
+rm -f "$TMP/state/wt-prs"
+STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a failed PR cache read exits 1 and skips the prune" '[ "$rc" = 1 ] && ! tail -n 1 "$TMP/worktree.calls" | grep -q "^prune"'
+STUB_PRUNE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a failing prune exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "the hourly state chores failed" "$CADENCE_ALERT_FILE"'
+STUB_PLAN_REFRESH_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a failing plan index refresh exits 1" '[ "$rc" = 1 ]'
+STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h1.out" 2>&1; rc=$?
+check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'
+check "arm installed the hourly chores entry beside the feed" 'grep -q "^17 \* \* \* \* .*# HIMMEL-StateChores" "$TMP/tab"'
 
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'

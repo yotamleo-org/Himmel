@@ -62,8 +62,12 @@ feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
 and no chief tick. It passes no chief document unless you name one
-(`arm --doc <abs path>`), so a retired document is never fed as active. It takes
-`run`, `arm [--every-min 1-59] [--doc PATH] [--force] [--dry-run]`, `status` and
+(`arm --doc <abs path>`), so a retired document is never fed as active. A second
+entry runs hourly at :17 (`run-hourly`): it builds the PR list that
+`worktree.sh prune` needs and prunes merged worktrees, then refreshes the
+`roadmap-plan` search index when it reads stale. `arm` installs both entries.
+It takes `run`, `run-hourly`,
+`arm [--every-min 1-59] [--doc PATH] [--force] [--dry-run]`, `status` and
 `disarm`. It replaced the station's one-day `himmel-state-soak-8523` timer.
 
 ## Weekly security findings audit
