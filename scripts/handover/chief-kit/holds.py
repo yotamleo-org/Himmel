@@ -754,16 +754,16 @@ def claim_one(repo, judge, path, key, label, doc, source, pr, created=None, seen
         return 'fault'
     mine = '\t'.join(clean(x) for x in (key, label, doc, source, pr)) + '\n'
     target = os.path.join(d, name)
-    st, fields = read_row(target)
-    if name != base and source == 'claim' and not (st == 'ok' and fields[0] == key):
+    here, fields = read_row(target)
+    if name != base and source == 'claim' and not (here == 'ok' and fields[0] == key):
         untagged = os.path.join(d, base)
         st, fields = read_row(untagged)
         if st == 'ok' and fields[3] == 'claim' and fields[0] != key and not os.path.exists('%s.grant.%s' % (untagged, key)):
             try:
-                answer = rival_answer(judge, rel, key, fields, os.path.getmtime(untagged), name[len(base):], seen, free_route, refused_event)
+                answer = rival_answer(judge, rel, key, fields, os.path.getmtime(untagged), name[len(base):], seen, free_route and here != 'ok', refused_event)
             except FileNotFoundError:
                 answer = None
-            if answer and answer != 'fault':
+            if answer:
                 return answer
     for _ in range(6):
         lock = dir_lock(d)
@@ -1776,17 +1776,19 @@ def pending_asks(repo):
         if len(c) < 5 or c[1] not in ('deny', 'grant'):
             continue
         if c[1] == 'grant':
-            asks = {k: v for k, v in asks.items() if k[:2] != (c[2], c[3])}
+            asks.pop((c[2], c[3]), None)
             continue
         tag = c[5] if len(c) > 5 else ''
         try:
-            asks[(c[2], c[3], tag)] = (c[4], calendar.timegm(time.strptime(c[0], '%Y-%m-%dT%H:%M:%SZ')))
+            ts = calendar.timegm(time.strptime(c[0], '%Y-%m-%dT%H:%M:%SZ'))
         except ValueError:
             continue
-    out = {}
+        if time.time() - ts < ASK_AGE:
+            asks.setdefault((c[2], c[3]), {})[tag] = (ts, c[4])
+    out = []
     d = slug_dir(repo)
-    for (path, key, tag), (holder, ts) in sorted(asks.items()):
-        if time.time() - ts >= ASK_AGE or not KEY_RE.fullmatch(key) or mirror_done(key):
+    for (path, key), trees in sorted(asks.items()):
+        if not KEY_RE.fullmatch(key) or mirror_done(key):
             continue
         if grant_route(path, canon(path, repo), trust) == 'any':
             continue
@@ -1795,9 +1797,11 @@ def pending_asks(repo):
             continue
         rows = {n: read_row(os.path.join(d, n)) for n in rows_for(d, path)}
         held = {n: f[0] for n, (st, f) in rows.items() if st == 'ok'}
-        if holder in held.values() or (holder == FREE_HOLDER and key not in (held.get(name), held.get(name + tag))):
-            out[(path, key)] = (key, path, holder)
-    return list(out.values())
+        for tag, (_ts, holder) in sorted(trees.items(), key=lambda t: t[1], reverse=True):
+            if holder in held.values() or (holder == FREE_HOLDER and key not in (held.get(name), held.get(name + tag))):
+                out.append((key, path, holder))
+                break
+    return out
 
 
 def recommend_path(path, key):

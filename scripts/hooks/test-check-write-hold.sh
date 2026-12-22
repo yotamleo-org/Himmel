@@ -541,6 +541,7 @@ same "a trust path the key holds in another worktree: refused without a grant" "
 contains "... and the chief's asks list it" "$(hp asks --repo "$R" 2>/dev/null)" "$(printf '%s\tscripts/ci/ask-12908.sh' "$KA")"
 git -C "$R" worktree add -q -b wt-branch3 "$W/wt3"
 w "$KA" "$W/wt3/scripts/ci/ask-12908.sh" "$W/wt3"
+same "... and a third worktree of the key is refused too" "$RC" 2
 cp "$(rowf scripts/ci/ask-12908.sh)$tag" "$(rowf scripts/ci/ask-12908.sh)%T$(printf '%s' "$W/wt3" | git -C / hash-object --stdin | cut -c1-12)"
 same "... once, and still after a later ask of the same key in a third worktree is met" "$(hp asks --repo "$R" 2>/dev/null | grep -c "^$KA.scripts/ci/ask-12908.sh")" 1
 tag2="%T$(printf '%s' "$W/wt2" | git -C / hash-object --stdin | cut -c1-12)"
