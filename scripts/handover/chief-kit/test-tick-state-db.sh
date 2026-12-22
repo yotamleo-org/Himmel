@@ -359,12 +359,27 @@ POOL
     cat > "$SCR/tk8-pool4.old" <<'POOL'
     elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
 POOL
+    printf '%s\n' 'under its ghq_floor (gh-quota.sh) or a read was refused (remaining ? when unknown), and' > "$SCR/tk8-pool5.new"
+    printf '%s\n' 'under GHQ_SCAN_FLOOR (default 500) or a read was refused (remaining ? when unknown), and' > "$SCR/tk8-pool5.old"
+    printf '%s\n' 'quota_items=""' 'tick_reads_off() { export GH_READ_OFF=1; }' > "$SCR/tk8-pool6.new"
+    cat > "$SCR/tk8-pool6.old" <<'POOL'
+quota_items=""
+quota_floor="${GHQ_SCAN_FLOOR:-500}"
+case "$quota_floor" in '' | *[!0-9]*) quota_floor=500 ;; esac
+tick_reads_off() { export GH_READ_OFF=1; }
+POOL
+    cat > "$SCR/tk8-pool7.new" <<'POOL'
+                ok) if ghq_low "$q_bucket"; then quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+POOL
+    cat > "$SCR/tk8-pool7.old" <<'POOL'
+                ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in "1234":
+for n in "1234567":
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
@@ -453,6 +468,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         ok 'TK8 a moved armed-refused verbose line moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-mv.sh")"
         sed 's/elif \[ "\$rc" -eq 124 \]/elif [ "$rc" -eq 125 ]/' "$SUT" > "$SCR/tk8-mut-pool.sh"
         same 'TK8 an edit inside the capped-pool-pass line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pool.sh" | grep -c '^@@')" 3
+        sed 's/ok) if ghq_low "\$q_bucket"; then/ok) if ghq_low core; then/' "$SUT" > "$SCR/tk8-mut-floor.sh"
+        same 'TK8 an edit to the shared quota-floor line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-floor.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
     else

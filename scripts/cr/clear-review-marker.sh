@@ -1743,9 +1743,13 @@ GHB_LIB="$SCRIPT_DIR/../lib/gh-graphql-budget.sh"
 if [ -f "$GHB_LIB" ]; then
     # shellcheck source=scripts/lib/gh-graphql-budget.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
-    . "$GHB_LIB"
+    if ! . "$GHB_LIB"; then
+        echo "clear-cr-marker: cannot load $GHB_LIB — the GitHub GraphQL budget is unknown, so the PR state is not read; refusing." >&2
+        audit "REFUSED reason=graphql-budget-lib-unloadable branch=$branch sha=$tip"
+        exit 16
+    fi
     if ! ghb_wait_for_budget "${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}" sleep; then
-        echo "clear-cr-marker: GitHub GraphQL budget exhausted beyond the ${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}s bound — cannot read the PR state; refusing. Re-run after the reset." >&2
+        echo "clear-cr-marker: the GitHub GraphQL budget is under the floor of $(ghq_floor graphql) points where gates stop, and its reset is beyond the ${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}s bound — cannot read the PR state; refusing. Re-run after the reset." >&2
         audit "REFUSED reason=graphql-budget-exhausted branch=$branch sha=$tip"
         exit 16
     fi

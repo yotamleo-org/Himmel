@@ -18,6 +18,7 @@
 #                                       marked timed-out) and after 20 s in all
 #   ghq_read <token> <bucket>           no network; sets GHQ_REMAINING GHQ_LIMIT GHQ_RESET
 #                                       GHQ_OBSERVED GHQ_STATE; rc 1 = no such row
+#   ghq_low <bucket>                    rc 0 when the last ghq_read row is refused, has no number or is under ghq_floor
 #   ghq_scan_gate <token> <bucket> <caller>
 #                                       rc 0 proceed; rc 75 paused, the line printed on stdout
 #   ghq_line <token> <bucket> <caller> rate-limit [<refused-at epoch>]
@@ -45,22 +46,21 @@
 #
 # Tokens in quota.tsv: main, read (himmel_github_token_vm2), read2 (himmel_github_token_vm).
 #
-# Floors (ghq_floor): a scan pauses and a gate waits under the same number for a bucket.
+# Floors (ghq_floor): a scan pauses, a gate waits and cr-thread-recorder.sh parks a token under the same
+# number for a bucket. A value that is not a whole number reads as 500, never as the other variable.
 #   graphql  500   GHQ_SCAN_FLOOR moves it; GH_BUDGET_FLOOR overrides that
 #   core     500   GHQ_SCAN_FLOOR moves it; gh-read.sh parks a token under it and ghq_wait_core waits under it
-# Not floors of this gate: CHECK_CI_API_FLOOR (300, check-ci's rotation between the APIs,
-# gh-ci-cache.sh) and the measure's refusal at 1500 (gh-graphql-callers.sh run).
+# Not floors of this gate: CHECK_CI_API_FLOOR (300, gh-ci-cache.sh: which API check-ci reads and when it refuses
+# the other; its waits use ghq_floor), and 1500 in ci-guardrail.sh (CIGUARD_MIN_REMAINING) and gh-graphql-callers.sh.
 #
-# Env: HIMMEL_QUOTA_DIR (default ~/.himmel/state/quota), GH_BUDGET_FLOOR and
-# GHQ_SCAN_FLOOR (see ghq_floor), GHQ_PROBE_TIMEOUT (10), GHQ_GH_CMD (gh), GHQ_REPO (owner/name for a marker;
-# default from the origin remote).
+# Env: HIMMEL_QUOTA_DIR (default ~/.himmel/state/quota), GH_BUDGET_FLOOR, GHQ_SCAN_FLOOR, GHQ_PROBE_TIMEOUT (10),
+# GHQ_GH_CMD (gh), GHQ_REPO (owner/name for a marker; default from the origin remote).
 #
 # quota.tsv rows, tab-separated: token bucket remaining limit reset observed state
 # (state: ok, refused, timed-out, unreadable; - for an unknown field). Probes
 # never go through the router (gh-read.sh), which would fall back to main and
 # report main's number under the read token's name. Never `gh api rate_limit`:
 # it reports the REST core bucket, not GraphQL.
-#
 
 _GHQ_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/timeout-bin.sh
@@ -80,6 +80,14 @@ ghq_floor() {
     [ "${1:-}" != graphql ] || v="${GH_BUDGET_FLOOR:-$v}"
     case "$v" in ''|*[!0-9]*) v=500 ;; esac
     printf '%s' "$v"
+}
+
+ghq_low() {
+    case "$GHQ_STATE" in
+        refused) return 0 ;;
+        ok) [ -z "$GHQ_REMAINING" ] || [ "$GHQ_REMAINING" -lt "$(ghq_floor "${1:-}")" ] ;;
+        *) return 1 ;;
+    esac
 }
 
 _ghb_bounded() {
@@ -328,7 +336,7 @@ ghq_scan_gate() {
             return 75 ;;
         unreadable) return 0 ;;
     esac
-    if [ "$GHQ_STATE" = refused ] || [ -z "$GHQ_REMAINING" ] || [ "$GHQ_REMAINING" -lt "$floor" ]; then
+    if ghq_low "$bucket"; then
         printf 'QUOTA-PAUSE github %s token=%s remaining=%s floor=%s reset=%s caller=%s nothing-was-judged\n' \
             "$bucket" "$tok" "${GHQ_REMAINING:-unknown}" "$floor" "$(_ghq_reset_words "$GHQ_RESET")" "$caller"
         return 75
