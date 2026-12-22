@@ -152,14 +152,24 @@ export function settingsPanel(storage, onChange) {
   return body;
 }
 
+/** "Due 14 Dec, 8 days late" */
+function dueWords(due, now) {
+  const at = Date.parse(due), late = Math.floor((now - at) / 86_400_000);
+  if (!Number.isFinite(at)) return "";
+  const date = new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return `Due ${date}${late > 0 ? `, ${late} ${late === 1 ? "day" : "days"} late` : late === 0 ? ", today" : ""}`;
+}
+
 /** Only the console mounts this one, so its addresses are the console's. */
-export function needsPage(asks) {
+export function needsPage(asks, now = Date.now()) {
   const el = make("div"), rows = make("ul");
   for (const ask of asks) {
     const li = make("li", "w21-note"), words = make("div");
     li.dataset.tone = "warn";
     li.dataset.ask = ask.id;
-    words.append(make("span", "", ask.text));
+    words.append(make("span", "", ask.title ?? ask.text));
+    if (ask.title) words.append(make("small", "", ask.text));
+    if (ask.due) words.append(make("small", "", dueWords(ask.due, now)));
     li.append(words);
     if (ask.key) {
       const a = make("a", "", ask.key);

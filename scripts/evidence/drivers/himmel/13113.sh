@@ -2,8 +2,8 @@
 # verify: feature
 # mutate: scripts/config-ui/status-model.ts::if (!isOpen(bucket)) return bucket
 # tools: bun
-# evidence: GET /api/status of the config UI server (served by Bun, https://bun.com/docs/api/http) shows a ticket as done exactly when the Jira copy says so, also where himmel-state.db says the opposite, still takes the work step of an open ticket from the database, carries every field the page is typed for, and leaves every byte of the database file unchanged; the server hands out each module the page loads
-# not-shown: the Status page drawn in a browser (the Playwright suite, https://playwright.dev, proves that on the station and in CI), the live station sources, and macOS
+# evidence: GET /api/status of the config UI server (served by Bun, https://bun.com/docs/api/http) shows a ticket as done exactly when the Jira copy says so, also where himmel-state.db says the opposite, still takes the work step of an open ticket from the database, takes failing checks and conflicts of a pull request from GitHub, lists each open need once, calls a pull request ownerless only when no ticket, thread or bot has it, carries every field the page is typed for, and leaves every byte of the database file unchanged; the server hands out each module the page loads
+# not-shown: a live answer of GitHub (a stub answers as gh, https://cli.github.com), the Status page drawn in a browser (the Playwright suite, https://playwright.dev, proves that on the station and in CI), the live station sources, and macOS
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -22,6 +22,16 @@ echo "1. seed a scratch himmel-state.db and a Jira copy that disagree: PROJ-1 is
 node scripts/state/tests/status-fixture.mjs "$w" >"$w/seed.json" || fail "the fixture could not seed the database"
 node scripts/state/tests/status-fixture.mjs "$w" sources >"$w/sources.json" || fail "the fixture could not seed the Jira copy"
 [ -f "$w/jira-copy/PROJ-1.md" ] || fail "no Jira copy fixture at this ref"
+cat >"$w/gh-prs.json" <<'JSON'
+[{"number":12,"headRefName":"proj-2-review","title":"feat: [PROJ-2] count","mergeable":"MERGEABLE","statusCheckRollup":[{"name":"unit","status":"COMPLETED","conclusion":"FAILURE"}]},
+ {"number":13,"headRefName":"proj-3-draft","title":"feat: [PROJ-3] repeat","mergeable":"CONFLICTING","statusCheckRollup":[]},
+ {"number":14,"headRefName":"stray","title":"docs: [PROJ-11] a line","mergeable":"MERGEABLE","statusCheckRollup":[]}]
+JSON
+cat >"$w/bucket/owed.jsonl" <<'JSON'
+{"op":"add","id":"o1","kind":"step","key":"PROJ-7","actor":"operator","text":"PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02"}
+{"op":"add","id":"o2","kind":"ruling","actor":"operator","action":"notify","source_id":"o1","text":"PROJ-7: PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02"}
+{"op":"add","id":"o3","kind":"ruling","actor":"operator","action":"notify","source_id":"o0","text":"PROJ-6: o0 waits on a mail need (operator)"}
+JSON
 db="$w/db/himmel-state.db"
 [ -f "$db" ] || fail "the fixture left no database"
 before="$(sha256sum "$db")" && [ -n "$before" ] || fail "no checksum of the database"
@@ -54,7 +64,10 @@ try {
   check("PROJ-1, live in the database and Done in Jira", [step(open.tickets, "PROJ-1"), step(closed.tickets, "PROJ-1")], [null, "done/merged"]);
   check("PROJ-5, wrapped in the database and To Do in Jira", [step(open.tickets, "PROJ-5"), step(closed.tickets, "PROJ-5")], ["todo/part", null]);
   check("PROJ-8, dropped in Jira", step(closed.tickets, "PROJ-8"), "done/dropped");
-  check("PROJ-3, open in Jira with a draft pull request in the database", step(open.tickets, "PROJ-3"), "review/open");
+  check("PROJ-2, a failing check on GitHub and a worker record that still says running", step(open.tickets, "PROJ-2"), "checks/failing");
+  check("PROJ-3, a pull request that conflicts", step(open.tickets, "PROJ-3"), "review/conflict");
+  check("needs, from an open row, its receipt and the receipt of a closed row", open.asks.map((a: any) => [a.key, a.text, a.due]), [["PROJ-7", "The calendar prints on one page", "2026-01-02"]]);
+  check("ownerless pull requests, with #14 naming PROJ-11 in its title alone", open.notes.filter((n: any) => n.id === "unowned-prs"), []);
   check("counts", [open.counts.total, open.counts.done, open.counts.open, open.counts.dropped], [9, 1, 8, 1]);
   let typed = /export type StatusModel = \{([\s\S]*?)\n\};/.exec(readFileSync(join(repo, "scripts/config-ui/status-types.ts"), "utf8"))![1];
   while (/\{[^{}]*\}/.test(typed)) typed = typed.replace(/\{[^{}]*\}/g, "");

@@ -1,7 +1,7 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
   DROPPED, STOP, RUNNING, btn, cap, chev, dayOf, daysOld, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
-  paint, pct, peek, pick, prLink, press, seg, stageOf, stepLabel, sw, tip, titleOf, typeChip,
+  paint, pct, peek, pick, prLink, press, seg, stageOf, stepCount, stepLabel, sw, tip, titleOf, typeChip,
 } from "./status.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
@@ -194,7 +194,7 @@ export function emptyNote(model, ui, go) {
   return n;
 }
 
-const WAITS = { "todo/design": "A design", "agent/building": "The agent", "review/open": "A reviewer", "checks/running": "CI", "checks/failing": "A fix", "go/green": "The chief’s go", "go/queue": "Its turn" };
+const WAITS = { "todo/design": "A design", "agent/building": "The agent", "review/open": "A reviewer", "review/conflict": "A fix", "checks/running": "CI", "checks/failing": "A fix", "go/green": "The chief’s go", "go/queue": "Its turn" };
 function waitingOn(model, t, go) {
   const open = openBlockers(model, t), cell = make("span", "w21-won");
   if (open.length && stageOf(t.step) === "todo") {
@@ -332,7 +332,7 @@ function stepCells(model, ui, go, s, c, unread) {
       if (c.dropped || picked.has(DROPPED)) col.append(cell(x.id, fmt(c.dropped), x.label, picked.has(DROPPED), flip, DROPPED_TIP, " w21-off"));
     } else {
       const n = c.step[x.id] ?? 0;
-      col.append(cell(x.id, unread && s.id === "done" ? "–" : ui.prefs?.pct ? pct(n, c.total) : fmt(n), x.label, picked.has(x.id), flip, meaning(model, x.id)));
+      col.append(cell(x.id, unread && s.id === "done" ? "–" : stepCount(x, n, ui.prefs?.pct ? (k) => pct(k, c.total) : fmt), x.label, picked.has(x.id), flip, meaning(model, x.id)));
     }
   }
   if (s.id === "done" && (c.owed || ui.owed)) col.append(cell("done/owed", fmt(c.owed), "Proof still owed", !!ui.owed, () => go({ owed: ui.owed ? "" : "1" }), "A proof is still owed. Each of these tickets is also counted in its own step.", " w21-off"));

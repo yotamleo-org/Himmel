@@ -18,18 +18,19 @@
       "t3": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
       "workers": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
       "promises": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
-      "owed": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false}
+      "owed": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false},
+      "github": {"state":"ok","at":"2026-01-15T12:00:00.000Z","stale":false}
     },
     "stages": [
       {"id":"todo","label":"Not started","gate":"Ready to hand out","gateWhy":"Passes when the design is approved or not needed, the ticket is in a version and nothing blocks it.","steps":[{"id":"todo/backlog","label":"Backlog","live":true,"count":1},{"id":"todo/design","label":"Needs a design","live":true,"count":1},{"id":"todo/signed","label":"Design approved","live":true,"count":1},{"id":"todo/ready","label":"Ready to start","live":true,"count":1},{"id":"todo/waits","label":"Waiting on other tickets","live":true,"count":1},{"id":"todo/part","label":"Partly merged","live":true,"count":1},{"id":"todo/last","label":"Last part left","live":true,"count":1},{"id":"todo/brief","label":"Waiting for an agent to start","live":false,"count":null}]},
       {"id":"agent","label":"Agent building","gate":"Tests pass","gateWhy":"Passes when the change is written and every test it touches passes on the agent’s own machine.","steps":[{"id":"agent/dispatch","label":"Handed to an agent","live":false,"count":null},{"id":"agent/building","label":"Building","live":true,"count":1},{"id":"agent/testing","label":"Testing its own work","live":false,"count":null},{"id":"agent/stuck","label":"Agent is stuck","live":false,"count":null},{"id":"agent/parked","label":"Paused, out of budget","live":false,"count":null}]},
       {"id":"built","label":"Built, no PR","gate":"Ready to open pull request","gateWhy":"Passes when the tests, the proof and the agent review all pass on this exact change. Only then can a pull request open.","steps":[{"id":"built/slot","label":"Queued for proof run","live":false,"count":null},{"id":"built/vm","label":"Waiting for test machine","live":false,"count":null},{"id":"built/local","label":"Agents reviewing","live":false,"count":null},{"id":"built/fix","label":"Fixing review findings","live":false,"count":null},{"id":"built/prepush","label":"Ready to open pull request","live":false,"count":null},{"id":"built/rebase","label":"Needs the latest code","live":false,"count":null},{"id":"built/held","label":"Waiting for another change to merge","live":false,"count":null}]},
-      {"id":"review","label":"In review","gate":"Review approved","gateWhy":"Passes when the review is approved and every comment is closed.","steps":[{"id":"review/open","label":"Waiting for review","live":true,"count":1},{"id":"review/threads","label":"Comments to answer","live":false,"count":null},{"id":"review/conflict","label":"Conflicts","live":false,"count":null}]},
-      {"id":"checks","label":"In CI","gate":"CI passed","gateWhy":"Passes when every CI check passes on the latest change.","steps":[{"id":"checks/running","label":"CI running","live":true,"count":1},{"id":"checks/failing","label":"CI failing","live":true,"count":1}]},
+      {"id":"review","label":"In review","gate":"Review approved","gateWhy":"Passes when the review is approved and every comment is closed.","steps":[{"id":"review/open","label":"Waiting for review","live":true,"count":1},{"id":"review/threads","label":"Comments to answer","live":false,"count":null},{"id":"review/conflict","label":"Conflicts","live":true,"count":0}]},
+      {"id":"checks","label":"In CI","gate":"CI passed","gateWhy":"Passes when every CI check passes on the latest change.","steps":[{"id":"checks/running","label":"CI running","live":true,"count":1},{"id":"checks/failing","label":"CI failing","live":true,"count":1},{"id":"checks/unknown","label":"CI not known","live":true,"count":0}]},
       {"id":"go","label":"Waiting for go","gate":"Go signed","gateWhy":"Passes when the final checklist is clean and the go is signed for this exact change. Nothing merges without it.","steps":[{"id":"go/green","label":"CI passed","live":true,"count":0},{"id":"go/queue","label":"In the merge queue","live":true,"count":1},{"id":"go/ready","label":"Agent ready to merge","live":false,"count":null},{"id":"go/check","label":"Final checklist","live":false,"count":null},{"id":"go/judge","label":"Waiting for the independent reviewer (judge)","live":false,"count":null}]},
       {"id":"done","label":"Merged","gate":"Proof recorded","gateWhy":"Passes when the proof run is recorded and shows the version does what it promised.","steps":[{"id":"done/merged","label":"Merged","live":true,"count":1},{"id":"done/dropped","label":"Closed without building it","live":true,"count":1},{"id":"done/wrapped","label":"Agent finished, workspace cleared","live":false,"count":null}]}
     ],
-    "counts": {"total":13,"done":1,"dropped":1,"open":12,"owed":1,"openPrs":5,"elsewhere":{"prs":3,"sessions":2}},
+    "counts": {"total":13,"done":1,"dropped":1,"open":12,"owed":1,"openPrs":5,"ciUnknown":0,"elsewhere":{"prs":3,"sessions":2}},
     "promises": [
       {"n":1,"part":"Calendar","text":"People plan a month without leaving the calendar.","shown":false},
       {"n":2,"part":"Reports","text":"A report arrives every week.","shown":true}
@@ -64,7 +65,7 @@
       {"id":"malformed","kind":"malformed","tone":"info","text":"1 record cannot be read: <img src=x onerror=alert(1)>","n":1,"refs":["PROJ-4"]}
     ],
     "asks": [
-      {"id":"ask-1","key":"PROJ-7","text":"Confirm that a report from last January still opens"}
+      {"id":"ask-1","key":"PROJ-7","title":"Keep reports for a year","text":"Confirm that a report from last January still opens","due":"2026-01-12"}
     ]
   },
   "closed": {

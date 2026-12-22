@@ -261,13 +261,16 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. The local Jira copy
 (`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
-merged pull requests. Four views draw the same data: **Breakdown** (promises or priorities against the steps, with
-filters), **Live** (what is worked on now, what waits and what is next), **Waves** (open tickets ordered by what
-blocks them) and **Workflow** (each step of one ticket, with the number of tickets in it now). A click on a ticket
-opens its own page. A dash marks a step that nothing reports yet, and a line under the heading gives the age of the
-Jira copy. The bell lists what needs a look, such as an open pull request with no assigned agent. With no Jira copy
-the page falls back to the state database, and with neither it says so and shows no ticket. A state bucket may hold
-extra notes for the Workflow view; `GET /api/status?part=chain` answers `null` when it has none.
+merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+it conflicts; without it the page says "CI not known" instead of a zero. Four views draw the same data: **Breakdown**
+(promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
+next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
+of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
+line under the heading gives the age of the Jira copy. The bell lists what needs a look, such as an open pull request
+that no ticket, thread or bot has. **Needs you** holds one line for each ticket that waits for you: the open rows of
+the owed ledger and the questions of the Shift page. With no Jira copy the page falls back to the state database, and
+with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
+/api/status?part=chain` answers `null` when it has none.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

@@ -16,13 +16,23 @@ export function dirs(scratch) {
   return { home: path.join(scratch, 'home'), root: path.join(scratch, 'db'), dbPath: path.join(scratch, 'db', 'himmel-state.db') };
 }
 
+const ghPr = (number, headRefName, title, x = {}) => ({ number, headRefName, title, author: { login: 'human', is_bot: false }, mergeable: 'MERGEABLE', statusCheckRollup: [], ...x });
+/** A gh that answers `pr list` from a file. By default no pull request has a check. */
+export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')]) {
+  const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json');
+  fs.writeFileSync(rows, JSON.stringify(prs));
+  fs.writeFileSync(gh, `#!/bin/sh\ncat '${rows}'\n`, { mode: 0o755 });
+  return gh;
+}
+export { ghPr };
+
 export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, now = new Date() } = {}) {
   const d = dirs(scratch);
   fs.chmodSync(scratch, 0o700);
   fs.mkdirSync(d.home, { recursive: true, mode: 0o700 });
   fs.mkdirSync(d.root, { recursive: true, mode: 0o700 });
   for (const sub of ['spool', 'snap']) fs.mkdirSync(path.join(d.root, sub), { mode: 0o700 });
-  if (absent) return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root } };
+  if (absent) return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: path.join(scratch, 'no-gh') } };
   const db = openWriter(d.dbPath, { create: true });
   migrate(db);
   const ts = now.toISOString();
@@ -61,7 +71,7 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
   }
   if (enabled) transact(db, (tx) => tx.cache("UPDATE ingest_runs SET ended=?, outcome='complete' WHERE run='seed-run'", [ts]), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
-  return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root } };
+  return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: seedGithub(scratch) } };
 }
 
 export function addTicket(scratch, key, now = new Date()) {
@@ -125,7 +135,8 @@ export function seedSources(scratch, { now = new Date() } = {}) {
   }
   db.close();
 
-  put(path.join(state, 'workers', 'PROJ-2.json'), JSON.stringify({ prs: { 12: { head: HEAD, ci: 'pending', open: true } } }));
+  put(path.join(state, 'workers', 'PROJ-2.json'), JSON.stringify({ last_event_ts: now.toISOString(), prs: { 12: { head: HEAD, ci: 'pending', open: true } } }));
+  seedGithub(scratch, [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count', { statusCheckRollup: [{ name: 'unit', status: 'IN_PROGRESS' }] }), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line')]);
   put(path.join(bucket, 'specs/versions/v1.9.1-promise.tsv'), 'n\tpart\ttext\tstate\n1\tCalendar\tPeople plan a month without leaving the calendar.\topen\n2\tReports\tA report arrives every week.\tshown_true\n');
   put(path.join(bucket, 'specs/versions/v1.9.1-promise-placement.tsv'), 'key\tn\nPROJ-1\t1\nPROJ-5\t1\nPROJ-6\t2\nPROJ-4\t9\n');
   put(path.join(bucket, 'owed.jsonl'), [

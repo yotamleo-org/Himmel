@@ -361,7 +361,7 @@ function unclosedItems(doc: string, env: Env): OwedItem[] {
   }
   return items;
 }
-export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown };
+export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown };
 export function openLedger(bucket: string): LedgerRow[] {
   let text: string;
   try { text = readText(join(bucket, "owed.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }

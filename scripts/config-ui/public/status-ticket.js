@@ -75,7 +75,7 @@ const pane = (title, ...kids) => {
 };
 const line = (text, cls = "w21-fact") => make("div", cls, text);
 
-const CI = { green: "checks passed", running: "checks running", red: "checks failing", unknown: "checks not known" };
+const CI = { green: "checks passed", running: "checks running", red: "checks failing", none: "no checks", unknown: "checks not known" };
 function pullRequests(model, t) {
   const p = pane("Open pull requests");
   for (const pr of t.prs ?? []) {

@@ -1,10 +1,12 @@
-// Joins the seven local sources of the Status page. Each source keeps its last good read, so one that fails never blanks another.
+// Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
-import { inHandoverRoot, openLedger, readPrs, repoSlug } from "./board";
+import { inHandoverRoot, openLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { readDbFacts } from "./status-db";
+import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
@@ -20,15 +22,30 @@ export type StatusReader = {
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<{ notes: Note[]; asks: Ask[] }>; chainNotes(): unknown;
 };
 
-const REUSE_MS = 5_000, HOUR = 3_600_000;
+const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000;
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
-const FLEET = join(import.meta.dir, "fleet.sh");
+const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
+const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
+type OwedRead = { rows: Facts["owed"] & {}; questions: OwedItem[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
 const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private))(?:\/[^\s"'`,;:)\]]*)+|(?<![\w/])[\w.-]+(?:\/[\w.-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.-]+\.(?:md|jsonl)\b/g;
 export const noPaths = (s: string) => s.replace(PATHS, "(file)");
+
+/** A read that takes seconds: a caller gets the last answer at once while a new one is on its way, and waits only when that answer is much too old. */
+function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>): () => Promise<Got<T>> {
+  type Last = { got?: Got<T>; error?: unknown; at: number };
+  let last: Last | null = null, run: Promise<Last> | null = null;
+  return async () => {
+    const age = last ? Math.abs(now() - last.at) : Infinity;
+    if (age >= every) run ??= get().then((got) => ({ got }), (error) => ({ error })).then((r) => { run = null; return (last = { ...r, at: now() }); });
+    const use = last && age < 5 * every ? last : await run!;
+    if (!use.got) throw use.error;
+    return use.got;
+  };
+}
 
 class Source<T> {
   private good: T | null = null; private at: string | null = null; private state: Src["state"] = "absent"; private reason?: string;
@@ -54,7 +71,7 @@ class Source<T> {
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<Facts["git"] & {}>(24 * HOUR, o);
-  const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<Facts["owed"] & {}>(null, o);
+  const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(null, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
   const kept = new Map<string, { at: number; value: unknown }>();
   const reuse = <T>(key: string, get: () => T): T => {
@@ -105,12 +122,28 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   function readWorkers(env: Env): Got<Facts["workers"] & {}> {
     const r = reuse("workers", () => readPrs(env));
-    return r.state === "ok" ? { value: r.prs, ...(r.unread.length ? { reason: `${r.unread.length} worker records could not be read` } : {}) } : { value: null, reason: "there are no worker records on this machine" };
+    const fresh = r.state === "ok" ? Object.fromEntries(Object.entries(r.prs).filter(([key]) => o.now() - Date.parse(r.seen[key]) <= HOUR)) : {};
+    return r.state === "ok" ? { value: fresh, ...(r.unread.length ? { reason: `${r.unread.length} worker records could not be read` } : {}) } : { value: null, reason: "there are no worker records on this machine" };
   }
-  function readOwed(env: Env): Got<Facts["owed"] & {}> {
+  const plain = (s: unknown) => noPaths(o.redact(String(s)));
+  const readQuestions = behind<OwedItem[]>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
+    const { env } = settings();
+    execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
+      if (err) return fail(err);
+      try { done({ value: (JSON.parse(out) as OwedItem[]).map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) }); } catch (e) { fail(e); }
+    });
+  }));
+  const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
+    const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
+    return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
+  });
+  let questions: OwedItem[] = [];
+  async function readOwed(env: Env): Promise<Got<OwedRead>> {
     const bucket = bucketWith(env, "owed.jsonl");
     if (!bucket) return { value: null, reason: "there is no owed ledger on this machine" };
-    return { value: openLedger(bucket).map((r) => ({ ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))) })) };
+    let missed = {};
+    try { questions = (await readQuestions()).value ?? []; } catch { missed = { state: "error", reason: "the questions outside the owed ledger could not be read" }; }
+    return { ...missed, value: { questions, rows: openLedger(bucket).map((r) => ({ ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))) })) } };
   }
   function readPromised(env: Env, version: string): Got<Facts["promises"] & {}> {
     const name = `specs/versions/${version}-promise.tsv`, bucket = /^[\w.-]+$/.test(version) ? bucketWith(env, name) : null;
@@ -120,20 +153,20 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
 
   async function facts(asked?: string): Promise<{ f: Facts; version: string | null }> {
     const { env, slug } = settings();
-    const [j, g] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env))]);
+    const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const d = await db.read(readDb);
     await turn();
     const s = await t3.read(readT3);
     await turn();
-    const w = await workers.read(() => readWorkers(env)), l = await owed.read(() => readOwed(env));
+    const w = await workers.read(() => readWorkers(env));
     await turn();
     const version = j ? asked ?? j.current ?? NO_VERSION : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
-    const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src() };
-    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l, planned: planned(), sources, slug }, version };
+    const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
+    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, github: h, planned: planned(), sources, slug }, version };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);

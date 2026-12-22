@@ -8,10 +8,9 @@ export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(s
 export type DbFacts = {
   enabled: boolean; lastIngest: string | null;
   tickets: { key: string; state: string; malformed: boolean }[];
-  prs: { repo: string; number: number; ticket: string | null; head: string; draft: boolean }[];
+  prs: { repo: string; number: number; ticket: string | null; branch: string; author: string; head: string; draft: boolean }[];
   queue: { repo: string; pr: number; state: "intent" | "in_flight" | "unknown" }[];
   holds: { ticket: string; kind: string; reviewBy: string | null }[];
-  unowned: { repo: string; number: number }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
 };
 
@@ -23,11 +22,10 @@ export function factsOf(db: Db): DbFacts {
       enabled: all("SELECT value FROM meta WHERE key = 'enabled'")[0]?.value === "1",
       lastIngest: all("SELECT ended FROM ingest_runs WHERE outcome = 'complete' AND ended IS NOT NULL ORDER BY ended DESC LIMIT 1")[0]?.ended ?? null,
       tickets: all("SELECT key, state, malformed FROM tickets ORDER BY key").map((t) => ({ key: t.key, state: t.state, malformed: !!t.malformed })),
-      prs: all("SELECT repo, number, ticket, head, is_draft FROM prs WHERE gh_state = 'open' ORDER BY repo, number")
-        .map((p) => ({ repo: p.repo, number: p.number, ticket: p.ticket, head: p.head ?? "", draft: !!p.is_draft })),
+      prs: all("SELECT repo, number, ticket, branch, author, head, is_draft FROM prs WHERE gh_state = 'open' ORDER BY repo, number")
+        .map((p) => ({ repo: p.repo, number: p.number, ticket: p.ticket, branch: p.branch, author: p.author, head: p.head ?? "", draft: !!p.is_draft })),
       queue: all("SELECT repo, pr, state FROM merge_queue WHERE state IN ('intent','in_flight','unknown') ORDER BY repo, pr").map((q) => ({ repo: q.repo, pr: q.pr, state: q.state })),
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
-      unowned: all("SELECT DISTINCT repo, number FROM v_unowned_open_prs ORDER BY repo, number").map((p) => ({ repo: p.repo, number: p.number })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
     };

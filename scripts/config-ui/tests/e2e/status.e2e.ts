@@ -198,6 +198,39 @@ test("the bell and the rail badge count the unowned pull request, the overdue ho
   expect(problems).toEqual([]);
 });
 
+test("failing checks, conflicts and open needs are shown as they are, and a CI that nobody knows is no zero", async ({ page }) => {
+  test.skip(OWN, "needs the route");
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env; } });
+  const pr = (number: number, title: string, x = {}) => ({ number, title, headRefName: "", author: { login: "human", is_bot: false }, mergeable: "MERGEABLE", statusCheckRollup: [], ...x });
+  const github = (prs: object[]) => writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify(prs));
+  github([pr(12, "feat: [PROJ-2] count", { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] }), pr(13, "feat: [PROJ-3] repeat", { mergeable: "CONFLICTING" }), pr(14, "docs: [PROJ-11] a line")]);
+  const ledger = [{ id: "o1", kind: "step", key: "PROJ-7", text: "PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02" }, { id: "o2", kind: "ruling", action: "notify", source_id: "o1", text: "PROJ-7: PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02" },
+    { id: "o3", kind: "ruling", action: "notify", source_id: "o0", text: "PROJ-6: o0 waits on a mail need (operator)" }];
+  writeFileSync(join(scratchDir, "bucket", "owed.jsonl"), ledger.map((r) => JSON.stringify({ op: "add", actor: "operator", ...r }) + "\n").join(""));
+  const cell = (id: string) => page.locator(`.w21-ss[data-step="${id}"] b`), ready = async () => { await page.goto(`${h.url}&page=status`); await expect(status(page)).toHaveAttribute("data-ready", "true"); };
+  await ready();
+  for (const [id, n] of [["checks/failing", "1"], ["review/conflict", "1"], ["review/open", "1"], ["checks/running", "0"], ["checks/unknown", "0"]]) await expect(cell(id)).toHaveText(n);
+  await openBell(page);
+  await expect(page.locator('[data-note="failing-checks"]')).toContainText("1 open pull request has failing checks");
+  await expect(page.locator('[data-note="unowned-prs"]')).toHaveCount(0);
+  await closeBell(page);
+  await expect(page.locator("#w21-needs")).toHaveText("Needs you 1");
+  await page.locator("#w21-needs").click();
+  await expect(page.locator("[data-ask]")).toHaveCount(1);
+  await expect(page.locator('[data-ask="o1"]')).toContainText(/^Print the calendarThe calendar prints on one pageDue 2 Jan, \d+ days latePROJ-7$/);
+  expect(problems).toEqual([]);
+
+  await h.stop();
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env; } });
+  writeFileSync(join(scratchDir, "gh-stub"), "#!/bin/sh\nexit 4\n");
+  await ready();
+  for (const [id, n] of [["checks/failing", "–"], ["review/conflict", "–"], ["review/open", "0"], ["checks/running", "1"], ["checks/unknown", "1"]]) await expect(cell(id)).toHaveText(n);
+  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 of them");
+  await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are not there: gh is not logged in to GitHub.");
+});
+
 test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
   await open(page, "absent");
   await expect(page.locator('[data-source="db"]')).toHaveAttribute("data-state", "absent");

@@ -27,7 +27,7 @@ function reader(model) {
   const { tips, inner } = model.chain, notes = model.chainNotes ?? {}, changes = notes.changes ?? model.chain.changes;
   const nodes = Object.fromEntries(Object.entries(model.chain.nodes).map(([id, n]) => [id, { ...n, key: n.key ?? notes.keys?.[id] }]));
   const steps = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x])));
-  const sum = (...ids) => (ids.every((id) => steps.get(id)?.live) ? ids.reduce((n, id) => n + steps.get(id).count, 0) : null);
+  const sum = (...ids) => (ids.every((id) => (steps.get(id)?.count ?? null) !== null) ? ids.reduce((n, id) => n + steps.get(id).count, 0) : null);
   const JOINED = { part: () => sum("todo/part", "todo/last"), owedDone: () => (model.closed ? model.closed.filter((t) => t.owed).length : null), "done/owed": () => model.counts.owed };
   const found = new Map([...model.tickets, ...(model.closed ?? [])].map((t) => [t.key, t]));
   const ticket = (key) => found.get(key) ?? model.outside[key];

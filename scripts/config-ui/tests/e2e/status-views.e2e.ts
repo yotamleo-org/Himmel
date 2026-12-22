@@ -88,15 +88,15 @@ test("Live fills three bands in order and names who is working", async ({ page }
   expect(at.x + at.width).toBeLessThanOrEqual(head.x + head.width + 1);
 
   await page.getByRole("button", { name: "Look inside In CI" }).click();
-  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing"]);
+  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing", "0CI not known"]);
   await page.locator('.w21-zh[data-col="checks/running"]').press("ArrowRight");
-  await expect(page.locator(".w21-zh")).toHaveText(["1CI failing", "1CI running"]);
+  await expect(page.locator(".w21-zh")).toHaveText(["1CI failing", "1CI running", "0CI not known"]);
   const [from, to] = [await box(page.locator(".w21-zh").nth(1)), await box(page.locator(".w21-zh").nth(0))];
   await page.mouse.move(from.x + 20, from.y + 10);
   await page.mouse.down();
   await page.mouse.move(to.x + 20, to.y + 10, { steps: 5 });
   await page.mouse.up();
-  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing"]);
+  await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing", "0CI not known"]);
   await page.locator('.w21-zh[data-col="checks/failing"]').click();
   await expect(page.locator(".w21-rowg")).toHaveCount(1);
   await expect(page.locator('.w21-rowg[data-ticket="PROJ-11"]')).toContainText("Failing in CI: #122");

@@ -120,9 +120,12 @@ test("the four view settings are kept, and a broken record falls back to the def
 });
 
 test("Needs you lists what waits for the operator, or says that nothing does", () => {
-  const p = needsPage(asks) as unknown as El;
+  const p = needsPage(asks, Date.parse("2026-01-15T12:00:00Z")) as unknown as El;
   expect(lines(p)).toHaveLength(1);
-  expect(p.textContent).toContain("Confirm that a report from last January still opens");
+  expect(p.textContent).toContain("Keep reports for a yearConfirm that a report from last January still opensDue 12 Jan, 3 days late");
+  for (const [due, words] of [["2026-01-15", "Due 15 Jan, today"], ["2026-01-14", "Due 14 Jan, 1 day late"], ["2026-01-16", "Due 16 Jan"], ["soon", ""]]) {
+    expect((needsPage([{ id: "a", key: null, text: "Look", due }], Date.parse("2026-01-15T12:00:00Z")) as unknown as El).textContent).toBe(`Look${words}`);
+  }
   expect(p.all("a").map((a) => a.href)).toEqual(["#/status?t=PROJ-7"]);
   const none = needsPage([]) as unknown as El;
   expect(none.textContent).toContain("Nothing waits for you.");

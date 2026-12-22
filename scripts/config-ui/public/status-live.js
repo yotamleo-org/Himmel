@@ -104,7 +104,8 @@ export function flowHead(grid, model, ui, go, tickets) {
     for (const x of s.steps) {
       if (x.live) {
         const b = press(btn("w21-ss", "", () => choose([x.id], on.has(x.id))), on.has(x.id));
-        b.append(make("b", "", fmt(of.get(x.id) ?? 0)), make("span", "", x.label));
+        const n = of.get(x.id) ?? 0;
+        b.append(make("b", "", n || x.count !== null ? fmt(n) : "–"), make("span", "", x.label));
         col.append(b);
       } else if (!ui.lfew) {
         const d = tip(make("div", "w21-ss w21-nf"), "Nothing reports this step yet.");
@@ -169,7 +170,7 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
   for (const k of cols) {
     if (k !== colOf(t)) { r.append(make("span", `w21-trk${past ? " w21-past" : ""}`)); continue; }
     past = false;
-    r.append(tint(tip(btn(`w21-pill${t.step === "checks/failing" || t.step === "todo/waits" ? " w21-stop" : ""}`, label(t), open), t.note || "Open the ticket"), stageOf(t)));
+    r.append(tint(tip(btn(`w21-pill${["checks/failing", "review/conflict", "todo/waits"].includes(t.step) ? " w21-stop" : ""}`, label(t), open), t.note || "Open the ticket"), stageOf(t)));
   }
   grid.append(r);
 }

@@ -153,6 +153,7 @@
     "review/conflict": "Conflicts",
     "checks/running": "CI running",
     "checks/failing": "CI failing",
+    "checks/unknown": "CI not known",
     "go/green": "CI passed",
     "go/queue": "In the merge queue",
     "go/ready": "Agent ready to merge",

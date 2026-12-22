@@ -1,4 +1,4 @@
-// Promise: GET /api/status joins the seven local sources without changing one, keeps the last good read of a source that fails, and never names a file.
+// Promise: GET /api/status joins its eight sources without changing one, keeps the last good read of a source that fails, and never names a file.
 import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -35,13 +35,13 @@ test("the answer joins the sources, with Jira first", async () => {
   const { model, ask } = boot(), m = await model();
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
   expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
-  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, elsewhere: { prs: 0, sessions: 0 } });
-  expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(7).fill(["ok", false]));
+  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
   expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
   expect(m.tickets.find((t) => t.key === "PROJ-5")).toMatchObject({ promise: 1, owed: 1, merged: [102], openSubtasks: 1, parent: "PROJ-20" });
   expect(m.tickets.find((t) => t.key === "PROJ-2")!.sessions.map((s) => [s.threadId, s.kind])).toEqual([["t-review", "review"]]);
   expect(Object.keys(m.outside).sort()).toEqual(["PROJ-20", "PROJ-21", "PROJ-22", "PROJ-23"]);
-  expect(m.asks).toEqual([{ id: "owed-3", key: "PROJ-4", text: "Confirm that the old reports still open" }]);
+  expect(m.asks).toEqual([{ id: "owed-3", key: "PROJ-4", title: "Show <img src=x onerror=alert(1)> as plain text", text: "Confirm that the old reports still open" }]);
   expect([m.prBase, m.jiraBase]).toEqual(["https://github.com/o/n", null]);
   const closed = await (await ask("?part=closed")).json() as { tag: string; tickets: Closed[] };
   expect(closed.tag).toBe(m.closedTag);
@@ -72,7 +72,7 @@ test("no source at all is an empty page that says why, not an error", async () =
   expect(r.status).toBe(200);
   const m = await r.json() as StatusModel;
   expect(m.sources.db).toMatchObject({ state: "absent", reason: "there is no state database on this machine yet" });
-  expect(Object.values(m.sources).map((s) => s.state === "absent" && !!s.reason)).toEqual([true, true, true, true, true, true, true]);
+  expect(Object.values(m.sources).map((s) => s.state === "absent" && !!s.reason)).toEqual(Array(8).fill(true));
   expect([m.tickets, m.notes, m.counts.total]).toEqual([[], [], 0]);
 });
 

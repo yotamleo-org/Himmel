@@ -134,6 +134,8 @@ export const openBlockers = (model, ticket) => (ticket.blockedBy ?? []).filter((
 });
 export const meaning = (model, step) => model.chain?.tips?.steps?.[step]?.[1] ?? "";
 export const liveSteps = (stage) => stage.steps.filter((x) => x.live);
+/** The server sends no count for a step that it could not look for; nothing found is then not a zero. */
+export const stepCount = (step, n, say = fmt) => (n || step.count !== null ? say(n) : "–");
 export const versionName = (v) => (v.name === "none" ? "No version" : v.name);
 
 /** A peek at the tickets behind a number, drawn on hover by the page. */
@@ -162,12 +164,12 @@ export function float(box, el) {
   box.style.setProperty("top", `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(0, r.top - w.top - box.offsetHeight - 8) : below}px`);
 }
 
-const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs" };
+const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
 const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
 const STATE = { absent: "not there", disabled: "switched off", error: "could not be read" };
 /** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
-  const p = make("p", "w21-src"), word = { live: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
+  const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
   const add = (id, text, warn) => {
     const e = make("span", warn ? "w21-warn" : "", text);
     e.dataset.source = id;

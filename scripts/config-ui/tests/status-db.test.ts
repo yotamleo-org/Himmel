@@ -14,18 +14,15 @@ const scratch = () => { const d = mkdtempSync(join(realpathSync(tmpdir()), "stat
 const seed = (o: Record<string, unknown> = {}) => seedStatusDb(scratch(), o);
 const sha = (f: string) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
-test("a populated database gives its tickets, open pull requests, holds and unowned pull requests", () => {
+test("a populated database gives its tickets, open pull requests, holds", () => {
   const now = new Date("2026-12-21T12:00:00Z"), f = readDbFacts(seed({ now }).env);
-  expect(f).toMatchObject({ enabled: true, lastIngest: now.toISOString(), queue: [], unowned: [{ repo: "o/n", number: 14 }] });
+  expect(f).toMatchObject({ enabled: true, lastIngest: now.toISOString(), queue: [] });
   expect(f.tickets.map((t) => [t.key, t.state])).toEqual([["PROJ-1", "live"], ["PROJ-2", "live"], ["PROJ-3", "live"], ["PROJ-4", "IDLE-HELD"], ["PROJ-5", "wrapped"], ["PROJ-6", "parked"], ["PROJ-7", "none"]]);
   expect(f.prs).toEqual([
-    { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, draft: false }, { repo: "o/n", number: 13, ticket: "PROJ-3", head: "", draft: true }, { repo: "o/n", number: 14, ticket: null, head: "", draft: false },
+    { repo: "o/n", number: 12, ticket: "PROJ-2", branch: "proj-2-review", author: "human", head: HEAD, draft: false }, { repo: "o/n", number: 13, ticket: "PROJ-3", branch: "proj-3-draft", author: "human", head: "", draft: true },
+    { repo: "o/n", number: 14, ticket: null, branch: "stray-branch-no-ticket", author: "human", head: "", draft: false },
   ]);
   expect(f.holds).toEqual([{ ticket: "PROJ-4", kind: "operator", reviewBy: "2026-12-22T12:00:00.000Z" }, { ticket: "PROJ-6", kind: "chain-order", reviewBy: "2026-12-20T12:00:00.000Z" }]);
-});
-
-test("two active queue documents of one repo give each unowned pull request once", () => {
-  expect(readDbFacts(seed({ multi: true }).env).unowned).toEqual([{ repo: "o/n", number: 14 }]);
 });
 
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
@@ -49,7 +46,7 @@ test("reading changes nothing: the database bytes and time are the same after a 
 });
 
 type Rows = Record<string, any[]>;
-const EMPTY: Rows = { meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], v_unowned_open_prs: [], slices: [], v_partial_merges: [] };
+const EMPTY: Rows = { meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [] };
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({ all: () => { log.push(sql); const t = /FROM (\w+)/.exec(sql)![1]; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; } }),
   exec: (sql: string) => { log.push(sql); },
