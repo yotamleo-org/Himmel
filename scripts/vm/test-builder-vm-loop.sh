@@ -426,6 +426,7 @@ check "sync: directory to file succeeds" rc_is 0
 check "sync: directory to file leaves the trees equal" same_tree "$WT" "$G" .env x.local.json .npmrc
 ln -s probe.sh "$WT/lnk2d"
 loop sync --session "$sess" >/dev/null
+check "sync: the guest holds the link before it turns into a directory" test -L "$G/lnk2d"
 rm "$WT/lnk2d"; mkdir "$WT/lnk2d"; printf 'inner\n' > "$WT/lnk2d/x"
 out=$(loop sync --session "$sess" 2>&1); rc=$?
 check "sync: a link turned into a directory succeeds" rc_is 0
@@ -513,6 +514,17 @@ rm -f "$G/esc" "$G/esc2"
 out=$(loop sync --session "$sess" 2>&1); rc=$?
 check "sync: once the guest link is gone the sync works again" test "$rc" -eq 0 -a -f "$G/esc2/b.txt"
 rm -rf "$WT/esc2"
+loop sync --session "$sess" >/dev/null
+printf 'keep\n' > "$WT/rm-then.txt"
+loop sync --session "$sess" >/dev/null
+rm "$WT/rm-then.txt"; mkdir -p "$WT/esc3"; printf 'new\n' > "$WT/esc3/c.txt"
+ln -s "$WORK/guest-outside" "$G/esc3"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a copy refused under a guest link deletes nothing first" test "$rc" -eq 3 -a -f "$G/rm-then.txt"
+rm -f "$G/esc3"; printf 'keep\n' > "$WT/rm-then.txt"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: after a refused sync a restored file is still on the guest" test "$rc" -eq 0 -a -f "$G/rm-then.txt"
+rm -rf "$WT/esc3"; rm "$WT/rm-then.txt"
 loop sync --session "$sess" >/dev/null
 
 loop stop --session "$sess"; rc=$?
