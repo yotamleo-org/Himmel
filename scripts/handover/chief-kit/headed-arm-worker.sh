@@ -202,7 +202,7 @@
 # --judge: launches a judge
 # session through this SAME launcher rather than a separate mechanism. Forces
 # --profile console-judge (a real --profile conflicts, exit 2, same shape as
-# --relay above); an empty MODEL defaults to claude-opus-5-5 at medium effort
+# --relay above); an empty MODEL defaults to claude-opus-5-6 at medium effort
 # (high when the doc carries an Effort exception line of high or xhigh),
 # but only on the native lane. HIMMEL_CONSOLE_LEG=1 is
 # already exported for every worker, so Guard E (go.sh refuses under it,
@@ -1115,14 +1115,14 @@ if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
     EFFORT_ROLE_SOURCE=consult
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
-    [ -z "$MODEL" ] && MODEL=claude-opus-5-5
+    [ -z "$MODEL" ] && MODEL=claude-opus-5-6
     JUDGE_DEFAULT_EFFORT=medium
     grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
     EFFORT_ROLE_SOURCE=judge
 fi
 if [ "$RM" -eq 1 ]; then
-    [ -z "$MODEL" ] && MODEL=claude-opus-5-5
+    [ -z "$MODEL" ] && MODEL=claude-opus-5-6
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
     EFFORT_ROLE_SOURCE=release-manager
 fi
@@ -1927,12 +1927,13 @@ if [ "$LANE" = "openrouter" ]; then
     OR_MODEL="${OR_MODEL%\[1m\]}"
     case "$OR_MODEL" in
         claude-sonnet-5-5) OR_MODEL=anthropic/claude-sonnet-5.5 ;;
+        claude-opus-5-6) OR_MODEL=anthropic/claude-opus-5.6 ;;
         claude-opus-5-5) OR_MODEL=anthropic/claude-opus-5.5 ;;
         claude-fable-5-1) OR_MODEL=anthropic/claude-fable-5.1 ;;
     esac
     case "$OR_MODEL" in
         anthropic/claude-sonnet-5.5) MODEL=sonnet ;;
-        anthropic/claude-opus-5.5) MODEL=opus ;;
+        anthropic/claude-opus-5.6|anthropic/claude-opus-5.5) MODEL=opus ;;
         anthropic/claude-fable-5.1) MODEL="$OR_MODEL" ;;
         *) echo "headed-arm-worker: unsupported OpenRouter model: $OR_MODEL (no verified 1M slug; Haiku is not a worker tier)" >&2; exit 2 ;;
     esac

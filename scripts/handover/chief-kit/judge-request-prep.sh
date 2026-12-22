@@ -161,7 +161,7 @@ jq -e '.prompt and .model and .subagent_type' "$RUN/dispatch.json" >/dev/null 2>
 jq -r '.prompt' "$RUN/dispatch.json" > "$RUN/brief.md" || die "cannot write $RUN/brief.md"
 
 CLASS=first
-if grep -q '^DELTA-JUDGE: ' "$RUN/brief.md"; then CLASS=finding
+if head -n 1 "$RUN/brief.md" | grep -q '^ROUTE: judge re-judge finding '; then CLASS=finding
 elif grep -q 'gen-judge-brief: delta: trust against' "$RUN/gen.err"; then CLASS=trust; fi
 
 printf 'JUDGE-PREP %s\nclass: %s\npr: %s head: %s\nbrief: %s\nagent-input: %s\n' \

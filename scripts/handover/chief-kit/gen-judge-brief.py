@@ -30,7 +30,7 @@ REASON line; a reason on an Opus judge is refused.
 --no-persist (with --dispatch-json only; the judge desk's brief) drops the persist step: the prompt
 says not to run judge-dir.sh or write-verdict.sh and to write no file, since the reply is the
 verdict, and its result contract asks for a `class:` line on a NO-GO and one `finding:` line per
-finding, the shape delta-class.sh --verdict-file reads. The DELTA-JUDGE line and the model stay.
+finding, the shape delta-class.sh --verdict-file reads. The ROUTE line and the model stay.
 
 spec.json keys. Required: qid (kebab/alnum, e.g. j2599a), ticket (the doc's key), question
 (one line, verbatim), reason, prior (the Prior art line; a bare none or a <placeholder> is
@@ -39,7 +39,7 @@ tier-return|operator-ruling; the launcher refuses an opus/fable judge without th
 Optional: pr + head (a 40-hex sha; the change under review), tickets (ticket keys), author_doc
 (the worker's own handover doc), attack (list of lines of attack to try, NOT conclusions),
 evidence (list of {item, for}), completion (default: the PR merge-question shape),
-description, model (default claude-opus-5-5), do_not, delta_class (trust, finding, or none when
+description, model (default claude-opus-5-6), do_not, delta_class (trust, finding, or none when
 the `delta: no-op` write was refused; usually left out, see below), model_reason (why this judge
 runs off Opus, --dispatch-json only; escalation_reason is the legacy key), supersedes (a list of qids whose NO-GOs for
 the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
@@ -77,8 +77,8 @@ prints as trust is refused, and so is none against trust or finding. When the re
 read the spec is used as given (a first judge keeps Opus).
 
 The model follows the class. A first judge, a trust delta and a declared none delta keep Opus. A
-finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and carries the line
-`DELTA-JUDGE: <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
+finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and opens its prompt with the
+line `ROUTE: judge re-judge finding <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
 The last stdout field is `model=<id>`.
 
@@ -88,7 +88,7 @@ for a no-PR question the chief marks trust-grade), a trust delta, or a first jud
 base with origin/main touches a path of origin/main's scripts/ci/ci-trust-paths.txt (the grep -E match delta-class.sh
 uses) or a file under a hooks/ directory (any git or read error reads as a trust path). Every other judge, a judge with no
 PR included, runs at medium. An Opus judge at high other than Fable opens its prompt with ROUTE: judge first trust [<head>]
-or ROUTE: judge re-judge trust <head>, which routes row J0; a first non-trust judge opens with ROUTE: judge first
+or ROUTE: judge re-judge trust <head>, which routes row J0 (a finding delta opens with ROUTE: judge re-judge finding <head>, row J2); a first non-trust judge opens with ROUTE: judge first
 non-trust <head> (J3). A headed brief carries the Effort exception line (with the reason) exactly when the effort is high
 and the judge is not a finding delta.
 
@@ -114,14 +114,14 @@ import argparse, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
-DEFAULT_MODEL = 'claude-opus-5-5'
+DEFAULT_MODEL = 'claude-opus-5-6'
 DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
                          'rejudge_reason', 'ruling', 'branch', 'trust'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
-AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
+AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
 CLAUDE_ID = re.compile(r'claude-(opus|sonnet|haiku|fable)-[0-9][0-9a-z.-]*\Z')
 TABLE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes',
@@ -168,7 +168,7 @@ def validate(s, in_process=False):
                 'got %r' % (dc,))
         if dc == 'finding':
             if not (s.get('pr') and s.get('head')):
-                die('delta_class finding needs pr and head: the DELTA-JUDGE marker names the head it judges')
+                die('delta_class finding needs pr and head: the ROUTE line names the head it judges')
             if s.get('model') is not None and s['model'] != DELTA_MODEL:
                 die('delta_class finding runs on %s, not %r; drop the model key' % (DELTA_MODEL, s['model']))
     missing = [k for k in REQUIRED if not s.get(k) and not (k == 'tier' and dc == 'finding')]
@@ -496,6 +496,8 @@ def classify_delta(s):
 
 def agent_alias(s):
     model = model_of(s)
+    if model == 'claude-opus-5-5':
+        die('The opus Agent alias targets Opus 5.6. Launch a T3 judge thread to pin Opus 5.5 and give the route exception reason.')
     alias = AGENT_ALIASES.get(model)
     if alias is None:
         m = CLAUDE_ID.match(model)
@@ -559,7 +561,7 @@ def judge_effort_for(s, alias):
     head = s.get('head')
     tail = ' %s' % head if head else ''
     if s.get('delta_class') == 'finding':
-        return router_effort('re-judge', 'finding'), None, 'finding delta'
+        return router_effort('re-judge', 'finding'), 'ROUTE: judge re-judge finding %s' % head, 'finding delta'
     if alias == 'fable' or tier_gate(model_of(s)) == 'fable':
         return 'high', None, 'Fable judge, the hard call'
     if s.get('trust') is True:
@@ -692,8 +694,6 @@ def dispatch_prompt(s, a, alias):
              'JUDGE-BRIEF: %s' % s['_brief_nonce']]
     if s.get('_route_line'):
         lines = [s['_route_line']] + lines
-    if s.get('delta_class') == 'finding':
-        lines.append('DELTA-JUDGE: %s' % s['head'])
     if s.get('_model_reason'):
         lines.append('REASON: %s' % s['_model_reason'])
     lines += ['',
@@ -910,7 +910,6 @@ def render(s, a, template):
         die('template drift: expected one paragraph starting %r, found %d' % ('> **You are the judge for', len(judge_at)))
     judge_para = paras[judge_at[0]].replace('<model>', model)
     if s.get('delta_class') == 'finding':
-        judge_para += '\n\nDELTA-JUDGE: %s' % s['head']
         tier_line = '> **Tier:** sonnet — delta re-judge: delta-class.sh printed finding for this push, so it runs on Sonnet'
     else:
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])
