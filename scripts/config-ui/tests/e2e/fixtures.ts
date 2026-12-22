@@ -62,7 +62,7 @@ export function buildFeed(v: Variant = {}) {
 
 export type Alert = { labels: Record<string, string>; annotations: Record<string, string> };
 export type TrackerKind = "jira" | "local" | "github" | "none";
-export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean };
+export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean; seedState?: (dir: string) => Record<string, string> };
 const boardIssue = (n: number, status: string, cat: string, fv: string, title: string, blockedBy: string[] = [], sector = "") =>
   ["---", `key: "${BOARD_PROJECT}-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`, `labels: []`,
     `fixVersions: ${fv ? `[${JSON.stringify(fv)}]` : "[]"}`, `parent: null`, ...(sector ? [`sector: ${JSON.stringify(sector)}`] : []), `created: "2026-10-01T00:00:00.000+0000"`,
@@ -184,6 +184,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
+    ...(o.seedState ? o.seedState(dir) : {}),
     HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";

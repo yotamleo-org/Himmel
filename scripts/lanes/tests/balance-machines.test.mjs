@@ -1,14 +1,16 @@
 // Promise: a malformed registry is accepted, the busier machine is picked over an idle one, or a full fleet is not refused.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditImbalance, pick, validateMachines } from '../balance-machines.mjs';
 
 const CLI = fileURLToPath(new URL('../balance-machines.mjs', import.meta.url));
+const dirs = [];
+after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const m = (id, over = {}) => ({ id, environmentId: `env-${id}`, os: 'linux', arch: 'x86_64', maxSlots: 4, capabilities: ['node', 'shell'], quotaPool: `pool-${id}`, enabled: true, ...over });
 const fleet = () => [m('linux'), m('mac', { os: 'macos', arch: 'arm64', capabilities: ['node', 'shell', 'macos-tart'] })];
 
@@ -59,7 +61,7 @@ test('audit-imbalance names the idle machine', () => {
 });
 
 test('CLI exit codes', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  const dir = mkdtempSync(join(tmpdir(), 'bm-')); dirs.push(dir);
   const cfg = join(dir, 'm.json');
   const run = (...a) => spawnSync('node', [CLI, ...a], { encoding: 'utf8' });
   writeFileSync(cfg, JSON.stringify(fleet()));
@@ -86,7 +88,7 @@ test('CLI exit codes', () => {
 });
 
 test('malformed occupancy and quota are refused with exit 2 naming the key', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  const dir = mkdtempSync(join(tmpdir(), 'bm-')); dirs.push(dir);
   const cfg = join(dir, 'm.json');
   writeFileSync(cfg, JSON.stringify(fleet()));
   const run = (flag, doc, ...more) => {
@@ -116,7 +118,7 @@ test('malformed occupancy and quota are refused with exit 2 naming the key', () 
 });
 
 test('running through a symlink still runs main', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bm-'));
+  const dir = mkdtempSync(join(tmpdir(), 'bm-')); dirs.push(dir);
   const link = join(dir, 'link.mjs');
   symlinkSync(CLI, link);
   const r = spawnSync('node', [link, 'bogus'], { encoding: 'utf8' });

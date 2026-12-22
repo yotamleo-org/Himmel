@@ -62,7 +62,7 @@ a pinned repository, as `cook` does (`Leonxlnx/cook` at the reviewed sha in `mar
 `--apply` of the Antigravity profile fetches that sha like any pin; the `SKILL.md` name must equal `name`. The Codex copy
 leaves out the checkout's `.git`.
 
-`gpt-prompting` covers developer-versus-user instructions, plan before edit, short structured output
+`gpt-prompting` covers developer-versus-user instructions, plan before edit, a result-first report with its proof
 and a seven-point UI check (layout, hierarchy, spacing, contrast, responsive states, motion, fidelity)
 with a screenshot before "done".
 

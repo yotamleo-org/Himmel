@@ -30,7 +30,7 @@ REASON line; a reason on an Opus judge is refused.
 --no-persist (with --dispatch-json only; the judge desk's brief) drops the persist step: the prompt
 says not to run judge-dir.sh or write-verdict.sh and to write no file, since the reply is the
 verdict, and its result contract asks for a `class:` line on a NO-GO and one `finding:` line per
-finding, the shape delta-class.sh --verdict-file reads. The DELTA-JUDGE line and the model stay.
+finding, the shape delta-class.sh --verdict-file reads. The ROUTE line and the model stay.
 
 spec.json keys. Required: qid (kebab/alnum, e.g. j2599a), ticket (the doc's key), question
 (one line, verbatim), reason, prior (the Prior art line; a bare none or a <placeholder> is
@@ -39,7 +39,7 @@ tier-return|operator-ruling; the launcher refuses an opus/fable judge without th
 Optional: pr + head (a 40-hex sha; the change under review), tickets (ticket keys), author_doc
 (the worker's own handover doc), attack (list of lines of attack to try, NOT conclusions),
 evidence (list of {item, for}), completion (default: the PR merge-question shape),
-description, model (default claude-opus-5-5), do_not, delta_class (trust, finding, or none when
+description, model (default claude-opus-5-6), do_not, delta_class (trust, finding, or none when
 the `delta: no-op` write was refused; usually left out, see below), model_reason (why this judge
 runs off Opus, --dispatch-json only; escalation_reason is the legacy key), supersedes (a list of qids whose NO-GOs for
 the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
@@ -54,16 +54,19 @@ sentence saying when each applies.
 
 A branch spec (branch + head, no pr; pr and branch together are refused) is for a branch with no PR yet,
 e.g. a worker past the review-round cap whose PR cannot open until a judge GO clears its cr-pending marker.
-The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), a branch
-the remote lacks is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
+The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), or
+the branch's local tip (refs/heads/<branch> in the current checkout's git dir) when that strictly descends from the
+tip on origin or the remote lacks the branch; such a brief is marked unpublished (review runs before a push). Any
+other head is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
 (write-verdict.sh takes no NO-GO without a PR, so a NO-GO is the reply), its judge dir is `judge-dir.sh <first 8 hex
 of the head as a number>` (judge-dir.sh and its guard want a number), and no judge-pending marker is written (that
 gates PR heads in auto-go.sh). Effort follows the branch diff from its merge base like a PR's. A branch spec
 takes no delta_class finding, supersedes or ruling (each needs a pr).
 
 A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
-headRefOid`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on stderr and
-not a refusal), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
+headRefOid,headRefName`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on
+stderr and not a refusal), unless the head is the local tip of the PR's branch and strictly descends from the live
+head (the brief is then marked unpublished), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
 the spec carries a non-blank rejudge_reason (the live-head refusal has no override). The spec's own qid and the qids
 it names in supersedes do not count as another qid; the supersedes check judges those.
 
@@ -77,8 +80,8 @@ prints as trust is refused, and so is none against trust or finding. When the re
 read the spec is used as given (a first judge keeps Opus).
 
 The model follows the class. A first judge, a trust delta and a declared none delta keep Opus. A
-finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and carries the line
-`DELTA-JUDGE: <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
+finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and opens its prompt with the
+line `ROUTE: judge re-judge finding <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
 The last stdout field is `model=<id>`.
 
@@ -88,7 +91,7 @@ for a no-PR question the chief marks trust-grade), a trust delta, or a first jud
 base with origin/main touches a path of origin/main's scripts/ci/ci-trust-paths.txt (the grep -E match delta-class.sh
 uses) or a file under a hooks/ directory (any git or read error reads as a trust path). Every other judge, a judge with no
 PR included, runs at medium. An Opus judge at high other than Fable opens its prompt with ROUTE: judge first trust [<head>]
-or ROUTE: judge re-judge trust <head>, which routes row J0; a first non-trust judge opens with ROUTE: judge first
+or ROUTE: judge re-judge trust <head>, which routes row J0 (a finding delta opens with ROUTE: judge re-judge finding <head>, row J2); a first non-trust judge opens with ROUTE: judge first
 non-trust <head> (J3). A headed brief carries the Effort exception line (with the reason) exactly when the effort is high
 and the judge is not a finding delta.
 
@@ -114,14 +117,14 @@ import argparse, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
-DEFAULT_MODEL = 'claude-opus-5-5'
+DEFAULT_MODEL = 'claude-opus-5-6'
 DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
                          'rejudge_reason', 'ruling', 'branch', 'trust'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
-AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
+AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
 CLAUDE_ID = re.compile(r'claude-(opus|sonnet|haiku|fable)-[0-9][0-9a-z.-]*\Z')
 TABLE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes',
@@ -168,7 +171,7 @@ def validate(s, in_process=False):
                 'got %r' % (dc,))
         if dc == 'finding':
             if not (s.get('pr') and s.get('head')):
-                die('delta_class finding needs pr and head: the DELTA-JUDGE marker names the head it judges')
+                die('delta_class finding needs pr and head: the ROUTE line names the head it judges')
             if s.get('model') is not None and s['model'] != DELTA_MODEL:
                 die('delta_class finding runs on %s, not %r; drop the model key' % (DELTA_MODEL, s['model']))
     missing = [k for k in REQUIRED if not s.get(k) and not (k == 'tier' and dc == 'finding')]
@@ -359,14 +362,40 @@ GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or (GH_READ if os.path.isfile(GH_READ)
 
 
 def live_head(pr):
+    """(head, branch) of the PR as gh reads it, or (None, '') when unreadable; branch is '' for a fork PR."""
     try:
-        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid', '--jq', '.headRefOid'], cwd=ANCHOR,
+        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid,headRefName,isCrossRepository', '--jq',
+                            '.headRefOid + " " + (.headRefName // "") + " " + (.isCrossRepository | tostring)'],
+                           cwd=ANCHOR,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                            timeout=30)
     except (OSError, subprocess.SubprocessError, UnicodeError):
-        return None
-    out = r.stdout.strip().lower()
-    return out if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{40}', out) else None
+        return None, ''
+    out = r.stdout.split()
+    if r.returncode != 0 or not out or not re.fullmatch(r'[0-9a-f]{40}', out[0].lower()):
+        return None, ''
+    return out[0].lower(), (out[1] if len(out) > 2 and out[2] == 'false' else '')
+
+
+# git-env-ok: local_descendant runs git with an env that drops every GIT_* name
+def local_descendant(branch, head, live):
+    """True when head is the local tip of branch in this checkout's git dir and strictly descends from live, or
+    live is None (the remote lacks the branch). Review runs before a push, so a head that waits on a judge is the
+    unpushed local tip on top of the published one."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+    def git(*a):
+        return subprocess.run(['git'] + list(a), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, timeout=60, env=env)
+    if not re.fullmatch(r'[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*', branch or ''):
+        return False
+    try:
+        tip = git('rev-parse', '--verify', '-q', 'refs/heads/%s^{commit}' % branch)
+        if tip.returncode != 0 or tip.stdout.strip().lower() != head:
+            return False
+        return live is None or (live != head and git('merge-base', '--is-ancestor', live, head).returncode == 0)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
 
 
 def nogo_at_head(vdir, pr, head, skip, unread):
@@ -414,11 +443,19 @@ def branch_gate(s):
               % (s['branch'], remote), file=sys.stderr)
         return
     live = r.stdout.split('\t')[0].strip().lower()
+    if live == s['head']:
+        return
+    if local_descendant(s['branch'], s['head'], live or None):
+        s['_unpublished'] = (s['branch'], live)
+        print('gen-judge-brief: unpublished: head %s is the local tip of branch %s, %s; the brief is marked unpublished'
+              % (s['head'], s['branch'], ('ahead of its tip %s on %s' % (live, remote)) if live
+                 else 'not on %s yet' % remote), file=sys.stderr)
+        return
     if not live:
-        die('branch %s is not on %s: push it so the judge can read the head %s' % (s['branch'], remote, s['head']))
-    if live != s['head']:
-        die('head %s is not the live tip of branch %s: the tip is %s. A judge sent to a moved head repeats an '
-            'earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
+        die('branch %s is not on %s and %s is not its local tip: judge the local tip or push the branch'
+            % (s['branch'], remote, s['head']))
+    die('head %s is not the live tip of branch %s: the tip is %s, and the head is not a local tip that descends from '
+        'it. A judge sent to a moved head repeats an earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
 
 
 def head_gate(s):
@@ -428,13 +465,18 @@ def head_gate(s):
         return branch_gate(s)
     if not (s.get('pr') and s.get('head')):
         return
-    live = live_head(s['pr'])
+    live, branch = live_head(s['pr'])
     if live is None:
         print('gen-judge-brief: live head: PR %s could not be read through gh; the head is not checked' % s['pr'],
               file=sys.stderr)
     elif live != s['head']:
-        die('head %s is not the live head of PR %s: the live head is %s. A judge sent to a moved head repeats an '
-            'earlier verdict; judge the live head' % (s['head'], s['pr'], live))
+        if not local_descendant(branch, s['head'], live):
+            die('head %s is not the live head of PR %s: the live head is %s, and the head is not the local tip of its '
+                'branch on top of it. A judge sent to a moved head repeats an earlier verdict; judge the live head'
+                % (s['head'], s['pr'], live))
+        s['_unpublished'] = (branch, live)
+        print('gen-judge-brief: unpublished: head %s is the local tip of %s, ahead of PR %s\'s live head %s; the '
+              'brief is marked unpublished' % (s['head'], branch, s['pr'], live), file=sys.stderr)
     unread = []
     try:
         vdir = verdicts_dir()
@@ -496,6 +538,8 @@ def classify_delta(s):
 
 def agent_alias(s):
     model = model_of(s)
+    if model == 'claude-opus-5-5':
+        die('The opus Agent alias targets Opus 5.6. Launch a T3 judge thread to pin Opus 5.5 and give the route exception reason.')
     alias = AGENT_ALIASES.get(model)
     if alias is None:
         m = CLAUDE_ID.match(model)
@@ -559,7 +603,7 @@ def judge_effort_for(s, alias):
     head = s.get('head')
     tail = ' %s' % head if head else ''
     if s.get('delta_class') == 'finding':
-        return router_effort('re-judge', 'finding'), None, 'finding delta'
+        return router_effort('re-judge', 'finding'), 'ROUTE: judge re-judge finding %s' % head, 'finding delta'
     if alias == 'fable' or tier_gate(model_of(s)) == 'fable':
         return 'high', None, 'Fable judge, the hard call'
     if s.get('trust') is True:
@@ -692,8 +736,6 @@ def dispatch_prompt(s, a, alias):
              'JUDGE-BRIEF: %s' % s['_brief_nonce']]
     if s.get('_route_line'):
         lines = [s['_route_line']] + lines
-    if s.get('delta_class') == 'finding':
-        lines.append('DELTA-JUDGE: %s' % s['head'])
     if s.get('_model_reason'):
         lines.append('REASON: %s' % s['_model_reason'])
     lines += ['',
@@ -841,19 +883,31 @@ def evidence_text(s):
         nonlocal n
         n += 1
         out.append('%d. %s' % (n, text))
+    unpub = s.get('_unpublished')
+    if unpub:
+        ub, ul = unpub
+        item('UNPUBLISHED head `%s`: the local tip of branch `%s`, %s. It is not published yet, as review runs before '
+             'the push, so no live-head check or fetch reaches it.'
+             % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip'))
+    if unpub:
+        live_check = ('(check `git rev-parse refs/heads/%s` prints the head, or stop: the branch moved on and this '
+                      'head is superseded; ' % unpub[0])
+    elif s.get('pr'):
+        live_check = ('(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints '
+                      '`commit`, a bare `git fetch origin` if not, never a refspec fetch; ' % (s['pr'], s.get('head')))
+    else:
+        live_check = ('(check `git ls-remote origin refs/heads/%s` prints the head and `git cat-file -t %s` prints '
+                      '`commit`, a bare `git fetch origin` if not, never a refspec fetch; ' % (s.get('branch'), s.get('head')))
     if s.get('pr'):
         item('PR %s at head `%s`: the change under review. Read the diff at that head, not main '
-             '(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints `commit`, '
-             'a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...%s`, '
-             '`git show %s:<path>` or `git archive %s` for a tree; '
+             '%sthen `git diff origin/main...%s`, `git show %s:<path>` or `git archive %s` for a tree; '
              'never FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
-             % (s['pr'], s['head'], s['pr'], s['head'], s['head'], s['head'], s['head']))
+             % (s['pr'], s['head'], live_check, s['head'], s['head'], s['head']))
     if s.get('branch'):
         item('Branch `%s` at head `%s` (it has no PR yet): the change under review. Read the diff at that head, not '
-             'main (check `git ls-remote origin refs/heads/%s` prints the head and `git cat-file -t %s` prints '
-             '`commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...%s`, '
-             '`git show %s:<path>` or `git archive %s` for a tree; never FETCH_HEAD, which a parallel judge\'s '
-             'fetch overwrites).' % (s['branch'], s['head'], s['branch'], s['head'], s['head'], s['head'], s['head']))
+             'main %sthen `git diff origin/main...%s`, `git show %s:<path>` or `git archive %s` for a tree; never '
+             'FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
+             % (s['branch'], s['head'], live_check, s['head'], s['head'], s['head']))
     if s.get('head'):
         item('Recorded ceilings for the touched files, as `bash %s --range origin/main...%s` printed them when this '
              'brief was written (re-run it if the header says `not read`): context to verify, not a verdict. Check each '
@@ -910,7 +964,6 @@ def render(s, a, template):
         die('template drift: expected one paragraph starting %r, found %d' % ('> **You are the judge for', len(judge_at)))
     judge_para = paras[judge_at[0]].replace('<model>', model)
     if s.get('delta_class') == 'finding':
-        judge_para += '\n\nDELTA-JUDGE: %s' % s['head']
         tier_line = '> **Tier:** sonnet — delta re-judge: delta-class.sh printed finding for this push, so it runs on Sonnet'
     else:
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])

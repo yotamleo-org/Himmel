@@ -164,11 +164,12 @@ case "$CMD" in
         new_row="$(printf '%s' "$METADATA" | jq -c --arg kind "$KIND" '. + {kind: $kind}')" || { echo "owe: cannot read the metadata" >&2; exit 2; }
         answer="$(printf '%s' "$new_row" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row)"; prc=$?
         case "$prc:$answer" in
-            0:proof) printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
-                   || ! printf '%s' "$KEY" | grep -Eq '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' \
-                   || METADATA="$(printf '%s' "$METADATA" | jq -c --argjson e "$NOW" '. + {due: ($e | todate | .[0:10]),
-                       proof_wake: {kind: "now", reason: "a proof row written with no due or wake runs now", attempt: 1, origin_ts: ($e | todate)}}')" \
-                   || { echo "owe: cannot give the proof row its now wake" >&2; exit 4; } ;;
+            0:proof)
+                METADATA="$(printf '%s' "$METADATA" | jq -c --argjson e "$NOW" --arg key "$KEY" '
+                    del(.due)
+                    | if .source_pr == null and ($key | test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$")) then
+                        .proof_wake = {kind: "now", reason: "a keyed proof runs now", attempt: 1, origin_ts: ($e | todate)}
+                      else . end')" || { echo "owe: cannot prepare the proof row" >&2; exit 4; } ;;
             1:not-proof) ;;
             *) echo "owe: cannot decide whether this is a proof row (proof_wake.py exit $prc); nothing written" >&2; exit 4 ;;
         esac
