@@ -2682,6 +2682,9 @@ mv "$c143_codex/sessions" "$t/moved-sessions" && ln -s "$t/moved-sessions" "$c14
 head -c 2097152 /dev/zero > "$t/moved-db" && ln -s "$t/moved-db" "$c143_codex/state_5.sqlite"
 c143_out="$(c143_run)"
 if grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)' && grepq "$c143_out" -F 'Codex thread database 2.0M'; then pass "C143 a symlinked store and database are sized at their targets"; else fail "C143 symlink -> $c143_out"; fi
+mv "$c143_agy/home-b" "$t/moved-home" && ln -s "$t/moved-home" "$c143_agy/home-b"
+c143_out="$(c143_run)"
+if grepq "$c143_out" -F 'Antigravity provider homes 2.0M (2 homes, 2 files)'; then pass "C143 a symlinked provider home is sized at its target"; else fail "C143 symlinked home -> $c143_out"; fi
 mkdir -p "$c143_agy/home-b/locked" && : > "$c143_agy/home-b/locked/f" && chmod 000 "$c143_agy/home-b/locked"
 c143_out="$(c143_run)"
 if [ -r "$c143_agy/home-b/locked" ]; then pass "C143 unreadable folder: not testable as this user"; elif grepq "$c143_out" 'INFO C143-agent-store-sizes' && grepq "$c143_out" -F 'some files could not be read for: Antigravity provider homes'; then pass "C143 an unreadable folder -> INFO, not OK"; else fail "C143 unreadable -> $c143_out"; fi

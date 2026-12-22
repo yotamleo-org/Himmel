@@ -5401,9 +5401,10 @@ check_c141_unlisted_t3_worktrees() {
 }
 
 c143_scan() {
-    local dir="$1" out="$2" deadline="$3" pid
+    local out="$1" deadline="$2" pid
+    shift 2
     : > "$out"
-    find "$dir" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
+    find "$@" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         if [ "$SECONDS" -ge "$deadline" ]; then
@@ -5421,7 +5422,7 @@ c143_scan() {
 check_c143_agent_store_sizes() {
     local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
     local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
-    local over="" parts="" absent="" partial="" unread="" rc
+    local over="" parts="" absent="" partial="" unread="" rc roots
     case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
     budget=$((10#$budget))
     local deadline=$((SECONDS + budget))
@@ -5459,16 +5460,21 @@ check_c143_agent_store_sizes() {
             n=""
         else
             if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            roots=("$dir/")
+            n_homes=0
+            if [ "$label" = "Antigravity provider homes" ]; then
+                for home in "$dir"/*/; do
+                    [ -d "$home" ] || continue
+                    n_homes=$((n_homes+1))
+                    if [ -L "${home%/}" ]; then roots+=("$home"); fi
+                done
+            fi
             rc=0
-            c143_scan "$dir/" "$scratch/out" "$deadline" || rc=$?
+            c143_scan "$scratch/out" "$deadline" "${roots[@]}" || rc=$?
             case "$rc" in 1) state="partial" ;; 2) state="incomplete" ;; esac
             kb="$(awk '{ s += $1; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
             n="${kb#* } files"; kb="${kb% *}"
-            if [ "$label" = "Antigravity provider homes" ]; then
-                n_homes=0
-                for home in "$dir"/*/; do [ -d "$home" ] && n_homes=$((n_homes+1)); done
-                n="$n_homes homes, $n"
-            fi
+            if [ "$label" = "Antigravity provider homes" ]; then n="$n_homes homes, $n"; fi
         fi
         parts="$parts${parts:+; }$label $(c141_human_kb "$kb")${state:+ ($state)}${n:+ ($n)}"
         case "$state" in
