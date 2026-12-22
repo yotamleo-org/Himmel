@@ -1708,6 +1708,107 @@ rh_nogo ticketless 1 "$(rh_row 1797 in-force '')"
 exit "$FAIL"
 ) || FAIL=1
 
+(
+FAIL=0
+unset -f go_stop_file go_pr_hold pr_class pr_files trust_path_check
+# shellcheck source=/dev/null
+. "$GO_GATE_SRC"
+
+SFH="$ROOT/sf-home"; SFD="$SFH/.himmel/state/cp"; mkdir -p "$SFD"
+sf() { HOME="$SFH" go_stop_file "$@"; }
+rc=0; out=$(sf merge pr-7) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "sf1: no entry is not rc 1 (rc=$rc out=$out)"
+: > "$SFD/off.merge"
+[ "$(sf merge pr-7)" = "$SFD/off.merge" ] || fail "sf1: a file does not stop"
+rm -f "$SFD/off.merge"; mkdir "$SFD/off.pr-7"
+[ "$(sf merge pr-7)" = "$SFD/off.pr-7" ] || fail "sf1: a directory does not stop"
+rc=0; sf merge pr-8 >/dev/null || rc=$?
+[ "$rc" -eq 1 ] || fail "sf1: another PR's stop file stopped pr-8 (rc=$rc)"
+rmdir "$SFD/off.pr-7"; ln -s "$SFD/nowhere" "$SFD/off.tests"
+[ "$(sf tests)" = "$SFD/off.tests" ] || fail "sf1: a dangling link does not stop"
+
+PH="$ROOT/ph"; mkdir -p "$PH"
+cat > "$PH/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${PH_TITLE-fix(x): ACME-1 thing}"
+EOF
+cat > "$PH/jira" <<'EOF'
+#!/usr/bin/env bash
+[ -z "${PH_JIRA_FAIL:-}" ] || exit 1
+printf '%s\tTask\tx\n' "$2"
+printf 'Labels: %s\n' "${PH_LABELS:-}"
+EOF
+chmod +x "$PH/gh" "$PH/jira"
+ph_doc() { printf '# chief\n\n## Live state\n%s\n\n## Results\n- merge-hold: all\n' "$1" > "$PH/doc.md"; }
+ph() { GH="$PH/gh" JIRA_CMD="$PH/jira" go_pr_hold o/r 7 "$PH" "${1:-$PH/doc.md}"; }
+ph_held() { local rc=0 out; out=$(ph "${3:-}") || rc=$?; case "$rc:$out" in "0:"*"$2"*) ;; *) fail "ph1: $1 (rc=$rc out=$out)" ;; esac; }
+ph_doc ''
+rc=0; out=$(ph) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph1: a clear PR reads as held, or a merge-hold outside Live state counts (rc=$rc out=$out)"
+for l in held operator-gated operator-decision operator operator-present; do
+    PH_LABELS="ux, $l" ph_held "the label $l" "carries the label $l"
+done
+for t in 7 '#7' ACME-1 all; do
+    ph_doc "- merge-hold: 3, $t"
+    ph_held "merge-hold: $t" "Live state holds"
+done
+ph_doc ''
+PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
+PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
+ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
+
+PC="$ROOT/pc"; mkdir -p "$PC/anchor" "$PC/bin"
+cat > "$PC/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+path="$2"; jqx=""
+while [ $# -gt 0 ]; do [ "$1" != --jq ] || jqx="$2"; shift; done
+case "$path" in
+    */contents/scripts/ci/ci-trust-paths.txt\?*)
+        case "${PC_LIST:-ok}" in
+            fail) echo "HTTP 502" >&2; exit 1 ;;
+            404) echo "HTTP 404" >&2; exit 1 ;;
+            *) echo '^trust/' ;;
+        esac ;;
+    */contents/.claude/settings.json\?*) echo "HTTP 404" >&2; exit 1 ;;
+    */pulls/5/files) jq -r "$jqx" "$PC_FILES" ;;
+    */pulls/5) printf '{"head":{"sha":"%s"},"changed_files":%s}' "${PC_HEAD:-$PC_SHA}" "${PC_COUNT:-$(jq length "$PC_FILES")}" | jq -r "$jqx" ;;
+    *) exit 91 ;;
+esac
+STUB
+chmod +x "$PC/bin/gh"
+pcg() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c user.name=t -c user.email=t@t "$@"; }
+pcg -C "$PC/anchor" init -q -b main
+pcg -C "$PC/anchor" commit -q --allow-empty -m one
+pcg clone -q --bare "$PC/anchor" "$PC/origin.git"
+pcg -C "$PC/anchor" remote add origin https://github.com/o/r
+pcg -C "$PC/anchor" config url."$PC/origin.git".insteadOf https://github.com/o/r
+export PC_SHA="$PINSHA" PC_FILES="$PC/files.json"
+pc_files() { printf '%s\n' "$@" | jq -R 'split(" ") | {filename: .[0]} + (if .[1] then {previous_filename: .[1]} else {} end)' | jq -s . > "$PC_FILES"; }
+pc() {
+    local want="$1" lbl="$2" rc=0 out
+    shift 2
+    pc_files "$@"
+    out=$(GH="$PC/bin/gh" pr_class "${PC_NWO:-o/r}" 5 "$PC_SHA" main "$PC/anchor") || rc=$?
+    [ "$rc:$out" = "$want" ] || fail "pc1: $lbl (want $want got $rc:$out)"
+}
+pc 0:tests "a test- name" scripts/x/test-y.sh
+pc 0:tests "each test rule" scripts/x/test_y.py scripts/test/a scripts/tests/b lib/fixtures/c scripts/evidence/drivers/h/1.sh web/a.test.ts
+pc 0:code "a plain script beside a test" scripts/x/test-y.sh scripts/x/a.sh
+pc 0:code "a docs file named test-x.md" docs/test-x.md
+pc 0:code "a .md outside docs" README.md
+pc 0:code "a test renamed from a code path" "scripts/tests/a scripts/a"
+PC_COUNT=2 pc 1: "a short listing" scripts/tests/a
+PC_HEAD=$OTHERSHA pc 1: "a moved head" scripts/tests/a
+pc 0:trust "a trust path, tests or not" trust/test-a
+PC_LIST=fail pc 1: "an unreadable trust list" scripts/tests/a
+PC_LIST=404 PC_NWO=other/repo pc 0:trust "not-adopted" scripts/tests/a
+pcg -C "$PC/anchor" commit -q --allow-empty -m two
+pcg -C "$PC/anchor" push -q origin main
+pcg -C "$PC/anchor" reset -q --hard HEAD~1
+pc 0:trust "a trust hit with a stale anchor (the anchor refusal)" trust/a
+exit "$FAIL"
+) || FAIL=1
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
     exit 0

@@ -25,6 +25,42 @@ merged-docs list: `chief-sections/merges.md`.
 `bash scripts/handover/chief-kit/grant-delta.sh <pr> <last-reviewed-head> <new-head> --reason "<one line>"`
 (`<new-head>` is the PR's live head, or an unpushed local commit that descends from `<last-reviewed-head>` while that is still the live head, so the grant can come before the push). It writes a signed `round-grants/` record naming the PR, branch, both heads, your reason and your session, and **no verdict file**: the verdict ledger stays judge-only. The next `review-round.sh start` at exactly that `<from>..<to>` takes it as the delta-round unlock and marks it consumed, so one grant buys one round; a grant for another head pair buys nothing. A worker, judge, signer or relay session is refused (exit 3). Use a judge NO-GO (`write-verdict.sh`) when the head needs a ruling; use `grant-round.sh` when a signed judge record already exists.
 
+## The merge timer
+
+A systemd user timer, `himmel-merge-runner`, merges an ordinary green PR that has a signed GO at its head. It is Linux only, and off until armed. It never signs a GO and never merges a trust-path PR.
+
+**After you sign.** This step is for the registered chief, and only for a PR whose GO you have just signed. After `go.sh` run:
+
+```bash
+systemctl --user is-active himmel-merge-runner.timer
+bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --dry-run --pr <n> --state ~/.himmel/state/cp/merge-runner.log
+```
+
+End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or `HELD ... reason=worker-busy`: these clear without you, and a later refusal is reported to you. At any other answer, or none, press or act as today. A PR with no GO never ends your turn by this rule. Pressing a second time is safe. For a `> **Merge:** chief` brief, create `off.pr-<n>` before you sign and remove it when you press.
+
+**Classes.** The live list is `MERGE_CLASSES` in `scripts/lib/go-gate.sh`, now `tests`: every changed file is test material and none is under `docs/`.
+
+**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts):
+
+| To stop | Use |
+|---|---|
+| Every merge (the freeze) | `off.merge`: the timer, and every press through `merge-on-green.sh` |
+| One class | `off.tests`: the timer only |
+| One PR | `off.pr-<n>`, created when you place the hold: the timer and every press. The number names no repository |
+| One ticket | the `held` label (or an operator label), or a `merge-hold:` line under `## Live state` in the live chief's doc |
+
+To merge a held PR, remove the hold, then press. Lift another chief's hold only on that chief's word.
+
+**Arming** (once; merging the timer arms nothing):
+
+1. On a test VM, `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`, see two passes end 0 or 1 in `journalctl --user -u himmel-merge-runner`, then `disarm --unit merge-runner`.
+2. The operator registers the live chief, with its doc, from a session launched with `CHIEF_CTL_ROLE_OK=1`: `bash scripts/handover/chief-kit/chief-target.sh register --chief <id> --nwo <owner/name> --mode t3 --thread <threadId> --doc <chief doc> --primary`.
+3. Inside the unit's own environment (`systemd-run --user --wait --pipe`), run `merge-on-green.sh <pr> --dry-run`, the scan's `--dry-run`, one test message to the chief and one test page.
+4. Arm only when all three hold: the suite rows for the branch-owner check and the judge-pending read pass (`gs7`, `gs6`); the chief has created and removed a stop file from its own session and seen the scan's answer change; and a real worker whose command monitor was still running read `HELD worker-busy`, then `WOULD-MERGE` after it ended.
+5. `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`. `disarm --unit merge-runner` removes it.
+
+**Before a new class goes live,** create its stop file first: `off.code` exists before the PR that adds `code` to `MERGE_CLASSES` merges, and is removed only for that class's live proof.
+
 **19. suite evidence.** Every impacted suite of `origin/main..<head>` needs proof at the
 exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
 line in the CI manifests (`docs/internals/validation-gates.md`). Read each ruled SKIP the

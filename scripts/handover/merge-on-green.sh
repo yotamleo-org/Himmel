@@ -732,22 +732,21 @@ jira_closed_pr_event() {
     return 0
 }
 
-case "$pr_state" in
-    OPEN) ;;
-    ''|*)
-        echo "merge-on-green: PR is ${pr_state:-<unknown>} (not OPEN) — nothing to merge."
-        if [ "$pr_state" = "CLOSED" ]; then
-            _closed_nwo=$(printf '%s' "$pr_url" | sed -n 's|^https://[^/]*/\([^/]*/[^/]*\)/pull/.*|\1|p')
-            [ -z "$_closed_nwo" ] || jira_closed_pr_event "$_closed_nwo" "$pr_num"
-        fi
-        audit "NOOP reason=pr-not-open state=${pr_state:-unknown} selector=${selector:-<cwd-branch>}"
-        if [ "$pr_state" = "MERGED" ] && [ -n "$GO_FLAG" ] && [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; then
-            echo "merge-on-green: PR #$pr_num is already merged at $sha — nothing to do." >&2
-            exit 0
-        fi
-        _go_nothing_merged_exit
-        exit 0 ;;
-esac
+_not_open_exit() {
+    echo "merge-on-green: PR is ${pr_state:-<unknown>} (not OPEN) — nothing to merge."
+    if [ "$pr_state" = "CLOSED" ]; then
+        _closed_nwo=$(printf '%s' "$pr_url" | sed -n 's|^https://[^/]*/\([^/]*/[^/]*\)/pull/.*|\1|p')
+        [ -z "$_closed_nwo" ] || jira_closed_pr_event "$_closed_nwo" "$pr_num"
+    fi
+    audit "NOOP reason=pr-not-open state=${pr_state:-unknown} selector=${selector:-<cwd-branch>}"
+    if [ "$pr_state" = "MERGED" ] && [ -n "$GO_FLAG" ] && [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; then
+        echo "merge-on-green: PR #$pr_num is already merged at $sha — nothing to do." >&2
+        exit 0
+    fi
+    _go_nothing_merged_exit
+    exit 0
+}
+[ "$pr_state" = OPEN ] || _not_open_exit
 case "$pr_url" in
     https://github.com/*/pull/*) ;;
     *)
@@ -778,6 +777,30 @@ if [ "$meta_shape_ok" -ne 1 ] || [ -z "$head_branch" ]; then
     echo "merge-on-green: PR metadata line is malformed (expected seven pipe-joined fields, got '$meta') — cannot certify a merge target. Re-run." >&2
     audit "REFUSED reason=malformed-meta repo=$nwo pr=#$pr_num"
     exit 13
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    mog_lock_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || mog_lock_dir="$HOME/.himmel/state"  # swallow-ok: outside a checkout the lock lives in the state dir, and a failed open refuses below
+    mog_lock="$mog_lock_dir/merge-on-green.$owner-$name.$pr_num.lock"
+    if ! { mkdir -p "$mog_lock_dir" && exec 7>>"$mog_lock" && himmel_flock -n 7; } 2>/dev/null; then
+        mog_holder=$(head -n 1 "$mog_lock" 2>/dev/null) || mog_holder=""  # swallow-ok: only names the holder in the refusal
+        echo "merge-on-green: not pressing PR #$pr_num now: another press holds it (${mog_holder:-holder unknown}), or $mog_lock cannot be opened." >&2
+        audit "SKIPPED reason=press-held repo=$nwo pr=#$pr_num sha=$sha"
+        exit 28
+    fi
+    printf 'pid %s since %s\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$mog_lock" || echo "merge-on-green: the lock holder line was not written" >&2
+    lock_meta=$(GH_READ_QUIET=1 "$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,url,number,headRefOid,baseRefName,isCrossRepository,headRefName \
+        --jq '"\(.state)|\(.url)|\(.number)|\(.headRefOid)|\(.baseRefName)|\(.isCrossRepository)|\(.headRefName)"' 2>/dev/null) || {
+        echo "merge-on-green: cannot re-read PR #$pr_num after taking its lock — refusing to guess. Re-run." >&2
+        audit "REFUSED reason=pr-query-failed repo=$nwo pr=#$pr_num"
+        exit 13
+    }
+    if [ "${lock_meta%%|*}" != OPEN ]; then
+        pr_state=${lock_meta%%|*}
+        _rest=${lock_meta#*|}; _rest=${_rest#*|}; _rest=${_rest#*|}
+        sha=${_rest%%|*}
+        _not_open_exit
+    fi
 fi
 
 worktree_holding_branch() {
@@ -1093,7 +1116,7 @@ trust_refuse() {
     audit "REFUSED reason=trust-path phase=$1 repo=$nwo pr=#$pr_num sha=$sha"
     exit 21
 }
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify go_trust_gate go_trust_id_ok trust_path_check chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify go_trust_gate go_trust_id_ok trust_path_check chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_stop_file pr_files 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$himmel_repo/scripts/lib/go-gate.sh" 2>/dev/null || ! declare -F trust_path_check >/dev/null 2>&1 \
@@ -1105,11 +1128,12 @@ trust_out=$(GH_READ_QUIET=1 GH="$GH_READ_BIN" trust_path_check "$nwo" "$pr_num" 
 if [ "$trust_rc" -ne 0 ] && [ "${trust_out%% *}" = "anchor" ] && [ "$DRY_RUN" -eq 0 ]; then
     ff_before=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" rev-parse HEAD) || ff_before=""
     ff_msg=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE GIT_TERMINAL_PROMPT=0 \
-        git -C "$himmel_repo" -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD 2>&1) \
+        git -C "$himmel_repo" -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD 2>&1 7>&-) \
         || echo "merge-on-green: anchor fast-forward failed: ${ff_msg:0:300}" >&2
     ff_after=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" rev-parse HEAD) || ff_after=""
     if [ -n "$ff_after" ] && [ "$ff_after" != "$ff_before" ]; then
         audit "ANCHOR fast-forwarded repo=$nwo pr=#$pr_num from=${ff_before:0:12} to=${ff_after:0:12}"
+        exec 7>&-
         exec "$BASH" "${BASH_SOURCE[0]}" ${_mog_argv[@]+"${_mog_argv[@]}"}
     fi
 fi
@@ -1880,6 +1904,9 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
     audit "DRYRUN would-merge repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$SOLO_TAG"
     echo "merge-on-green: [dry-run] gates passed — would squash-merge PR #$pr_num @ $sha (repo $nwo). Not merging."
+    if declare -F go_stop_file >/dev/null 2>&1 && dry_stop=$(go_stop_file merge "pr-$pr_num"); then
+        echo "merge-on-green: [dry-run] stop file $dry_stop exists — a real run would exit 28." >&2
+    fi
     exit 0
 fi
 
@@ -1902,8 +1929,31 @@ _late_nogo_gate() {
         exit 17
     fi
 }
+_late_stop_gate() {
+    local am="" stop="" why="" reason=""
+    am=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json autoMergeRequest --jq 'if .autoMergeRequest == null then "off" else "armed" end' 2>/dev/null) || am=""  # swallow-ok: an empty answer refuses below
+    case "$am" in
+        off) ;;
+        armed) reason=auto-merge-armed; why="GitHub auto-merge is armed on it" ;;
+        *) reason=auto-merge-unreadable; why="whether GitHub auto-merge is armed cannot be read" ;;
+    esac
+    if [ -z "$reason" ]; then
+        if ! declare -F go_stop_file >/dev/null 2>&1; then
+            reason="stop-unreadable"; why="go_stop_file is not loaded, so a stop file cannot be ruled out"
+        elif stop=$(go_stop_file merge "pr-$pr_num"); then
+            reason=${stop##*/}; why="the stop file $stop exists"
+        fi
+    fi
+    [ -n "$reason" ] || return 0
+    echo "merge-on-green: not pressing PR #$pr_num now: $why." >&2
+    audit "SKIPPED reason=$reason repo=$nwo pr=#$pr_num sha=$sha"
+    _merge_not_merged_row restart-stop
+    _restart_row stop-refused
+    exit 28
+}
 _ic_late_step 0
 _late_nogo_gate
+_late_stop_gate
 
 if ! audit "MERGING repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$SOLO_TAG"; then
     echo "merge-on-green: could not record the MERGING audit record at $(_audit_sink) — refusing (an unauditable merge must not proceed)." >&2
@@ -2276,9 +2326,9 @@ trigger_station_post_merge() {
         if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
             scope=(systemd-run --user --scope --quiet --collect --slice=app.slice --)
         fi
-        setsid ${scope[@]+"${scope[@]}"} "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
+        setsid ${scope[@]+"${scope[@]}"} "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null 7>&- &
     else
-        "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
+        "${station[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null 7>&- &
     fi
     STATION_RESULT="pending"
     return 0
@@ -2866,6 +2916,7 @@ _restart_wait() {
     [ "$rc" -ne 3 ] || _restart_end_deadline
     _ic_late_step 1
     _late_nogo_gate
+    _late_stop_gate
     _restart_retry
     return 0
 }
