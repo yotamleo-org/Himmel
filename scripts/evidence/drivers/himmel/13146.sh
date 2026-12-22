@@ -42,7 +42,7 @@ ask() {
         bash -c '. scripts/vm/builder-vm-loop.sh && bvl_clone_init && clone_source_match himmel-bvl-1' 2>&1)"
     rc=$?
     reads="$(grep -c '^showmediuminfo$' "$work/log")"
-    printf '   exit %s, disk reads %s, record: %s\n' "$rc" "$reads" "$(cat "$record" 2>/dev/null || echo none)"
+    printf '   exit %s, disk reads %s, record: %s ;\n' "$rc" "$reads" "$(cat "$record" 2>/dev/null || echo none)"
 }
 
 echo "1. a default start finds an unrecorded clone made from altimage"
