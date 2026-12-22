@@ -23,6 +23,8 @@ lacks() { case "$2" in *"$3"*) fail "$1 (found '$3')" ;; *) pass "$1" ;; esac; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/gen-judge-brief-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/no-lane-policy.json"
+mkdir -p "$HOME" "$WORK/dhome" "$WORK/g4home"
 export HIMMEL_CEILINGS_LEDGER="$WORK/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$WORK"/*) ;; *) echo "FAIL: the ceilings ledger escapes the work dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR
@@ -149,8 +151,8 @@ gen_ok() {
 mutate dfind 'd["delta_class"]="finding"; del d["tier"]'
 gen_ok dfind
 [ "$gen_rc" = 0 ] && pass "a finding-class delta spec generates (rc 0)" || fail "finding delta rc=$gen_rc: $(cat "$WORK/dfind.err")"
-has "a finding delta prints model=claude-sonnet-5-5" "$gen_out" "model=claude-sonnet-5-5"
-has "a finding delta brief names the Sonnet judge" "$gen_doc" "You are the judge for \`j2599a\`, claude-sonnet-5-5"
+has "a finding delta prints model=claude-sonnet-5-6" "$gen_out" "model=claude-sonnet-5-6"
+has "a finding delta brief names the Sonnet judge" "$gen_doc" "You are the judge for \`j2599a\`, claude-sonnet-5-6"
 lacks "a finding delta brief carries no retired DELTA-JUDGE marker line" "$gen_doc" "DELTA-JUDGE:"
 has "a finding delta brief has a sonnet Tier line" "$gen_doc" "> **Tier:** sonnet — "
 lacks "a finding delta brief has no opus Tier line" "$gen_doc" "> **Tier:** opus"
@@ -381,9 +383,11 @@ mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
 mutate fopus55 'd["model"]="claude-opus-5-5"'
 djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "T3 judge thread"
+mutate fsonnet55 'd["model"]="claude-sonnet-5-5"'
+djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "targets Sonnet 5.6. Launch a T3 judge thread"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
-mutate fsonnet 'd["model"]="claude-sonnet-5-5"'
+mutate fsonnet 'd["model"]="claude-sonnet-5-6"'
 djrefuse "dispatch: a non-delta Sonnet judge with no reason is refused" fsonnet "REASON:"
 mutate erlegacy 'd["escalation_reason"]="a cross-file lock replay Opus returned above-my-tier on"'
 dj erlegacy
@@ -487,10 +491,10 @@ NDOC="$(printf 'more\n' | dcommit docs/c.md)"
 NSRC="$(seq 1 10 | awk 'NR==3 { $0 = "three" } 1' | dcommit src/a.txt)"
 NCI="$(printf 'x\n' | dcommit scripts/ci/x.sh)"
 NHOOK="$(printf 'x\n' | dcommit src/hooks/h.sh)"
-denv() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$WORK/handovers" USER_SLUG=u \
-    CLAUDE_CODE_SESSION_ID=sess-judge HOME="$WORK/dhome" "$@"; }
+denv() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
+    HANDOVER_DIR="$WORK/handovers" USER_SLUG=u HOME="$WORK/dhome" "$@"; }
 dverdict() {
-    denv bash "$HERE/write-verdict.sh" "$1" "$2" "$DJ" --pr "$3" --model test-model --effort high --evidence-file "$4" >/dev/null 2>"$WORK/dv.err" \
+    denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/write-verdict.sh" "$1" "$2" "$DJ" --pr "$3" --model test-model --effort high --evidence-file "$4" >/dev/null 2>"$WORK/dv.err" \
         || fail "cannot write the $1 verdict: $(cat "$WORK/dv.err")"
 }
 dverdict dq101 GO 101 "$DEVD/ev-go.md"
@@ -612,7 +616,7 @@ drun r2
 [ "$(jf effort):$(routed --kind judge --phase re-judge --delta-class finding)" = "high:J2 high" ] && pass "R3c: the finding-delta effort the generator writes equals the router's J2 answer" || fail "R3c: finding generator $(jf effort) vs router $(routed --kind judge --phase re-judge --delta-class finding)"
 NB="$(printf 'b\n' | dcommit docs/c.md)"
 NC="$(printf 'b\nc\n' > "$DREPO/docs/c.md" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm c && git -C "$DREPO" rev-parse HEAD)"
-denv bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
+denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
     || fail "cannot write the chief-named NO-GO: $(cat "$WORK/dv.err")"
 dspec c1 109 "$NC" - 1;        drun c1
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && [ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NC" ] && pass "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"

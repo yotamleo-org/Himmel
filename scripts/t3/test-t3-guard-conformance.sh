@@ -256,7 +256,7 @@ echo "== T3 launch verdicts: an agent launches onto every harness, complete desc
 routed_launch_for_harness() {
     local target="$1" d="$REPO/scripts/harnesses/$1.json"
     case "$target" in
-        claude) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"claude-sonnet-5-5",options:[{id:"effort",value:"medium"}]}}' "$d" ;;
+        claude) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"claude-sonnet-5-6",options:[{id:"effort",value:"medium"}]}}' "$d" ;;
         codex) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gpt-6.2-sol",options:[{id:"reasoningEffort",value:"medium"}]}}' "$d" ;;
         antigravity) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gemini-4-neon",options:[{id:"thought_level",value:"medium"}]}}' "$d" ;;
         grok) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"grok-4.7"}}' "$d" ;;
@@ -281,7 +281,7 @@ done
 echo "== Cross-harness real-wiring: a leaf caller may delegate (no leaf rule) =="
 CLAUDE_LEAF_TP="$TMP/claude-leaf-transcript.jsonl"
 printf '{"type":"user","message":{"role":"user","content":"ROUTE: extract\\nextract items"}}\n{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"working"}]}}\n' >"$CLAUDE_LEAF_TP"
-run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}' allow "Haiku transcript caller allowed on T3 launch via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
+run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}' allow "Haiku transcript caller allowed on T3 launch via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' allow "Haiku transcript caller allowed on native Agent via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 HW_MISSING=""
 for t in Agent mcp__t3-code__t3_thread_launch mcp__t3-code__create_threads mcp__t3-code__delegate_task; do
@@ -519,7 +519,7 @@ run_antigravity_lazy() {
         ".toolCall.name = \"call_mcp_tool\" | .toolCall.args = {ServerName: \"t3-code\", ToolName: \"$tool\", Arguments: .toolCall.args, toolSummary: \"lazy\"}"
 }
 WP_UNROUTED='{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}'
-WP_ROUTED='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}'
+WP_ROUTED='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}'
 WP_DELEGATE='{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}'
 WP_THREADS='{"threads":[{"title":"Work","message":"go","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}'
 WP_MERGE='{"pullRequestUrl":"https://github.com/o/r/pull/1"}'
