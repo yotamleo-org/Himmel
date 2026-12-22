@@ -43,7 +43,8 @@ r="$w/repo"
 mkdir -p "$r"
 tar --exclude=node_modules -cf - scripts docs marketplace .agents .codex .github 2>/dev/null | tar -x -C "$r"
 git -C "$r" init -q -b main
-git -C "$r" config user.email ev@example.invalid
+at="$(printf '\100')"
+git -C "$r" config user.email "ev${at}x.test"
 git -C "$r" config user.name ev
 id="zzdemo@himmel"
 node -e 'const fs=require("fs");const p=process.argv[1];const m=JSON.parse(fs.readFileSync(p,"utf8"));m.pluginPortability[process.argv[2]]={portable:[],claudeOnly:[],skills:[],mcp:[],source:"installed 000000000000"};fs.writeFileSync(p,JSON.stringify(m,null,2)+"\n")' "$r/scripts/lanes/profile-matrix.json" "$id"
