@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: t3-in-vm.sh run with its default worker launches a T3 thread and passes only when that thread sees both HIMMEL_CONSOLE_LEG=1 and HIMMEL_WORKER=1; a T3 instance that blanks HIMMEL_WORKER exits 1 and still removes the isolated guest dir, stops every guest T3 process and drops the lease.
-# mutate: scripts/vm/t3-in-vm.sh::worker lost HIMMEL_WORKER=1
+# mutate: scripts/vm/t3-in-vm.sh::cat "$r/markers.txt"
 set -u
 # not-shown: a real leased VM clone running a real T3 Code build, which need the station VM pool that the local exec seam and fake t3 stand in for (https://github.com/yotamleo-org/Himmel)
 
