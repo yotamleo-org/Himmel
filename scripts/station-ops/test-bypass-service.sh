@@ -69,12 +69,12 @@ STUB
     : > "$D/calls"
 }
 svc() {
-    env -u CLAUDECODE HOME="$H" PATH="$BIN:$PATH" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$U" STUB_DIR="$D" STUB_Q="$Q" \
+    env -u CLAUDECODE BYPASSD_SERVICE_OS="${BYPASSD_SERVICE_OS:-Linux}" HOME="$H" PATH="$BIN:$PATH" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$U" STUB_DIR="$D" STUB_Q="$Q" \
         BYPASSD_CONFIRM_SECS=1 "$@" 2>&1
 }
 svc_run() { svc bash "$R/$OPS/bypass-service.sh" "$@"; }
 svc_cc() {
-    env CLAUDECODE=1 HOME="$H" PATH="$BIN:$PATH" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$U" STUB_DIR="$D" STUB_Q="$Q" \
+    env CLAUDECODE=1 BYPASSD_SERVICE_OS="${BYPASSD_SERVICE_OS:-Linux}" HOME="$H" PATH="$BIN:$PATH" HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$U" STUB_DIR="$D" STUB_Q="$Q" \
         BYPASSD_CONFIRM_SECS=1 STUB_LOADED="${STUB_LOADED:-}" bash "$R/$OPS/bypass-service.sh" "$@" 2>&1
 }
 cur_ids() {
