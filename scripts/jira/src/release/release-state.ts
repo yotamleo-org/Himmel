@@ -4,7 +4,7 @@ import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
 import type { EventRow, IssueSnap, Lease, OperatorRow, RequestRow, RulingRow } from './types.js';
-import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks, requiredParent, voidedRequests } from './request-queue.js';
+import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
 import { boundAdd, boundRemoval, holdsBoth, keyNewestDecision, landed, newerElsewhere, observedOf, reached, repairOf, routeOf, untouched, type VoidRow } from './rule-apply.js';
 import { admissionsOrNull, type Ctx, f, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
 
@@ -215,7 +215,7 @@ function remainderConflicts(l: Loaded, issues: Map<string, IssueSnap> | null, re
   const out: RemainderConflict[] = [];
   for (const q of newest.values()) {
     const parentKey = requiredParent(q);
-    if (parentKey === null) continue;
+    if (parentKey === null || removedSince(q, l.requests.verified, l.rulings.verified)) continue;
     const parent = issues?.get(parentKey);
     const child = issues?.get(q.key);
     if (issues && parent && (terminalOf(parent) !== null || !parent.fixVersions.includes(current))) continue;

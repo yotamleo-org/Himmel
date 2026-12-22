@@ -3859,6 +3859,7 @@ unset GH_COMPARE_STATUS
 git -C "$repo" update-ref refs/remotes/origin/main "$real_ref"
 assert_eq "$cired_rc" "8" "a rewritten origin/main cannot vouch for a forged --base-sha ($cired_out)"
 assert_has "$cired_out" "not on the remote" "the refusal names the remote history check"
+assert_lacks "$cired_out" "OFFLINE-STOP" "a diverged base is a real refusal, not an offline stop"
 
 postcap_setup ciredgh suggestion
 cired_rows "$RED"
@@ -3869,6 +3870,8 @@ export GH_COMPARE_RC
 cired_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" start --branch ciredgh --head "$postcap_f_head" --base-sha "$real_base" 2>&1)"; cired_rc=$?
 unset GH_COMPARE_RC
 assert_eq "$cired_rc" "8" "a gh that cannot answer fails the base check closed ($cired_out)"
+assert_has "$cired_out" "OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8" "an unanswering gh emits the structured OFFLINE-STOP status"
+assert_has "$cired_out" "recovery=" "the OFFLINE-STOP status carries a recovery hint"
 
 postcap_setup ciredoff suggestion
 cired_rows "$RED"
@@ -3877,6 +3880,7 @@ real_base="$(git -C "$repo" rev-parse refs/remotes/origin/main)"
 cired_out="$(cd "$repo" && GH_DEFAULT_RC=1 bash "$fx/scripts/cr/review-round.sh" start --branch ciredoff --head "$postcap_f_head" --base-sha "$real_base" 2>&1)"; cired_rc=$?
 assert_eq "$cired_rc" "8" "an unreadable remote default branch refuses the base round ($cired_out)"
 assert_has "$cired_out" "cannot be verified" "the offline refusal says the base cannot be verified"
+assert_has "$cired_out" "OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8" "an unreadable default branch emits the structured OFFLINE-STOP status"
 
 postcap_setup ciredspent suggestion
 cired_rows "$RED"

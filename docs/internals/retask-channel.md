@@ -327,6 +327,16 @@ approval a sub-chief records that the main chief has not seen counts as untransf
 untransferred approvals the sub-chief pauses new approvals and raises `OPERATOR-ASK`
 `untransferred-approvals` until the main chief has taken them.
 
+**Tracking.** A sub-chief records each approval as a Results bullet `SHARD-APPROVAL shard=<id> pr=<n>`; the
+main chief's `SHARD-APPROVAL-TAKEN shard=<id> pr=<n>` bullet is the acknowledgement that transfers it. A
+retiring sub-chief writes `SUBCHIEF-RETIRING shard=<id> handoff=<path>` and its successor
+`SUBCHIEF-STARTED <thread> shard=<id>`; restarting one shard closes only its own succession duty and keeps its
+approvals. `chief-kit/chief-duty-sweep.sh` reads these per shard (`chief-kit/shard_state.py`) and, for a stalled
+succession, names retry, replace or escalate by attempt count; a missing checkpoint escalates. `fleet-fill.sh`
+refuses a duplicate shard, a manifest naming another shard or handed to the wrong shard
+(`STOP shard-duplicate`, `STOP shard-manifest-mismatch`) and stops a shard holding 3 untransferred approvals with
+`STOP shard-paused`; the main chief's own fill is not paused.
+
 ## 3b. himmel-bus delivery
 
 himmel-bus (`marketplace/plugins/himmel-bus`, see the glossary) adds a second

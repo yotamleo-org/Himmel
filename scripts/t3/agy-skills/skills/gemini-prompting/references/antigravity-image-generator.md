@@ -8,9 +8,10 @@ that generates or edits images from a brief and returns saved workspace file pat
 Call `invoke_subagent` with `TypeName: "image-generator"`, a short `Role`, and a concrete brief in
 `Prompt` including the target output path if needed.
 
-- **Guardrail note:** `image-generator` is allowed in Workspace sessions, but leaf callers (for
-  example Hydrogen at `low`) are refused from spawning subagents when
-  `antigravity_orchestration` workflow guards are enabled.
+- **Guardrail note:** in a himmel workspace with the `antigravity_orchestration` workflow guard
+  on, the hook adapter lets `invoke_subagent` start `image-generator` or `research` in any
+  `Workspace` mode; any other type needs `Workspace: branch`. A leaf session (for example
+  Helium at `low`) still follows the shared rule that leaf helpers never delegate.
 
 ## Priority-ordered prompt structure
 

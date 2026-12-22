@@ -171,10 +171,10 @@ t "declared cell launches" 0
 for pair in \
   "ANTHROPIC_BASE_URL=https://openrouter.ai/api" \
   "ANTHROPIC_AUTH_TOKEN=or-test-123" \
-  "ANTHROPIC_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
   "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
-  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CONFIG_DIR=$FAKEHOME/.claude-openrouter"; do
   grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: child env missing $pair"; FAILS=$((FAILS+1)); }
@@ -205,11 +205,11 @@ t "model pin is a Claude 1M tier" 0
 grep -qE "ANTHROPIC_MODEL=anthropic/claude" "$WORK/child-env.txt" || { echo "FAIL: model is not a Claude slug"; FAILS=$((FAILS+1)); }
 grep -qF "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" "$WORK/child-env.txt" || { echo "FAIL: context window is not the 1M tier"; FAILS=$((FAILS+1)); }
 
-grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' "$WORK/child-env.txt" || { echo "FAIL: child lacks the default thinking EXTRA_BODY"; FAILS=$((FAILS+1)); }
-setup; KEY="or-test-123"; export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}'
+grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' "$WORK/child-env.txt" || { echo "FAIL: child lacks the default thinking EXTRA_BODY"; FAILS=$((FAILS+1)); }
+setup; KEY="or-test-123"; export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}'
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "caller EXTRA_BODY launches" 0
-grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}' "$WORK/child-env.txt" || { echo "FAIL: caller-set EXTRA_BODY was overwritten"; FAILS=$((FAILS+1)); }
+grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}' "$WORK/child-env.txt" || { echo "FAIL: caller-set EXTRA_BODY was overwritten"; FAILS=$((FAILS+1)); }
 unset CLAUDE_CODE_EXTRA_BODY
 
 setup; KEY="or-test-123"; export OPENROUTER_MODEL="anthropic/claude-sonnet-5"
@@ -400,7 +400,7 @@ for lane in standalone openrouter; do
     'ANTHROPIC_MODEL=anthropic/claude-sonnet-5' \
     'ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5' \
     'ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5' \
-    'ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5'; do
+    'ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6'; do
     grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: independent tiers missing $pair"; FAILS=$((FAILS+1)); }
   done
   for tier in HAIKU SONNET OPUS; do
@@ -481,12 +481,12 @@ rm -rf "$ATIME_DIR"
 for line in \
   "ANTHROPIC_BASE_URL=https://openrouter.ai/api" \
   "ANTHROPIC_API_KEY=" \
-  "ANTHROPIC_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
   "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
-  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5" \
-  "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.5 (OpenRouter)" \
-  'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.6 (OpenRouter)" \
+  'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CODE_AUTO_MODE_SERVER=0"; do
   check "print-env prints $line" grep -qxF "$line" "$WORK/stdout.txt"
@@ -497,6 +497,10 @@ check "print-env prints only KEY=value lines" test -z "$(grep -vE '^[A-Z_]+=' "$
 check "OPENROUTER_NO_SEED writes no config dir" test ! -e "$FAKEHOME/.claude-openrouter"
 pe "print-env with claude on PATH" 0 OPENROUTER_NO_SEED=1
 check "print-env does not exec claude" test ! -e "$WORK/child-env.txt"
+pe "a reseeding print-env" 0
+check "a reseeding print-env leaves the mirror with the read fence" grep -q "openrouter-read-fence.sh" "$FAKEHOME/.claude-openrouter/settings.json"
+leftover_tmp() { local f; for f in "$FAKEHOME/.claude-openrouter"/settings.json.tmp.*; do [ -e "$f" ] && return 1; done; return 0; }
+check "the mirrored settings are written without a leftover temp file" leftover_tmp
 pe_extra() { ( cd "$WORK" && env HOME="$FAKEHOME" PATH="$BIN:$PATH" OPENROUTER_API_KEY="$KEY" bash "$LAUNCHER" --print-env extra >"$WORK/stdout.txt" 2>/dev/null ); [ $? -eq 2 ]; }
 check "print-env refuses a trailing argument" pe_extra
 check "a refused print-env does not exec claude" test ! -e "$WORK/child-env.txt"
@@ -526,7 +530,10 @@ write_catalog() {
     { "id": "gemini-y", "provider_slugs": { "openrouter": "google/gemini-y" }, "status": "current", "context_window": 200000 },
     { "id": "nowindow", "provider_slugs": { "openrouter": "openai/no-window" }, "status": "current" },
     { "id": "gone", "provider_slugs": { "openrouter": "openai/gone" }, "status": "retired", "context_window": 100000 },
-    { "id": "claude-sonnet-5-5", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }, "status": "current" }
+    { "id": "claude-sonnet-5-5", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }, "status": "current" },
+    { "id": "claude-sonnet-5-6", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.6" }, "status": "current" },
+    { "id": "claude-opus-5-6", "provider_slugs": { "openrouter": "anthropic/claude-opus-5.6" }, "status": "current" },
+    { "id": "claude-opus-6", "provider_slugs": { "openrouter": "anthropic/claude-opus-6" }, "status": "current" }
   ] }
 JSON
 }
@@ -565,9 +572,43 @@ check "caller neutral extra-body passes through" has_env 'CLAUDE_CODE_EXTRA_BODY
 unset CLAUDE_CODE_EXTRA_BODY
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 t "Anthropic main keeps the thinking extra-body" 0
-check "Anthropic thinking extra-body default is set" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
+check "Anthropic thinking extra-body default is set" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
 check "Anthropic window stays the 1M lane window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000"
 check "Anthropic subagent tiers keep their own defaults" has_env "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5"
+
+ADAPTIVE='CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
+for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6 anthropic/claude-opus-6; do
+  OPENROUTER_MODEL=$slug OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "$slug main launches" 0
+  check "$slug gets adaptive thinking, the only type it accepts" has_env "$ADAPTIVE"
+done
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.6 t "a 5.6 Opus tier beside 5.5 tiers launches" 0
+check "one 5.6 tier moves the whole tier set to adaptive thinking" has_env "$ADAPTIVE"
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "an all-5.5 tier set launches" 0
+check "an all-5.5 tier set keeps the budget thinking body" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
+
+refuses_body() {
+  rm -f "$WORK/child-env.txt"
+  t "$1" 2
+  check "$1: the refusal names the body" grep -q "CLAUDE_CODE_EXTRA_BODY sets" "$WORK/out.txt"
+  check "$1: claude did not start" test ! -e "$WORK/child-env.txt"
+}
+for body in '{"thinking":{"type":"disabled"}}' '{"thinking":{"type":"enabled","budget_tokens":4096}}' \
+  '{"thinking":{"type":"between_tools"}}' '{"thinking":{"type":"adaptive","budget_tokens":2048}}' '{"temperature":0}' '{"top_p":0.9}' '{"top_k":5}' '{"tool_choice":{"type":"any"}}'; do
+  for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6; do
+    CLAUDE_CODE_EXTRA_BODY=$body OPENROUTER_MODEL=$slug OPENROUTER_OPUS=anthropic/claude-opus-5.5 refuses_body "caller $body with $slug refuses"
+  done
+done
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses when only a tier is 5.6"
+CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a sampling body refuses for a 5.6 tier beside an openai main"
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses, not drops, for a 5.6 tier beside an openai main"
+CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x t "a sampling body still launches for an all-openai tier set" 0
+check "the sampling body reaches an all-openai tier set" has_env 'CLAUDE_CODE_EXTRA_BODY={"temperature":0}'
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}' OPENROUTER_MODEL=anthropic/claude-opus-5.6 t "caller adaptive body with a 5.6 model launches" 0
+check "caller adaptive body passes through unchanged" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}'
+CLAUDE_CODE_EXTRA_BODY='{"metadata":{"user_id":"x"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 t "caller neutral body with a 5.6 model launches" 0
+check "caller neutral body passes through with a 5.6 model" has_env 'CLAUDE_CODE_EXTRA_BODY={"metadata":{"user_id":"x"}}'
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "caller disabled body with a 5.5 tier set still launches" 0
+check "caller disabled body passes through for 5.5" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}'
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_HAIKU=openai/gpt-x t "an openai tier under an Anthropic main launches" 0
 check "an openai tier switches the thinking extra-body off" no_env CLAUDE_CODE_EXTRA_BODY
@@ -647,6 +688,9 @@ setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED still seeds the fence" 0
 check "no-seed launch still carries the fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+rm -f "$FAKEHOME/.claude-openrouter/.claude.json"
+WORKER_SESSION_LANE=openrouter OPENROUTER_NO_SEED=1 t "OPENROUTER_NO_SEED in the worker lane launches" 0
+check "no-seed worker launch writes no trust seed" test ! -e "$FAKEHOME/.claude-openrouter/.claude.json"
 
 FENCE_CMD="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(j.hooks.PreToolUse[0].hooks[0].command)' "$SETTINGS")"
 mkdir -p "$WORK/luna/.obsidian" "$WORK/luna/Personal" "$WORK/luna/handovers" "$WORK/code"
@@ -661,5 +705,35 @@ check "the seeded fence command fails closed on malformed input" test "$rc" -eq 
 MOVED_CMD="${FENCE_CMD//openrouter-read-fence.sh/gone-fence.sh}"
 printf '{}' | ( cd "$WORK/code" && HOME="$FAKEHOME" bash -c "$MOVED_CMD" >/dev/null 2>&1 ); rc=$?
 check "a moved fence script denies (exit 2) instead of failing open" test "$rc" -eq 2
+
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+t "first launch seeds the mirror and the fence" 0
+check "the first launch left the fence in settings.json" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+node -e 'const fs=require("fs"),p=process.argv[1],j=JSON.parse(fs.readFileSync(p,"utf8")); j.userEdit="keep-me"; j.hooks.PreToolUse=j.hooks.PreToolUse.slice(1); fs.writeFileSync(p,JSON.stringify(j,null,2))' "$SETTINGS"
+CLAUDE_LANE_AUTO_RESEED=0 t "a launch under CLAUDE_LANE_AUTO_RESEED=0 re-injects the fence" 0
+check "the settings edit survives the injection" grep -q "keep-me" "$SETTINGS"
+check "the fence is back after the injection" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+check "still exactly one fence entry" test "$(fence_entries)" = 1
+
+node -e 'const fs=require("fs"),p=process.argv[1],j=JSON.parse(fs.readFileSync(p,"utf8")); j.hooks.PreToolUse=[]; fs.writeFileSync(p,JSON.stringify(j,null,2))' "$SETTINGS"
+mkdir "$FAKEHOME/.claude-openrouter.seed-lock" && printf '%s\n%s\n' "$$" "held-by-the-test" > "$FAKEHOME/.claude-openrouter.seed-lock/owner"
+rm -f "$WORK/child-env.txt"
+CLAUDE_LANE_AUTO_RESEED=0 CLAUDE_LANE_SEED_LOCK_TIMEOUT=1 t "a held seed lock stops the fence injection (exit 4)" 4
+check "no fence was written while another launch held the lock" test "$(fence_entries)" = 0
+[ ! -f "$WORK/child-env.txt" ] || { echo "FAIL: launched past a held seed lock"; FAILS=$((FAILS+1)); }
+rm -rf "$FAKEHOME/.claude-openrouter.seed-lock"
+CLAUDE_LANE_AUTO_RESEED=0 t "the launch proceeds once the lock is free" 0
+check "the fence is written once the lock is free" test "$(fence_entries)" = 1
+check "the seed lock is released after the launch" test ! -e "$FAKEHOME/.claude-openrouter.seed-lock"
+
+setup; KEY="or-test-123"; SETTINGS="$FAKEHOME/.claude-openrouter/settings.json"
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+rm -f "$FAKEHOME/.claude/settings.json"
+pe "a reseeding print-env with no source settings.json" 0
+check "a reseed with no source settings.json still writes the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+rm -f "$FAKEHOME/.claude-openrouter/.seeded" "$SETTINGS"
+t "a reseeding launch with no source settings.json" 0
+check "a launch with no source settings.json carries the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
 
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

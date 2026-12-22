@@ -226,6 +226,16 @@
         "resolve": "role"
       }
     },
+    "worker-gcp": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
     "worker-e2e": {
       "antigravity": {
         "state": "generate",
@@ -329,6 +339,17 @@
       ],
       "mcp": [],
       "source": "installed cf2bed8d6654"
+    },
+    "archify@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "archify"
+      ],
+      "mcp": [],
+      "source": "installed fdca69ddb124"
     },
     "anthropic-design-skills@himmel": {
       "portable": [

@@ -2,7 +2,7 @@
 # agent_type is the subagent's name inside a subagent call (code.claude.com/docs/en/hooks, "Common input fields": "For
 # subagents, the subagent's type takes precedence"; the sub-agents page: a subagent's name "is what hooks receive as
 # agent_type").
-# A security fence: fails closed for a judge-ro, closure-writer or closure-critic payload. Bypass (single run, launching shell): JUDGE_WRITE_SCOPE_OK=1.
+# A security fence: fails closed for a judge, judge-ro, closure-writer or closure-critic payload. Bypass (single run, launching shell): JUDGE_WRITE_SCOPE_OK=1.
 set -uo pipefail
 
 [ "${JUDGE_WRITE_SCOPE_OK:-0}" != "1" ] || exit 0
@@ -27,7 +27,7 @@ editable, and a closure-critic writes only the verdict paths it lists under verd
 Report a refused write in your reply; never re-spell it. Bypass (single run, set in the launching shell):
 JUDGE_WRITE_SCOPE_OK=1"
     else
-        msg="guard-judge-write-scope: $1. A judge-ro writes one evidence file and nothing else: make its dir with
+        msg="guard-judge-write-scope: $1. A judge or judge-ro writes one evidence file and nothing else: make its dir with
     bash $primary/scripts/judge-dir.sh $pr
 then Write <that dir>/evidence.md (one .md or .txt file directly in it), then run the write-verdict.sh line as its own
 command. Report a refused write in your reply; never re-spell it. Bypass (single run, set in the launching shell):
@@ -38,7 +38,7 @@ JUDGE_WRITE_SCOPE_OK=1"
     elif [ "$closure" = 1 ]; then
         reason='"guard-judge-write-scope: a closure helper write outside its scope record is refused. Bypass: JUDGE_WRITE_SCOPE_OK=1 in the launching shell"'
     else
-        reason='"guard-judge-write-scope: a judge-ro write outside a judge dir is refused. Bypass: JUDGE_WRITE_SCOPE_OK=1 in the launching shell"'
+        reason='"guard-judge-write-scope: a judge or judge-ro write outside a judge dir is refused. Bypass: JUDGE_WRITE_SCOPE_OK=1 in the launching shell"'
     fi
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     printf '%s\n' "$msg" >&2
@@ -53,11 +53,11 @@ else
 fi
 
 raw_names_judge() {
-    case "$input" in *closure-writer*|*closure-critic*) closure=1; return 0 ;; *judge-ro*) return 0 ;; esac
+    case "$input" in *closure-writer*|*closure-critic*) closure=1; return 0 ;; *judge-ro*|*'"judge"'*|*':judge"'*) return 0 ;; esac
     return 1
 }
 
-command -v jq >/dev/null 2>&1 || { raw_names_judge && deny "jq is not on PATH, so a payload naming judge-ro or a closure helper cannot be scoped"; exit 0; }
+command -v jq >/dev/null 2>&1 || { raw_names_judge && deny "jq is not on PATH, so a payload naming a judge or a closure helper cannot be scoped"; exit 0; }
 
 fields=$(printf '%s' "$input" | jq -r '
     [ "x" + (if (.agent_type | type) == "string" then .agent_type else "" end),
@@ -71,7 +71,7 @@ case "$fields" in
 esac
 case "$fields" in
     x*$'\t'x*$'\t'x*$'\t'x*$'\t'x*) ;;
-    *) raw_names_judge && deny "the payload names judge-ro or a closure helper but cannot be parsed"; exit 0 ;;
+    *) raw_names_judge && deny "the payload names a judge or a closure helper but cannot be parsed"; exit 0 ;;
 esac
 agent_type=${fields%%$'\t'*}; rest=${fields#*$'\t'}
 aid=${rest%%$'\t'*}; rest=${rest#*$'\t'}
@@ -148,7 +148,7 @@ closure_scope() {
 }
 
 case "$agent_type" in
-    judge-ro|*:judge-ro) ;;
+    judge-ro|*:judge-ro|judge|*:judge) ;;
     closure-writer|*:closure-writer) closure_scope editable ;;
     closure-critic|*:closure-critic) closure_scope verdicts ;;
     '')
@@ -158,7 +158,7 @@ case "$agent_type" in
     *) exit 0 ;;
 esac
 
-[ "$tool" = Write ] || deny "judge-ro may use Write only, for its one evidence file; $tool is refused"
+[ "$tool" = Write ] || deny "$agent_type may use Write only, for its one evidence file; $tool is refused"
 
 uid=$(id -u 2>/dev/null) || uid=""  # swallow-ok: an empty uid is denied on the next line
 case "$uid" in ''|*[!0-9]*) deny "the hook cannot read this uid" ;; esac
