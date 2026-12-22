@@ -55,7 +55,7 @@ if printf '%s\n' "$out" | grep -qx 'tier pr'; then fail "a full verdict carries 
 
 out="$(sel all conf)"
 echo "a non-selector trust path under SUITE_TIER_MODE=all:"
-printf '%s\n' "$out" | sed -n '1,2p'
+printf '%s\n' "$out" | sed -n '1p'
 printf '%s\n' "$out" | grep -qx 'mode full' || fail "the all mode no longer sweeps in full on a trust path"
 
 echo "EVIDENCE-CLAIM holds"
