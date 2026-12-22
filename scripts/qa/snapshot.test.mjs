@@ -69,6 +69,15 @@ test('the scanner reads file names, Windows homes and database cells, and refuse
   assert.throws(() => scanTree(join(dir, 'tree'), []), /not a regular file/);
 });
 
+test('an email or token that only a database cell holds is found', (t) => {
+  const out = join(scratch(t), 'snap');
+  writeSnapshot(small(), out, []);
+  const db = openWriter(join(out, 'db', 'himmel-state.db'));
+  db.prepare('UPDATE ticket_holds SET reason=?').run(`${EMAIL} ${TOKEN}`);
+  db.close();
+  assert.deepEqual([...new Set(scanTree(out, []).map((f) => `${f.class} ${f.file}`))].sort(), ['email db/himmel-state.db', 'provider-key db/himmel-state.db']);
+});
+
 test('a real station is copied by structure: counts stay, every free text and name goes', (t) => {
   const dir = scratch(t);
   const source = join(dir, 'source');
