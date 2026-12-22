@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel Antigravity history clean, daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+AccuracySec=5min
+Unit=himmel-agy-history-clean.service
+
+[Install]
+WantedBy=timers.target

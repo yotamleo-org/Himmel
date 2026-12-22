@@ -4,7 +4,7 @@
 set -uo pipefail
 
 usage() {
-    printf 'usage: record-sides.sh --record <record.sh> --out-root <dir> --ticket <KEY> --driver-ref <sha> [--pin-ref <ref>] [--jobs <N>] <side,expect,ref[,base,path:line]>...\n' >&2
+    printf 'usage: record-sides.sh --record <record.sh> --out-root <dir> --ticket <KEY> --driver-ref <sha> [--pin-ref <ref>] [--jobs <N>] <side,expect,ref[,base,path::text[::+k] or path:line]>...\n' >&2
     exit 2
 }
 
@@ -51,8 +51,9 @@ trap 'reap' EXIT
 trap 'exit 130' INT TERM HUP
 
 run_one() {
-    local spec="$1" side expect ref base mutate rest d rc=0
-    IFS=, read -r side expect ref base mutate rest <<<"$spec"
+    local spec="$1" side expect ref base mutate d rc=0
+    IFS=, read -r side expect ref base _ <<<"$spec"
+    case $spec in *,*,*,*,*) mutate=${spec#*,*,*,*,} ;; *) mutate= ;; esac
     case "$side" in before|after|mutant) ;; *) return 2 ;; esac
     d="$out_root/$side"
     rm -rf "$d"

@@ -524,17 +524,17 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     case "$_rr_head" in
         *[!0-9a-f]*|'') _rr_head="" ;;
     esac
-    if [ "$pre_push" -eq 0 ] && { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
+    if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
         && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"amend\".*\"set\":\{\"disposition\":\"[^\"]*\"\}|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
-        if ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
+        if [ "$pre_push" -eq 0 ] && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
             && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
             echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
-        elif [ -n "${marker_base:-}" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$marker_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
+        elif _cm_base="${marker_base:-${local_base:-}}" && [ -n "$_cm_base" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_cm_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${marker_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
         fi
     fi
@@ -920,8 +920,11 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // String concat, not a template literal: a dollar-brace inside this
           // single-quoted node block trips shellcheck SC2016, and the quotes
           // must stay single so the shell never expands the JS.
-          blocking.push((o.finding_id || "?") + "(" + o.severity + "," +
-              (o.verdict || "no-verdict") + ")");
+          let vlabel = o.verdict || "no-verdict";
+          if (o.verdict === "pushback") {
+              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
+          }
+          blocking.push((o.finding_id || "?") + "(" + o.severity + "," + vlabel + ")");
           blockingFiles.push({ id: o.finding_id || "?",
               file: typeof o.file === "string" ? o.file : "" });
       }
@@ -1528,6 +1531,16 @@ blocking_gap=0
 prereq_gap=0
 if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
+    case "$blocking" in
+        *,pushback-no-evidence\)*)
+            echo "  PUSHBACK without evidence: a pushback verdict needs concrete counter-proof in its reason (a file:line citation or cmd: followed by the command). Amend it with the evidence, or agree the finding and fix it." >&2
+            audit "REFUSED reason=pushback-no-evidence branch=$branch sha=$tip findings=$blocking" ;;
+    esac
+    case "$blocking" in
+        *,pushback\)*)
+            echo "  PUSHBACK on a crit|imp finding awaits a judge: the author's counter-evidence is recorded, and this is not non-compliance. A judge rules on that finding and this head; then amend the verdict to disproved (judge sides with the author) or agreed/fixed (judge sides with the finding). The judge's signed GO at this head is the ruling record (review-round.sh judge-go)." >&2
+            audit "PUSHBACK-AWAITS-JUDGE branch=$branch sha=$tip findings=$blocking" ;;
+    esac
     _difffile="$(mktemp 2>/dev/null || true)"
     _bffile="$(mktemp 2>/dev/null || true)"
     if [ -n "$_difffile" ] && [ -n "$_bffile" ] \

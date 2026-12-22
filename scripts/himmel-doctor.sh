@@ -52,6 +52,10 @@ check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
 check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
 check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
 check_c138_himmel_index_freshness() { luna_check_index_freshness; }
+# shellcheck source=lib/doctor-cgroup-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-cgroup-checks.sh"
+check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -121,7 +125,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -5901,6 +5905,10 @@ $HEAVY_JOBS
 EOF_JOBS
 }
 
+# shellcheck source=lib/doctor-statechart-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-statechart-checks.sh"
+check_c147_statechart_renderer() { statechart_check_renderer; }
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6024,6 +6032,8 @@ run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
 run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
 run_heavy C143 check_c143_agent_store_sizes C143-agent-store-sizes
+run_check C144 check_c144_cgroup_thrash_and_semaphore
+run_check C147 check_c147_statechart_renderer
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

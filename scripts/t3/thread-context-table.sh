@@ -36,7 +36,7 @@ REVISIONS = """pth.updated_at AS provider_revision,
           AND application_event_version = 2 AND event_type = 'provider-turn.updated')
        AS application_turn_revision"""
 WORKER_PROFILES = {
-    "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e",
+    "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e", "worker-gcp",
 }
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}")
 ENUM = re.compile(r"[A-Za-z0-9-][A-Za-z0-9._:-]{0,79}")

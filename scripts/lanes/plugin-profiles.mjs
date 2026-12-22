@@ -32,7 +32,7 @@ const MAINTAINER_ENV = {
   'maintainer-hooks': { HIMMEL_MAINTAINER_ACTION: 'hook-edit', HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1' },
 };
 const envOf = (name, lane) => ((lane ?? 'native') === 'native' && Object.hasOwn(MAINTAINER_ENV, name) ? { env: { ...MAINTAINER_ENV[name] } } : {});
-const WORKER_SESSION_PROFILES = new Set(['maintainer-hooks', 'lane-impl', 'worker-impl','worker-bus', 'worker-eval', 'worker-docs', 'worker-e2e', 'worker-vm', 'lane-review', 'lane-content', 'chief-relay']);
+const WORKER_SESSION_PROFILES = new Set(['maintainer-hooks', 'lane-impl', 'worker-impl','worker-bus', 'worker-eval', 'worker-docs', 'worker-e2e', 'worker-vm', 'worker-gcp', 'lane-review', 'lane-content', 'chief-relay']);
 
 export const READINESS_PROFILE = 'readiness';
 export const READINESS_GRANTS = ['mcp__readiness__inspect', 'mcp__readiness__act'];

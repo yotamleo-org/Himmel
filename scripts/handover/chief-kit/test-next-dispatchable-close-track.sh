@@ -173,7 +173,7 @@ lacks "I25 and never a LOCAL row" "$(rows "$out")" "${KP}-30${TAB}"
 has "I25 MERGED-NOT-CLOSED close-track line for the complete merge" "$out" "# close-track${TAB}MERGED-NOT-CLOSED${TAB}${KP}-30${TAB}merged on main "
 has "I25 a To Do ticket with no merged PR is UNBUILT: the unchanged fresh row" "$out" "LOCAL${TAB}${KP}-31${TAB}"
 check "I25 the UNBUILT row keeps its layout (first field LOCAL, no new token)" "LOCAL" "$(printf '%s\n' "$out" | awk -F'\t' -v k="${KP}-31" '$2 == k { print $1 }')"
-has "I25 proof-only: a MERGED-PROOF-OWED close-track line" "$out" "# close-track${TAB}MERGED-PROOF-OWED${TAB}${KP}-40${TAB}merged PR #101, proof due 2020-02-01"
+has "I25 proof-only: a MERGED-PROOF-OWED close-track line" "$out" "# close-track${TAB}MERGED-PROOF-OWED${TAB}${KP}-40${TAB}merged PR #101, proof open"
 lacks "I25 the proof-only ticket is no fresh build row" "$(rows "$out")" "LOCAL${TAB}${KP}-40${TAB}"
 
 has "I15 a remainder handed to a Won't Do target is LOST-DEFERRAL" "$out" "# close-track${TAB}LOST-DEFERRAL${TAB}${KP}-50${TAB}${KP}-50 -> ${KP}-51 (Won't Do)"
@@ -198,11 +198,11 @@ while [ "$n" -le 17 ]; do
 done
 bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind proof --key ${KP}-9099 --text "not due yet" --metadata '{"due":"2099-01-01"}' > /dev/null
 out2="$(run --top 20)"
-has "I16 the overdue header carries an uncapped total, the listed count and the cut" "$out2" "# overdue-proof total=18 listed=15 cut=3"
+has "I16 the overdue header carries an uncapped total, the listed count and the cut" "$out2" "# overdue-proof total=19 listed=15 cut=4"
 check "I16 exactly 15 overdue rows follow it" "15" "$(printf '%s\n' "$out2" | grep -c "^# overdue-proof${TAB}")"
-has "I16 a key-null row takes the first key in its text" "$out2" "# overdue-proof${TAB}${KP}-9003${TAB}2020-01-03${TAB}owed:o3${TAB}key null: check ${KP}-9003 later"
-check "I16 the oldest due is listed first" "2020-01-01" "$(printf '%s\n' "$out2" | grep "^# overdue-proof${TAB}" | head -n 1 | cut -f3)"
-lacks "I16 a proof not yet due is no overdue row" "$out2" "${KP}-9099"
+has "I16 a key-null row takes the first key in its text" "$out2" "# overdue-proof${TAB}${KP}-9003${TAB}-${TAB}owed:o3${TAB}key null: check ${KP}-9003 later"
+check "I16 the first open row is listed first" "owed:o1" "$(printf '%s\n' "$out2" | grep "^# overdue-proof${TAB}" | head -n 1 | cut -f4)"
+lacks "I16 the last proof is beyond the listing cap" "$out2" "${KP}-9099"
 check "I16 the header has the exact layout" "1" "$(printf '%s\n' "$out2" | grep -c '^# overdue-proof total=[0-9]* listed=[0-9]* cut=[0-9]*$')"
 has "I16 the close-track header names all six subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=2 in-progress=1 partial-todo=1"
 n_over="$(first_row_line "$out2")"
@@ -211,7 +211,7 @@ n_last_section="$(printf '%s\n' "$out2" | grep -n -E "^# (overdue-proof|close-tr
 awk_first="$(printf '%s\n' "$out2" | awk '/^# (overdue-proof|close-track)/ { print $2 }' | sort -u | tr '\n' ' ')"
 check "I16 every new line's second whitespace field is a lowercase word, so pool_sig takes no key from it" "close-track overdue-proof " "$awk_first"
 only="$(run --top 20 --priority-pool-only)"
-has "I16 --priority-pool-only does not filter the overdue section by tier" "$only" "# overdue-proof total=18"
+has "I16 --priority-pool-only does not filter the overdue section by tier" "$only" "# overdue-proof total=19"
 lacks "I16 a resume-only run prints neither section" "$(run --resume-only)" "# overdue-proof"
 
 disp="$(run --top 20 --dispositions)"
@@ -236,8 +236,33 @@ rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
 FO_PATH="$(bash "$HERE/priority.sh" path)"
 out3="$(run --top 20)"
 has "I16 with no owed row the proof-only partial ticket is the one overdue row, by its merged PR" "$out3" "# overdue-proof total=1 listed=1 cut=0"
-has "I16 its row names the PR" "$out3" "# overdue-proof${TAB}${KP}-40${TAB}2020-02-01${TAB}pr:#101${TAB}"
+has "I16 its row names the PR" "$out3" "# overdue-proof${TAB}${KP}-40${TAB}-${TAB}pr:#101${TAB}"
 check "I23 with no flag and no line the absent default record is named by the last line" "# fill-order absent $FO_PATH" "$(printf '%s\n' "$out3" | tail -n 1)"
+printf '{"op":"add","id":"o1","kind":"step","actor":"proof","key":"%s-40","source_pr":101,"text":"settled"}\n{"op":"close","ref":"o1","key":"validated:o2"}\n' "$KP" > "$OWEB/owed.jsonl" || exit 1
+settled="$(run --top 20)" || exit 1
+lacks "a settled ledger proof stays out of the PR fallback" "$settled" "pr:#101"
+lacks "a settled ledger proof stays out of close-track" "$settled" "MERGED-PROOF-OWED${TAB}${KP}-40"
+commit mixed "feat(x): [${KP}-40] handoff (#107)
+
+## Ticket coverage
+
+- the rest: deferred → ${KP}-51
+
+Completes ticket: no"
+mixed="$(run --top 20)" || exit 1
+has "a settled proof does not hide a lost handoff" "$mixed" "LOST-DEFERRAL${TAB}${KP}-40${TAB}${KP}-40 -> ${KP}-51"
+printf '{"op":"add","id":"o1","kind":"proof","key":"%s-40","text":"%s-40 PR #101: the replay: owed → proof by 2020-02-01"}\n{"op":"close","ref":"o1","key":"validated:o2"}\n' "$KP" "$KP" > "$OWEB/owed.jsonl" || exit 1
+legacy="$(run --top 20)" || exit 1
+has "the legacy proof prefix identifies the settled PR" "$legacy" "LOST-DEFERRAL${TAB}${KP}-40${TAB}${KP}-40 -> ${KP}-51"
+jq -c 'select(.op == "add")' "$OWEB/owed.jsonl" > "$OWEB/legacy" || exit 1
+mv "$OWEB/legacy" "$OWEB/owed.jsonl" || exit 1
+printf '{"op":"add","id":"o2","kind":"proof","key":"%s-40","text":"revised check"}\n{"op":"close","ref":"o1","superseded_by":"o2"}\n' "$KP" >> "$OWEB/owed.jsonl" || exit 1
+successor="$(run --top 20)" || exit 1
+has "a rewritten successor keeps the original proof open" "$successor" "MERGED-PROOF-OWED${TAB}${KP}-40"
+printf '{"op":"add","id":"o1","kind":"proof","key":"%s-40","text":"%s-40 PR #101: unrelated"}\n{"op":"close","ref":"o1","key":"done"}\n' "$KP" "$KP" > "$OWEB/owed.jsonl" || exit 1
+other="$(run --top 20)" || exit 1
+has "a PR prefix alone cannot settle the merged proof" "$other" "MERGED-PROOF-OWED${TAB}${KP}-40"
+rm -f "$OWEB/owed.jsonl"
 case "$FO_PATH" in
     "$HANDOVER_DIR"/tester/*)
         pass "I23 the path comes from priority.sh path under the fixture handover root and slug"

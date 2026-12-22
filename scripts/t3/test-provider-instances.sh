@@ -256,6 +256,15 @@ expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.
 expect_ok "empty-resolving profile gets the deny-only instance, rc 0" env T3_PI_PROFILES="alpha,ghost" bash "$GEN" --settings-file "$S"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
 
+G="$T/gcp.json"
+cat > "$G" <<'JSON'
+{"providerInstances":{"claudeAgent_worker-gcp":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"GCLOUD","value":"/opt/gcloud"},{"name":"GCP_WORKER_PROJECT","value":"demo-proj-123"}],"config":{}}}}
+JSON
+expect_rc "worker-gcp with GCLOUD and GCP_WORKER_PROJECT renders (not a bypass): rc 0" 0 env T3_PI_PROFILES=worker-gcp bash "$GEN" --settings-file "$G"
+expect_rc "worker-gcp apply succeeds: rc 0" 0 env T3_PI_PROFILES=worker-gcp bash "$GEN" --apply --settings-file "$G"
+expect_eq "worker-gcp apply keeps the operator GCLOUD and GCP_WORKER_PROJECT" "$(jq -r '[.providerInstances["claudeAgent_worker-gcp"].environment[] | select(.name=="GCLOUD" or .name=="GCP_WORKER_PROJECT") | .value] | join(",")' "$G")" "/opt/gcloud,demo-proj-123"
+expect_eq "worker-gcp apply writes no *_OK or BYPASS entry" "$(jq -r '[.providerInstances["claudeAgent_worker-gcp"].environment[].name | select(test("_OK$|BYPASS"))] | length' "$G")" 0
+
 B="$T/bypass.json"
 cat > "$B" <<'JSON'
 {"providerInstances":{"evil":{"driver":"claudeAgent","config":{"environment":[{"name":"EDIT_ON_MAIN_OK","value":"1"}]}}}}

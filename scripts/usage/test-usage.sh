@@ -5,7 +5,7 @@
 # only: no real transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
-unset CADENCE_USAGE_LEDGER
+unset CADENCE_USAGE_LEDGER HANDOVER_DIR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
@@ -87,6 +87,82 @@ PKREC="$(printf '%s\n' "$PKOUT" | jq -c --arg t "$PKK" 'select(.ticket==$t)')"
 check "a chief-named worker is kind leg in its ticket" "leg" "$(printf '%s' "$PKREC" | jq -r --arg n "$PKT" '.legs[]|select(.name==$n).kind')"
 check "a chief-named worker lands in totals.leg" "6" "$(printf '%s' "$PKREC" | jq -r '.totals.leg.input')"
 check "a chief-named worker adds nothing to totals.console" "0" "$(printf '%s' "$PKREC" | jq -r '.totals.console.input')"
+
+LK="$ROOT/lk"; mkdir -p "$LK/projects/slug" "$LK/home" "$LK/handovers/bucket"
+lksess() {
+  { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$2" "$1"
+    row "$1" false 2026-01-01T00:00:02.000Z "$1" "$3" 0 0 0; } > "$LK/projects/slug/$1.jsonl"
+}
+lkdoc() {
+  [ -n "$3" ] || { printf '# %s \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Writes:** scripts/x/\n' "$2" > "$LK/handovers/bucket/$1.md"; return 0; }
+  printf '# %s \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** %s\n\n> **Writes:** scripts/x/\n' "$2" "$3" > "$LK/handovers/bucket/$1.md"
+}
+lksess l1 LKA-1-N1-paper 2
+lksess l2 LKA-1-N2-code 3
+lksess l3 LKA-2-N1-closure 5
+lksess l4 LKA-3-N1-nodoc 7
+lksess l5 LKA-4-N1-nolabel 11
+lksess l6 LKA-1-judge-call 13
+lkdoc LKA-1-N1-paper LKA-1 design
+lkdoc LKA-1-N2-code LKA-1 build
+lkdoc LKA-2-N1-closure LKA-2 build
+lkdoc LKA-4-N1-nolabel LKA-4 ""
+lkrun() { HOME="$LK/home" bash "$COMPUTE" --projects "$LK/projects" --ledger "$LEDGER" --tickets LKA-1,LKA-2,LKA-3,LKA-4 --print "$@"; }
+LKOUT="$(lkrun --handover-dir "$LK/handovers")"
+lkrec() { printf '%s\n' "$LKOUT" | jq -c --arg t "$1" 'select(.ticket==$t)'; }
+check "leg_kind: a design leg's doc says design" "design" "$(lkrec LKA-1 | jq -r '.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "leg_kind: a build leg's doc says build" "build" "$(lkrec LKA-1 | jq -r '.legs[]|select(.name=="LKA-1-N2-code").leg_kind')"
+check "totals.design holds the design leg only" "2" "$(lkrec LKA-1 | jq -r '.totals.design.input')"
+check "totals.build holds the build leg only" "3" "$(lkrec LKA-1 | jq -r '.totals.build.input')"
+check "totals.leg is unchanged (design plus build, no judge)" "5" "$(lkrec LKA-1 | jq -r '.totals.leg.input')"
+check "leg_kind: a judge session carries no leg_kind" "null" "$(lkrec LKA-1 | jq -c '.legs[]|select(.name=="LKA-1-judge-call").leg_kind')"
+check "leg_kind: a session titled closure whose doc says build is build" "build" "$(lkrec LKA-2 | jq -r '.legs[]|select(.name=="LKA-2-N1-closure").leg_kind')"
+check "closure-titled build leg counts in totals.build, not totals.design" "5/0" "$(lkrec LKA-2 | jq -r '"\(.totals.build.input)/\(.totals.design.input)"')"
+check "leg_kind: a leg with no doc is null" "null" "$(lkrec LKA-3 | jq -c '.legs[0].leg_kind')"
+check "leg_kind: a doc with no Leg kind line is null" "null" "$(lkrec LKA-4 | jq -c '.legs[0].leg_kind')"
+check "a leg with no doc counts in totals.leg and in neither new total" "7/0/0" "$(lkrec LKA-3 | jq -r '"\(.totals.leg.input)/\(.totals.design.input)/\(.totals.build.input)"')"
+check "a doc with no Leg kind line counts in totals.leg only" "11/0/0" "$(lkrec LKA-4 | jq -r '"\(.totals.leg.input)/\(.totals.design.input)/\(.totals.build.input)"')"
+LKNONE="$(lkrun --handover-dir "$LK/none-here" 2>/dev/null || true)"
+check "no handover dir: every leg_kind is null and the run completes" "null" "$(printf '%s\n' "$LKNONE" | jq -c 'select(.ticket=="LKA-1")|.legs[0].leg_kind' 2>/dev/null)"
+ln -s "$LK/handovers" "$LK/handovers-link"
+LKLINK="$(lkrun --handover-dir "$LK/handovers-link")"
+check "a symlinked handover dir still classifies legs" "design" "$(printf '%s\n' "$LKLINK" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+mkdir "$LK/handovers/locked" && chmod 000 "$LK/handovers/locked"
+LKLOCK="$(lkrun --handover-dir "$LK/handovers" 2>/dev/null || true)"
+chmod 755 "$LK/handovers/locked"
+check "an unreadable subdirectory does not abort the run" "build" "$(printf '%s\n' "$LKLOCK" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N2-code").leg_kind')"
+
+LKS="$LK/store"
+lkstore() { HOME="$LK/home" bash "$COMPUTE" --projects "$LK/projects" --ledger "$LEDGER" --tickets LKA-1,LKA-2,LKA-3,LKA-4 --store "$LKS" "$@" >/dev/null 2>&1; }
+lkstore --handover-dir "$LK/handovers"
+LKN1="$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
+lkstore
+lkstore
+check "a run without a handover dir re-appends no classified record" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
+HANDOVER_DIR="$LK/handovers" lkstore
+check "a run with HANDOVER_DIR set after one without appends nothing" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
+LKCARRY="$(lkrun --store "$LKS" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "a printed run without a handover dir keeps the stored leg_kind" "design" "$LKCARRY"
+lkdoc LKA-1-N1-paper LKA-1 ""
+lkstore --handover-dir "$LK/handovers"
+LKRESET="$(lkrun --store "$LKS" | jq -c 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "a leg reset to null is not resurrected by a run without a handover dir" "null" "$LKRESET"
+
+BK="$ROOT/bk"; mkdir -p "$BK/projects/slug" "$BK/home" "$BK/docs"
+bki=0
+bkpad="$(printf 'x%.0s' $(seq 1 235))"
+while [ "$bki" -lt 600 ]; do
+  bkname="LKB-1-N${bki}-${bkpad}"; bkname="${bkname:0:250}"
+  { printf '{"type":"custom-title","customTitle":"%s","sessionId":"b%s"}\n' "$bkname" "$bki"
+    row "b$bki" false 2026-01-01T00:00:02.000Z "b$bki" 1 0 0 0; } > "$BK/projects/slug/b$bki.jsonl"
+  printf '# LKB-1 \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** design\n\n> **Writes:** scripts/x/\n' > "$BK/docs/$bkname.md"
+  bki=$((bki + 1))
+done
+bkrun() { HOME="$BK/home" bash "$COMPUTE" --projects "$BK/projects" --ledger "$LEDGER" --tickets LKB-1 --print "$@"; }
+bkt0="$(date +%s)"; bkrun >/dev/null 2>&1 || true; bkt1="$(date +%s)"
+BKOUT="$(bkrun --handover-dir "$BK/docs")"; bkt2="$(date +%s)"
+check "600 long-named legs (over 131 KB of kinds) all classify" "600" "$(printf '%s\n' "$BKOUT" | jq -r 'select(.ticket=="LKB-1")|[.legs[]|select(.leg_kind=="design")]|length')"
+check "reading 600 worker docs adds under 15 seconds" "ok" "$([ $(( (bkt2 - bkt1) - (bkt1 - bkt0) )) -lt 15 ] && echo ok || echo "slow: $(( (bkt2 - bkt1) - (bkt1 - bkt0) ))s extra")"
 
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
