@@ -919,6 +919,44 @@ else
   bad "rowH10: drift.json edited on the branch gave '$hH10' pin='$(h_pin scripts/harnesses/drift.json)' main-blob='$drift_main' record-anchor=$(jq -r '.anchor' "$RECH") (want no pin and a deny naming it)"
 fi
 
+PS="$(new_fixture rowS main)"
+git -C "$PS" branch -q -M main
+OUTS="$T/rowS/out"
+run_recorder "$PS" "$OUTS" "sess-s" >/dev/null 2>&1
+sbS1="$(jq -r '.start_branch // "<absent>"' "$OUTS/sess-s.json" 2>/dev/null)"
+if [ "$sbS1" = "main" ]; then
+  ok "H13149-1: a fresh v2 record on branch main holds start_branch main"
+else
+  bad "H13149-1: start_branch is '$sbS1' (want main)"
+fi
+git -C "$PS" checkout -q -b other
+run_recorder "$PS" "$OUTS" "sess-s" >/dev/null 2>&1
+rcS3=$?
+sbS3="$(jq -r '.start_branch // "<absent>"' "$OUTS/sess-s.json" 2>/dev/null)"
+if [ "$rcS3" -eq 0 ] && [ "$sbS3" = "$sbS1" ] && [ "$sbS3" = "main" ]; then
+  ok "H13149-3: a v2 resume on another branch keeps start_branch main"
+else
+  bad "H13149-3: rc=$rcS3 start_branch before='$sbS1' after='$sbS3' (want rc 0, main both)"
+fi
+git -C "$PS" tag other
+run_recorder "$PS" "$OUTS" "sess-s-tag" >/dev/null 2>&1
+sbS4="$(jq -r '.start_branch // "<absent>"' "$OUTS/sess-s-tag.json" 2>/dev/null)"
+if ! git -C "$PS" rev-parse --verify --quiet refs/tags/other >/dev/null; then
+  bad "H13149-4: the fixture has no tag named other"
+elif [ "$sbS4" = "other" ]; then
+  ok "H13149-4: a tag named like the branch does not change start_branch"
+else
+  bad "H13149-4: start_branch is '$sbS4' (want other)"
+fi
+git -C "$PS" checkout -q --detach
+run_recorder "$PS" "$OUTS" "sess-s-detached" >/dev/null 2>&1
+if [ -f "$OUTS/sess-s-detached.json" ] && [ "$(jq -r 'has("start_branch")' "$OUTS/sess-s-detached.json")" = "false" ] \
+  && [ "$(jq -r '.anchor_ref // ""' "$OUTS/sess-s-detached.json")" != "" ]; then
+  ok "H13149-2: a detached HEAD writes a v2 record with no start_branch"
+else
+  bad "H13149-2: detached record: $(cat "$OUTS/sess-s-detached.json" 2>/dev/null || echo '<no record>')"
+fi
+
 apos26="$(awk '/\$\($/ {inside=1; next} inside && /^[[:space:]]*\)/ {inside=0} inside && /^[[:space:]]*#/ && index($0, "\047") {print FILENAME ":" FNR ": " $0}' "$RECORDER")"
 if [ -z "$apos26" ]; then
   ok "row26a: no apostrophe in a comment inside a multi-line \$( ) in the recorder"

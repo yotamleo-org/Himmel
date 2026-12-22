@@ -2083,10 +2083,12 @@ else
 fi
 
 echo "== Case 35: bwrap sandbox hides the host HOME and keeps suite writes out of it =="
-if command -v bwrap >/dev/null 2>&1 && bwrap --die-with-parent --ro-bind / / --dev /dev true >/dev/null 2>&1; then
+_in_sandbox=0
+[ ! -e /run/.himmel-suite-sandbox ] || _in_sandbox=1
+if [ "$_in_sandbox" -eq 0 ] && command -v bwrap >/dev/null 2>&1 && bwrap --die-with-parent --ro-bind / / --dev /dev true >/dev/null 2>&1; then
   sb35=$(tmpdir) || { fail "35: mktemp failed"; sb35=""; }
 else
-  printf '  SKIP  35-36: bwrap cannot create a namespace here\n'
+  printf '  SKIP  35-39: no bwrap namespace here, or this suite already runs inside the sandbox\n'
   sb35=""
 fi
 if [ -n "$sb35" ]; then
@@ -2112,11 +2114,12 @@ SHEOF
   fi
 
   echo "== Case 36: --classify names bwrap vs direct-host, with the reason =="
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/scripts/test-hostly.sh"
-  out36=$(SUITE_SANDBOX=bwrap SUITE_DIRECT='*/test-hostly.sh needs the host thing' bash "$RUNNER" --classify "$sb35/scripts" 2>&1); rc36=$?
+  mkdir -p "$sb35/scripts/lib"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$sb35/scripts/lib/test-afk-sudo.sh"
+  out36=$(SUITE_SANDBOX=bwrap SUITE_DIRECT='*/test-home.sh an env list is ignored' bash "$RUNNER" --classify "$sb35/scripts" 2>&1); rc36=$?
   if [ "$rc36" -eq 0 ] \
      && grepq "$out36" -E '^\[BWRAP \] .*test-home\.sh$' \
-     && grepq "$out36" -E '^\[DIRECT\] .*test-hostly\.sh — needs the host thing$' \
+     && grepq "$out36" -E '^\[DIRECT\] .*test-afk-sudo\.sh — checks real root ownership and file groups, which a user namespace does not map$' \
      && grepq "$out36" -F ' bwrap: 1' && grepq "$out36" -F ' direct: 1'; then
     pass "36: --classify splits the two lanes and runs nothing"
   else
@@ -2154,7 +2157,7 @@ SHEOF
   fi
   mkdir -p "$sb35/tree/scripts" "$sb35/tree-sibling"
   cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb35/tree/scripts/"
-  cp "$sb35/scripts/test-hostly.sh" "$sb35/tree-sibling/test-hostly.sh"
+  cp "$sb35/scripts/lib/test-afk-sudo.sh" "$sb35/tree-sibling/test-hostly.sh"
   out38b=$(cd "$sb35/tree" && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
     bash "$sb35/tree/scripts/ci/run-shell-tests.sh" --classify "$sb35/tree-sibling" 2>&1); rc38b=$?
   if [ "$rc38b" -eq 0 ] && grepq "$out38b" -F 'scan root outside'; then
@@ -2316,7 +2319,8 @@ SHEOF
   fi
   rm -f "$sb35/home/nllink"
   mkdir -p "$sb35/home/bindtree" "$sb35/other"
-  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$RUNNER"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$RUNNER"; } > "$sb35/helper.sh"
+  SBLIB="$(dirname "$RUNNER")/../lib/suite-bwrap.sh"
+  { sed -n '/^_sbx_is_same_or_ancestor() {$/,/^}$/p' "$SBLIB"; sed -n '/^_sbx_no_submount() {$/,/^}$/p' "$SBLIB"; sed -n '/^_sbx_real_file() {$/,/^}$/p' "$SBLIB"; sed -n '/^_sbx_dir_contains_inode() {$/,/^}$/p' "$SBLIB"; } > "$sb35/helper.sh"
   if ! unshare -rm true >/dev/null 2>&1; then
     echo "  [SKIP] 39g: no unprivileged mount namespace here"
   else
@@ -2432,29 +2436,75 @@ SHEOF
 fi
 
 echo "== Case 37: an unusable bwrap falls back under auto and is refused when forced =="
-sb37=$(tmpdir) || { fail "37: mktemp failed"; sb37=""; }
+sb37=""
+if [ "$_in_sandbox" -eq 1 ]; then printf '  SKIP  37: this suite already runs inside the sandbox\n'; else sb37=$(tmpdir) || fail "37: mktemp failed"; fi
 if [ -n "$sb37" ]; then
   printf '#!/usr/bin/env bash\nexit 1\n' > "$sb37/bwrap"
   chmod +x "$sb37/bwrap"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$sb37/test-a.sh"
   out37=$(cd "$RST_FIXTURE_DIR/../.." && env -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
     PATH="$sb37:$PATH" bash "$RUNNER" --classify scripts/ci 2>&1); rc37=$?
-  if [ "$rc37" -eq 0 ] && grepq "$out37" -F 'sandbox off: ' && ! grepq "$out37" -F '[BWRAP ]'; then
-    if [ "$(uname -s)" != Linux ] || grepq "$out37" -F 'sandbox off: bwrap missing or cannot create a namespace'; then
-      pass "37a: auto with a failing bwrap runs every suite direct and says why"
+  _real_bwrap=0
+  for _bw in /usr/bin/bwrap /bin/bwrap; do
+    if [ -x "$_bw" ] && "$_bw" --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1; then _real_bwrap=1; fi
+  done
+  if [ "$_real_bwrap" -eq 1 ]; then
+    if [ "$rc37" -eq 0 ] && grepq "$out37" -F '[BWRAP ]' && ! grepq "$out37" -F 'sandbox off: bwrap missing'; then
+      pass "37a: a failing bwrap earlier on PATH is ignored; the fixed-directory bwrap decides"
     else
-      fail "37a: wrong fallback reason; out: $out37"
+      fail "37a: rc=$rc37 out: $out37"
     fi
+  elif [ "$rc37" -eq 0 ] && grepq "$out37" -F 'sandbox off: ' && ! grepq "$out37" -F '[BWRAP ]'; then
+    pass "37a: auto with no usable bwrap runs every suite direct and says why"
   else
     fail "37a: rc=$rc37 out: $out37"
   fi
   out37b=$(SUITE_SANDBOX=bwrap PATH="$sb37:$PATH" bash "$RUNNER" "$sb37" 2>&1); rc37b=$?
-  if [ "$rc37b" -eq 2 ] && grepq "$out37b" -F 'refusing'; then
-    pass "37b: SUITE_SANDBOX=bwrap with a failing bwrap -> rc 2"
+  if [ "$_real_bwrap" -eq 1 ]; then
+    printf '  SKIP  37b: a usable bwrap exists here; the forced-bwrap refusal is proved by test-suite-bwrap.sh\n'
+  elif [ "$rc37b" -eq 2 ] && grepq "$out37b" -F 'refusing'; then
+    pass "37b: SUITE_SANDBOX=bwrap with no usable bwrap -> rc 2"
   else
     fail "37b: expected rc 2; rc=$rc37b out: $out37b"
   fi
   rm -rf "$sb37"
+fi
+
+echo "== Case 37c: a half-loaded sandbox library refuses the run =="
+sb37c=$(tmpdir) || fail "37c: mktemp failed"
+if [ -n "$sb37c" ]; then
+  mkdir -p "$sb37c/tree/scripts" "$sb37c/suites" "$sb37c/home"
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb37c/tree/scripts/"
+  printf '#!/usr/bin/env bash\necho suite-ran\nexit 0\n' > "$sb37c/suites/test-a.sh"
+  run37c() {
+    (cd "$sb37c/tree" && env -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+      HOME="$sb37c/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_RUNTIME_PREFLIGHT=0 "$@" \
+      bash scripts/ci/run-shell-tests.sh "$sb37c/suites" 2>&1)
+  }
+  out37c=$(run37c); rc37c=$?
+  if [ "$rc37c" -eq 0 ] && grepq "$out37c" -F '[PASS]'; then
+    pass "37c: control: the intact library loads and the suite runs"
+  else
+    fail "37c: control rc=$rc37c out: $out37c"
+  fi
+  lib37c="$sb37c/tree/scripts/lib/suite-bwrap.sh"
+  sed 's/^suite_bwrap_argv() {$/suite_bwrap_argv() { )/' "$RST_FIXTURE_DIR/../lib/suite-bwrap.sh" > "$lib37c"
+  # shellcheck disable=SC2016
+  defs37c=$(bash -c '. "$1" 2>/dev/null; type suite_bwrap_decide >/dev/null 2>&1 && echo decide; type suite_bwrap_exec >/dev/null 2>&1 && echo exec' _ "$lib37c")
+  if [ "$defs37c" = decide ]; then
+    pass "37c: the broken copy stops after suite_bwrap_decide and before suite_bwrap_exec"
+  else
+    fail "37c: the broken copy defines [$defs37c]"
+  fi
+  for env37c in _UNRELATED=1 _SUITE_BWRAP_LOADED=1; do
+    out37c=$(run37c "$env37c"); rc37c=$?
+    if [ "$rc37c" -eq 2 ] && grepq "$out37c" -F 'did not load completely' && ! grepq "$out37c" -F '[PASS]'; then
+      pass "37c: a late syntax error in the library -> rc 2, no suite runs ($env37c exported)"
+    else
+      fail "37c: late syntax error with $env37c exported: rc=$rc37c out: $out37c"
+    fi
+  done
+  rm -rf "$sb37c"
 fi
 
 echo "== Cases 40-46: the host-wide run-alone lock =="
