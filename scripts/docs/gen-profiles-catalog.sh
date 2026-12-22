@@ -214,8 +214,12 @@ lines.append(f"- `worker-*` launch profiles ({join(workers)}) share one deny lis
 j, jr = agent_tools.get("judge"), agent_tools.get("judge-ro")
 if j is not None and jr is not None:
     only_ro, only_j = sorted(jr - j), sorted(j - jr)
-    lines.append(f"- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: "
-                 f"judge-ro adds {join(only_ro)}" + (f"; judge adds {join(only_j)}." if only_j else "."))
+    pair = "- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`)"
+    if only_ro or only_j:
+        lines.append(f"{pair} differ in tools only by: "
+                     f"judge-ro adds {join(only_ro)}" + (f"; judge adds {join(only_j)}." if only_j else "."))
+    else:
+        lines.append(f"{pair} have the same tools.")
 both = [n for n in ("design", "creative", "chief") if by("launch", n) and by("antigravity", n)]
 lines.append(f"- {join('`' + n + '`' for n in both)} appear in both `{LAUNCH}` and `{AGY}`.")
 agy_only = sorted(e["name"] for e in entries if e["kind"] == "antigravity" and not by("launch", e["name"]))
