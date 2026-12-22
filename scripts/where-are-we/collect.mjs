@@ -323,11 +323,9 @@ function collectLocked(a, { readers, strict, budget, ledgerBound }) {
       } finally { try { unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     }
   }
-  if (!r.dropped && Object.values(health).every((h) => !h.error_count)) {
-    try {
-      if (statSync(a.ledger).size > ledgerBound) compactLedger(a.ledger, { held: true });
-    } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
-  }
+  try {
+    if (statSync(a.ledger).size > ledgerBound) compactLedger(a.ledger, { held: true });
+  } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {
     throw new Error('collection incomplete; evidence persisted, freshness unchanged');
   }

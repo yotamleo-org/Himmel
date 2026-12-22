@@ -43,10 +43,17 @@ test('repeated automatic compactions keep one previous copy and no temp files', 
   assert.deepEqual(readdirSync(dir).sort(), ['ledger.jsonl', 'ledger.jsonl.collect.lock', 'ledger.jsonl.pre-compact']);
 });
 
+test('a pass whose Jira read fails still compacts a ledger past the bound', () => {
+  const ledger = bloatedLedger(makeTmpDir('waw-bound-'));
+  const failing = { ...quietReaders, readJira: () => { throw new Error('jira down'); } };
+  collector.main(['--ledger', ledger, '--now', NOW], { readers: failing });
+  assert.ok(statSync(ledger).size < LEDGER_BOUND_BYTES);
+});
+
 test('a ledger under the bound is left alone by a pass', () => {
   const dir = makeTmpDir('waw-bound-');
   const ledger = join(dir, 'ledger.jsonl');
-  writeFileSync(ledger, '');
+  writeFileSync(ledger, ['2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z'].map((ts) => JSON.stringify({ ts, source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'done' })).join('\n') + '\n');
   collector.main(['--ledger', ledger, '--now', NOW], { readers: quietReaders });
   assert.deepEqual(readdirSync(dir).filter((n) => n.endsWith('.pre-compact')), []);
 });
