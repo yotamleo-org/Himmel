@@ -24,7 +24,7 @@ git -c init.defaultBranch=main init -q "$repo" || fail "cannot init the PR repo"
 commit() {
     printf '%s\n' "$1" >> "$repo/f"
     git -C "$repo" add f || fail "fixture add $1"
-    git -C "$repo" -c user.email=t@t.test -c user.name=t -c commit.gpgsign=false commit -q -m "$1" || fail "fixture commit $1"
+    git -C "$repo" -c user.email=nobody -c user.name=t -c commit.gpgsign=false commit -q -m "$1" || fail "fixture commit $1"
     git -C "$repo" rev-parse HEAD
 }
 older="$(commit older)"
