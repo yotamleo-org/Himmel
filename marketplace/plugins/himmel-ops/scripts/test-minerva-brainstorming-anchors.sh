@@ -43,7 +43,7 @@ esac
 plans="$here/../../lean-skills/skills/writing-plans/SKILL.md"
 stage3="$(awk '/^## Stage 3/{f=1;next} f&&/^## /{exit} f{print}' "$skill" | tr '\n' ' ')"
 case "$stage3" in
-  *'HALT it before its writing-plans step "Execution Handoff"'*)
+  *'Halt it before its writing-plans step "Execution Handoff"'*)
     if grep -qx '## Execution Handoff' "$plans"; then echo "ok - Stage 3 halts writing-plans before \"Execution Handoff\""
     else echo "FAIL - writing-plans step \"Execution Handoff\" is not a heading in the vendored writing-plans/SKILL.md"; fails=$((fails+1)); fi ;;
   *) echo "FAIL - Stage 3 does not HALT writing-plans before its \"Execution Handoff\""; fails=$((fails+1)) ;;
@@ -83,7 +83,7 @@ want "standing question 4" "$grill" '**Can a RED be written now, or is it plan-f
 want "standing question 5" "$grill" '**Is any unknown wide enough to span two steps?**'
 want "standing question 6" "$grill" '**Which open PRs or single-writer groups does it collide with?**'
 want "standing question 7" "$grill" '**Which version does it land in, and does that version still pass P90 <= 0.8?**'
-want "autonomous mode auto-advances past the confirmation" "$flat" 'do NOT pause; the critics are the gate'
+want "autonomous mode auto-advances past the confirmation" "$flat" 'do not pause; the critics are the gate'
 lic="$here/../../../../scripts/docs/licence-records.md"
 [ -f "$lic" ] || { echo "FATAL: $lic not found"; exit 2; }
 if grep -F '99743e9c151c8537cbbf1f98bb38f34ef3368453/pstack/skills/arena' "$lic" | grep -qF '| Lauren Tan | MIT | inspired by | marketplace/plugins/himmel-ops/skills/minerva/SKILL.md |'; then echo "ok - the arena credit row names minerva"

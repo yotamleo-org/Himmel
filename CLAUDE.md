@@ -24,7 +24,7 @@ the operator. Follow standing rule 18 in `docs/handover/chief-sections/dispatchi
 ## Claude Code sessions
 
 ### Claude invocation billing
-Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /
+Subscription-authenticated `claude -p`/`--print`/`--bg` draws the same 5-hour /
 weekly budget as interactive use. Unattended sites preflight with
 `scripts/lib/usage-preflight.sh`, parse `--output-format json`, and declare an
 explicit `--permission-mode` (never `bypassPermissions`).
@@ -42,7 +42,7 @@ A T3 thread's first message opens `ROUTE: <kind>` and its launch names a model a
 Raising effort on one model is not a tier change. A reason never lifts a budget cap or an egress block. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
 Lane choice: `docs/internals/lane-calibration.md`. One worktree per agent.
-Single-writer (many readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
+Single-writer (many readers, one writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never
 widens permissions (`docs/internals/retask-channel.md`).
 

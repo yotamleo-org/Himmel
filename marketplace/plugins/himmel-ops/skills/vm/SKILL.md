@@ -6,11 +6,11 @@ description: Start, stop and snapshot test VMs, run the VM e2e, arm claude on on
 # vm — VM lifecycle + e2e runbook
 
 Lean-invoke skill. Invoke on demand when you need to drive a test VM.
-Do NOT use this as an always-on rule.
+Do not use this as an always-on rule.
 
 ## Safety rails — read first
 
-- **Concurrency rail:** the old "only ONE VM online at a
+- **Concurrency rail:** the old "only one VM online at a
   time" rule was Windows-era — it existed for shared loopback ports (2222/2223)
   and host RAM, carried no stated rationale, and blocked exactly the parallel
   linked-clone design the e2e runs need on purpose. It is now: **one VM per
@@ -25,12 +25,12 @@ Do NOT use this as an always-on rule.
   are the first consumer of the new rule: several can run at once, each on
   its own port, because each is genuinely its own host for the machine-lock
   purposes the linked clones exist to route around.
-- **Power the VM OFF when done** — `python scripts/lib/vmsdk.py <vm> down`
+- **Power the VM off when done** — `python scripts/lib/vmsdk.py <vm> down`
   (after-report.sh does this itself for its own clones, at the end of every
   run).
 - Creds and the GitHub PAT (`himmel_github_token_vm`, or `himmel_github_token_vm2`
   when the first is absent; `vmsdk.py` clone takes the first present) live in the **primary
-  checkout's `.env`** — the gitignored `.env` is NOT copied into worktrees.
+  checkout's `.env`** — the gitignored `.env` is not copied into worktrees.
   The SDK resolves it automatically via `git rev-parse --git-common-dir`, but
   always invoke `vmsdk.py` from the primary checkout root to be safe.
 - Ports (loopback only): `ubuntu_new` → **2222**,
@@ -41,9 +41,9 @@ Do NOT use this as an always-on rule.
   before hardcoding a port. `vmsdk.py himmel-ar-<n>` (n in 1..`HIMMEL_VM_AR_MAX`,
   default 2) reads that port from the clone's NAT rule and takes the user and
   password from `ubuntu_new`; no registry entry is needed.
-- **After-report clones are PERSISTENT, never deleted** — `VBoxManage
+- **After-report clones are persistent, never deleted** — `VBoxManage
   unregistervm --delete` is refused by this harness's auto-mode classifier,
-  so `scripts/vm/after-report.sh` creates each clone ONCE and RESTORES it to
+  so `scripts/vm/after-report.sh` creates each clone once and restores it to
   a baseline snapshot (**`suite-ready-v4`**, not `suite-ready`,
   `suite-ready-v2` or `suite-ready-v3`) before every run instead. Do not
   "clean up" an idle `himmel-ar-N` by deleting it — restoring is the
@@ -51,8 +51,8 @@ Do NOT use this as an always-on rule.
 - **The baseline snapshot is `suite-ready-v4`; the older snapshots are kept,
   deliberately** (linked-clone disk chains run back through them — never
   delete one). `suite-ready-v4` is the credential-free golden base to clone;
-  `suite-ready-v4-auth` is personalised and must NEVER be cloned. The golden
-  image is snapshotted UNPERSONALISED, and the guest has no GUI. **Read
+  `suite-ready-v4-auth` is personalised and must never be cloned. The golden
+  image is snapshotted unpersonalised, and the guest has no GUI. **Read
   [references/snapshots.md](references/snapshots.md) before touching any
   snapshot, cloning `himmel-ar-N`, rebuilding the golden image, or migrating
   v4 → v5** (full rationale, the vacuous-pass trap, the de-personalise steps).
@@ -90,7 +90,7 @@ usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NA
 |---|---|
 | `up` | Power on the VM and wait for SSH |
 | `down` | Graceful power-off (pass `graceful=False` in code for hard power-off) |
-| `snapshot NAME [--no-secret-scan]` | Take a named VirtualBox snapshot. REFUSES if the guest holds a `.env` / `.env.*` (fail-closed: a powered-off or unscannable guest is refused too); `--no-secret-scan` is the explicit, loud override |
+| `snapshot NAME [--no-secret-scan]` | Take a named VirtualBox snapshot. Refuses if the guest holds a `.env` / `.env.*` (fail-closed: a powered-off or unscannable guest is refused too); `--no-secret-scan` is the explicit, loud override |
 | `restore NAME` (alias `revert`) | Restore to a named snapshot (powers off + restores) |
 | `audit-base NAME` | Restore snapshot `NAME`, run the snapshot secret scan on it, power off. Exits 1 (REFUSING) if the image holds a `.env`; use it before trusting or sharing an old base. Overwrites the VM's current state. If a matrix base is wanted later, rebuild it by staging the RC with `vm_stage_tree` (excludes the secret set) and snapshotting; `snapshot` runs the same scan. |
 | `baseline NAME` | Restore `NAME` if it exists, else provision from scratch and snapshot it — idempotent clean-state shortcut |
@@ -105,13 +105,13 @@ usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NA
 is scanned (home directory plus the two `/tmp` staging dirs the tracked scripts
 use; `-xdev`, so nested mounts and an untracked builder's own staging are not
 covered) before a snapshot — a snapshot is durable, so a leaked `.env` in one
-outlives the VM. The set lives in ONE tracked place, `scripts/lib/vm-guest-excludes.sh`
+outlives the VM. The set lives in one tracked place, `scripts/lib/vm-guest-excludes.sh`
 (`vmsdk.SECRET_EXCLUDES` mirrors it; a parity test pins them). A base builder that
 rsyncs a checkout itself (the ad-hoc `m2457-rebuild.sh` style) must use it too:
 `bash scripts/lib/vm-guest-excludes.sh excludes rsync|tar` prints the flags and
 `bash scripts/lib/vm-guest-excludes.sh scan <root> [full|env]` exits non-zero on a hit.
 
-The `full` scan has ONE content exemption: himmelctl's own
+The `full` scan has one content exemption: himmelctl's own
 `scripts/lanes/lanes.local.json` (written during an install) passes only when it is
 a regular file ≤1 KiB whose keys and values match a closed inert shape (lane-profile
 keys, the wizard-owned lane ids, probe kinds `always|never`). Any other key or
@@ -149,11 +149,11 @@ Runs the shell-unit after-report (`scripts/ci/run-shell-tests.sh
 --changed-since origin/main --pr <N>`, the local twin of the public
 shell-unit CI job) inside one of the `himmel-ar-1`..`himmel-ar-$HIMMEL_VM_AR_MAX`
 linked clones instead of on this host, so it stops contending for the host's
-machine-wide suite lock. **Deliberately NOT a `vmsdk.py` verb** — this is a
+machine-wide suite lock. **Deliberately not a `vmsdk.py` verb** — this is a
 CI/after-report workflow that happens to use a VM, not a VM-lifecycle
 operation, and it calls `scripts/lib/vbox.py`'s primitives rather than
 living inside them. Key knobs: `HIMMEL_VM_AR_MAX` (default 2); `VBOXMANAGE_PATH`
-+ `HIMMEL_VM_AR_LIVE` as a pair — an UNSET `VBOXMANAGE_PATH` refuses outright
++ `HIMMEL_VM_AR_LIVE` as a pair — an unset `VBOXMANAGE_PATH` refuses outright
 unless `HIMMEL_VM_AR_LIVE=1` is also set for that invocation, and only then
 does it fall through to the real default (`/usr/bin/VBoxManage` on this
 station); `HIMMEL_VM_PYTHON` (default `~/.himmel/vm-venv/bin/python`). Falls
@@ -198,7 +198,7 @@ Exit codes: `0` = all assertions passed; `1` = an assertion failed;
 `3` = environment blocker (VM unreachable, claude absent, plugin-install
 failure) — not a code defect, re-run when fixed.
 
-**NON-GATING** — this probe is NOT wired into pre-push / pre-commit / PR CI.
+**NON-GATING** — this probe is not wired into pre-push / pre-commit / PR CI.
 An LLM-in-the-loop, VM-dependent, billing-consuming test must never block a
 merge. Run manually on demand to dogfood the `/luna-upgrade` skill end-to-end.
 The `drive_claude` primitive keeps the invocation non-headless and billing-safe
@@ -209,11 +209,12 @@ The `drive_claude` primitive keeps the invocation non-headless and billing-safe
   `--dangerously-skip-permissions` *on purpose* — a VM is throwaway, isolated,
   and holds no operator data, and the non-interactive drive (`< /dev/null`) has
   no human to answer a tool-use prompt, so the guest is allowed to "run wild";
-  the blast radius is the disposable VM. This is intentionally the OPPOSITE of
+  the blast radius is the disposable VM. This is intentionally the opposite of
   the user-facing unattended path (the pipeline-cadence runner on the operator's
   real machine), which never skips permissions and instead injects a curated
   allowlist+guardrail via `claude --settings <fragment>` (the grant-only
-  auto-approve-safe-bash hook). **VM = run wild; real machine = allowlist.**
+  auto-approve-safe-bash hook). **Skip permissions only on the disposable guest;
+a real machine always gets the allowlist.**
 
 ## Typical session
 

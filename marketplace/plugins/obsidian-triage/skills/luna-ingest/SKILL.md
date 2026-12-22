@@ -6,7 +6,7 @@ argument-hint: "<github-url> [--vault <path>] [--dest <category>] [--limit <N>] 
 
 # luna-ingest — chain-following triage
 
-Take a github OR bitbucket.org URL, follow its README references one hop (github sources only — see below), classify each, and produce a structured tech-ref note in the luna vault.
+Take a github or bitbucket.org URL, follow its README references one hop (github sources only — see below), classify each, and produce a structured tech-ref note in the luna vault.
 
 **Scope:** github + bitbucket.org URLs. Twitter (`x.com/...`) and article URLs raise an explicit "not yet" error.
 - **github.com:** repo URLs run Phases 1–4; issue URLs (`/issues/<n>`) take the issue branch; PR (`/pull/<n>`) and discussion URLs remain out of scope.
@@ -33,34 +33,34 @@ Parse:
   - `https://bitbucket.org/<ws>/<repo>` (+ `/`, `/src/<branch>/...`) — routes to the **Bitbucket branch**
   - `https://bitbucket.org/<ws>/<repo>/pull-requests/<n>` — Bitbucket PR branch
   - `https://bitbucket.org/<ws>/<repo>/issues/<n>` — Bitbucket issue branch
-- `--vault <path>` — luna vault root. Default: `$HOME/Documents/luna`. Refuse with rc=2 if the dir does not exist OR is not an Obsidian vault (no `.obsidian/` dir).
+- `--vault <path>` — luna vault root. Default: `$HOME/Documents/luna`. Refuse with rc=2 if the dir does not exist or is not an Obsidian vault (no `.obsidian/` dir).
 - `--dest <category>` — vault destination category override. Default: `30-Resources/Tech`. Validate against the vault's PARA folders (`00-Inbox`, `10-Projects/*`, `20-Areas/*`, `30-Resources/Tech`, `30-Resources/Concepts`, `30-Resources/Components`). Anything else → rc=2.
 - `--limit <N>` — max 1-hop refs to follow. Default `250` (capture all refs by default — the prior `[1,25]` clamp left high-fanout awesome-lists partial and silently dropped sources). No upper clamp; reject `< 1` with rc=1. `250` is a generous safety ceiling for unattended `harvest-clips` dispatch (which passes no `--limit`), not a quality cap — the largest list we have hit is 188 refs. Pass `--limit <N>` to bound a noisy meta-list downward. The rate-limit contract (api_failure verdict + rc=4 resume) is the backstop if a pathological list exceeds the gh-api hourly budget.
 - `--dry-run` — print what would be written + verdicts, touch no files. rc=0.
 - `--allow-unsafe` — opt-in flag to ingest a repo flagged by the safety-keyword pre-filter (Phase 1.5). Without this flag, repos whose name/description/topics match red-flag terms exit rc=6 before fetching the README.
-- `--repo <ws/repo>` is NOT a luna-ingest flag — it is the bitbucket CLI's own override, set internally by the Bitbucket branch from the parsed URL. Operators pass the bitbucket.org URL, not `--repo`.
+- `--repo <ws/repo>` is not a luna-ingest flag — it is the bitbucket CLI's own override, set internally by the Bitbucket branch from the parsed URL. Operators pass the bitbucket.org URL, not `--repo`.
 - `--deep` — after classification, run the component scan
   (`tools/component-scan.mjs`) over the source repo (always) and over each
   1-hop ref verdicted `integrate` or `take-parts`. Inventories reusable
   components (skills/commands/agents/tools/plugin manifests) into a
-  `## Reusable components` section of the Tech note AND a cross-repo-deduped
+  `## Reusable components` section of the Tech note and a cross-repo-deduped
   `30-Resources/Components/` library. Off by default (MVP keeps the light path).
 - `--components-dir <rel>` — vault-relative Components library root.
   Default `30-Resources/Components`. Only meaningful with `--deep`.
 - `--max-components <N>` — per-repo component cap (tail-skip beyond). Default 60.
 - `--skill-scan` — run SkillSpector over each skill directory in the source repo (Phase 3.7) and store the JSON reports beside the note. Off by default, except for a vendor candidate (the ingest request says the skill is to be vendored), which runs Phase 3.7 as if `--skill-scan` were passed. A read-through takes `SKILLSPECTOR_PROVIDER=ollama`: Stage 1 only (static, `--no-llm`; its one network call checks lockfile dependencies against api.osv.dev for CVEs), advisory. A vendor candidate takes the full scan, Stage 2 (the AI review) included, as a required step of vendoring: `SKILLSPECTOR_PROVIDER=nv_build` with `NVIDIA_INFERENCE_KEY`, or `SKILLSPECTOR_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`, exported in the launching shell (never read from `.env`); a missing key is `not scanned (rc 2)`, never an `ollama` substitute. A HIGH or CRITICAL finding that survives Stage 2 stops the vendoring (wrapper rc 4) until a person has read the flagged line and recorded its fingerprint in `<report>.ack`. The scan never changes `trust_tier` or the ingest rc.
-- `--research` — after classification, web-research the SOURCE repo
+- `--research` — after classification, web-research the source repo
   (maturity/adoption, notable alternatives, known limitations, community
   sentiment, recency) using Claude's own WebSearch/WebFetch tools and inject a
   `## Research enrichment` section into the Tech note. Off by default.
   **Orthogonal to `--deep`** — they enrich different axes (`--deep` = reusable
   components inventoried from the code; `--research` = external context about
   the repo) and may be combined (`--deep --research` runs both). This is the
-  lightweight inline path: NO external Python (`research_deep.py`), NO
-  Perplexity/Grok keys, NO vault-wide propagation — those belong to the full
+  lightweight inline path: no external Python (`research_deep.py`), no
+  Perplexity/Grok keys, no vault-wide propagation — those belong to the full
   `/research-deep` command, deferred. Source repo
   only in MVP (1-hop refs are not researched). The harvest-clips github
-  dispatch MUST NOT pass `--research` (cost + scope safety).
+  dispatch must not pass `--research` (cost + scope safety).
 
 Reject `x.com/`, `twitter.com/`, or any host that is neither `github.com` nor `bitbucket.org` with:
 
@@ -111,7 +111,7 @@ Compute a destination path under `<vault>/<dest-category>/<repo-slug>.md` where:
 
 **Path safety invariant:** before any Write, canonicalise the resolved destination via `realpath -m` and verify it starts with the canonicalised vault root. Refuse with rc=2 if a `..` traversal or symlink escape would land outside the vault. This guards against malformed `--dest` or weirdly-named refs.
 
-If the target file already exists: refuse with rc=3 unless `--force` was passed (NOT supported in MVP — rc=3 with a hint to delete + retry).
+If the target file already exists: refuse with rc=3 unless `--force` was passed (not supported in MVP — rc=3 with a hint to delete + retry).
 
 ### Trust-tier auto-classification
 
@@ -249,17 +249,17 @@ If --deep was NOT passed, omit this section entirely.>
 
 **Read on demand:** Only when writing or reviewing a `## Re-validation` section; a fresh ingest never does. Read `<plugin>/references/luna-ingest/revalidation-invariant.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
-### Semantic layer (schema defined, NOT yet populated)
+### Semantic layer (schema defined, not yet populated)
 
 **Read on demand:** Only when touching the not-yet-populated semantic fields (`concepts`, `solves`, `maps_to`, `value_tier`, `value_reason`); this MVP never writes them. Read `<plugin>/references/luna-ingest/semantic-layer.md` (`<plugin>` is the plugin root, two directories above this skill's directory) in full and follow it exactly as if it were inlined here; do not work from memory of it.
 
 ## Phase 5 — Daily-note backref (not built yet)
 
-MVP does NOT touch the daily note. It is built once the obsidian-triage Phase 5 dedup-by-backreference contract is implemented here.
+MVP does not touch the daily note. It is built once the obsidian-triage Phase 5 dedup-by-backreference contract is implemented here.
 
 ## Phase 6 — Promotion candidate (not built yet)
 
-MVP does NOT write `00-Inbox/promote-<slug>.md`. Writing one when any verdict ∈ {integrate, take-parts} is not built yet.
+MVP does not write `00-Inbox/promote-<slug>.md`. Writing one when any verdict ∈ {integrate, take-parts} is not built yet.
 
 ## Dry-run mode
 

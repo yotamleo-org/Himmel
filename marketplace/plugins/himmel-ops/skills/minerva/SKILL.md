@@ -14,7 +14,9 @@ goddess of wisdom + strategic planning with himmel's critic discipline.
 stage — you decide when each critic runs and when to advance.
 
 **One front door.** grill / stress-test / interrogate / brainstorm
-/ "build / design / implement X" / `/minerva` all land here. The grilling
+/ "build / design / implement X" / `/minerva` all land here when X is a new
+idea or feature with no approved spec; a bug fix, a small change or work that
+already has a spec or plan goes straight to implementation. The grilling
 stance is minerva's Stage 1a, not a second skill: when
 `lean-skills:grilling` runs, finish its rounds as Stage 1a; Stage 1a says
 where the run goes next. A standalone
@@ -43,9 +45,9 @@ bash "$S/autonomy-mode.sh" 2>/dev/null || echo interactive
 
 A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
 
-- Output `interactive` → after each critic-cleaned artifact, PAUSE for the
+- Output `interactive` → after each critic-cleaned artifact, pause for the
   operator to approve or redirect before advancing.
-- Output `autonomous` → do NOT pause; the critics are the gate; auto-advance
+- Output `autonomous` → do not pause; the critics are the gate; auto-advance
   through to the terminal.
 
 ## Stage 1 — grill → brainstorm → spec
@@ -123,7 +125,7 @@ in the subagent-driven-development Ruling format:
 
 Invoke `lean-skills:brainstorming` for the design and the written spec, carrying
 the Stage-1a outcome in as settled context — do not re-ask what the grill
-settled. The written spec MUST contain: an `Estimate record: <path>` line (the
+settled. The written spec must contain: an `Estimate record: <path>` line (the
 effort-assess JSON from 1a), an `## Alternatives considered` section and a
 `## Definition of done` section. Stage 2 refuses to start without them.
 Brainstorming's **Approaches** part is that alternatives section: tell it to
@@ -144,7 +146,7 @@ It also carries, for the terminal lint:
   doctor, health, probe, check or inventory surface. It is a table with one row
   per fact:
   - the fact;
-  - every EXISTING surface that computes it, as backticked paths found by grep,
+  - every existing surface that computes it, as backticked paths found by grep,
     or `none (grep: <pattern>)`. A delegation (A calls B) counts as two
     surfaces;
   - its single owner after this design;
@@ -225,9 +227,9 @@ by pstack's `arena` skill; credit in `docs/credits.md`.
   N=3` or `base-and-graft: skipped, <reason>` as one ASSUMPTIONS line. It is an
   option, not a grant, and a critic fix never re-opens it.
 
-**HALT it before its auto-handoff to writing-plans.** When brainstorming has
+**Halt it before its auto-handoff to writing-plans.** When brainstorming has
 written the spec, run its brainstorming step "Builder check", and the document
-is approved, return HERE
+is approved, return here
 instead of letting it invoke writing-plans — minerva runs the spec-critic
 first.
 
@@ -601,14 +603,14 @@ words (under decision 1418 the chief's own decision file). A spec edit voids the
 either kind opens round 6 for both, so the plan gets its own closure check.
 
 CHARTER — the single source is **`panel-charter.md`** in this skill dir; paste
-its contents into the subagent prompt verbatim. Do NOT inline a second copy here
+its contents into the subagent prompt verbatim. Do not inline a second copy here
 — the file is the one source, shared with the panel lane below (two prose-synced
 copies is the instructional-not-structural drift root `CLAUDE.md` warns against).
 
-**⚑ fork-1 ADVISORY cross-model panel lane.** After the Claude
-critic round, run the free-cloud critic panel over the SAME spec as an advisory
+**⚑ fork-1 advisory cross-model panel lane.** After the Claude
+critic round, run the free-cloud critic panel over the same spec as an advisory
 second opinion — it catches the same-family popularity trap (Claude reviewing
-Claude). The Claude critic stays the GATE; the panel only feeds its next round.
+Claude). The Claude critic stays the gate; the panel only feeds its next round.
 It does not run at a closure round (round 6 and on): that round reads only the
 closure pack. Resolve paths from the himmel checkout (minerva runs inside it):
 
@@ -624,9 +626,9 @@ bash "$CR/advisory-rows.sh" "$CR/critics.json"
 #    bash "$CR/artifact-critic.sh" --artifact <spec-file> --charter "$CHARTER" --model <model> --slug <slug>
 ```
 
-Then the Claude critic ADJUDICATES each panel finding, one line per finding:
+Then the Claude critic adjudicates each panel finding, one line per finding:
 `VERDICT [<slug>-N] = agreed|disproved|conflict|unaddressed`. Agreed findings
-join the fix list for the next round. Append EVERY verdict + one availability
+join the fix list for the next round. Append every verdict + one availability
 record per row to the correctness ledger, segmented as spec-artifact records:
 
 ```bash
@@ -635,7 +637,7 @@ bash "$CR/ledger-append.sh" avail   --head <spec-id> --model <slug> --status ok|
 ```
 
 `cr-scores.sh --artifact spec` then reports panel accuracy on spec artifacts,
-separate from CR-diff records. Panel failure of ANY row = fail-open (note +
+separate from CR-diff records. Panel failure of any row = fail-open (note +
 continue); the Claude critic remains the gate.
 
 After the loop: if `interactive`, present the hardened spec for approve/redirect;
@@ -648,8 +650,8 @@ implementation plan. Its "Save plans to" default is gitignored in himmel too:
 tell it to save the plan to the state repo `specs/plans/` bucket, beside the
 spec's bucket.
 
-**HALT it before its writing-plans step "Execution Handoff".** When the
-plan is written and self-reviewed, return HERE instead of letting it ask for an
+**Halt it before its writing-plans step "Execution Handoff".** When the
+plan is written and self-reviewed, return here instead of letting it ask for an
 execution method or invoke subagent-driven-development or executing-plans: the
 plan critic and the terminal lint run first, and the Terminal section makes the
 hand-off. If the operator already supplied an execution method, carry it to the
@@ -685,7 +687,7 @@ CHARTER — the single source is **`plan-charter.md`** in this skill dir; paste 
 contents into the subagent prompt verbatim (no inline second copy — same
 structural-over-instructional rule as Stage 2).
 
-**⚑ fork-1 ADVISORY panel lane** — mirror Stage 2's lane on the PLAN artifact:
+**⚑ fork-1 advisory panel lane** — mirror Stage 2's lane on the PLAN artifact:
 same `advisory-rows.sh` enumeration (free-preferred, paid-fallback)
 + fail-open + Claude-adjudicates-and-gates, but with
 `--artifact <plan-file> --charter "$REPO/marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md"`
@@ -739,13 +741,13 @@ spec-sha=<64 hex> plan-sha=<64 hex>` (plus `route=spec-review` for that route).
 When `sign-check` refuses, write `BLOCKED` with its text instead, in words that
 do not contain the upper-case ready token.
 
-- If mode is `autonomous` (Stage 0) **AND** the output contains `execute`: do NOT
+- If mode is `autonomous` (see Mode (gates)) **and** the output contains `execute`: do not
   stop — **invoke `lean-skills:subagent-driven-development`** on the hardened plan
   to implement it task-by-task. This is the execute-seam auto-handoff that makes
   the loop continuous. (You remain the parent: own synthesis across the subagents.)
   When the operator already supplied `lean-skills:executing-plans` as the
   method, invoke that instead.
-- Otherwise (interactive mode, or `execute` not active): minerva STOPS here — it
+- Otherwise (interactive mode, or `execute` not active): minerva stops here — it
   does not start implementation. When the operator already supplied an execution
   method, ask only whether the plan captures what they want, then use that
   method. Otherwise offer the hand-off:
