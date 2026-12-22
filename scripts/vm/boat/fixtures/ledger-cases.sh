@@ -115,6 +115,10 @@ enroll_legacy; rebooted; printf '{"vm":' >"$LEDGER"
 refused "torn ledger" "the ledger is not a writable JSONL file"
 enroll_legacy; rebooted; chmod 664 "$LEDGER"
 refused "group-writable ledger" "the ledger is not ours alone to write"
+enroll_legacy; rebooted
+boat_ledger_identity() { printf 'fs:%s:%s:1\n' "$UUID" "$FSID"; }
+refused "ledger replaced during the rebind" "another inode is at the recorded path"
+. "$HERE/../lib/boat-ledger.sh" || exit 1
 
 enroll_legacy
 row="$(jq -cn '{vm: "sbx_000001", usd: 0.004}')"

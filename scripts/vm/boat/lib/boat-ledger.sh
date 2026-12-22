@@ -122,7 +122,7 @@ boat_ledger_bind() {
 }
 
 boat_ledger_rebind() {
-    local rec path want have id owner run rows row
+    local rec path want have id owner run rows row new
     rec="$(boat_account_record)"
     path="$(jq -r '.ledger.path // empty' "$rec")" || path=""
     want="$(jq -r '.ledger.inode // empty' "$rec")" || want=""
@@ -131,6 +131,7 @@ boat_ledger_rebind() {
     have="$(stat -c '%d:%i' "$path")" || { echo "the ledger is unreadable"; return 2; } # gnu-ok: Linux station only
     [ "${have#*:}" = "${want#*:}" ] || { echo "another inode is at the recorded path"; return 2; }
     id="$(boat_ledger_identity "$path")" && [[ "$id" == fs:* ]] || { echo "the filesystem offers no reboot-stable identity"; return 2; }
+    [ "${id##*:}" = "${want#*:}" ] || { echo "another inode is at the recorded path"; return 2; }
     [ "$have" = "$want" ] || [ "$(findmnt -no FSTYPE -T "$path" 2>/dev/null)" = btrfs ] || { echo "the device changed on a filesystem that is not btrfs"; return 2; }
     owner="$(stat -c '%u:%a' "$path")" || { echo "the ledger is unreadable"; return 2; } # gnu-ok: Linux station only
     [ "${owner%%:*}" = "$(id -u)" ] && [[ "${owner#*:}" =~ ^[0-7]*[0145][0145]$ ]] || { echo "the ledger is not ours alone to write"; return 2; }
@@ -143,7 +144,8 @@ boat_ledger_rebind() {
             [ "$(jq -c --arg id "$(jq -r .vm <<<"$row")" 'select(.vm == $id)' "$path")" = "$row" ] || { echo "the ledger lacks a booked row"; return 2; }
         done <<<"$rows"
     done
-    boat_write_atomic "$rec" "$(jq -c --arg i "$id" --arg w "$want" --argjson t "$BOAT_NOW" '.ledger.inode = $i | .ledger.rebound = {from: $w, at: $t}' "$rec")" || { echo "the account record write failed"; return 2; }
+    new="$(jq -c --arg i "$id" --arg w "$want" --argjson t "$BOAT_NOW" '.ledger.inode = $i | .ledger.rebound = {from: $w, at: $t}' "$rec")" && [ -n "$new" ] || { echo "the account record write failed"; return 2; }
+    boat_write_atomic "$rec" "$new" || { echo "the account record write failed"; return 2; }
 }
 
 boat_enroll() {
