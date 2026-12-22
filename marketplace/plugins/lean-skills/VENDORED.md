@@ -131,3 +131,21 @@ each such line now says so and keeps the upstream advice
 for sessions with no router. Both deviation rows of this change are checked by
 `hooks/test-note-superpowers-prefix.sh`. A re-vendor copies upstream over them:
 redo all of it.
+
+deviation=skills/brainstorming/SKILL.md marker=approval-gate>
+
+Deviation, for the Claude 5.6 models, which follow emphasis literally and
+over-trigger on it: the description opens "Use before creative work" where
+upstream says "You MUST use this before any creative work", and the
+`<HARD-GATE>` tag is `<approval-gate>`. The gate's text and its two exceptions
+are upstream's, word for word. The builder-check line no longer names a model
+and effort (it said `sonnet` at high effort while the router sends
+`ROUTE: critic-spec` elsewhere); the router's route sets both. A re-vendor
+copies upstream over it: redo all of it.
+
+deviation=skills/systematic-debugging/SKILL.md marker=first:
+
+Deviation, same reason: "The Iron Law" and its all-caps block are "The Rule",
+one sentence with its reason; "ALWAYS find root cause", "You MUST complete each
+phase" and "MUST have before fixing" are plain imperatives. No phase, order or
+requirement changed. A re-vendor copies upstream over it: redo all of it.

@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: "You MUST use this before any creative work - creating features, building components, adding functionality, modifying behavior, or planning anything new, in software or out of it (a talk, a business, a renovation)."
+description: "Use before creative work - creating features, building components, adding functionality, modifying behavior, or planning anything new, in software or out of it (a talk, a business, a renovation)."
 ---
 
 # Brainstorming
@@ -285,7 +285,7 @@ Otherwise, pick a sensible place and say where. Your human partner's
 preferences override both.
 
 **Builder check** (for a project): dispatch a fresh subagent with
-`builder-check-prompt.md` in this directory (its prompt opens `ROUTE: critic-spec`; in a himmel session, `sonnet` at high effort). When you tell your human
+`builder-check-prompt.md` in this directory (its prompt opens `ROUTE: critic-spec`; in a himmel session the router's route sets the model and effort). When you tell your human
 partner you're writing it up, say a reviewer will read it first and you
 may come back once with a few questions. Don't hand over the document
 until the check is back. Sort what the builder asks into three piles:
@@ -303,7 +303,7 @@ calls you made so they can check those while reading. That's the only
 round of questions the check produces. Without a subagent tool, read the
 document as that builder yourself.
 
-<HARD-GATE>
+<approval-gate>
 Nothing gets built until your human partner approves the design: the
 change itself when you showed it whole, the short design doc for a small
 change, the full one for a project.
@@ -318,7 +318,7 @@ that comes back through this gate.
 
 After the design doc is approved, the next step is the plan: invoke
 superpowers:writing-plans and no other skill.
-</HARD-GATE>
+</approval-gate>
 
 ## Red Flags
 

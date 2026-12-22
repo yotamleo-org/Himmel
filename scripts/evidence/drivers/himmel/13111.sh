@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: lean-skills carries superpowers 7.1.0 with every recorded himmel deviation still in place, and minerva names the two overrides of 7.1.0's new brainstorming shortcuts.
 # verify: fix
-# mutate: scripts/upstreams.json:216
+# mutate: scripts/upstreams.json::"synced_base": "7.1.0",
 # not-shown: a live Claude session reading the vendored skills, and the upstream release diff, which needs the network (https://github.com/obra/superpowers/releases/tag/v7.1.0)
 set -uo pipefail
 
