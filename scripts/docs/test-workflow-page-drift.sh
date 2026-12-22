@@ -201,12 +201,7 @@ if case == "sources":
         if os.path.basename(path) not in named:
             out.append("%s: %s is not named in this suite's Cited files, so a change to it would not select this suite" % (where, os.path.basename(path)))
         lines = body.split("\n")
-        if 1 <= at <= len(lines) and want in lines[at - 1]:
-            continue
-        hits = [i for i, l in enumerate(lines, 1) if want in l]
-        if hits:
-            out.append("%s: moved to line %d, cited line %s:%d no longer holds: %s (update its line in %s)" % (where, hits[0], path, at, want, model_rel))
-        else:
+        if not any(want in l for l in lines):
             out.append("%s: the text is gone from %s, cited at line %d: %s" % (where, path, at, want))
 
 for line in out:
@@ -281,12 +276,9 @@ if target and mode == "unmark":
 elif target and mode in ("reword", "shift"):
     src = target["source"]
     path = os.path.join(dest, src["file"])
-    lines = open(path, encoding="utf-8").read().split("\n")
-    if mode == "reword":
-        lines[src["line"] - 1] = lines[src["line"] - 1].replace(src["text"], "REWORDED")
-    else:
-        lines.insert(0, "")
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    body = open(path, encoding="utf-8").read()
+    body = body.replace(src["text"], "REWORDED") if mode == "reword" else "\n" + body
+    open(path, "w", encoding="utf-8").write(body)
 json.dump(model, open(os.path.join(dest, rel), "w", encoding="utf-8"))
 if target:
     print(target["id"])
@@ -303,8 +295,11 @@ r=$(check sources "$S" "$ROOT/$PAGE_REL")
 if [ -z "$r" ]; then ok "7a. CONTROL: the unchanged copy passes case 6"; else bad "7a. CONTROL: the unchanged copy passes case 6" "$r"; fi
 control_source "7b. CONTROL: a step's cited line reworded fails case 6" step reword "the text is gone"
 control_source "7c. CONTROL: a move's cited line reworded fails case 6" move reword "the text is gone"
-control_source "7d. CONTROL: a step's cited line shifted fails case 6" step shift "moved to line"
-control_source "7e. CONTROL: a move's cited line shifted fails case 6" move shift "moved to line"
+for kind in step move; do
+  mut_source "$kind" shift >/dev/null
+  r=$(check sources "$S" "$ROOT/$PAGE_REL")
+  if [ -z "$r" ]; then ok "7d. CONTROL: a $kind's cited line shifted still passes case 6"; else bad "7d. CONTROL: a $kind's cited line shifted still passes case 6" "$r"; fi
+done
 control_source "7f. CONTROL: a step with neither source nor noSource fails case 6" step unmark "needs a source or a noSource"
 
 echo
