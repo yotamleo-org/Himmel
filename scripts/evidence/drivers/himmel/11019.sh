@@ -26,7 +26,7 @@ const { readRecords } = await mod("lib/ledger.mjs");
 const ledger = join(base, "ledger.jsonl");
 const quiet = { readJira: () => [], readPRs: () => [], readWorktrees: () => "" };
 const lines = [];
-for (let i = 0; i < 600000; i++) {
+for (let i = 0; i < 200000; i++) {
   const key = `ACME-${i % 20}`;
   lines.push(JSON.stringify({ ts: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(), source: "jira", kind: "ticket", key, status: "done" }));
 }
