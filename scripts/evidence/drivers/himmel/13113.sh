@@ -50,6 +50,9 @@ try {
   check("stages", Object.fromEntries(j.breakdown.stages.map((x: any) => [x.id, x.count])), { todo: 3, agent: 1, built: 0, review: 2, go: 0, done: 1 });
   check("PROJ-4 step", j.tickets.find((t: any) => t.key === "PROJ-4")?.stepLabel, "Waiting for the chief’s decision");
   check("Needs you", j.needs.items.map((i: any) => i.kind).sort(), ["chief-decision", "expired-hold", "unowned-pr"]);
+  const { renderStatus } = await import(join(repo, "scripts/config-ui/public/status.js"));
+  const html: string = renderStatus(j, { view: "breakdown", mode: "chain", bell: false });
+  check("page row for PROJ-4", /data-ticket="PROJ-4".*?Waiting for the chief’s decision/.test(html), true);
 } finally {
   s.stop();
 }
