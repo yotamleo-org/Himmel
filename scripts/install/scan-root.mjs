@@ -24,6 +24,7 @@ export function checkScanRoot(root) {
       return { ok: false, reason: 'skipped: unreadable', root };
     }
     if (stat.isSymbolicLink()) return { ok: false, reason: 'skipped: symlink', root };
+    if (!stat.isDirectory()) return { ok: false, reason: 'skipped: not a directory', root };
   }
   return { ok: true, root, components };
 }

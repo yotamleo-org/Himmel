@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gitClean } from '../lanes/git-clean.mjs';
 
 export const REGISTRY = 'scripts/install/optional-tools.json';
 const KINDS = ['plugins', 'skills', 'mcp'];
@@ -104,7 +104,7 @@ export function lintRegistry({ registry, base = null, named, marketplace = [], n
 }
 
 function git(root, args) {
-  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return gitClean(['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 export function baseRegistry(root, rev) {

@@ -1,7 +1,7 @@
 // Promise: the registry lint, installer lock and scan root refuse unsafe input.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { REGISTRY, autoBase, baseRegistry, lintCheckout, lintRegistry, namedByRegistries } from './optional-tools-lint.mjs';
+import { gitClean } from '../lanes/git-clean.mjs';
 import { checkScanRoot } from './scan-root.mjs';
 import { boundedFetch, createInstallerLock, moveOccupant, switchPointer } from './installer-lock.mjs';
 
@@ -115,7 +116,9 @@ test('test-optional-tools: removing Higgsfield or Remotion from the committed re
 
 test('test-retired-copy: the base revision is read from git, and an unresolvable one fails closed', (t) => {
   const dir = scratch(t);
-  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { stdio: 'pipe' });
+  process.env.GIT_DIR = join(dir, 'caller.git');
+  t.after(() => delete process.env.GIT_DIR);
+  const git = (...args) => gitClean(['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { stdio: 'pipe' });
   git('init', '-q');
   git('commit', '-q', '--allow-empty', '-m', 'empty');
   assert.equal(baseRegistry(dir, 'HEAD'), null);
@@ -136,7 +139,7 @@ test('test-optional-tools: a checkout without origin/main lints, and origin/main
     mkdirSync(join(dir, dirname(path)), { recursive: true });
     writeFileSync(join(dir, path), readFileSync(join(root, path)));
   }
-  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { stdio: 'pipe' });
+  const git = (...args) => gitClean(['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', ...args], { stdio: 'pipe' });
   const run = (...args) => cli('optional-tools-lint.mjs', ...args, '--root', dir);
   const passes = (base) => {
     assert.equal(autoBase(dir), base);
@@ -378,6 +381,10 @@ test('test-optional-tools: the scan-root CLI accepts a real directory and refuse
   const refused = cli('scan-root.mjs', join(dir, 'link'));
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /skipped: symlink/);
+  writeFileSync(join(dir, 'file'), '');
+  const file = cli('scan-root.mjs', join(dir, 'file'));
+  assert.equal(file.status, 1);
+  assert.match(file.stderr, /skipped: not a directory/);
   assert.equal(cli('scan-root.mjs').status, 2);
 });
 
