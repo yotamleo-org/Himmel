@@ -43,7 +43,7 @@ echo "1. The thinking body the lane sends"
 adaptive='{"thinking":{"type":"adaptive"}}'
 claude=anthropic/claude
 body_is "lane-default" "$adaptive"
-body_is "sonnet-5.6-main" "$adaptive" OPENROUTER_MODEL="$claude-sonnet-5.6" CLAUDE_OPENROUTER_CATALOG="$T/catalog.json"
+body_is "sonnet-5.6-main" "$adaptive" OPENROUTER_MODEL="$claude-sonnet-5.6" OPENROUTER_OPUS="$claude-opus-5.5" CLAUDE_OPENROUTER_CATALOG="$T/catalog.json"
 body_is "all-5.5-tiers" '{"thinking":{"type":"enabled","budget_tokens":2048}}' \
     OPENROUTER_MODEL="$claude-sonnet-5.5" OPENROUTER_OPUS="$claude-opus-5.5"
 
