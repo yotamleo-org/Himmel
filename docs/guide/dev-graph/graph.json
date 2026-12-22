@@ -191,7 +191,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 147,
+        "line": 155,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",
@@ -291,7 +291,7 @@
       "id": "p.design",
       "source": {
         "file": "scripts/lanes/plugin-profiles.json",
-        "line": 334,
+        "line": 336,
         "text": "\"design\": {"
       },
       "lane": "leg",
@@ -2741,7 +2741,7 @@
       "id": "m.s.minerva.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 290,
+        "line": 297,
         "text": "fix → re-critic until it returns clean, **cap 5 rounds per spec**"
       },
       "from": "s.minerva",
@@ -2839,7 +2839,7 @@
       "id": "m.p.plan.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 657,
+        "line": 664,
         "text": "fix → re-critic until clean, **cap 5 rounds**"
       },
       "from": "p.plan",

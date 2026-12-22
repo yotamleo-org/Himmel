@@ -61,7 +61,7 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(ABSENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(groupsOf(html)).toEqual(["project", "system"]);
-    expect(idsOf(html)).toEqual(["config", "board", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
@@ -70,13 +70,13 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(groupsOf(html)).toEqual(["project", "chief", "maintainer", "system"]);
-    expect(idsOf(html)).toEqual(["config", "board", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
   test("an entry shows only when present, a group only when one of its entries is", () => {
     const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", token: TOKEN, current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
-    expect(only({ cost: true })).toEqual(["config", "board", "cost", "health", "agentsetup", "docs"]);
+    expect(only({ cost: true })).toEqual(["status", "config", "board", "cost", "health", "agentsetup", "docs"]);
     expect(groupsOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(["project", "chief", "system"]);
     expect(groupsOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(["project", "system"]);
   });
@@ -158,7 +158,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderAgentSetup: () => "",
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderStatus: () => "", renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
