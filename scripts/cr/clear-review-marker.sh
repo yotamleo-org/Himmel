@@ -146,7 +146,7 @@
 #   16  the marker is unbound (no endpoint/base recorded — a legacy
 #       format), the marker-bound endpoint head is unreadable/different, a PR
 #       exists but its head is not the certified SHA, or its check-ci gate is
-#       not green
+#       not green; or the GraphQL budget is under its floor or its library fails
 #
 # GATE INTEGRITY (mirrors merge-on-green.sh): the ledger path, `check-ci.sh`,
 # and `gh` are NOT environment-overridable here. ledger-append.sh honors a
