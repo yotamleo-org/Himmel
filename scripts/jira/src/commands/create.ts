@@ -28,6 +28,8 @@ import { currentFrozen, placeByRules, ticketFromCreate, type Placement, type Rel
 import { releaseRoot } from '../release/paths.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { isTestProject } from '../live-test-guard.js';
+import { DEFAULT_PROOF_TARGET, PROOF_TARGETS } from '../proof-meta.js';
+import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
 
 function collect(value: string, prev: string[]): string[] {
   return [...prev, value];
@@ -1090,6 +1092,8 @@ export function registerCreate(program: Command): void {
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
     .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
+    .option('--needs-model-call <yes|no>', 'Whether proving the ticket needs a model call; written to the description as a needs_model_call line (with proof_target)', needsModelCallArg)
+    .option('--proof-target <target>', `Where the proof runs: ${PROOF_TARGETS.join('|')} (default ${DEFAULT_PROOF_TARGET}); written to the description as a proof_target line`, proofTargetArg)
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])

@@ -4,6 +4,7 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
+import { DEFAULT_PROOF_TARGET, readProofMeta } from '../proof-meta.js';
 import { fetchAllComments, formatComments, selectComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
 
@@ -43,6 +44,18 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
   const versions = issue.fields.fixVersions;
   if (!versions || versions.length === 0) return undefined;
   return `Fix versions: ${versions.map((v) => v.name).join(', ')}`;
+}
+
+/** The proof metadata, printed only when the body names it; a bad line is reported, never passed through. */
+function proofMetaLines(issue: IssueWithLabels): string[] {
+  const meta = readProofMeta(issue.fields.description);
+  const bad = meta.invalid.map((l) => `Proof metadata invalid: ${l}`);
+  if (meta.needs_model_call === null && meta.invalid.length === 0 && meta.proof_target === DEFAULT_PROOF_TARGET) return [];
+  return [
+    ...(meta.needs_model_call === null ? [] : [`Needs model call: ${meta.needs_model_call ? 'yes' : 'no'}`]),
+    `Proof target: ${meta.proof_target}`,
+    ...bad,
+  ];
 }
 
 const BATCH_MARKER = '\x1Ebatch\n';
@@ -116,6 +129,7 @@ function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): st
   if (fvl) lines.push(fvl);
   const sector = sectorOf(issue.fields as Record<string, unknown>);
   if (sector) lines.push(`Sector: ${sector}`);
+  lines.push(...proofMetaLines(issue));
   const browse = browseLine(issue.key ?? key);
   if (browse) lines.push(browse);
   lines.push(...commentLines(issue, mode));
@@ -176,7 +190,7 @@ export function registerGet(program: Command): void {
       }
       const issue = fetched.issue;
       if (options.json) {
-        printJson(issue);
+        printJson({ ...issue, proof_meta: readProofMeta(issue.fields.description) });
       } else if (options.short) {
         console.log(formatIssue(issue));
       } else {
