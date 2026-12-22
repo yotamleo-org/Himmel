@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: AGENTS.md states the ROUTE and REASON launch rule without Claude slash syntax, gpt-prompting asks for a proof-first report with a stop condition, and gemini-prompting drops the stale Hydrogen guard note, the dead line number and the retired Flash link while every Gemini claim it adds has a wording-sites row.
-# not-shown: a live Codex or Antigravity thread reading these files, the subtree AGENTS.md pointers (unchanged), and GEMINI.md (unchanged)
+# verify: fix
 # mutate: scripts/models/wording-sites.json::"id": "gemini4-prompt-design-malformed-call"
+# not-shown: a live Codex or Antigravity thread reading these files, the subtree AGENTS.md pointers (unchanged), GEMINI.md (unchanged), and whether the vendor guidance itself is right (https://aistudio.google.com/docs/prompting-strategies)
 set -u
 
 bad=""
