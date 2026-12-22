@@ -64,7 +64,11 @@ what it means.
 
 The build and parked pool budget is computed by the read-only primitive
 `node scripts/lanes/pool-budget.mjs plan --state <file> [--ceiling <n>]`; the chief
-reads its decision JSON and acts on it.
+reads its decision JSON and acts on it. `pool-budget.mjs room --build <n> --parked <n>`
+prints how much of each cap is left. The fleet fill planner (`chief-kit/fill_plan.py`) runs it
+on every fill: a build cap set in the config or the environment limits the picks, the
+built-in 20 only warns (`WARN build-wip-cap`), and a full parked pool warns
+(`WARN parked-pr-cap`).
 
 ## Trust rules
 
