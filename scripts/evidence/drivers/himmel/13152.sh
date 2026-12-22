@@ -20,7 +20,11 @@ jq -e --arg p "$gpin" '
 jq -e '.[] | select(.nwo | endswith("/graphify")) | .pin_branch == "himmel-main-upstream-0.9.131"' scripts/guardrails/himmel-adapters.json >/dev/null || fail "graphify adapter pin branch is not the rebased branch"
 
 jq -e '[.holds[] | select(.key == "bun-ci" and .current == "1.4.5")] | length == 1' scripts/upstreams/pin-holds.json >/dev/null || fail "no bun hold at 1.4.5"
-grep -qx "1.4.5" .bun-version || fail "bun is not held at 1.4.5"
+grep -Fqx "1.4.5" .bun-version || fail "bun is not held at 1.4.5"
+grep -Fqx "ARG BUN_VERSION=1.4.5" .github/ci-image/Dockerfile || fail "CI image bun is not 1.4.5"
+grep -Fqx "BUN_VERSION=1.4.5" scripts/ci/gcp-runner-startup.sh || fail "runner startup bun is not 1.4.5"
+grep -Fqx "BUN_VERSION=1.4.5" scripts/vm/ci-runner/check25-tools.sh || fail "check25 tools bun is not 1.4.5"
+grep -Fq '1.4.5) echo "' scripts/machine-setup/installer-pins.sh || fail "installer pins lack a 1.4.5 sha256"
 
 echo "graphify ${gpin:0:7} pinned and registered, bun held"
 echo "EVIDENCE-CLAIM holds"
