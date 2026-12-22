@@ -294,7 +294,7 @@ export function statusPage(page) {
     host.addEventListener("focusout", leave);
     addEventListener(VIEW_EVENT, look);
     document.addEventListener("visibilitychange", tick);
-    const timer = setInterval(tick, TICK_MS);
+    const timer = setInterval(tick, TICK_MS); // t13b-ok: a bounded 10 s tick that lives and dies with the open page
     draw();
     if (left?.address === addressOf(ui)) recall(host, left.was, false);
     left = null;
