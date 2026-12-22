@@ -168,7 +168,7 @@ subtree clean** with
 re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` last line.
 
 **Context past 75 % of your `--autocompact` ceiling, when the guard
-is on** (off by default; on in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
+is on** (off by default; 70 % in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
 reference `docs/internals/worker-context-guard.md`): **`compact`:** commit,
 push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
 `append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep

@@ -40,7 +40,7 @@ paths are unchanged.
 
 The launcher keeps the session pin (`OPENROUTER_MODEL`) separate from subagent
 tiers: `OPENROUTER_HAIKU` defaults to `anthropic/claude-haiku-5.5` (1M context, verified in the public catalog 2026-10-11),
-`OPENROUTER_SONNET` to `anthropic/claude-sonnet-5.6` (1M, verified in the public catalog 2026-12-22), and `OPENROUTER_OPUS`
+`OPENROUTER_SONNET` to `anthropic/claude-sonnet-5.6` (1M, verified in the public catalog 2026-12-22; a worker pinned to another Sonnet or Opus sets its own tier to that pin), and `OPENROUTER_OPUS`
 to `anthropic/claude-opus-5.6` (1M, verified in the public catalog 2026-12-21). Each independently overrides its
 `ANTHROPIC_DEFAULT_*_MODEL` export, including in managed workers. Tier overrides
 must exactly match the launcher's offline synchronous Claude catalog snapshot, verified
@@ -1090,7 +1090,7 @@ inheritance remains **UNMEASURED**: no real session was launched for this audit.
 
 A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
 850000), `sonnetContextGuard` (`compact` or `handoff`) and `sonnetContextShare`. `headed-arm-worker.sh`
-resolves them **once**, and only for the **native lane on a Sonnet 5.6 model** (matched by id prefix):
+resolves them **once**, and only for the **native lane on a Sonnet 5.6 model** (matched by id prefix, so an older 5.x pin gets them too):
 `worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
 at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
 other lane, an older Sonnet, the bare `sonnet` alias, and Fable keep 200000 with

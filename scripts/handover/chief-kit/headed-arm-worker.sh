@@ -1932,9 +1932,10 @@ if [ "$LANE" = "openrouter" ]; then
         claude-opus-5-5) OR_MODEL=anthropic/claude-opus-5.5 ;;
         claude-fable-5-1) OR_MODEL=anthropic/claude-fable-5.1 ;;
     esac
+    OR_TIER=""
     case "$OR_MODEL" in
-        anthropic/claude-sonnet-5.6|anthropic/claude-sonnet-5.5) MODEL=sonnet ;;
-        anthropic/claude-opus-5.6|anthropic/claude-opus-5.5) MODEL=opus ;;
+        anthropic/claude-sonnet-5.6|anthropic/claude-sonnet-5.5) MODEL=sonnet OR_TIER=OPENROUTER_SONNET ;;
+        anthropic/claude-opus-5.6|anthropic/claude-opus-5.5) MODEL=opus OR_TIER=OPENROUTER_OPUS ;;
         anthropic/claude-fable-5.1) MODEL="$OR_MODEL" ;;
         *) echo "headed-arm-worker: unsupported OpenRouter model: $OR_MODEL (no verified 1M slug; Haiku is not a worker tier)" >&2; exit 2 ;;
     esac
@@ -1942,6 +1943,7 @@ if [ "$LANE" = "openrouter" ]; then
     export HEADED_ARM_LAUNCHER="$LANE_BIN"
     worker_env_drop_token OPENROUTER_MODEL
     worker_propagate_env OPENROUTER_MODEL "$OR_MODEL"
+    if [ -n "$OR_TIER" ] && [ -z "${!OR_TIER:-}" ]; then worker_propagate_env "$OR_TIER" "$OR_MODEL"; fi
     worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "${WORKER_SESSION_EFFORT:-medium}"
     export HEADED_ARM_RECORDER=1
 fi

@@ -1058,6 +1058,9 @@ contains "openrouter: recorder enabled" "$out" "recorder=1"
 rc=0; out="$(WORKER_SESSION_LANE=openrouter bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-or "$some_doc" "$tmp/no-signal" "$PAST" "$tmp/or.log" claude-sonnet-5-5 2>&1)" || rc=$?
 check "openrouter: ambient lane composes with profile" "$rc" "0"
 contains "openrouter: Claude id mapped" "$out" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5"
+contains "openrouter: a Sonnet 5.5 pin also pins the sonnet alias" "$out" "OPENROUTER_SONNET=anthropic/claude-sonnet-5.5"
+rc=0; out="$(OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 bash "$SCRIPT" --dry-run --no-profile --lane openrouter PROJ-9999-or "$some_doc" "$tmp/no-signal" "$PAST" "$tmp/or.log" claude-sonnet-5-5 2>&1)" || rc=$?
+not_contains "openrouter: an operator OPENROUTER_SONNET is kept" "$out" "OPENROUTER_SONNET=anthropic/claude-sonnet-5.5"
 contains "openrouter: profile retains backend" "$out" "WORKER_SESSION_CLAUDE_BIN="
 for bad_or_model in claude-haiku-4-5 gpt-6.1-sol claude-sonnet-99-9 anthropic/claude-haiku-4.5; do
   rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --lane openrouter PROJ-9999-or "$some_doc" "$tmp/no-signal" "$PAST" "$tmp/or.log" "$bad_or_model" 2>&1)" || rc=$?
@@ -2198,10 +2201,11 @@ contains "tier gate (k): missing-line refusal names the operator-ruling reason" 
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and no Tier line runs Sonnet (dry-run exit 0)" "$rc" "0"
 contains "tier gate (l): the no-model launch names claude-sonnet-5-6" "$out" "claude-sonnet-5-6"
-not_contains "tier gate (l): the no-model launch is not Opus" "$out" "claude-opus-5-5"
+not_contains "tier gate (l): the no-model launch is not Opus" "$out" "claude-opus-"
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and an opus Tier line proceeds (dry-run exit 0)" "$rc" "0"
-not_contains "tier gate (l): a no-model launch with a Tier line is still not Opus" "$out" "claude-opus-5-5"
+contains "tier gate (l): a no-model launch with a Tier line still runs Sonnet" "$out" "claude-sonnet-5-6"
+not_contains "tier gate (l): a no-model launch with a Tier line is still not Opus" "$out" "claude-opus-"
 
 TTL_RECORD_PREFLIGHT="$tmp/ttl-record-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
