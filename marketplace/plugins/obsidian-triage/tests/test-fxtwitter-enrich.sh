@@ -1030,8 +1030,14 @@ cat >"$t24_fx/140.json" <<'EOF'
 EOF
 FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24g_vault" --apply >"$tmpdir/t24g.out" 2>&1
 t24g=no; f="$t24g_vault/Clippings/flagged.md"
-grep -q "example.com/code" "$f" && grep -q "needs_thread: true" "$f" && grep -q "enrichment_status: partial" "$f" && t24g=yes
-assert "Test24e: a stranger's link reply is kept but does not clear needs_thread / partial" "yes" "$t24g"
+grep -q "example.com/code" "$f" && ! grep -q "needs_thread:" "$f" && grep -q "enrichment_status: ok" "$f" && t24g=yes
+assert "Test24e: a stranger's link reply is kept, and a checked post with no author continuation clears needs_thread" "yes" "$t24g"
+t24n_vault="$tmpdir/vault-t24n"; mkdir -p "$t24n_vault/Clippings"
+printf -- '---\nsource: https://x.com/alice/status/142\nneeds_thread: true\n---\n## The Idea\nmain post\n' >"$t24n_vault/Clippings/flagged.md"
+t24n_sum="$(vault_sum "$t24n_vault")"
+printf '{ "code": 500 }\n' >"$t24_fx/142.json"
+FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24n_vault" --apply >"$tmpdir/t24n.out" 2>&1
+assert "Test24e: a failed thread check keeps needs_thread for a retry" "$t24n_sum" "$(vault_sum "$t24n_vault")"
 
 t24h_vault="$tmpdir/vault-t24h"; mk_x_clip "$t24h_vault" a.md alice 150
 cat >"$t24_fx/150.json" <<'EOF'
@@ -1321,6 +1327,10 @@ legacy_clip "$t27/Clippings/dry.md" 8
 before="$(sums)"
 FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply --dry-run >"$t27/both.out" 2>&1
 assert "Test27: --dry-run wins over --apply" yes "$([ "$(sums)" = "$before" ] && echo yes || echo no)"
+
+t28=no; node "$TOOLS_DIR/test-x-thread-backfill.mjs" >"$tmpdir/t28.out" 2>&1 && t28=yes
+[ "$t28" = yes ] || cat "$tmpdir/t28.out"
+assert "Test28: the thread backfill terminal-state tests pass" "yes" "$t28"
 
 total=$((pass + fail))
 echo ""

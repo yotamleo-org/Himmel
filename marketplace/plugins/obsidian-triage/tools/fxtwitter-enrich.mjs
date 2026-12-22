@@ -1357,12 +1357,17 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
 /**
  * x-thread-backfill.mjs, one clip. Re-fetches the thread of an X clip and
  * (only when `apply`) rewrites the `## Thread` section plus the status fields
- * it owns (needs_thread, and enrichment_status / last_error when they were
- * only the thread_not_captured stamp). Never touches the rest of the body or
+ * it owns (needs_thread, and enrichment_status / last_error when they were only the thread_not_captured
+ * stamp). The flag is resolved when the author has a continuation, or when the
+ * keyless endpoint returned the clipped post and no other post by its author
+ * (checked, no thread; the result then carries cleared: true). A failed or
+ * Scrapling-only check keeps it for a later run. pending_stages follows from
+ * the flags (lib/clip-queue.mjs). Never touches the rest of the body or
  * enriched_at. Returns { kind, chars, message } where kind is one of
  *   skip         not an X clip (not counted)
  *   adds-text    the thread holds text the clip lacks (chars = how much)
- *   no-new-text  fetched fine, nothing to add (also: already applied)
+ *   no-new-text  fetched fine, nothing to add (also: already applied); with
+ *                cleared: true the waiting flag was (or would be) removed
  *   fetch-failed endpoint and Scrapling both failed, or only Scrapling answered
  *                and showed no continuation; the clip is left as is
  *   write-failed a guarded write was reverted
@@ -1391,36 +1396,45 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   const handle = clipped?.author?.screen_name || res.status?.author?.screen_name || (canon.match(/x\.com\/([^/]+)\//) || [])[1];
   const existing = body.match(THREAD_SECTION_RE);
   const cap = extractThreadPosts(res.thread, id, handle && handle !== "i" ? handle : "", body.replace(THREAD_SECTION_RE, ""));
-  if (res.via === "scrapling" && !cap.posts.some((p) => p.mine && p.id !== id)) {
+  const continued = cap.posts.some((p) => p.mine && p.id !== id);
+  if (res.via === "scrapling" && !continued) {
     return { kind: "fetch-failed", chars: 0, message: `${rel} -- thread not captured: the Scrapling page showed no continuation` };
   }
-  if (cap.extraChars <= 0) return { kind: "no-new-text", chars: 0, message: `${rel} -- no more text in the thread` };
-
-  const section = renderThreadSection(cap.posts);
-  if (existing) {
+  const sawClip = !!clipped || String(res.status?.id ?? "") === id;
+  const markers = continued || (sawClip && handle && handle !== "i") ? resolvedThreadMarkers(fmRaw) : {};
+  const section = cap.extraChars > 0 ? renderThreadSection(cap.posts) : null;
+  let why = "no more text in the thread";
+  let adds = !!section;
+  if (adds && existing) {
     const { head } = splitThreadTail(existing[0]);
-    if (head.trimEnd() === `\n${section}`) return { kind: "no-new-text", chars: 0, message: `${rel} -- thread already in the clip` };
-    if (threadWouldShrink(head, section)) return { kind: "no-new-text", chars: 0, message: `${rel} -- kept the fuller thread already in the clip` };
+    if (head.trimEnd() === `\n${section}`) { adds = false; why = "thread already in the clip"; }
+    else if (threadWouldShrink(head, section)) return { kind: "no-new-text", chars: 0, message: `${rel} -- kept the fuller thread already in the clip` };
   }
-  const out = { kind: "adds-text", chars: cap.extraChars, message: `${rel} -- thread adds ${cap.extraChars} chars` };
-  if (!apply) return out;
+  const cleared = !adds && Object.keys(markers).length > 0;
+  const out = adds
+    ? { kind: "adds-text", chars: cap.extraChars, message: `${rel} -- thread adds ${cap.extraChars} chars` }
+    : { kind: "no-new-text", chars: 0, cleared, message: `${rel} -- ${why}${cleared ? "; thread flag cleared" : ""}` };
+  if (!apply || (!adds && !cleared)) return out;
 
-  const markers = {};
-  if (cap.posts.some((p) => p.mine && p.id !== id)) {
-    if (/^needs_thread:/m.test(fmRaw)) markers.needs_thread = null;
-    if (/^last_error:\s*"?thread_not_captured"?\s*$/m.test(fmRaw)) {
-      markers.last_error = null;
-      if (/^enrichment_status:\s*"?partial"?\s*$/m.test(fmRaw)) markers.enrichment_status = "ok";
-    }
-  }
   const w = await writeEnrichment({
     clipPath, rel, text, baselineSha: sha256(text), fmRaw, body, markers,
-    section: null, threadSection: section, resetTriage: false, statusGlyph: "v", statusMsg: "thread added",
+    section: null, threadSection: adds ? section : null, resetTriage: false, statusGlyph: "v", statusMsg: adds ? "thread added" : "thread flag cleared",
   });
   if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
+  if (!adds) return out;
   const failure = await flagIfInjected(clipPath, rel, text);
   if (failure) return { kind: "write-failed", chars: 0, message: failure };
   return out;
+}
+
+function resolvedThreadMarkers(fmRaw) {
+  const markers = {};
+  if (/^needs_thread:/m.test(fmRaw)) markers.needs_thread = null;
+  if (/^last_error:\s*"?thread_not_captured"?\s*$/m.test(fmRaw)) {
+    markers.last_error = null;
+    if (/^enrichment_status:\s*"?partial"?\s*$/m.test(fmRaw)) markers.enrichment_status = "ok";
+  }
+  return markers;
 }
 
 async function flagIfInjected(clipPath, rel, original) {
