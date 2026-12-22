@@ -139,7 +139,11 @@ launch time. Snippets are selected, not pasted, from the official
 [Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
 and
 [Fable-5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5)
-prompting guides:
+prompting guides. They were read against the
+[Opus-5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6)
+guide on 2026-12-22. That guide keeps a prompt that works on the previous Opus
+and changes it only where a behaviour it describes is seen, so the five
+snippets stay as they are:
 
 > When you have enough information to act, act. Do not re-derive facts
 > already established in the conversation, re-litigate a decision the
