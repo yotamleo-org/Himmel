@@ -569,11 +569,17 @@ if [ -s "$RN/ci-late.yml" ] && ! readiness_manifest_wired "$RS" "$RN/ci-late.yml
 rm -rf "$RN"
 
 mkdir -p "$FX/pkg-npm"
+NPD="$(fixture_mktemp_dir)" || exit 1
+mkdir -p "$NPD/package"
+printf '{ "name": "picocolors", "version": "1.1.1", "main": "index.js" }\n' > "$NPD/package/package.json"
+printf 'module.exports = { red: (s) => s };\n' > "$NPD/package/index.js"
+tar -czf "$FX/pkg-npm/picocolors.tgz" -C "$NPD" package || exit 1
+rm -rf "$NPD"
 cat > "$FX/pkg-npm/package.json" <<'JSON'
 {
   "name": "fixture-npm",
   "version": "1.0.0",
-  "dependencies": { "picocolors": "1.1.1" }
+  "dependencies": { "picocolors": "file:picocolors.tgz" }
 }
 JSON
 cat > "$FX/pkg-npm/package-lock.json" <<'JSON'
@@ -583,12 +589,10 @@ cat > "$FX/pkg-npm/package-lock.json" <<'JSON'
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
-    "": { "name": "fixture-npm", "version": "1.0.0", "dependencies": { "picocolors": "1.1.1" } },
+    "": { "name": "fixture-npm", "version": "1.0.0", "dependencies": { "picocolors": "file:picocolors.tgz" } },
     "node_modules/picocolors": {
       "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
-      "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
-      "license": "ISC"
+      "resolved": "file:picocolors.tgz"
     }
   }
 }
