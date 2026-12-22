@@ -3,8 +3,9 @@
   "title": "himmel harness descriptor",
   "description": "One descriptor per coding harness, scripts/harnesses/<id>.json. registry.jq enforces this shape. A descriptor named in x-listed-harnesses that is missing, or any descriptor that is malformed, makes guard-t3-thread-tools.sh and block-read-secrets.sh refuse. An incomplete descriptor does not refuse a T3 launch. A descriptor is complete when complete is true, hook_config, deny_dialect, adapter, egress_provider, lane and quota_source are all set, and event_map names PreToolUse; quota_source may be \"pending\". What complete still gates: test-harness-registry.sh requires every complete descriptor to name an egress matrix row.",
   "x-listed-harnesses": ["claude", "codex", "antigravity", "grok", "cursor"],
+  "x-audited-plugins": ["pstack", "unslop", "no-comments", "comment-sicko", "technical-writing", "humanizer", "i-have-adhd", "superpowers", "domain-modeling", "writing-for-agents", "test-audit", "claude-hud", "telegram-himmel", "qmd", "graphify", "cr-floor-reviewer", "coderabbit", "find-docs", "impeccable", "obsidian-skills"],
   "type": "object",
-  "required": ["id", "complete", "t3", "hook_config", "tool_map", "event_map", "deny_dialect", "adapter", "token_paths", "egress_provider", "lane", "quota_source"],
+  "required": ["id", "complete", "t3", "hook_config", "tool_map", "event_map", "deny_dialect", "adapter", "token_paths", "egress_provider", "lane", "quota_source", "plugins"],
   "properties": {
     "id": { "type": "string", "description": "The file name without .json." },
     "complete": { "type": "boolean" },
@@ -39,6 +40,26 @@
     },
     "egress_provider": { "type": ["string", "null"], "description": "A key of providers in scripts/guardrails/egress-matrix.json." },
     "lane": { "type": ["string", "null"] },
-    "quota_source": { "type": ["string", "null"] }
+    "quota_source": { "type": ["string", "null"] },
+    "plugins": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "How this harness gets each vendored or pinned item (key: item name; x-audited-plugins lists the items every listed descriptor records). A value is one of the strings \"himmel copy\", \"native @ <pin>\" (the harness's own install at that version or commit), \"via .claude path\" (read from the Claude Code skills path) or \"unavailable\"; or a per-skill object {mode: \"per-skill\", native: <pin>, himmel_copy: [skill names]}: native at <pin> for every skill not listed, himmel copy for those listed. scripts/check-plugin-drift.sh compares each native pin to the installed version. registry.jq refuses any other value, an empty pin and a malformed per-skill object.",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string", "pattern": "^(himmel copy|via \\.claude path|unavailable|native @ [A-Za-z0-9][A-Za-z0-9._-]*)$" },
+          {
+            "type": "object",
+            "required": ["mode", "native", "himmel_copy"],
+            "additionalProperties": false,
+            "properties": {
+              "mode": { "const": "per-skill" },
+              "native": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+              "himmel_copy": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+            }
+          }
+        ]
+      }
+    }
   }
 }
