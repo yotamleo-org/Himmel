@@ -304,7 +304,8 @@ path, event, shards, total = sys.argv[1:5]
 text = open(path, encoding="utf-8").read()
 sites = (r"^        shard: \$\{\{ (.+) \}\}$",
          r"home-canary\.sh --shard \$\{\{ matrix\.shard \}\}/\$\{\{ (.+) \}\} \.$",
-         r"^          SHARD_TOTAL: \$\{\{ (.+) \}\}$")
+         # the aggregator's, not the nightly-only catch step's
+         r"^          SHARD_TOTAL: \$\{\{ (.+) \}\}(?=\n        run: \|\n          bash scripts/ci/impacted-selection\.sh)")
 context = {"github.event_name": event, "needs.plan.outputs.shards": shards, "needs.plan.outputs.shard_total": total}
 got = []
 for site in sites:

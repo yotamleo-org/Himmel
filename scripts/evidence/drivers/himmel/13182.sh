@@ -25,7 +25,7 @@ const at = (site) => {
 };
 const list = at(/^ +shard: \$\{\{ (.+) \}\}$/gm);
 const run = at(/home-canary\.sh --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ (.+) \}\} \.$/gm);
-const agg = at(/^ +SHARD_TOTAL: \$\{\{ (.+) \}\}$/gm);
+const agg = at(/^ +SHARD_TOTAL: \$\{\{ (.+) \}\}(?=\n        run: \|\n          bash scripts\/ci\/impacted-selection\.sh)/gm);
 console.log(`shards ${list[0]}-${list[list.length - 1]} (${list.length}), run k/${run}, aggregator ${agg}`);
 JS
 row() {
