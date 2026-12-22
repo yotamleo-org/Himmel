@@ -125,7 +125,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C144 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -5400,6 +5400,106 @@ check_c141_unlisted_t3_worktrees() {
     emit WARN C141-unlisted-t3-worktrees "$msg" "compare each folder with its branch (git branch -a, then git -C <folder> status) before removing it: git cannot say whether one holds unsaved work, so do not delete blindly"
 }
 
+c143_scan() {
+    local out="$1" deadline="$2" pid
+    shift 2
+    : > "$out"
+    find "$@" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            pkill -P "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 1
+        fi
+        sleep 0.1
+    done
+    wait "$pid" 2>/dev/null || return 2
+    return 0
+}
+
+c143_real() { (cd -P "$1" >/dev/null 2>&1 && pwd) || printf '%s\n' "$1"; }
+
+check_c143_agent_store_sizes() {
+    local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
+    local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
+    local over="" parts="" absent="" partial="" unread="" rc roots
+    case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
+    budget=$((10#$budget))
+    local deadline=$((SECONDS + budget))
+    [ -n "${HOME:-}" ] || return 0
+    [ -n "$codex" ] || codex="$HOME/.codex"
+    [ -n "$t3" ] || t3="$HOME/.t3"
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh" && scratch="$(tmpdir)"
+    if [ -z "$scratch" ]; then
+        emit INFO C143-agent-store-sizes "the store sizes were not checked: no scratch folder"
+        return 0
+    fi
+    for row in \
+        "Codex sessions|$codex/sessions|${HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB:-5120}" \
+        "Codex archived sessions|$codex/archived_sessions|${HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB:-5120}" \
+        "Codex thread database|$codex|${HIMMEL_DOCTOR_CODEX_DB_MAX_MB:-1024}" \
+        "Antigravity provider homes|$t3/userdata/providers/antigravity|${HIMMEL_DOCTOR_AGY_MAX_MB:-10240}"; do
+        label="${row%%|*}"; dir="${row#*|}"; lim="${dir##*|}"; dir="${dir%|*}"
+        case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+        lim=$((10#$lim))
+        n=""; state=""
+        if [ "$label" = "Codex thread database" ]; then
+            f=""
+            for db in "$dir"/state_*.sqlite "$dir"/state_*.sqlite-wal "$dir"/state_*.sqlite-shm; do
+                if [ -f "$db" ]; then f="$f$db"$'\n'; fi
+            done
+            if [ -z "$f" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            kb=0
+            while IFS= read -r db; do
+                [ -n "$db" ] || continue
+                n="$(du -kL "$db" 2>/dev/null | awk '{print $1; exit}')"
+                [ -n "$n" ] || state="incomplete"
+                kb=$((kb + ${n:-0}))
+            done <<< "$f"
+            n=""
+        else
+            if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            roots=("$(c143_real "$dir")/")
+            n_homes=0
+            if [ "$label" = "Antigravity provider homes" ]; then
+                for home in "$dir"/*/; do
+                    [ -d "$home" ] || continue
+                    n_homes=$((n_homes+1))
+                    if [ -L "${home%/}" ]; then roots+=("$(c143_real "$home")/"); fi
+                done
+            fi
+            rc=0
+            c143_scan "$scratch/out" "$deadline" "${roots[@]}" || rc=$?
+            case "$rc" in 1) state="partial" ;; 2) state="incomplete" ;; esac
+            kb="$(awk '{ k = $1; sub(/^[^\t]*\t/, "") } !seen[$0]++ { s += k; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
+            n="${kb#* } files"; kb="${kb% *}"
+            if [ "$label" = "Antigravity provider homes" ]; then n="$n_homes homes, $n"; fi
+        fi
+        parts="$parts${parts:+; }$label $(c141_human_kb "$kb")${state:+ ($state)}${n:+ ($n)}"
+        case "$state" in
+            partial) partial="$partial${partial:+, }$label" ;;
+            incomplete) unread="$unread${unread:+, }$label" ;;
+        esac
+        if [ "$lim" -gt 0 ] && [ "$kb" -gt $((lim * 1024)) ]; then
+            over="$over${over:+, }$label $(c141_human_kb "$kb") is over its $(c141_human_kb $((lim * 1024))) limit"
+        fi
+    done
+    rm -rf "$scratch"
+    [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
+    [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
+    [ -z "$unread" ] || parts="$parts; some files could not be read for: $unread"
+    if [ -n "$over" ]; then
+        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the session files elsewhere and check the copy, leaving out credential files (auth.json, OAuth tokens), with Codex stopped for its database (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+    elif [ -n "$partial$unread" ]; then
+        emit INFO C143-agent-store-sizes "$parts; a short size is a lower bound, so its limit was not judged"
+    else
+        emit OK C143-agent-store-sizes "$parts"
+    fi
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -5939,6 +6039,7 @@ run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
 run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
+run_heavy C143 check_c143_agent_store_sizes C143-agent-store-sizes
 run_check C144 check_c144_cgroup_thrash_and_semaphore
 run_check C147 check_c147_statechart_renderer
 heavy_join
