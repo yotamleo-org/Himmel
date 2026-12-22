@@ -1439,7 +1439,7 @@ test('model and job id with JSON-unsafe characters refuse before any spawn', () 
 test('a retired or unlisted model exits 2 naming the current one, with no spawn, no reservation and no subscription fallback', () => {
   const f = fixture();
   const args = (model) => ['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
-  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-6'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
+  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-6'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-6'],
     ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-6']]) {
     const r = f.run(args(model), { HIMMEL_API_FALLBACK: 'on' });
     assert.equal(r.status, 2, `${model}: ${r.stderr}`);
@@ -3181,7 +3181,7 @@ test('scrub stubs: the subscription fallback leaves none either, tool-free or to
 const probeAsk = (model, usd) => ['-p', 'hi', '--model', model, '--permission-mode', 'dontAsk', '--max-budget-usd', usd, '--output-format', 'json'];
 for (const [name, args, extra, why] of [
   ['a budget over 0.020', probeAsk('haiku', '0.021'), {}, /at most 0\.020/],
-  ['another model', probeAsk('claude-sonnet-5-5', '0.02'), {}, /haiku only/],
+  ['another model', probeAsk('claude-sonnet-5-6', '0.02'), {}, /haiku only/],
   ['a tool grant', probeAsk('haiku', '0.02'), { HIMMEL_API_TOOLS: 'Read' }, /tool-free/],
   ['auto routing', probeAsk('haiku', '0.02'), { HIMMEL_API_ACCOUNT: 'auto', ANTHROPIC_API_KEY: undefined }, /no auto, chain or fallback/],
   ['a fallback opt-in', probeAsk('haiku', '0.02'), { HIMMEL_API_FALLBACK: 'on' }, /no auto, chain or fallback/],

@@ -36,6 +36,9 @@
 # claude-opus-5-6: the Anthropic pricing page https://platform.claude.com/docs/en/about-claude/pricing and models page
 #   https://platform.claude.com/docs/en/about-claude/models/overview, read 2026-12-21: $4 input, $20 output, 5m write $5, 1h write
 #   $8, read $0.20 (0.05x, the page groups Opus 5.6 with Opus 5.5). Same rates as Opus 5.5. Fast mode ($8/$40) is not priced here.
+# claude-sonnet-5-6: the Anthropic model page https://platform.claude.com/docs/en/models/sonnet-5-6/overview, read 2026-12-22:
+#   $2 input, $10 output, 5m write $2.50, 1h write $4, read $0.10 (0.05x, the page groups Sonnet 5.6 with Sonnet 5.5). Same
+#   rates as Sonnet 5.5.
 # Further sources, each read 2026-12-01:
 # claude-mythos-*, claude-opus-4-*, claude-sonnet-4-6, claude-haiku-4-5, and the bare claude-opus-5, claude-sonnet-5 and
 #   claude-fable-5 rows: the Anthropic pricing page above. A dated or aliased id falls to the bare row only when no
@@ -74,6 +77,7 @@
 claude-opus-5-6	4	20	0.20	5	8
 claude-opus-5-5	4	20	0.20	5	8
 claude-opus-5	5	25	0.50	6.25	10
+claude-sonnet-5-6	2	10	0.10	2.50	4
 claude-sonnet-5-5	2	10	0.10	2.50	4
 claude-sonnet-5	2	10	0.20	2.50	4
 claude-fable-5-2	8	40	0.20	10	16

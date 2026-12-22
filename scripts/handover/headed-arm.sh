@@ -60,7 +60,7 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
 fi
 
 NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-6}"
-[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-5"
+[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-6"
 _context_profile="chief"
 [ "$ROLE" != "signer" ] || _context_profile="signer"
 _context_profiles="$(dirname "$0")/../lanes/plugin-profiles.mjs"

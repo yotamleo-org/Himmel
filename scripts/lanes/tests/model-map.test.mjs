@@ -58,7 +58,7 @@ test('I2 every model an automatic route returns has a class, a chain and evidenc
 test('a standard build on native Claude resolves to Sonnet on the anthropic provider', () => {
   const r = decide(REAL, snapshotOf(REG), { kind: 'build', files: [], phase: 'first' }, REG);
   assert.equal(r.class, 'standard');
-  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['sonnet', 'claude-sonnet-5-5', 'anthropic', true]);
+  assert.deepEqual([r.lane, r.model, r.provider, r.ranked], ['sonnet', 'claude-sonnet-5-6', 'anthropic', true]);
 });
 
 test('an extract resolves to Haiku on the helper chain, and the relay row sits on the impl chain where Haiku is ranked', () => {
@@ -169,7 +169,7 @@ test('I6 an unranked model resolves only when its lane is named, and is marked u
 
 test('the lint fails a lane list with a ranked model that has no evidence, no chain, or a chain its lane does not serve', () => {
   const lint = (mutate) => { const reg = clone(REG); mutate(reg); return lintTable(REAL, { ...INPUTS, registry: reg }).join('\n'); };
-  assert.match(lint((reg) => { delete laneOf(reg, 'sonnet').models[0].evidence; }), /ranked model claude-sonnet-5-5 on lane sonnet has no evidence/);
+  assert.match(lint((reg) => { delete laneOf(reg, 'sonnet').models[0].evidence; }), /ranked model claude-sonnet-5-6 on lane sonnet has no evidence/);
   assert.match(lint((reg) => { delete laneOf(reg, 'opus').models[0].chains; }), /ranked model claude-opus-5-6 on lane opus is ranked for no chain/);
   assert.match(lint((reg) => { laneOf(reg, 'antigravity-t3').models[0].chains = ['api']; }), /gemini-4-neon on lane antigravity-t3 is ranked for chain api, but the chain in routing-table.json does not run lane antigravity-t3/);
   assert.match(lint((reg) => { laneOf(reg, 'fable').models[0].model_class = 'none'; }), /row H9 asks for class top on the helper chain, and no ranked Claude model fills it/);
@@ -210,14 +210,14 @@ test('a local overlay cannot change the class, class_efforts, bounds, chains or 
 test('the lint reports a chains value that is not a list instead of crashing, and a caller model is classed by the model its alias names', () => {
   const reg = clone(REG);
   laneOf(reg, 'sonnet').models[0].chains = {};
-  assert.match(lintTable(REAL, { ...INPUTS, registry: reg }).join('\n'), /ranked model claude-sonnet-5-5 on lane sonnet is ranked for no chain/);
+  assert.match(lintTable(REAL, { ...INPUTS, registry: reg }).join('\n'), /ranked model claude-sonnet-5-6 on lane sonnet is ranked for no chain/);
   const second = clone(REG);
   laneOf(second, 'sonnet').models.unshift({ id: 'claude-sonnet-first', model_class: 'deep', chains: ['impl'], evidence: 'x' });
-  assert.equal(classOfModel(REAL, 'claude-sonnet-5-5', second), 'standard');
+  assert.equal(classOfModel(REAL, 'claude-sonnet-5-6', second), 'standard');
 });
 
 test('a local overlay that lists a model by id keeps the efforts the lane list gives it', () => {
-  const local = { lanes: [{ id: 'sonnet', models: [{ id: 'claude-sonnet-5-5' }] }] };
+  const local = { lanes: [{ id: 'sonnet', models: [{ id: 'claude-sonnet-5-6' }] }] };
   const merged = laneOf(mergeLocalOverlay(REG, local), 'sonnet').models[0];
   assert.deepEqual(merged.efforts, laneOf(REG, 'sonnet').models[0].efforts);
 });
