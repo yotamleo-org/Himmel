@@ -1008,6 +1008,120 @@ run_test "(28e) a failed probe names its reason in the WARN and the backoff mark
   exit 0;
 '
 
+t3_station() {
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || return 1
+  export HOME="$W/home" CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null
+  export CLAUDE_USAGE_CACHE="$W/cache.json" HUD_USAGE_SNAPSHOT="$W/hud.json"
+  unset USAGE_OAUTH_CMD CLAUDE_ACCOUNT_CONFIG
+  mkdir -p "$HOME/.t3/caches"
+  t3_login a@example.invalid
+  # shellcheck source=../lib/usage-cache-identity.sh
+  acct=$(. "$STATUSLINE_DIR/../lib/usage-cache-identity.sh"; current_account_hash)
+  now=$(date +%s)
+}
+t3_login() {
+  jq -n --arg e "$1" '{oauthAccount: ({accountUuid: "uuid-t3", organizationUuid: "org-1"} + if $e == "" then {} else {emailAddress: $e} end)}' > "$HOME/.claude.json"
+}
+t3_entry() {
+  local over='{}'
+  [ $# -lt 4 ] || over="$4"
+  jq -n --arg id "claudeAgent$1" --argjson at "$2" --argjson windows "$3" --argjson over "$over" '
+    {instanceId: $id, driver: "claudeAgent", enabled: true,
+     auth: {status: "authenticated", email: "A@example.invalid", workspaceId: "org-1"},
+     usageLimits: {checkedAt: ($at | todateiso8601 | sub("Z$"; ".094Z")), windows: $windows}} * $over
+  ' > "$HOME/.t3/caches/claudeAgent$1.json"
+}
+t3_windows() {
+  jq -cn --argjson five "$1" --argjson seven "$2" --argjson fable "${3:-3}" '
+    [(if $five == null then empty else {id: "five_hour", label: "Session", usedPercent: $five, resetsAt: "2099-01-01T00:00:00.000Z"} end),
+     {id: "seven_day", label: "Weekly", usedPercent: $seven, resetsAt: "2099-01-02T00:00:00.000Z"},
+     {id: "seven_day_fable", label: "Fable", usedPercent: $fable, resetsAt: "2099-01-02T00:00:00.000Z"}]'
+}
+prev_cache() {
+  jq -n --arg a "$acct" --argjson five "$1" --argjson seven "$2" --argjson at "$3" \
+    '{account: $a, five_hour: $five, seven_day: {utilization: $seven}, extra_usage: {}, oauth_checked_at: 7, primaries_refreshed_at: $at}' > "$CLAUDE_USAGE_CACHE"
+}
+cache_is() {
+  local got; got=$(jq -c "$1" "$CLAUDE_USAGE_CACHE")
+  [ "$got" = "$2" ] || { echo "$1: want $2, got $got" >&2; return 1; }
+}
+produce() { printf '{}' | bash "$PRODUCER" 2>"$W/err"; }
+unchanged_by() {
+  local before; before=$(cat "$CLAUDE_USAGE_CACHE")
+  produce || return 1
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || { echo "cache changed: $1" >&2; return 1; }
+  grep -q "keeping previous cache" "$W/err" || { echo "no WARN: $1" >&2; return 1; }
+}
+
+run_test "(30) a failed probe falls back to the T3 Code reading, stamped with T3 read time and not with now" '
+  t3_station && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-200)) "$(t3_windows 41 52 9)"; t3_entry _chief $((now-240)) "$(t3_windows 40 52 9)";
+  produce || exit 1;
+  cache_is .five_hour.utilization 41 && cache_is .seven_day.utilization 52 && cache_is .primaries_refreshed_at $((now-240)) || exit 1;
+  cache_is .seven_day.resets_at "\"2099-01-02T00:00:00+00:00\"" && cache_is ".model_scoped[0]|[.display_name,.utilization]" "[\"Fable\",9]" || exit 1;
+  cache_is .oauth_checked_at 7 && cache_is .account "\"$acct\"" || exit 1;
+  [ "$(jq -r ".seven_day.used_percentage" "$HUD_USAGE_SNAPSHOT")" = "52" ] || exit 1;
+  grep -q "CLI has no rate limits to report right now.*T3 Code reading" "$W/err" || { cat "$W/err" >&2; exit 1; };
+  t3_entry "" $((now-20)) "$(t3_windows 44 53 9)"; t3_entry _chief $((now-20)) "$(t3_windows 44 53 9)";
+  produce || exit 1;
+  grep -q "backing off" "$W/err" || exit 1;
+  cache_is .seven_day.utilization 53 && cache_is .primaries_refreshed_at $((now-20)) || exit 1;
+'
+
+run_test "(30b) an exhausted T3 Code reading is carried as exhausted, and the worst entry wins" '
+  t3_station && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-20)) "$(t3_windows 10 99)"; t3_entry _a $((now-20)) "$(t3_windows 10 100)"; t3_entry _b $((now-20)) "$(t3_windows 100 99)";
+  produce || exit 1;
+  cache_is "[.five_hour.utilization,.seven_day.utilization]" "[100,100]" || exit 1;
+'
+
+run_test "(30c) an entry that a streamed tick re-dated does not make an old reading fresh" '
+  t3_station && prev_cache "{\"utilization\":5}" 100 $((now-3600)) || exit 1;
+  t3_entry "" $((now-5)) "$(t3_windows 10 60)"; t3_entry _a $((now-7200)) "$(t3_windows 9 60)"; t3_entry _b $((now-7200)) "$(t3_windows 9 60)";
+  unchanged_by "one fresh of three" || exit 1;
+  rm "$HOME/.t3/caches/claudeAgent_b.json"; unchanged_by "one fresh of two" || exit 1;
+  rm "$HOME/.t3/caches/claudeAgent_a.json"; unchanged_by "a single entry" || exit 1;
+'
+
+run_test "(30d) a T3 Code entry that is not a confirmed reading of this account is not used" '
+  t3_station && prev_cache "{\"utilization\":5}" 100 $((now-3600)) || exit 1;
+  good=$(t3_windows 10 60);
+  for over in "{\"auth\":{\"email\":\"b@example.invalid\"}}" "{\"auth\":{\"workspaceId\":\"org-2\"}}" "{\"auth\":{\"workspaceId\":null}}" \
+    "{\"auth\":{\"status\":\"unauthenticated\"}}" "{\"driver\":\"codex\"}" "{\"enabled\":false}" \
+    "{\"usageLimits\":{\"unavailable\":{\"reason\":\"probeFailed\"}}}" "{\"usageLimits\":{\"needsUsageAccess\":true}}" \
+    "{\"usageLimits\":{\"windows\":[]}}" "{\"usageLimits\":{\"checkedAt\":\"soon\"}}" "{\"usageLimits\":{\"checkedAt\":\"2099-01-01T00:00:00.000Z\"}}" \
+    "{\"usageLimits\":{\"windows\":[{\"id\":\"seven_day\",\"usedPercent\":60},{\"id\":\"five_hour\",\"usedPercent\":\"87\"}]}}"; do
+    t3_entry "" $((now-5)) "$good" "$over"; t3_entry _a $((now-5)) "$good" "$over";
+    unchanged_by "$over" || exit 1;
+  done;
+  t3_entry "" $((now-5)) "$good"; printf "{\"driver\":" > "$HOME/.t3/caches/claudeAgent_a.json"; unchanged_by "torn file" || exit 1;
+  t3_entry _a $((now-5)) "$good"; t3_login ""; unchanged_by "no login email" || exit 1;
+  t3_login a@example.invalid; produce && cache_is .seven_day.utilization 60 || exit 1;
+'
+
+run_test "(30e) a T3 Code reading with no session window keeps a five_hour reading that is still in force" '
+  t3_station && prev_cache "{\"utilization\":100,\"resets_at\":\"2099-01-01T00:00:00+00:00\"}" 6 $((now-3600)) || exit 1;
+  t3_entry "" $((now-5)) "$(t3_windows null 7)"; t3_entry _a $((now-5)) "$(t3_windows null 7)";
+  produce || exit 1;
+  cache_is "[.five_hour.utilization,.seven_day.utilization]" "[100,7]" || exit 1;
+  prev_cache "{\"utilization\":100}" 6 $((now-3600)); produce && cache_is .five_hour.utilization 100 || exit 1;
+  cache_is ".five_hour.resets_at|sub(\"\\\\+00:00\";\"Z\")|fromdateiso8601" $((now+14400)) || exit 1;
+  prev_cache "{\"utilization\":100,\"resets_at\":\"$((now+60))\"}" 6 $((now-18001)); produce && cache_is .five_hour.utilization 100 || exit 1;
+  prev_cache "{\"utilization\":100,\"resets_at\":\"$((now-60))\"}" 6 $((now-3600)); produce && cache_is .five_hour "{}" || exit 1;
+  prev_cache "{\"utilization\":100,\"resets_at\":\"2020-01-01T00:00:00Z\"}" 6 $((now-3600)); produce && cache_is .five_hour "{}" || exit 1;
+  prev_cache "{\"utilization\":100}" 6 $((now-18001)); produce && cache_is .five_hour "{}" || exit 1;
+'
+
+run_test "(30f) a T3 Code reading older than the cache changes nothing, and a live probe wins over T3 Code" '
+  t3_station && prev_cache "{\"utilization\":95}" 96 $((now-60)) || exit 1;
+  t3_entry "" $((now-120)) "$(t3_windows 1 2)"; t3_entry _a $((now-120)) "$(t3_windows 1 2)";
+  unchanged_by "older reading" || exit 1;
+  rm -f "$CLAUDE_USAGE_CACHE.probe-failed";
+  t3_entry "" $((now-5)) "$(t3_windows 1 2)"; t3_entry _a $((now-5)) "$(t3_windows 1 2)";
+  export FAKE_MODE=ok; produce && cache_is "[.five_hour.utilization,.seven_day.utilization]" "[31,12]" || exit 1;
+  [ "$(jq .primaries_refreshed_at "$CLAUDE_USAGE_CACHE")" -ge "$now" ] || exit 1;
+'
+
 run_test "(28d) a malformed five_hour window is not read as idle: previous five_hour kept, primaries not stamped" '
   W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=malformed FAKE_LOG="$W/fake.log";
