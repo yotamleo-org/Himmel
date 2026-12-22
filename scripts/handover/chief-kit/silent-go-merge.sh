@@ -135,11 +135,11 @@ row() { [ "$dry" -eq 1 ] || printf '%s %s\n' "$(now_s)" "$*" >> "$state"; }
 log_awk() { cat "$state" 2>/dev/null | awk "$@"; }
 hist() {
     log_awk -v pr="$1" -v head="$2" '$3 == pr && $4 == head {
-            if ($2 == "end") { le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|124)$/) r = 1; else if ($5 != "28") n++ }
-            if ($2 == "start") ls = $1
+            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|124)$/) r = 1; else if ($5 != "28") n++ }
+            if ($2 == "start") { open = 1; ls = $1 }
             if ($2 == "tried") lt = $1
         }
-        END { print (r || n >= 3) ? 1 : 0, le + 0, (lrc == "" ? "-" : lrc), ls + 0, lt + 0 }'
+        END { print (r || open || n >= 3) ? 1 : 0, le + 0, (lrc == "" ? "-" : lrc), ls + 0, lt + 0 }'
 }
 hold_q() {
     log_awk -v pr="$1" -v head="$2" -v q="$3" '$3 == pr && $4 == head {
@@ -246,13 +246,13 @@ gate() {
     out="$(go_stop_file merge "$class" "pr-$pr")" || rc=$?
     case "$rc:$out" in
         1:*) ;;
-        0:/*) WHY="${out##*/}"; return ;;
+        0:/*/off.*) WHY="${out##*/}"; return ;;
         *) WHY=stop-unreadable DETAIL="$out"; return ;;
     esac
     [ "$draft" != true ] || { WHY=draft; return; }
     live_chief || { WHY=no-chief; return; }
     rc=0
-    out="$(GH="$GH_BIN" go_pr_hold "$NWO" "$pr" "$REPO" "$CHIEF_DOC" </dev/null)" || rc=$?
+    out="$(GH="$GH_BIN" go_pr_hold "$NWO" "$pr" "$REPO" "$CHIEF_DOC" </dev/null 9>&-)" || rc=$?
     [ "$rc" -eq 1 ] || { WHY=pr-hold DETAIL="$out"; return; }
     WHY="$(owners_idle "$pr" "$branch")"
     [ "$WHY" != idle ] || WHY=""
@@ -303,7 +303,7 @@ scan_pr() {
     fi
     contract="$(go_gate_contract "$pr" "$head" "$GOROOT" "$NWO")" || { hold "$pr" "$head" - go-signature; return; }
     [ "$contract" != legacy ] || { hold "$pr" "$head" - no-contract; return; }
-    class="$(GH="$GH_BIN" pr_class "$NWO" "$pr" "$head" "$DBRANCH" "$REPO" </dev/null 2>/dev/null)" || rc=$?  # swallow-ok: rc is checked, a refusal holds as class-unknown
+    class="$(GH="$GH_BIN" pr_class "$NWO" "$pr" "$head" "$DBRANCH" "$REPO" </dev/null 2>/dev/null 9>&-)" || rc=$?  # swallow-ok: rc is checked, a refusal holds as class-unknown
     [ "$rc" -eq 0 ] && [ -n "$class" ] || { hold "$pr" "$head" - class-unknown; return; }
     if [[ " $MERGE_CLASSES " != *" $class "* ]]; then
         if [ "$dry" -eq 1 ]; then say "SKIPPED pr=$pr head=$head class=$class reason=class-$class"; else unhold "$pr" "$head"; fi
@@ -350,7 +350,7 @@ go_scan() {
     if [ "$dry" -eq 0 ]; then
         mkdir -p "$(dirname "$state")" && exec 9>>"$state.lock" || exit 2
         himmel_flock -n 9 || exit 1
-        : >> "$state" || exit 2
+        : >> "$state" && [ -r "$state" ] || exit 2
     fi
     NWO="" DBRANCH=""
     meta="$(timeout -k 5 60 "$GH_BIN" repo view --json nameWithOwner,defaultBranchRef --jq '.nameWithOwner + " " + (.defaultBranchRef.name // "")' </dev/null 2>/dev/null 9>&-)" || meta=""  # swallow-ok: an empty answer fails the pass as repo-name
@@ -361,8 +361,8 @@ go_scan() {
     if [ -z "$GOROOT" ] || { [ -d "$GOROOT/.locks/go" ] && ! { [ -r "$GOROOT/.locks/go" ] && [ -x "$GOROOT/.locks/go" ]; }; }; then why="go-root"; fi
     if [ "$dry" -eq 0 ]; then
         while read -r pr head <&5; do
-            row end "$pr" "$head" crashed
             row owed "$pr" "$head" crashed "merge timer: the press of PR #$pr at $head left no result (the pass died); the timer does not press this head again"
+            row end "$pr" "$head" crashed
         done 5< <(log_awk '$2 == "start" { o[$3 " " $4] = 1 } $2 == "end" { delete o[$3 " " $4] } END { for (k in o) print k }')
         send_owed
     fi

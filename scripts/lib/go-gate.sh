@@ -1300,9 +1300,14 @@ go_cf_noop_root() (
 )
 
 go_stop_file() {
-    local dir="${HOME:-}/.himmel/state/cp" n
-    [ -n "${HOME:-}" ] || { printf 'HOME is unset\n'; return 0; }
-    if [ -d "$dir" ] && [ ! -x "$dir" ]; then printf '%s cannot be searched\n' "$dir"; return 0; fi
+    local dir="${HOME:-}" n part
+    [ -n "$dir" ] || { printf 'HOME is unset\n'; return 0; }
+    for part in .himmel state cp ''; do
+        [ -x "$dir" ] || { printf '%s cannot be searched\n' "$dir"; return 0; }
+        [ -n "$part" ] || break
+        dir="$dir/$part"
+        [ -e "$dir" ] || [ -L "$dir" ] || return 1
+    done
     for n in "$@"; do
         if [ -e "$dir/off.$n" ] || [ -L "$dir/off.$n" ]; then
             printf '%s\n' "$dir/off.$n"
@@ -1327,7 +1332,7 @@ go_pr_hold() (
             out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" 2>/dev/null) \
                 || held "cannot read $key from Jira"
         fi
-        [ "${out%%$'\t'*}" = "$key" ] || held "Jira's answer for $key is not a ticket line"
+        case "$out" in "$key"$'\t'*) ;; *) held "Jira's answer for $key is not a ticket line" ;; esac
         for label in $(printf '%s\n' "$out" | sed -n 's/^Labels: //p' | head -n 1 | tr ',' ' '); do
             case "$label" in
                 held|operator-gated|operator-decision|operator|operator-present) held "$key carries the label $label" ;;

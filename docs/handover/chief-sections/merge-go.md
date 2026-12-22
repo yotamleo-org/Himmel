@@ -57,7 +57,7 @@ To merge a held PR, remove the hold, then press. Lift another chief's hold only 
 
 1. On a test VM, `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`, see two passes end 0 or 1 in `journalctl --user -u himmel-merge-runner`, then `disarm --unit merge-runner`.
 2. The operator registers the live chief, with its doc, from a session launched with `CHIEF_CTL_ROLE_OK=1`: `bash scripts/handover/chief-kit/chief-target.sh register --chief <id> --nwo <owner/name> --mode t3 --thread <threadId> --doc <chief doc> --primary`.
-3. Inside the unit's own environment (`systemd-run --user --wait --pipe`), run `merge-on-green.sh <pr> --dry-run`, the scan's `--dry-run`, one test message to the chief and one test page.
+3. Inside the unit's own environment (`systemd-run --user --wait --pipe`, passing the installed unit's `WorkingDirectory=` as `--working-directory=` and each `Environment=` line as `--setenv=`), run `merge-on-green.sh <pr> --dry-run`, the scan's `--dry-run`, one test message to the chief and one test page.
 4. Arm only when all three hold: the suite rows for the branch-owner check and the judge-pending read pass (`gs7`, `gs6`); the chief has created and removed a stop file from its own session and seen the scan's answer change; and a real worker whose command monitor was still running read `HELD worker-busy`, then `WOULD-MERGE` after it ended.
 5. `bash scripts/station-ops/periodic-state.sh arm --unit merge-runner`. `disarm --unit merge-runner` removes it.
 

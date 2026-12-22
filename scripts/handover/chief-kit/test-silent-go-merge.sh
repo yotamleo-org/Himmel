@@ -527,6 +527,7 @@ cat > "$STUB/jira.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\tOpen\tx\n' "$2"
 [ ! -f "$STUB/labels-$2" ] || printf 'Labels: %s\n' "$(cat "$STUB/labels-$2")"
+[ ! -f "$STUB/jira.hook" ] || bash "$STUB/jira.hook"
 EOF
 cat > "$STUB/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -597,7 +598,7 @@ chief_doc() {
 sreset() {
     chmod -R u+rwx "$SROOT" 2>/dev/null
     rm -rf "$SH" "$SROOT" "$STUB/gh" "$STUB"/presses "$STUB"/press-env "$STUB"/press.* "$STUB"/pages "$STUB"/page.fail "$STUB"/sends "$STUB"/send.fail \
-        "$STUB"/rc-calls "$STUB"/rc.rc "$STUB"/ready.hook "$STUB"/t3-calls "$STUB"/t3-list.json "$STUB"/labels-* "$STUB"/gh-down "$STUB"/list-down "$STUB"/trust-404 "$STUB"/trust-down "$STUB"/child
+        "$STUB"/rc-calls "$STUB"/rc.rc "$STUB"/ready.hook "$STUB"/t3-calls "$STUB"/t3-list.json "$STUB"/labels-* "$STUB"/gh-down "$STUB"/list-down "$STUB"/trust-404 "$STUB"/trust-down "$STUB"/child "$STUB"/jira.hook
     mkdir -p "$SH/.himmel/state/cp" "$SH/.config/himmel" "$SH/.t3/userdata" "$SROOT/.locks/go" "$STUB/gh"
     printf '%064d\n' 0 | tr 0 a > "$SH/.config/himmel/go-hmac.key"
     printf '%s\n' '^scripts/x/test-y\.sh$' '^scripts/hooks/' > "$STUB/gh/trust"
@@ -622,7 +623,7 @@ sgo() {
 }
 good() { mkpr "$1" scripts/a/test-a.sh; listed "$1"; sgo "$1" "${2-yes}"; db thread "w$1" "b$1" "$1"; }
 srun() {
-    (cd "$CO" && export HOME="$SH" HANDOVER_DIR="$SROOT" USER_SLUG=u HIMMEL_TEST_FIXTURE=1 JIRA_CMD="$STUB/jira.sh" \
+    (cd "$CO" && unset CP_STATE_DIR && export HOME="$SH" HANDOVER_DIR="$SROOT" USER_SLUG=u HIMMEL_TEST_FIXTURE=1 JIRA_CMD="$STUB/jira.sh" \
         T3_SEND_BIN="$STUB/t3-cli.sh" T3_USERDATA="$SH/.t3/userdata" CHIEF_SILENT_GO_READY_CHECK="$STUB/scan-ready.sh" \
         CHIEF_WAIT_PAGE_CMD="$STUB/scan-page.sh" CHIEF_SILENT_GO_CLOCK="$STUB/clock" GH_READ_ENV_ROOT="$WORK/no-env" GH_READ_QUIET=1 \
         && bash "$SGM" --go-scan "$@" --state "$SST" > "$WORK/out" 2>"$WORK/err"); rc=$?
@@ -871,6 +872,18 @@ printf 'sleep 20 >/dev/null 2>&1 &\necho $! > "%s/child"\n' "$STUB" > "$STUB/pre
 srun; : > "$STUB/gh/list"; srun
 check "(gs18) a child the press leaves running does not keep the lock" "1/yes" "$rc/$(kill -0 "$(cat "$STUB/child")" 2>/dev/null && echo yes || echo no)"
 kill "$(cat "$STUB/child")" 2>/dev/null
+sreset; good 77; printf 'sleep 20 >/dev/null 2>&1 &\necho $! >> "%s/child"\n' "$STUB" > "$STUB/jira.hook"
+srun; touch "$STUB/list-down"; srun
+check "(gs18) a child a hung read leaves running does not keep the lock" "2" "$rc"
+while read -r kid; do kill "$kid" 2>/dev/null; done < "$STUB/child"
+sreset; good 77; : > "$SST"; chmod 200 "$SST"; srun
+check "(gs18) an unreadable state file exits 2 and presses nothing" "2/0" "$rc/$(presses)"
+chmod 600 "$SST"
+sreset; good 77; printf '%s start 77 %s\n' "$BASE" "$(H 77)" > "$SST"; srun --dry-run
+heldas "(gs18) the dry run reads a start with no end as retired" 77 retired
+sreset; good 77; chmod 000 "$SH/.himmel/state"; srun --dry-run
+chmod 700 "$SH/.himmel/state"
+heldas "(gs6) a stop directory under an unsearchable parent holds" 77 stop-unreadable
 sreset; touch "$STUB/list-down"; tick 0
 check "(gs18) an unreadable PR list exits 2" "2" "$rc"
 tick 16; tick 17; rm -f "$STUB/list-down"; tick 20; touch "$STUB/list-down"; tick 30; tick 46; tick 47

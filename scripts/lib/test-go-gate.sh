@@ -1726,6 +1726,10 @@ rc=0; sf merge pr-8 >/dev/null || rc=$?
 [ "$rc" -eq 1 ] || fail "sf1: another PR's stop file stopped pr-8 (rc=$rc)"
 rmdir "$SFD/off.pr-7"; ln -s "$SFD/nowhere" "$SFD/off.tests"
 [ "$(sf tests)" = "$SFD/off.tests" ] || fail "sf1: a dangling link does not stop"
+rm -f "$SFD/off.tests"; : > "$SFD/off.merge"; chmod 000 "$SFH/.himmel/state"
+rc=0; out=$(sf merge pr-7) || rc=$?
+chmod 700 "$SFH/.himmel/state"; rm -f "$SFD/off.merge"
+case "$rc:$out" in "0:$SFH/.himmel/state cannot be searched") ;; *) fail "sf2: an unsearchable parent hides a stop file (rc=$rc out=$out)" ;; esac
 
 PH="$ROOT/ph"; mkdir -p "$PH"
 cat > "$PH/gh" <<'EOF'
@@ -1735,6 +1739,7 @@ EOF
 cat > "$PH/jira" <<'EOF'
 #!/usr/bin/env bash
 [ -z "${PH_JIRA_FAIL:-}" ] || exit 1
+[ -z "${PH_JIRA_BARE:-}" ] || { printf '%s\n' "$2"; exit 0; }
 printf '%s\tTask\tx\n' "$2"
 printf 'Labels: %s\n' "${PH_LABELS:-}"
 EOF
@@ -1754,6 +1759,7 @@ for t in 7 '#7' ACME-1 all; do
 done
 ph_doc ''
 PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
+PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
 PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
 ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
 

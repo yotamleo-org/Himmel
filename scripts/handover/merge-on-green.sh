@@ -1941,7 +1941,10 @@ _late_stop_gate() {
         if ! declare -F go_stop_file >/dev/null 2>&1; then
             reason="stop-unreadable"; why="go_stop_file is not loaded, so a stop file cannot be ruled out"
         elif stop=$(go_stop_file merge "pr-$pr_num"); then
-            reason=${stop##*/}; why="the stop file $stop exists"
+            case "$stop" in
+                */off.*) reason=${stop##*/}; why="the stop file $stop exists" ;;
+                *) reason="stop-unreadable"; why="$stop" ;;
+            esac
         fi
     fi
     [ -n "$reason" ] || return 0
