@@ -12,7 +12,7 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 T="$(himmel_tmp_mkdir gcp-worker-test)" || exit 1
-unset XENV NOW OLD STUB_SA STUB_SECRET STUB_VM STUB_LABEL STUB_FAIL STUB_CREATE STUB_BIND
+unset XENV NOW OLD STUB_SA STUB_SECRET STUB_VM STUB_NESTED STUB_LABEL STUB_FAIL STUB_CREATE STUB_BIND
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 
@@ -52,6 +52,7 @@ case "$*" in
     *"instances delete"*) [ "${STUB_FAIL:-}" = delete ] && { echo "ERROR: PERMISSION_DENIED: deletion protection" >&2; exit 1; } ;;
     *"remove-iam-policy-binding"*) [ "${STUB_FAIL:-}" = bindinggone ] && { echo "ERROR: Policy binding with the specified principal, role, and condition not found!" >&2; exit 1; } ;;
     *"instances describe"*"value(labels)"*) echo "$STUB_LABEL" ;;
+    *"instances describe"*"value(advancedMachineFeatures.enableNestedVirtualization)"*) echo "${STUB_NESTED:-}" ;;
     *"service-accounts create"*) [ "${STUB_SA:-}" != createfails ] || { echo "ERROR: ALREADY_EXISTS: Service account hw-x already exists" >&2; exit 1; } ;;
     *"service-accounts describe"*) [ "${STUB_SA:-}" = present ] || { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
     *"secrets describe"*) [ "${STUB_SECRET:-}" = missing ] && { echo "ERROR: NOT_FOUND" >&2; exit 1; } ;;
@@ -70,7 +71,7 @@ sut() {
     : > "$T/log"
     # shellcheck disable=SC2086
     env -i PATH="$PATH" HOME="$T" TMPDIR="$T" GCLOUD="$T/gcloud" STUB_LOG="$T/log" \
-        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" STUB_FAIL="${STUB_FAIL:-}" STUB_CREATE="${STUB_CREATE:-}" STUB_BIND="${STUB_BIND:-}" STUB_LABEL="${STUB_LABEL:-himmel-worker=proofing}" ${XENV:-} \
+        STUB_SA="${STUB_SA:-}" STUB_SECRET="${STUB_SECRET:-}" STUB_VM="${STUB_VM:-}" STUB_NESTED="${STUB_NESTED:-}" STUB_FAIL="${STUB_FAIL:-}" STUB_CREATE="${STUB_CREATE:-}" STUB_BIND="${STUB_BIND:-}" STUB_LABEL="${STUB_LABEL:-himmel-worker=proofing}" ${XENV:-} \
         bash "$SUT" "$@" > "$T/out" 2> "$T/err"
     rc=$?
     out="$(cat "$T/out")"
@@ -155,6 +156,12 @@ has "$out" "/etc/himmel-worker/worker.env" && has "$out" "IDLE_MINUTES=30" && ha
 has "$out" "himmel-worker-guard.timer" && ok "guard timer installed" || bad "no guard timer"
 has "$out" "systemctl restart himmel-proofing-worker.service" && ok "the worker restarts so a stale worker.env is never kept" || bad "worker not restarted after the env rewrite"
 has "$out" "install.sh | sh" && ok "bootstrap installs tailscale" || bad "bootstrap lacks tailscale install"
+. "$ROOT/scripts/machine-setup/installer-pins.sh"
+[ "${NODE_VERSION%%.*}" = "$(tr -d '[:space:]v' < "$ROOT/.nvmrc")" ] && has "$out" "node-v$NODE_VERSION-linux-x64.tar.xz" && has "$out" "echo \"$NODE_TARBALL_SHA256 " && ! grep -Eq '^apt-get install .* (nodejs|npm)( |$)' <<< "$out" \
+    && ok "the bootstrap installs the repo's pinned Node major, checked, not the distro one" || bad "bootstrap Node is not the pinned .nvmrc major"
+has "$out" "claude-code-releases/$CLAUDE_VERSION/linux-x64/claude" && has "$out" "echo \"$CLAUDE_LINUX_X64_SHA256 " && ok "the bootstrap installs the pinned claude CLI, checked" || bad "bootstrap lacks the pinned claude CLI"
+grep -Eq '^apt-get install .* bubblewrap gh ' <<< "$out" && has "$(part "$out" /etc/apparmor.d/bwrap)" "userns," && has "$out" "apparmor_parser -r /etc/apparmor.d/bwrap" \
+    && ok "the bootstrap installs gh and a bwrap allowed to create user namespaces" || bad "bootstrap lacks gh, bwrap or its AppArmor profile"
 guard_unit="$(part "$out" /etc/systemd/system/himmel-worker-guard.service)"
 has "$guard_unit" "Type=oneshot" && ok "guard is a oneshot unit" || bad "guard unit not oneshot"
 
@@ -365,9 +372,17 @@ has "$out" "--enable-nested-virtualization" && has "$out" "--max-run-duration=12
     && [ "$rc" = 0 ] && ok "nested create carries the three flags" || bad "nested flags missing (rc=$rc err=$err)"
 STUB_VM=RUNNING sut "${N[@]}" "${P[@]}" up
 log="$(cat "$T/log")"
-[ "$rc" = 2 ] && has "$err" "existing instance: run down first" && has "$log" "instances describe" \
+[ "$rc" = 2 ] && has "$err" "no nested virtualization: run down first" && has "$log" "instances describe" \
     && ! grep -Eq 'add-metadata|instances start|instances create|instances resume|delete|add-iam-policy-binding|service-accounts create' <<< "$log" \
-    && ok "nested up refuses an existing instance and changes nothing" || bad "nested up touched an existing instance (rc=$rc err=$err)"
+    && ok "nested up refuses an existing non-nested instance and changes nothing" || bad "nested up touched a non-nested instance (rc=$rc err=$err)"
+STUB_SA=present STUB_VM=TERMINATED STUB_NESTED=True sut "${N[@]}" "${P[@]}" up
+log="$(cat "$T/log")"
+[ "$rc" = 0 ] && has "$log" "instances add-metadata" && has "$log" "instances start himmel-proofing-worker" && ! has "$log" "instances create" \
+    && ok "a repeated nested up starts the existing nested instance" || bad "repeated nested up wrong (rc=$rc err=$err)"
+STUB_SA=present STUB_VM=RUNNING STUB_NESTED=True sut "${N[@]}" "${P[@]}" --run-token t0k3n up
+log="$(cat "$T/log")"
+[ "$rc" = 2 ] && has "$err" "--run-token needs a fresh VM" && ! grep -Eq 'add-metadata|instances start|instances create|add-iam-policy-binding|service-accounts create' <<< "$log" \
+    && ok "a run-token up never adopts an existing instance" || bad "run-token up touched an existing instance (rc=$rc err=$err)"
 STUB_SA=createfails STUB_VM=none sut "${N[@]}" "${P[@]}" --run-token t0k3n up
 log="$(cat "$T/log")"
 [ "$rc" != 0 ] && has "$err" "service account create failed" && has "$log" "service-accounts create" && has "$log" "--description=himmel-run=t0k3n" \
