@@ -170,7 +170,7 @@ test('I6 an unranked model resolves only when its lane is named, and is marked u
 test('the lint fails a lane list with a ranked model that has no evidence, no chain, or a chain its lane does not serve', () => {
   const lint = (mutate) => { const reg = clone(REG); mutate(reg); return lintTable(REAL, { ...INPUTS, registry: reg }).join('\n'); };
   assert.match(lint((reg) => { delete laneOf(reg, 'sonnet').models[0].evidence; }), /ranked model claude-sonnet-5-5 on lane sonnet has no evidence/);
-  assert.match(lint((reg) => { delete laneOf(reg, 'opus').models[0].chains; }), /ranked model claude-opus-5-5 on lane opus is ranked for no chain/);
+  assert.match(lint((reg) => { delete laneOf(reg, 'opus').models[0].chains; }), /ranked model claude-opus-5-6 on lane opus is ranked for no chain/);
   assert.match(lint((reg) => { laneOf(reg, 'antigravity-t3').models[0].chains = ['api']; }), /gemini-4-neon on lane antigravity-t3 is ranked for chain api, but the chain in routing-table.json does not run lane antigravity-t3/);
   assert.match(lint((reg) => { laneOf(reg, 'fable').models[0].model_class = 'none'; }), /row H9 asks for class top on the helper chain, and no ranked Claude model fills it/);
   assert.match(lint((reg) => { laneOf(reg, 'haiku').models[0].id = 'claude-haiku-9'; }), /alias haiku is claude-haiku-5-5, which lane haiku does not list/);

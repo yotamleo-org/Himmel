@@ -84,7 +84,7 @@ reg_field() {
 }
 
 scope_of() {
-    local kind n ar_max="${HIMMEL_VM_AR_MAX:-2}"
+    local kind n ar_max="${HIMMEL_VM_AR_MAX:-2}" bvl_max="${HIMMEL_VM_BVL_MAX:-2}"
     if kind="$(reg_field "$1" 2)"; then
         if [ "$kind" = station ]; then echo out; else echo save; fi
         return 0
@@ -96,6 +96,15 @@ scope_of() {
             case "$n" in *[!0-9]*) ;; *)
                 case "$ar_max" in '' | *[!0-9]*) ;; *)
                     if reg_field ubuntu_new 2 >/dev/null && [ "$((10#$ar_max))" -ge 1 ] && [ "$((10#$n))" -le "$((10#$ar_max))" ]; then
+                        echo save; return 0
+                    fi ;;
+                esac ;;
+            esac ;;
+        himmel-bvl-[1-9]*)
+            n="${1#himmel-bvl-}"
+            case "$n" in *[!0-9]*) ;; *)
+                case "$bvl_max" in '' | *[!0-9]*) ;; *)
+                    if reg_field ubuntu_new 2 >/dev/null && [ "$((10#$bvl_max))" -ge 1 ] && [ "$((10#$n))" -le "$((10#$bvl_max))" ]; then
                         echo save; return 0
                     fi ;;
                 esac ;;

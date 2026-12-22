@@ -13,6 +13,8 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 . "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/state-health.sh
 . "$HERE/../../lib/state-health.sh"
+# shellcheck source=scripts/lib/redact.sh
+. "$HERE/../../lib/redact.sh" || exit 2
 git_env_scrub
 usage() { echo "usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>" >&2; exit 2; }
 
@@ -281,6 +283,32 @@ USAGE_TERM_TIMEOUT_SECONDS=180
 USAGE_BUDGET_SECONDS=120
 release_sync_lock
 USAGE_STORE="${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}"
+USAGE_DIAG="${SS_USAGE_DIAG_DIR:-$USAGE_STORE}"
+usage_alert() {
+    local rc="$1" err="$2" n=0 stale="" now mt lw yday
+    now="${SS_USAGE_NOW:-$(date +%s)}"
+    mkdir -p "$USAGE_DIAG" 2>/dev/null || { echo "WARN usage_store diagnostics dir not writable"; return 0; }
+    if [ "$rc" -eq 0 ]; then
+        rm -f "$USAGE_DIAG/sync-failures" "$USAGE_DIAG/last-failure.txt"
+    else
+        [ ! -f "$USAGE_DIAG/sync-failures" ] || n="$(cat "$USAGE_DIAG/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts the count at one
+        case "$n" in ''|*[!0-9]*) n=0 ;; esac
+        n=$((n + 1))
+        printf '%s\n' "$n" > "$USAGE_DIAG/sync-failures"
+        { printf 'ts=%s rc=%s\n' "$now" "$rc"
+          redact "$err" | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
+        } > "$USAGE_DIAG/last-failure.txt" 2>/dev/null
+    fi
+    mt="$(_sh_mtime "$USAGE_STORE/records.jsonl")"
+    if [ -n "$mt" ] && [ $((now - mt)) -gt 86400 ]; then stale="records_age=$((now - mt))s"; fi
+    if [ -f "$USAGE_STORE/build-checkpoint.json" ]; then
+        lw="$(jq -r '.last_window // empty' "$USAGE_STORE/build-checkpoint.json" 2>/dev/null)" || lw="" # swallow-ok: an unreadable checkpoint is judged by records age alone
+        yday="$(date -u -d "@$((now - 86400))" +%F 2>/dev/null || date -u -r "$((now - 86400))" +%F)" # gnu-ok: BSD date -r is the fallback; swallow-ok: GNU date failing selects the BSD form
+        case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
+    fi
+    [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
+    echo "ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=$rc diag=$USAGE_DIAG/last-failure.txt"
+}
 if [ -n "${SS_USAGE_COMPUTE:-}" ]; then USAGE=("$SS_USAGE_COMPUTE"); else USAGE=(bash "$PRIMARY/scripts/usage/usage-compute.sh"); fi
 TO="${SS_TIMEOUT:-timeout}"
 if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
@@ -289,6 +317,7 @@ else
     usage_err="$( (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null) 2>&1 )"; rc=$?
     echo "STEP usage_compute rc=$rc"
     state_health_record "$HEALTH_DIR" usage "$rc" "$usage_err" || echo "WARN usage_compute health record not written"
+    usage_alert "$rc" "$usage_err"
 fi
 health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
 while IFS=' ' read -r h_sev h_id h_why; do

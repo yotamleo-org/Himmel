@@ -338,6 +338,20 @@ contains "spaced-path worker land row" "$out" "land done rc=0"
 contains "spaced-path gate avail row"  "$out" "avail codex"
 contains "spaced-path ledger event"    "$out" "BASELINE"
 
+echo "--- ruled plain-English role name from the UI glossary ---"
+out=$(run_lt 2026-08-03T00:00 2>&1); rc=$?
+check "glossary-named run exit 0" "$rc" "0"
+contains "title uses the ruled name" "$out" "=== Assigned agent timeline (since"
+contains "column header uses the ruled name" "$out" "ASSIGNED AGENT/BRANCH"
+contains "summary heading uses the ruled name" "$out" "assigned agent dispatch→land:"
+not_contains "internal role word is gone from the title" "$out" "=== Worker timeline"
+
+printf '%s' '{"steps":[],"words":[{"internal":"worker, worker","ui":"assigned agent"}]}' > "$ROOT/bad-glossary.json"
+out=$(UI_NAMES_FILE="$ROOT/bad-glossary.json" run_lt 2026-08-03T00:00 2>&1); rc=$?
+check "malformed glossary fails closed (exit 2)" "$rc" "2"
+contains "malformed glossary says why" "$out" "UI glossary is unreadable or malformed"
+not_contains "malformed glossary prints no table" "$out" "timeline (since"
+
 rc=0
 if [ "$fails" -eq 0 ]; then
   echo "ALL PASS"

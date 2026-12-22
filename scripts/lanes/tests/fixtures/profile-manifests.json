@@ -83,6 +83,7 @@
     "enabled": [
       "builder-visual@himmel",
       "diagram-design@himmel",
+      "archify@himmel",
       "handover@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",
@@ -134,6 +135,7 @@
       "context7@claude-plugins-official",
       "cook@himmel",
       "diagram-design@himmel",
+      "archify@himmel",
       "domain-modeling@himmel",
       "emilkowalski-skills@himmel",
       "frontend-design@claude-plugins-official",
@@ -215,6 +217,14 @@
       "qmd@himmel"
     ],
     "contextBudget": 35000
+  },
+  "worker-gcp": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 55000
   },
   "worker-e2e": {
     "enabled": [
