@@ -1273,4 +1273,30 @@ check "spare: a stale cache is refreshed once and not again within 5 minutes" 1 
 STAMP=$real spare_cache 40 $((real+72*H)) 0 $((real+72*H)); rm -f "$W/oauth-calls"; refresh_run
 check "spare: a fresh cache is not refreshed" no "$([ -e "$W/oauth-calls" ] && echo yes || echo no)"
 
+NULL_CLAUDE="$W/null-claude.js"
+cat > "$NULL_CLAUDE" <<'NULL_EOF'
+#!/usr/bin/env node
+const { createInterface } = require("node:readline");
+const reply = (id, response) => process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: id, response } }) + "\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.request.subtype === "initialize") return reply(m.request_id, { commands: [], account: {} });
+  if (m.request.subtype === "get_usage") reply(m.request_id, { rate_limits_available: true, rate_limits: null });
+});
+setInterval(() => {}, 1000);
+NULL_EOF
+chmod +x "$NULL_CLAUDE"
+null_probe_verdict() {
+  printf '{"account":"%s","five_hour":{"utilization":%s},"seven_day":{"utilization":%s},"primaries_refreshed_at":%s}' "$ACCT" "$1" "$2" "$3" > "$W/np.json"
+  rm -f "$W/np.json.probe-failed"
+  CADENCE_USAGE_CACHE="$W/np.json" CLAUDE_USAGE_PROBE_BIN="$NULL_CLAUDE" CLAUDE_USAGE_PROBE_TIMEOUT_MS=4000 \
+  CADENCE_USAGE_LEDGER="$W/ledger.jsonl" CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" \
+    bash "$SUT" </dev/null 2>"$W/err.log"
+}
+check "13097: a stale low-utilisation cache stays BANK-STALE when the probe has no limits to report" BANK-STALE "$(null_probe_verdict 25 25 $((NOW-7200)))"
+check "13097: a stale high-utilisation cache stays refused when the probe has no limits to report" BANK-STALE "$(null_probe_verdict 95 95 $((NOW-7200)))"
+check "13097: the probe's no-limits reason is recorded for the operator" "claude-usage-probe: CLI has no rate limits to report right now" "$(head -n 1 "$W/np.json.probe-failed" 2>/dev/null)"
+check "13097: a fresh over-cap cache is still SKIPPED-BANK when the probe has no limits to report" SKIPPED-BANK "$(null_probe_verdict 95 95 "$(date +%s)")"
+check "13097: a fresh under-cap cache still PROCEEDs" PROCEED "$(null_probe_verdict 25 25 "$(date +%s)")"
+
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]

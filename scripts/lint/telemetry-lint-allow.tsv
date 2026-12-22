@@ -364,6 +364,9 @@ gate-edge	scripts/lib/himmel-secrets	"$@"	-	variable or substitution in command 
 gate-edge	scripts/lib/himmel-secrets	"$_hs_opbin"	-	variable or substitution in command position
 gate-edge	scripts/lib/himmel-secrets	${!_hs_n}	-	indirect expansion
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-secrets-helpers.sh"	scripts/lib/himmel-secrets-helpers.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	${_hs_henv[@]+"${_hs_henv[@]}"}	-	variable or substitution in command position
+gate-edge	scripts/lib/himmel-secrets-helpers.sh	node -e "$_hs_reg_js"	-	non-literal inline code
 gate-edge	scripts/lib/himmel-secrets	bash "$_hs_dir/test-run-guard"	scripts/lib/test-run-guard	unresolved word
 gate-edge	scripts/lib/interaction-call.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/interaction-gate.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 60}	-	variable or substitution in command position
@@ -515,3 +518,5 @@ gate-edge	scripts/vm/lib/vm-clone.sh	"$runner"	-	variable or substitution in com
 gate-edge	scripts/handover/chief-kit/ready-check.sh	eval "$item4_prev_trap"	-	eval
 gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/claude-floor.mjs"	scripts/cr/claude-floor.mjs	unresolved word
 gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/../lib/station-id.cjs"	scripts/lib/station-id.cjs	unresolved word
+gate-edge	scripts/lib/worktree-inuse.sh	eval "$_WORKTREE_INUSE_SAVED_TRAPS"	-	eval
+gate-edge	scripts/lib/worktree-inuse.sh	"$lsof_bin"	-	variable or substitution in command position
