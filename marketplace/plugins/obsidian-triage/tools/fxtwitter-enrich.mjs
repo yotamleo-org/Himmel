@@ -1410,11 +1410,11 @@ async function rethreadOne(clipPath, vault, apply, opts) {
     if (head.trimEnd() === `\n${section}`) { adds = false; why = "thread already in the clip"; }
     else if (threadWouldShrink(head, section)) { adds = false; why = "kept the fuller thread already in the clip"; }
   }
-  const cleared = Object.keys(markers).length > 0;
+  const cleared = "needs_thread" in markers;
   const out = adds
     ? { kind: "adds-text", chars: cap.extraChars, cleared, message: `${rel} -- thread adds ${cap.extraChars} chars` }
     : { kind: "no-new-text", chars: 0, cleared, message: `${rel} -- ${why}${cleared ? "; thread flag cleared" : ""}` };
-  if (!apply || (!adds && !cleared)) return out;
+  if (!apply || (!adds && Object.keys(markers).length === 0)) return out;
 
   const w = await writeEnrichment({
     clipPath, rel, text, baselineSha: sha256(text), fmRaw, body, markers,

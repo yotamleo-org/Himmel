@@ -31,7 +31,8 @@ printf '{"code":500}' > "$tmp/thread.json"
 out="$(backfill)"; rc=$?
 n="$(printf '%s\n' "$out" | grep -c '^thread flags')"
 echo "   exit $rc (want 0), flags to clear: $n (want 0)"
-[ "$rc" = 0 ] && [ "$n" = 0 ] || bad="$bad failed-check-cleared"
+[ "$rc" = 0 ] || bad="$bad backfill-failed"
+[ "$n" = 0 ] || bad="$bad failed-check-cleared"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
