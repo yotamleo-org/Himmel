@@ -460,10 +460,10 @@ let linked = false;
 let failed = false;
 let armed = false;
 let recreated = false;
-const movingInto = (dst) => {
+const movingInto = (dst, src = 'copy') => {
   if (failTo && dst === failTo && (failAll || !failed)) {
     failed = true;
-    fs.appendFileSync(`${failTo}.hits`, 'hit\n');
+    fs.appendFileSync(`${failTo}.hits`, `${src.split('/').pop()}\n`);
     throw Object.assign(new Error('injected'), { code: 'EACCES' });
   }
   if (recreate && armed && !recreated && dst === t) {
@@ -472,7 +472,7 @@ const movingInto = (dst) => {
   }
 };
 fs.renameSync = function (a, b) {
-  movingInto(b);
+  movingInto(b, a);
   return rename.call(this, a, b);
 };
 fs.openSync = function (p, flags, ...rest) {
@@ -539,11 +539,11 @@ def named(p, full):
     return bool(full) and os.fsdecode(p) in (full, os.path.basename(full))
 
 
-def moving_into(dst):
+def moving_into(dst, src=b"copy"):
     if named(dst, fail_to) and (fail_all or not state["failed"]):
         state["failed"] = True
         with open(fail_to + ".hits", "a") as fh:
-            fh.write("hit\n")
+            fh.write(os.path.basename(os.fsdecode(src)) + "\n")
         raise PermissionError(13, "injected")
     if recreate and state["armed"] and not state["recreated"] and named(dst, target):
         state["recreated"] = True
@@ -552,7 +552,7 @@ def moving_into(dst):
 
 
 def failing_rename(src, dst, *a, **k):
-    moving_into(dst)
+    moving_into(dst, src)
     return real_rename(src, dst, *a, **k)
 
 
@@ -589,7 +589,7 @@ class Lib(object):
             if os.environ.get("NOEXCL"):
                 ctypes.set_errno(22)
                 return -1
-            moving_into(a[1] if name == "renamex_np" else a[3])
+            moving_into(*((a[1], a[0]) if name == "renamex_np" else (a[3], a[1])))
             return fn(*a)
 
         return call
@@ -682,7 +682,7 @@ for impl in sh mjs py; do
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 when neither the move to .1 nor the archive restore worked"
     check "$impl without hard links, failed move and failed restore: the live log stays" "$(cat "$d/k.log")" "$(printf 'live-1\nlive-2')"
     check "$impl without hard links, failed move and failed restore: the archive survives" "$(cat "$d/k.log.1" "$d"/k.log.bak.* 2>/dev/null)" "ARCHIVE"
-    check "$impl without hard links, failed move and failed restore: both the move and the restore were tried" "$(wc -l < "$d/k.log.1.hits" 2>/dev/null | tr -d ' ')" "2"
+    check "$impl without hard links, failed move and failed restore: the move and the restore were each tried once" "$(sed 's/\.[0-9]*$//' "$d/k.log.1.hits" 2>/dev/null | sort | tr '\n' ' ')" "k.log k.log.bak "
     link_run "$impl" nolink "$d/n.log" "" RECREATE=1
     rc=$?
     [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a live log reappeared under the publish"
