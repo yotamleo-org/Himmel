@@ -760,6 +760,10 @@ if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && [ "$verb" != repair-11815 ] && { [
     exit 2
 fi
 
+rr_offline_stop() {
+    echo "review-round: OFFLINE-STOP reason=github-unreachable step=$1 exit=8 recovery='restore the network or gh auth, then re-run the same start command; a base commit GitHub does not have reads the same, so then re-run with a base already on the default branch'" >&2
+}
+
 if [ -n "$base_sha" ]; then
     rr_phase verify-base
     # shellcheck source=scripts/lib/timeout-bin.sh
@@ -781,6 +785,7 @@ if [ -n "$base_sha" ]; then
     esac
     if [ -z "$_vb_got" ] || [ -z "$_vb_def" ] || ! git check-ref-format --branch "$_vb_def" >/dev/null 2>&1; then
         echo "review-round: --base-sha '$base_sha' cannot be verified (unresolvable commit or unreadable remote default branch) - refused" >&2
+        [ -z "$_vb_got" ] || rr_offline_stop base-sha-verify
         exit 8
     fi
     _vb_status="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" api "repos/{owner}/{repo}/compare/$_vb_got...$_vb_def" --jq .status 2>/dev/null)" || _vb_status=""
@@ -788,6 +793,7 @@ if [ -n "$base_sha" ]; then
         identical|ahead) base_sha="$_vb_got" ;;
         *)
             echo "review-round: --base-sha $_vb_got is not on the remote $_vb_def history (gh compare says '${_vb_status:-unreadable}') - refused" >&2
+            [ -n "$_vb_status" ] || rr_offline_stop base-sha-verify
             exit 8 ;;
     esac
 fi
@@ -2073,6 +2079,15 @@ ci_red_record() {
     printf '%s %s %s\n' "$delta_from" "$delta_to" "$ci_red_names" > "$cired_tmp" || return 1
 }
 
+rethink_prompt() {
+    {
+        echo "review-round: RETHINK - $branch has used 3 full review rounds; stop patching the same assumption. Answer before any further fix:"
+        echo "review-round: RETHINK 1. What assumption did the last 2+ fixes share?"
+        echo "review-round: RETHINK 2. What concrete evidence would disprove that assumption?"
+        echo "review-round: RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?"
+    } >&2
+}
+
 delta_check() {
     full_note="a 4th full round is refused"
     delta_reuse=0
@@ -2081,6 +2096,7 @@ delta_check() {
     delta_verdict=""
     if [ "$full_arg" -eq 1 ]; then
         echo "review-round: $branch already ran 3 full rounds - a --full round past the cap is refused; a round past the cap reviews the increment" >&2
+        rethink_prompt
         return 8
     fi
     if [ -f "$delta_state" ]; then
@@ -2233,6 +2249,7 @@ delta_refuse() {
     else
         echo "$1" >&2
     fi
+    rethink_prompt
 }
 
 # Legacy judge-go replaces the capped panel's delta review; --cross-family
@@ -3404,7 +3421,7 @@ const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // deferred means the issue is REAL and tracked, never fixed, so a deferred
 // reappearance must not let an older agreed occurrence of the SAME issue be
 // promoted to fixed — that would be a false claim the code changed.
-const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred"]);
+const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred", "pushback"]);
 const fpAtHead = new Map();
 for (const o of atHead) {
   if (!o.fingerprint) continue;
@@ -3439,10 +3456,12 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   const idKey = [row.head, row.finding_id, row.artifact || "diff", row.perspective || "off"].join(SEP);
   const effective = effectiveFinding(row);
   const verdict = String(effective.verdict || "").trim();
+  const isBlocking = [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim()));
   let action;
   if (verdict === "fixed" || verdict === "disproved" || verdict === "deferred") action = "skip-terminal";
   else if (verdict === "conflict" || verdict === "unaddressed") action = "warn-unadjudicated";
   else if (verdict === "") action = "still-open-unadjudicated";
+  else if (verdict === "pushback") action = isBlocking ? "still-open-pushback" : "skip-terminal";
   else if (verdict !== "agreed") continue;
   else if ((row.artifact === "spec" || row.artifact === "plan") && effective.head && !/^[0-9a-f]{7,64}$/i.test(String(effective.head))) {
     // A design-skill finding (artifact exactly spec or plan, head not a commit
@@ -3475,7 +3494,7 @@ for (let ri = 0; ri < findingRows.length; ri++) {
     artifact: row.artifact || "diff", perspective: row.perspective || "off", verdict,
     earlierPolish: action === "still-open-unadjudicated" &&
       !resolvesToHead(row.head) && !earlierPolishRefusal(row, effective),
-    blocking: [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim())),
+    blocking: isBlocking,
   }));
 }
 fs.writeFileSync(e.DECISIONS_FILE, outLines.length ? outLines.join("\n") + "\n" : "");
@@ -3492,7 +3511,7 @@ if (e.CHECK_ONLY !== "1") {
     else if (o.status === "unavailable" && reason === "certify-refused") certifyRefused = true;
   }
   const criticOk = !certifyRefused && criticModels.size > 0;
-  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed"]);
+  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "pushback"]);
   for (const row of findingRows) {
     const eff = effectiveFinding(row);
     if (resolveCommit(eff.head) !== e.REVIEW_HEAD) continue;
@@ -3530,7 +3549,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
     fi
     if [ "$refuse_kind" = "blockers" ]; then
         rm -f "$decisions_tmp"
-        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each, then re-run. Nothing was promoted." >&2
+        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each (a pushback needs a judge ruling), then re-run. Nothing was promoted." >&2
         exit 4
     fi
     if ! blank_refused="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).blank||"")))')"; then
@@ -3604,6 +3623,10 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
             still-open-unadjudicated)
                 row_polish=$F_row_polish
                 echo "still-open ${id}@${row_head8} (unadjudicated)$row_polish"
+                still_open=$((still_open + 1))
+                ;;
+            still-open-pushback)
+                echo "still-open ${id}@${row_head8} (pushback awaits a judge ruling)"
                 still_open=$((still_open + 1))
                 ;;
             skip-terminal)

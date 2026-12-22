@@ -732,4 +732,25 @@ describe('get slices', () => {
     await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     expect(logSpy.mock.calls.map((c) => String(c[0])).some((l) => l.startsWith('Slices:'))).toBe(false);
   });
+
+  it('prints the Slices block and the proof metadata lines together', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) return { issues: [{ key: 'ACME-2', fields: { labels: ['slice:S1'] } }] };
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' },
+          description: 'Body\nneeds_model_call: no\nproof_target: sandbox',
+          subtasks: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' } } }],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out.indexOf('Slices: 1')).toBeGreaterThanOrEqual(0);
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out.indexOf('Needs model call: no')).toBeGreaterThan(out.indexOf('Slices: 1'));
+    expect(out).toContain('Proof target: sandbox');
+  });
 });

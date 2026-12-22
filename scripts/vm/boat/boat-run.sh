@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boat-run.sh — the station's only entry point for boat.dev sandboxes.
 # standalone-cli: operator — T0 live runs and diagnosis
-# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
+# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|rebind-ledger|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -142,6 +142,24 @@ api() {
     done
 }
 
+api_read() {
+    local tries=0 max=3 pause=2 rc
+    if [ "$TEST" = 1 ]; then
+        [[ "${HIMMEL_BOAT_5XX_RETRIES:-}" =~ ^[0-9]$ ]] && max="$HIMMEL_BOAT_5XX_RETRIES"
+        [[ "${HIMMEL_BOAT_5XX_BACKOFF:-}" =~ ^[0-9]+$ ]] && pause="$HIMMEL_BOAT_5XX_BACKOFF"
+    fi
+    while :; do
+        api GET "$1"
+        rc=$?
+        [ "$rc" = 0 ] || return "$rc"
+        case "$API_STATUS" in 5[0-9][0-9]) ;; *) return 0 ;; esac
+        tries=$((tries + 1))
+        [ "$tries" -le "$max" ] || return 0
+        log "HTTP $API_STATUS on a teardown read; retry $tries of $max"
+        wait_for "$pause"
+    done
+}
+
 wait_for() {
     local s="${1:-1}"
     [[ "$s" =~ ^[0-9]+$ ]] && [ "$s" -le 60 ] || s=1
@@ -185,6 +203,11 @@ bind_oc1() {
     KEY_SHA="$(jq -r '.key_sha256 // empty' <<<"$OC1")"
     KEY_ID="$(jq -r '.key_id // empty' <<<"$OC1")"
     [[ "$KEY_SHA" =~ ^[0-9a-f]{64}$ ]] && [[ "$KEY_ID" =~ ^[A-Za-z0-9._-]+$ ]]
+}
+
+NO_ENVIRONMENT="oc1 attests no environment id and version"
+environment_attested() {
+    boat_oc1 "$PLAN" | jq -e '(.environment_id | type) == "string" and .environment_id != "" and (.environment_version | type) == "number"' >/dev/null 2>&1
 }
 
 KEY_NAME=BOAT_API_KEY
@@ -235,8 +258,23 @@ cmd_preflight() {
     check_inputs
     local missing
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    environment_attested || die 2 "$NO_ENVIRONMENT"
     [ -x /usr/bin/curl ] || die 2 "no /usr/bin/curl"
+    if [ -e "$(boat_account_record)" ]; then
+        boat_ledger_ok "$(jq -r .ledger.path "$(boat_account_record)")" "$(jq -r .ledger.inode "$(boat_account_record)")" ||
+            die 4 "ledger-drift: the cost ledger does not match the account record; rebind-ledger repairs a dev:inode binding a reboot moved"
+    fi
     echo "preflight ok"
+}
+
+cmd_rebind_ledger() {
+    local reason
+    load_config
+    boat_lock || die 2 "account lock"
+    [ -f "$(boat_account_record)" ] || die 2 "the account is not enrolled"
+    boat_check_state || die 2 "state does not match the journal; run restore"
+    reason="$(boat_ledger_rebind)" || die 2 "rebind refused: $reason"
+    echo "ledger rebound"
 }
 
 cmd_enroll_key() {
@@ -268,6 +306,7 @@ cmd_enroll() {
     [ "$PLAN" = trial ] || die 2 "enrollment uses the trial gates"
     missing="$(boat_start_gates_missing trial)" && die 2 "gate $missing is not yes"
     bind_oc1 || die 2 "oc1 names no key digest and id"
+    environment_attested || die 2 "$NO_ENVIRONMENT"
     check_inputs
     boat_lock || die 2 "account lock"
     [ ! -e "$(boat_account_record)" ] || die 2 "the account is already enrolled"
@@ -384,11 +423,15 @@ delete_entry() {
 }
 
 clean_entry() {
-    local i="$1" e id state op usage row path inode count
+    local i="$1" e id state op status usage row path inode count
     e="$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")"
     state="$(jq -r .state <<<"$e")"
     id="$(jq -r '.id // empty' <<<"$e")"
     [ -z "$id" ] || [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" malformed-id; return; }
+    if [ "$state" = held ] && [ "$(jq -r .cause <<<"$e")" = operation-unproven ]; then
+        set_entry "$i" '{"state":"deleting"}'
+        state=deleting
+    fi
     case "$state" in
         intent|awaiting)
             if [ "$(jq -r '.attempts | length' <<<"$e")" = 0 ]; then set_entry "$i" '{"state":"void"}'
@@ -399,7 +442,7 @@ clean_entry() {
         live|archived|live-after-write-off)
             [ -z "$SUCC" ] || { hold_entry "$i" no-authority; return; }
             [ "$(jq -r '.delete_intent // false' <<<"$e")" = false ] || { hold_entry "$i" lost-operation; return; }
-            api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || return
+            api_read "/sandboxes/$id?include=environmentId,createdByApiKey" || return
             [ "$API_STATUS" = 200 ] || { hold_entry "$i" unreadable-sandbox; return; }
             jq -e --arg id "$id" --arg k "$(jq -r .key_id <<<"$RUN")" --arg run "$(jq -r .run_id <<<"$RUN")" --arg role "$(jq -r .role <<<"$e")" \
                 '.sandbox | .id == $id and .createdByApiKey.id == $k and .labels["himmel-run"] == $run and .labels["himmel-role"] == $role' \
@@ -409,15 +452,17 @@ clean_entry() {
             op="$(jq -r '.operation // empty' <<<"$e")"
             [[ "$op" =~ ^[A-Za-z0-9_-]+$ ]] || { hold_entry "$i" lost-operation; return; }
             for _ in {1..30}; do
-                api GET "/deletion-operations/$op" || return
+                api_read "/deletion-operations/$op" || return
                 if [ "$API_STATUS" != 200 ] || ! jq -e --arg o "$op" --arg id "$id" '.operation | .id == $o and .kind == "sandbox" and .targetId == $id' \
                     <<<"$API_BODY" >/dev/null 2>&1; then hold_entry "$i" operation-unproven; return; fi
-                case "$(jq -r .operation.status <<<"$API_BODY")" in
+                status="$(jq -r .operation.status <<<"$API_BODY")"
+                case "$status" in
                     completed) set_entry "$i" "$(jq -cn --argjson t "$BOAT_NOW" '{state: "deleted", deleted_at: $t}')"; clean_entry "$i"; return ;;
-                    pending|processing) wait_for 2 ;;
+                    pending|processing|blocked) wait_for 2 ;;
                     *) hold_entry "$i" operation-unproven; return ;;
                 esac
-            done ;;
+            done
+            [ "$status" != blocked ] || hold_entry "$i" operation-unproven ;;
         deleted)
             if [ "$(jq -r '.written_off // false' <<<"$e")" = true ]; then finish_deleted "$i" ""; return; fi
             api GET "/sandboxes/$id/usage" || return
@@ -461,10 +506,22 @@ final_inventory() {
     save_run
 }
 
+BOUND=""
+rebind_run_key() {
+    local rk rid
+    rk="$(jq -r .key_id <<<"$RUN")" rid="$(jq -r .run_id <<<"$RUN")"
+    PLAN="$(jq -r .plan <<<"$RUN")"
+    bind_key "$rk" || { log "no key for run $rid"; return 1; }
+    [ "$KEY_NAME:$KEY_ID" != "$BOUND" ] || return 0
+    identity || { log "run $rid cannot be read with its own key; it stays open"; return 1; }
+    BOUND="$KEY_NAME:$KEY_ID"
+}
+
 cmd_cleanup() {
-    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd
+    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd run_plan first_bound unreadable=""
     LOCKED=" "
     load_config
+    run_plan="$PLAN"
     boat_lock || die 2 "account lock"
     boat_check_state || die 2 "state does not match the journal; run restore"
     for f in "$BOAT_STATE"/runs/*.json; do
@@ -489,21 +546,22 @@ cmd_cleanup() {
         [ "$remain" = 0 ] && die 2 "nothing to clean"
         die 6 "entries in scope have no cleanup authority or a live owner"
     fi
+    first_bound=""
     if [ "$mode" = run ]; then
         bind_oc1 || die 2 "oc1 names no key digest and id"
-    else
-        PLAN="$(jq -r .plan "$BOAT_STATE/runs/${work[0]}.json")"
-        bind_key "$(jq -r .key_id "$BOAT_STATE/runs/${work[0]}.json")" || die 6 "oc1 names no key digest and id"
-    fi
-    identity
-    rc=$?
-    if [ "$rc" != 0 ]; then
-        [ "$remain" = 0 ] && die "$rc" "account identity check failed"
-        die 6 "account identity check failed ($rc); entries stay open"
+        identity
+        rc=$?
+        if [ "$rc" != 0 ]; then
+            [ "$remain" = 0 ] && die "$rc" "account identity check failed"
+            die 6 "account identity check failed ($rc); entries stay open"
+        fi
+        first_bound="$KEY_NAME:$KEY_ID"
     fi
     remain=0
+    BOUND="$first_bound"
     for id in "${work[@]}"; do
         RUN="$(cat "$BOAT_STATE/runs/$id.json")"
+        rebind_run_key || { remain=1; unreadable="$unreadable $id"; continue; }
         for i in $(open_entries); do
             now
             boat_cleanup_authority "$(jq -r .plan <<<"$RUN")" "$(jq -c .grant <<<"$RUN")" || continue
@@ -520,11 +578,18 @@ cmd_cleanup() {
         if [ -n "$(open_entries)" ]; then remain=1; continue; fi
         [ "$(jq -r '.inventory // empty' <<<"$RUN")" != clear ] || continue
         case " ${work[*]} " in
-            *" $id "*) AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN="" ;;
+            *" $id "*)
+                if rebind_run_key; then AUTH_PLAN="$(jq -r .plan <<<"$RUN")"; final_inventory || remain=1; AUTH_PLAN=""; else remain=1; unreadable="$unreadable $id"; fi ;;
             *) remain=1 ;;
         esac
     done
-    [ "$mode" != run ] || return 0
+    if [ "$mode" = run ]; then
+        [ -z "$unreadable" ] || die 6 "no readable key for run(s)$unreadable; nothing was started"
+        PLAN="$run_plan"
+        bind_oc1 || die 2 "oc1 names no key digest and id"
+        [ "$KEY_NAME:$KEY_ID" = "$first_bound" ] || identity || die 6 "account identity check failed after recovery"
+        return 0
+    fi
     [ "$remain" = 0 ] || die 6 "teardown incomplete or held"
     echo "clean"
 }
@@ -619,7 +684,8 @@ dispatch() {
                 if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; return 5; fi
                 set_entry "$i" '{"state":"void"}'
                 boat_unlock
-                log "the start was refused: HTTP $API_STATUS"
+                [[ "$code" =~ ^[a-z][a-z0-9_]{0,63}$ ]] && ! boat_key_shaped "$code" || code="no readable code"
+                log "the start was refused: HTTP $API_STATUS ($code)"
                 case "$API_STATUS" in 402|429) return 4 ;; *) return 5 ;; esac ;;
         esac
         boat_unlock
@@ -658,7 +724,7 @@ drop_fresh() {
 }
 
 check_sandbox() {
-    local i="$1" id deadline state
+    local i="$1" id deadline state="" bad=""
     id="$(entry_id "$i")"
     now
     deadline=$((BOAT_NOW + 180))
@@ -666,22 +732,32 @@ check_sandbox() {
         api GET "/sandboxes/$id?include=environmentId,createdByApiKey" || break
         [ "$API_STATUS" = 200 ] || break
         state="$(jq -r '.sandbox.state // ""' <<<"$API_BODY" 2>/dev/null)"
+        # a fork stays unhydrated while its snapshot copies in: https://docs.boat.dev/api/reference/sandboxes/get-sandbox.md
+        ! jq -e '.sandbox.hydrated == false' <<<"$API_BODY" >/dev/null 2>&1 || case "$state" in ready|idle) state=hydrating ;; esac
         case "$state" in
             ready|idle)
-                jq -e --argjson e "$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")" --argjson o "$OC1" --arg k "$KEY_ID" '
-                    .sandbox | .id == $e.id and .holdsCreatorLogins == false and .environment == "himmel-poc"
-                    and .environmentId == $o.environment_id and .environmentVersion == $o.environment_version
-                    and .createdByApiKey.id == $k and .type == "small" and .labels == ($e.body | fromjson | .labels)
-                    and (.ttlSeconds | type) == "number" and .ttlSeconds > 0 and .ttlSeconds == (.ttlSeconds | floor) and .ttlSeconds <= $e.ttl' \
-                    <<<"$API_BODY" >/dev/null 2>&1 && return 0
+                bad="$(jq -r --argjson e "$(jq -c --argjson i "$i" '.entries[$i]' <<<"$RUN")" --argjson o "$OC1" --arg k "$KEY_ID" '
+                    .sandbox | [
+                        (select(.id != $e.id) | "id"),
+                        (select(.holdsCreatorLogins != false) | "holdsCreatorLogins"),
+                        (select(.environment != "himmel-poc") | "environment"),
+                        (select(.environmentId == null or .environmentId != $o.environment_id) | "environmentId"),
+                        (select(.environmentVersion == null or .environmentVersion != $o.environment_version) | "environmentVersion"),
+                        (select(.createdByApiKey.id != $k) | "createdByApiKey"),
+                        (select(.type != "small") | "type"),
+                        (select(.labels != ($e.body | fromjson | .labels)) | "labels"),
+                        (select(((.ttlSeconds | type) == "number" and .ttlSeconds > 0 and .ttlSeconds == (.ttlSeconds | floor) and .ttlSeconds <= $e.ttl) | not) | "ttlSeconds")
+                    ] | if length == 0 then "none" else join(",") end' <<<"$API_BODY" 2>/dev/null)" || bad=unreadable
+                [ "$bad" != none ] || return 0
                 break ;;
-            provisioning|provisioned|cloning|forking) ;;
+            init|provisioning|provisioned|cloning|forking|hydrating) ;;
             *) break ;;
         esac
         [ "$BOAT_NOW" -lt "$deadline" ] || break
         wait_for 5
     done
-    log "a sandbox check failed"
+    [[ "$state" =~ ^[a-z_]{1,32}$ ]] && ! boat_key_shaped "$state" || state=unreadable
+    log "a sandbox check failed: HTTP $API_STATUS, state $state, mismatched fields: ${bad:-not compared}"
     drop_fresh "$i"
     return 5
 }
@@ -885,6 +961,10 @@ resolve_intents() {
         RUN="$(cat "$f")"
         RUN_ID="$(jq -r .run_id <<<"$RUN")"
         for i in $(jq -r '.entries | to_entries[] | select(.value.state == "awaiting" and .value.op == "create") | .key' <<<"$RUN"); do
+            if [ "$(jq -r '.plan // empty' <<<"$RUN")" != "$PLAN" ]; then
+                log "an awaiting create in run $RUN_ID belongs to plan $(jq -r '.plan // "none"' <<<"$RUN"), not $PLAN; it is not replayed"
+                continue
+            fi
             exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
             [[ "$LOCKED" == *" $RUN_ID "* ]] || flock -n "$fd" || continue # prim-ok: a held lock means a live owner
             dispatch "$i" || die 6 "an awaiting create intent is unresolved"
@@ -923,6 +1003,7 @@ cmd_run() {
         esac
     done
     [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20 --waves n[,n] --billed [--model-check] [--guard-proof] --log <file>"
+    [ "$guard" = 0 ] || [ "$plan" = paid20 ] || die 2 "--guard-proof requires --plan paid20; nothing was started"
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
     [ -z "$(tr ',' '\n' <<<"$waves" | sort | uniq -d)" ] || die 2 "a wave width may appear once"
@@ -930,10 +1011,13 @@ cmd_run() {
     if [ "$billed" = 1 ]; then opt=flag; elif [ "${HIMMEL_BILLED_OK:-}" = 1 ]; then opt="env"; fi
     [ -n "$opt" ] || die 2 "a run needs --billed or HIMMEL_BILLED_OK=1"
     check_inputs
-    if missing="$(boat_start_gates_missing "$PLAN")"; then
+    if missing="$(boat_start_gates_missing "$PLAN")"; then missing="gate $missing is not yes"
+    elif environment_attested; then missing=""
+    else missing="$NO_ENVIRONMENT"; fi
+    if [ -n "$missing" ]; then
         boat_lock || die 2 "account lock"
-        blocked_by_earlier_runs && die 6 "gate $missing is not yes; entries stay held"
-        die 2 "gate $missing is not yes"
+        blocked_by_earlier_runs && die 6 "$missing; entries stay held"
+        die 2 "$missing"
     fi
     (set -C; : >"$LOG_FILE") 2>/dev/null || die 2 "the run log must be a new file"
     scratch
@@ -1123,6 +1207,7 @@ verb="${1:-}"
 [ "$#" -eq 0 ] || shift
 case "$verb" in
     preflight) cmd_preflight ;;
+    rebind-ledger) cmd_rebind_ledger ;;
     run) cmd_run "$@" ;;
     enroll) cmd_enroll ;;
     enroll-key) cmd_enroll_key "$@" ;;
@@ -1138,5 +1223,5 @@ case "$verb" in
     teardown)
         [ "${1:-}" = --run ] && [[ "${2:-}" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "usage: teardown --run <id>"
         cmd_cleanup "$2" ;;
-    *) die 2 "usage: boat-run.sh run|preflight|enroll|enroll-key|recover|teardown|release|reconcile|restore|gate-check" ;;
+    *) die 2 "usage: boat-run.sh run|preflight|rebind-ledger|enroll|enroll-key|recover|teardown|release|reconcile|restore|gate-check" ;;
 esac

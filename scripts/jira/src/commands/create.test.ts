@@ -55,6 +55,7 @@ beforeEach(async () => {
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(baseRoot, 'state'));
   vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(baseRoot, 'keys'));
   vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+  vi.stubEnv('CLAUDECODE', '');
   vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(baseRoot, 'adm.jsonl'));
   vi.stubEnv('HIMMEL_TOPIC_LEDGER', join(baseRoot, 'topic-check.jsonl'));
@@ -1354,6 +1355,45 @@ describe('create — unplaced follow-up', () => {
       expect(queued()).toEqual([]);
     });
 
+    it('12974 i: a --proposed-version for the frozen current keeps the proposal and queues an INTAKE, not the mild backlog', async () => {
+      await freezeBase();
+      parentIs({ frozen: true });
+      await file('--proposed-version', 'v1.1.3');
+      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining([expect.stringMatching(/^proposed-/)]));
+      expect(issueBody().fields['labels']).not.toContain('backlog');
+      expect(issueBody().fields['fixVersions']).toBeUndefined();
+      expect(queued()).toHaveLength(1);
+      expect(queued()[0]!.to_v).toBe('v1.1.3');
+      expect(queued()[0]!.evidence).toMatchObject({ rule: 'rules:proposed:v1.1.3' });
+    });
+
+    it('12974 ii: a frozen proposal no release can queue is refused naming --chief-override and --gate must:<ref>', async () => {
+      vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
+      parentIs({ frozen: true });
+      await expect(file('--proposed-version', 'v1.1.3')).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/--chief-override.*--gate must:<ref>/s);
+      expect(posted()).toBe(false);
+    });
+
+    it('12974 iii: an agent session adding operator-directed with no verified path is refused with nothing written', async () => {
+      vi.stubEnv('CLAUDECODE', '1');
+      parentIs({});
+      await expect(file('--follow-up-of', 'ACME-5', '--labels', 'x,operator-directed')).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/operator-directed.*--decision.*--words/s);
+      expect(posted()).toBe(false);
+      expect(queued()).toEqual([]);
+    });
+
+    it('12974 iii control: an agent session with a verified --decision and --words still files operator-directed', async () => {
+      vi.stubEnv('CLAUDECODE', '1');
+      parentIs({});
+      mkdirSync(join(baseRoot, 'specs', 'decisions'), { recursive: true });
+      writeFileSync(join(baseRoot, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
+      await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
+      expect(issueBody().fields['labels']).toContain('operator-directed');
+      expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
+    });
+
     it('an operator-directed --follow-up-of create is filed into current with no request, and its words are recorded', async () => {
       parentIs({});
       await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed');
@@ -2287,7 +2327,7 @@ describe('create — core label from the Agent detail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     out = [];
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { out.push(String(s)); });
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { out.push(String(s)); });
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
@@ -2321,6 +2361,43 @@ describe('create — core label from the Agent detail', () => {
     await file('Moves scripts/jira/src/release/engine.ts.', '--change-class', 'rename');
     expect(labels()).not.toContain('core');
     expect(out).toContain('core-review: scripts/jira/src/release/engine.ts');
+  });
+
+  it('--size M..L adds spec-required', async () => {
+    await file('Edits docs/a.md.', '--size', 'M..L');
+    expect(labels()).toContain('spec-required');
+    expect(out).toContain('spec-required: --size M..L');
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST'))).toBe(false);
+  });
+
+  it('--size S..M prints MINERVA-SUGGEST and adds no label', async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { logs.push(String(s)); });
+    await file('Edits docs/a.md.', '--size', 'S..M');
+    expect(labels()).not.toContain('spec-required');
+    const at = logs.findIndex((l) => l.startsWith('Created '));
+    expect(logs[at + 1]).toMatch(/^MINERVA-SUGGEST /);
+  });
+
+  it('--size XS..S and no --size change nothing', async () => {
+    await file('Edits docs/a.md.', '--size', 'XS..S');
+    expect(labels()).not.toContain('spec-required');
+    mockRequest.mockClear();
+    await file('Edits docs/a.md.');
+    expect(labels()).not.toContain('spec-required');
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST') || l.startsWith('spec-required'))).toBe(false);
+  });
+
+  it('--size L..M and --size XXL are refused', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    for (const bad of ['L..M', 'XXL']) {
+      mockRequest.mockClear();
+      out.length = 0;
+      await expect(file('Edits docs/a.md.', '--size', bad)).rejects.toThrow();
+      expect(out.some((l) => l.includes('nothing was filed: --size is XS, S, M, L or XL'))).toBe(true);
+      expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue')).toBe(false);
+    }
+    exit.mockRestore();
   });
 
   it('reads an Agent detail past a fenced heading, and prints the verdict on stderr', async () => {

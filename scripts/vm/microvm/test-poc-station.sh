@@ -35,7 +35,7 @@ fake curl 'echo "CURL $*" >> "$S/host.log"; cp "$T_DIR/vmm" "$3"; [ -z "${CURL_T
 fake socat '[ -e "$S/booted" ] || exit 1
 read -r cmd port; [ "$cmd $port" = "CONNECT 1024" ] || exit 1
 echo "OK 1073741824"
-sock="${3#UNIX-CONNECT:}"; SPIKE_MNT="${sock%/vsock.sock}/rootfs-tree" sh "$DISPATCH"'
+sock="${3#UNIX-CONNECT:}"; sock="${sock%%,*}"; SPIKE_MNT="${sock%/vsock.sock}/rootfs-tree" sh "$DISPATCH"'
 }
 : > "$T/lib/libfake.so"
 : > "$T/mod/vsock.ko.zst"
@@ -50,11 +50,12 @@ exec sleep 60
 STUB
 
 repo="$T/repo"
-mkdir -p "$repo/scripts/vm/microvm" "$repo/scripts/station-ops" "$repo/scripts/lib"
+mkdir -p "$repo/scripts/vm/microvm" "$repo/scripts/station-ops" "$repo/scripts/lib" "$repo/scripts/machine-setup"
 cp "$ROOT/scripts/vm/microvm/poc.sh" "$repo/scripts/vm/microvm/"
 cp -R "$ROOT/scripts/vm/microvm/image" "$repo/scripts/vm/microvm/"
 cp "$ROOT/scripts/station-ops/gcp-worker.sh" "$repo/scripts/station-ops/"
 cp "$ROOT/scripts/lib/prim.sh" "$repo/scripts/lib/"
+cp "$ROOT/scripts/machine-setup/installer-pins.sh" "$repo/scripts/machine-setup/"
 g() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 { g init -q && g add -A && g commit -qm pin; } || exit 1
 pin="$(g rev-parse HEAD)"
@@ -332,7 +333,12 @@ sut FAIL_AT=list
 [ "$rc" = 1 ] && has "$out" "TEARDOWN FAIL" && ! has "$out" "EMPTY instances" && ok "a failed list is never reported empty" || bad "failed list: rc=$rc out=$out"
 
 env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
-[ $? = 2 ] && [ ! -e "$T/log" ] && grep -q HIMMEL_BILLED_OK "$T/out" && ok "a run without the billed opt-in exits 2 before any gcloud call" || bad "unopted run"
+[ $? = 2 ] && [ ! -e "$T/log" ] && grep -q HIMMEL_BILLED_OK "$T/out" && grep -q -e --billed "$T/out" && ok "a run without the billed opt-in exits 2 before any gcloud call and names both opt-ins" || bad "unopted run"
+for form in "--billed|$T/nop|station|run" "$T/nop|station|run|--billed"; do
+    IFS='|' read -r -a bargs <<< "$form"
+    env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" bash "$SUT" "${bargs[@]}" > "$T/out" 2>&1
+    [ $? = 2 ] && [ ! -e "$T/log" ] && ! grep -q -e 'billed model calls' "$T/out" && grep -q 'GCP_WORKER_PROJECT' "$T/out" && ok "--billed (HIMMEL_BILLED_OK unset) passes the opt-in gate: $form" || bad "--billed gate: $form"
+done
 env -i PATH="$PATH" HOME="$T" GCLOUD="$T/gcloud" S="$T" HIMMEL_BILLED_OK=1 bash "$SUT" "$T/nop" station run > "$T/out" 2>&1
 [ $? = 2 ] && [ ! -e "$T/log" ] && ok "a run without a project exits 2 before any gcloud call" || bad "no-project run reached gcloud"
 env -i PATH="$PATH" HOME="$T" bash "$SUT" "$T/nop" station frob > "$T/out" 2>&1
@@ -402,7 +408,7 @@ imports() {
         mkdir -p "$SCRATCH/jobs/j/in" "$I/gtmp-$1"
         wt="$I/wt-$1" guest="$I/guest-$1"
         git -C "$I/host" worktree add -q "$wt" -b "b$1" main
-        git clone -q "$I/host" "$guest" && git -C "$guest" checkout -q -B "b$1" "origin/main"
+        git clone -q --no-checkout "$I/host" "$guest-origin" && git -C "$guest-origin" worktree add -q -B "b$1" "$guest" origin/main && [ -f "$guest/.git" ]
         g_run() { sed -e "s|cd '$wt'|cd '$guest'|" -e "s|/tmp/|$I/gtmp-${wt##*-}/|g" | bash; }
         g_pull() { cp "$I/gtmp-${wt##*-}/${2##*/}" "$3" 2> /dev/null || : > "$3"; }
         old="$(git -C "$wt" rev-parse HEAD)" prev="$(git -C "$wt" rev-parse 'HEAD^{tree}')"
@@ -468,6 +474,40 @@ imports 8 hostedit > "$I/h.out" 2>&1 && ok "import refuses a host edit and keeps
     echo "# more" >> "$SCRATCH/g/image.lock"
     ! verify_generation "$SCRATCH/g" > /dev/null 2>&1 || exit 3
 ) && ok "a generation boots only with the approved lock and matching artifacts" || bad "verify_generation"
+
+(
+    # shellcheck source=poc.sh
+    . "$real"
+    SCRATCH="$T/ngx" NGX_TOKENS="$T/ngx/tokens.conf" NGX_KEY="$T/ngx/key.conf"
+    mkdir -p "$SCRATCH"
+    key="\"$(slot_host 0)|$(slot_guest 0)|Bearer hmv-step4-0123456789abcdef0123456789abcdef\" 1;"
+    [ "${#key}" -gt 64 ] || exit 1
+    nginx_conf https://api.example.invalid api.example.invalid > "$SCRATCH/nginx.conf"
+    size="$(awk '/^http \{/{h=1} h && $1=="map_hash_bucket_size"{gsub(";","",$2); print $2; exit}' "$SCRATCH/nginx.conf")"
+    [[ "$size" =~ ^[0-9]+$ ]] && [ "$size" -ge 128 ] && [ "$size" -gt "${#key}" ] || exit 2
+    if command -v nginx > /dev/null 2>&1; then
+        printf 'map "$server_addr|$remote_addr|$http_authorization" $token_ok {\n    default 0;\n    %s\n}\n' "$key" > "$NGX_TOKENS"
+        echo 'proxy_set_header Authorization "Bearer k";' > "$NGX_KEY"
+        nginx -t -c "$SCRATCH/nginx.conf" -p "$SCRATCH" > "$SCRATCH/nginx-t.out" 2>&1 || grep -q 'bind() to' "$SCRATCH/nginx-t.out" || { cat "$SCRATCH/nginx-t.out" >&2; exit 3; }
+    fi
+) && ok "the nginx config sizes the map hash bucket past a real token key" || bad "nginx map_hash_bucket_size"
+
+{ grep -q 'vsock.sock,shut-none" | tail' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && grep -q 'socat -t2 - "UNIX-CONNECT:$dir/vsock.sock,shut-none"' "$ROOT/scripts/vm/microvm/poc.sh"; } \
+    && ok "gsend and the spike ping keep the vsock open past stdin EOF (shut-none)" || bad "socat must use shut-none"
+grep -q 'bash "$script" < /dev/null 2>&1' "$ROOT/scripts/vm/microvm/image/guest-dispatch.sh" \
+    && ok "the guest worker script reads no stdin" || bad "guest-dispatch must redirect the script's stdin from /dev/null"
+
+grep -q "worktree add -q -B \$branch '\$wt' \$base" "$ROOT/scripts/vm/microvm/poc.sh" \
+    && grep -q 'rev-parse --git-path index' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && ok "the guest task dir is a linked worktree and collect reads its index through git-path" || bad "guest task dir must be a linked worktree"
+grep -q 'origin update-ref refs/heads/main HEAD' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && ok "the guest origin clone has a local main so the merged-branch hook can evaluate" || bad "guest clone needs a local main branch"
+awk '/^boot_guest\(\)/ {f = 1} f && /setfacl/ {found = 1} f && /^}/ {exit} END {exit !found}' "$ROOT/scripts/vm/microvm/poc.sh" \
+    && ok "boot_guest re-grants the KVM ACL before each guest" || bad "boot_guest must re-grant /dev/kvm access"
+grep -qx 'ln -snf /proc/self/fd /dev/fd' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
+    && grep -qx 'ln -snf /proc/self/fd/0 /dev/stdin' "$ROOT/scripts/vm/microvm/image/guest-agent.sh" \
+    && ok "the guest agent creates /dev/fd and the std links (process substitution works)" || bad "guest-agent must create /dev/fd, /dev/stdin"
 
 if command -v shellcheck > /dev/null 2>&1; then
     (cd "$ROOT/scripts/vm/microvm" && shellcheck -x poc.sh image/*.sh) > "$T/sc.out" 2>&1 && ok "shellcheck clean" || { bad "shellcheck findings"; cat "$T/sc.out" >&2; }

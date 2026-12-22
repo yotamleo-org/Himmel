@@ -14,7 +14,7 @@
 # of a CHILD process this script execs (via the forge seam below); it never
 # appears in the command the classifier reads.
 #
-# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]
+# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]
 #
 # Idempotent: finds an open PR for the current branch (forge_pr_find_open)
 # and updates its body instead of opening a second one.
@@ -46,7 +46,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/forge.sh"
 
 usage() {
-    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]" >&2
+    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]" >&2
 }
 
 if [ "$#" -lt 2 ]; then
@@ -59,14 +59,22 @@ BODY_FILE="$1"; shift
 HUMANIZED_BODY=""
 BASE="main"
 PR_PARK=0
+NOTIFY_READY=0
+CHIEF_THREAD=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --base) BASE="${2:-main}"; shift 2 ;;
         --humanized-body) [ "$#" -ge 2 ] || { usage; exit 1; }; HUMANIZED_BODY="$2"; shift 2 ;;
         --pr-park) PR_PARK=1; shift ;;
+        --notify-ready) NOTIFY_READY=1; shift ;;
+        --chief-thread) [ "$#" -ge 2 ] || { usage; exit 1; }; NOTIFY_READY=1; CHIEF_THREAD="$2"; shift 2 ;;
         *) echo "ERR worker-pr-open: unknown arg: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+if [ "$NOTIFY_READY" -eq 1 ]; then
+    bash "$HERE/../t3/ready-wake.sh" check ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} >&2 || exit 2
+fi
 
 if [ "$PR_PARK" -eq 1 ] && [ -n "${HIMMEL_HOLD_DOC:-}" ]; then
     WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$HIMMEL_HOLD_DOC" \
@@ -341,12 +349,11 @@ size_note_real() {
 holds_py="$HERE/../handover/chief-kit/holds.py"
 OW_LINE=""
 holds_narrow_check() {
-    local mode="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo out="" rc=0 err off=0
+    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo out="" err
     if [ -z "$key" ] || [ -z "$doc" ]; then
         OW_LINE="outside-writes: unavailable (no hold key)"
         return 0
     fi
-    if [ -e "${HOME:-}/.himmel/state/holds/OFF" ]; then off=1; fi
     if ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ] \
         || ! repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
         OW_LINE="outside-writes: unavailable (holds.py cannot run)"
@@ -354,17 +361,10 @@ holds_narrow_check() {
     fi
     repo="${repo%/.git}"
     err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-holds-err.XXXXXX") || { OW_LINE="outside-writes: unavailable (mktemp failed)"; return 0; }
-    out=$(python3 -I "$holds_py" narrow --check --key "$key" --repo "$repo" --doc "$doc" --base "$BASE" 2>"$err") || rc=$?
+    out=$(python3 -I "$holds_py" narrow --check --key "$key" --repo "$repo" --doc "$doc" --base "$BASE" 2>"$err") || true # swallow-ok: an overlap or fault never refuses the PR; the body line and stderr carry it
     OW_LINE=$(printf '%s\n' "$out" | awk '/^outside-writes:/ && !done { print; done = 1 }')
     if [ -z "$OW_LINE" ]; then OW_LINE="outside-writes: unavailable (holds.py gave no answer)"; fi
-    if [ "$mode" = gate ]; then
-        if [ "$rc" -eq 1 ] && [ "$off" -eq 0 ] && grep '^holds:' "$err" >/dev/null; then
-            cat "$err" >&2
-            rm -f "$err"
-            return 1
-        fi
-        cat "$err" >&2
-    fi
+    cat "$err" >&2
     rm -f "$err"
     return 0
 }
@@ -485,10 +485,7 @@ if [ -z "$existing_pr" ]; then
         body_contract_check || exit 1
         set_pr_size_body_line
     fi
-    if ! holds_narrow_check gate; then
-        echo "ERR worker-pr-open: refused — a file of this PR is held by a live rival (see above); message your chief with the HOLD-ASK line, then open the PR" >&2
-        exit 1
-    fi
+    holds_narrow_check
     holds_set_body_line
     # Capture stdout (the PR URL) and stderr (diagnostics, plus the
     # CodeRabbit-trigger confirmation) into SEPARATE streams —
@@ -518,7 +515,7 @@ else
             exit 1
         fi
     fi
-    holds_narrow_check print
+    holds_narrow_check
     holds_set_body_line
     measure_pr_size || echo "WARN worker-pr-open: $PR_SIZE_ERR; the body says unmeasured" >&2
     set_pr_size_body_line
@@ -555,3 +552,7 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
 fi
 
 echo "PR ${number} ${url} ${head_sha}"
+
+if [ "$NOTIFY_READY" -eq 1 ]; then
+    bash "$HERE/../t3/ready-wake.sh" send ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} --pr "$number" --url "$url" --head "$head_sha" >&2 || exit 1
+fi

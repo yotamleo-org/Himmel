@@ -5813,6 +5813,10 @@ $HEAVY_JOBS
 EOF_JOBS
 }
 
+# shellcheck source=lib/doctor-statechart-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-statechart-checks.sh"
+check_c147_statechart_renderer() { statechart_check_renderer; }
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -5936,6 +5940,7 @@ run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
 run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
 run_check C144 check_c144_cgroup_thrash_and_semaphore
+run_check C147 check_c147_statechart_renderer
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

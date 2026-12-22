@@ -734,7 +734,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         0) ;;
         1)
             printf '%s\n' "$DISP_OUT" >&2
-            echo "go: refusing the GO for PR #$PR at $SHA - a Critical or Important finding has no valid disposition (above). A judge (or the chief, for an Important off a trust path) records one with cr-disposition.sh record, or the PR fixes it. No GO written." >&2
+            echo "go: refusing the GO for PR #$PR at $SHA - a Critical or Important finding has no valid disposition (above). A judge (or the chief, for an Important off a trust path) records one with cr-disposition.sh record, or the PR fixes it. A pushback needs a judge GO at this head ruling '<id>@<head> pushback-upheld' or 'pushback-fixed'. No GO written." >&2
             exit 9 ;;
         *)
             printf '%s\n' "$DISP_OUT" >&2

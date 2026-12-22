@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in scripts/test-context-fill.sh
+# suite-sandbox: git-overlay
 # scripts/handover/test-headed-arm.sh - suite for headed-arm.sh.
-#
 # headed-arm.sh launches a headed successor session (a konsole window with a
 # real TTY). The point is that the launch line clears
 # CLAUDE_CODE_CHILD_SESSION and CLAUDE_PID and forces
@@ -178,7 +178,7 @@ contains "happy path: clears an inherited NO_COLOR"        "$rec1" "-u NO_COLOR"
 contains "happy path: passes --separate (own process, not a hand-off)" "$rec1" "--separate"
 contains "happy path: forces session persistence"       "$rec1" "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 contains "happy path: carries the session name via -n"  "$rec1" "-n PROJ-9999-worker"
-contains     "happy path: carries the default model (Opus parent)" "$rec1" "claude-opus-5-5"
+contains     "happy path: carries the default model (Opus parent)" "$rec1" "claude-opus-5-6"
 not_contains "happy path: default model is not Fable"   "$rec1" "claude-fable-5-1"
 contains "happy path: doc reaches the prompt"            "$rec1" "load some/handover-doc.md and continue"
 contains     "happy path: default context passes autocompact auto" "$rec1" "--autocompact auto"
@@ -504,6 +504,21 @@ if [ -s "$d7/record" ]; then echo "ok - signal file: triggers a launch"
 else echo "FAIL - signal file: triggers a launch"; fails=$((fails+1)); fi
 log7="$(cat "$d7/log" 2>/dev/null || true)"
 contains "signal file: log records the signal seen" "$log7" "signal seen"
+
+d7b="$tmp/c7b"; mk_stub "$d7b" 1 alive "HIMMEL-fastsig"
+run_headed_arm "$d7b" "$REPO" "HIMMEL-fastsig" "doc7b.md" "$d7b/signal" "$FUTURE" >/dev/null 2>&1 &
+ha7b=$!
+n7b=0
+while [ "$n7b" -lt 200 ] && ! grep -q ' armed: ' "$d7b/log" 2>/dev/null; do sleep 0.05; n7b=$((n7b+1)); done
+sleep 0.5
+: > "$d7b/signal"
+t7b=$(date +%s)
+n7b=0
+while [ "$n7b" -lt 800 ] && ! grep -q 'signal seen' "$d7b/log" 2>/dev/null; do sleep 0.05; n7b=$((n7b+1)); done
+e7b=$(( $(date +%s) - t7b ))
+wait "$ha7b" 2>/dev/null || true
+if grep -q 'signal seen' "$d7b/log" && [ "$e7b" -lt 3 ]; then echo "ok - signal file: a signal touched mid-wait is seen in under 3s (${e7b}s)"
+else echo "FAIL - signal file: a signal touched mid-wait is seen in under 3s (${e7b}s)"; fails=$((fails+1)); fi
 
 d8="$tmp/c8"; mk_stub "$d8" 1 dying
 rc8=0

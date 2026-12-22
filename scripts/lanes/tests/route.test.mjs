@@ -562,7 +562,7 @@ test('ask with a judge facts and verify --helper on the matching ROUTE line retu
 });
 
 test('verify --helper exits non-zero with the exact difference, and applies the session facts', () => {
-  const ok = cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--session', 's1', '--tool-use-id', 't1']);
+  const ok = cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-6', '--effort', 'medium', '--session', 's1', '--tool-use-id', 't1']);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   const wrong = cli(['verify', '--helper', '--route-line', 'ROUTE: audit', '--model', 'sonnet', '--effort', 'high']);
   assert.equal(wrong.status, 1);
@@ -1069,8 +1069,8 @@ test('a named lane needs the model the caller names', () => {
 
 test('a launch model verifies only as the table model or a prefix of its id; a lookalike or another version is a difference', () => {
   const helper = (model) => cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', model, '--effort', 'medium']);
-  for (const same of ['sonnet', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
-  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-6', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
+  for (const same of ['sonnet', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-sonnet-5-6[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
+  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
   assert.equal(aliasOf(REAL, 'claude-sonnet-5'), 'sonnet');
   assert.equal(aliasOf(REAL, 'sonnet-garbage'), null);
 });
@@ -1567,14 +1567,14 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(v('ROUTE: build', 'gemini-helium', 'high', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity']).status, 0);
   assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
-  assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
+  assert.equal(v('ROUTE: design', 'claude-opus-5-6', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
 
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
   for (const e of ['max', 'persistent']) {
     assert.equal(v('ROUTE: chief', 'claude-fable-5-2', e).status, 1, `native Fable chief refuses ${e}`);
-    assert.equal(v('ROUTE: chief', 'claude-opus-5-5', e).status, 1, `native Opus chief refuses ${e}`);
+    assert.equal(v('ROUTE: chief', 'claude-opus-5-6', e).status, 1, `native Opus chief refuses ${e}`);
     assert.equal(v('ROUTE: spec', 'gpt-6.3-astra', e, ['--instance', 'codex']).status, 0, `Astra spec accepts ${e}`);
   }
   assert.equal(v('ROUTE: chief', 'gpt-6.2-sol', 'high', ['--instance', 'codex']).status, 0);
@@ -1664,7 +1664,7 @@ test('explicit instance profiles verify against their driver catalog', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-profile-')) };
   const verify = (instance, model, effort = 'medium') => out(helperCli(['--route-line', 'ROUTE: design', '--model', model, '--effort', effort, '--instance', instance], env));
   for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
-    assert.equal(verify(instance, 'claude-opus-5-5').ok, false, instance);
+    assert.equal(verify(instance, 'claude-opus-5-6').ok, false, instance);
   }
   assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
   assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
@@ -1673,8 +1673,8 @@ test('explicit instance profiles verify against their driver catalog', () => {
     assert.deepEqual([carbon.ok, carbon.route.lane], [true, 'antigravity-t3'], instance);
   }
   assert.equal(verify('openai-codex', 'gpt-6.2-sol', 'high').route.lane, 'codex-t3');
-  assert.equal(verify('anthropic', 'claude-opus-5-5').ok, true);
-  assert.equal(verify('claude_worker', 'claude-opus-5-5').ok, true);
+  assert.equal(verify('anthropic', 'claude-opus-5-6').ok, true);
+  assert.equal(verify('claude_worker', 'claude-opus-5-6').ok, true);
   assert.equal(verify('anthropic', 'gemini-4-carbon').ok, false);
 });
 
@@ -1693,7 +1693,7 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'native', provider: 'anthropic' }, REGISTRY).provider, 'anthropic');
   const sonnetDownSnap = snap({ lanes: { ...liveSnap.lanes, sonnet: lane({ up: false }), opus: lane({ up: true }) } });
   assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native' }, REGISTRY).refusal, 'no-lane');
-  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native', caller_model: 'claude-sonnet-5-5' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native', caller_model: 'claude-sonnet-5-6' }, REGISTRY).refusal, 'no-lane');
   assert.equal(decideWith(table, sonnetDownSnap, { kind: 'design', named_lane: 'native' }, REGISTRY).lane, 'opus');
 
   const dir = makeTmpDir('route-pin-verify-');
@@ -1766,7 +1766,7 @@ test('Claude exhausted routes chief to antigravity-t3 gemini-4-carbon and impl a
 test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as each family is spent', () => {
   const table = loadTable();
   const lead = (spent) => decide(table, familySnap(spent), { kind: 'chief' });
-  assert.equal(lead([]).model, 'claude-opus-5-5');
+  assert.equal(lead([]).model, 'claude-opus-5-6');
   assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
   const codex = lead(['anthropic', 'google-antigravity']);
   assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.3-astra']);
@@ -2305,4 +2305,25 @@ test('table lint refuses a claude_instances row that names no kind or lists the 
   assert.match(lint({ build: ['claudeAgent'] }).join('\n'), /claude_instances\.build/);
   assert.match(lint({ build: [] }).join('\n'), /claude_instances\.build/);
   assert.match(lint({ nope: ['claudeAgent_auditor'] }).join('\n'), /nope, which has no row/);
+});
+
+test('the vault enrichment script has a pending row that keeps its Haiku model and names the lane guide line it conflicts with', () => {
+  const row = REAL.rows.find((r) => r.kinds.includes('vault-enrich'));
+  assert.ok(row, 'no row for kind vault-enrich');
+  assert.equal(row.today.class, 'leaf');
+  assert.match(row.pending.class, /ticket 11708/);
+  assert.match(row.why, /enrich-chat-notes\.py/);
+  assert.match(row.why, /lane-calibration\.md/);
+  const guide = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'internals', 'lane-calibration.md'), 'utf8');
+  assert.ok(guide.includes('| Trust paths, hooks, judge, vault, PHI | NEVER |'), 'the guide line the row cites is gone');
+  const answer = decide(REAL, { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} }, { kind: 'vault-enrich' });
+  assert.equal(answer.alias, 'haiku');
+  assert.equal(answer.model, REAL.alias.haiku);
+  assert.ok(answer.pending.class, 'the answer does not show the pending class');
+});
+
+test('the enrichment script default Claude model is the one the pending row keeps', () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
+  assert.match(src, /DEFAULT_PROVIDER = "claude"/);
+  assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
 });

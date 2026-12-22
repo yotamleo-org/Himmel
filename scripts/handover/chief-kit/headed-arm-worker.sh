@@ -4,7 +4,7 @@
 # scripts/handover/chief-kit/headed-arm-worker.sh - versioned WORKER launcher
 # A thin wrapper around scripts/handover/headed-arm.sh that
 # pins every worker arm to the standard --autocompact 200000 ceiling (a native-lane
-# Sonnet 5.5 or Opus 5 launch on a profile with sonnetAutocompact or
+# Sonnet 5 or Opus 5 launch on a profile with sonnetAutocompact or
 # opusAutocompact pins that profile's own ceiling instead) - the window
 # itself measures 1M regardless (docs/internals/lane-calibration.md "What a
 # plain launch reports") - and adds the worker-only env the chief lane does not
@@ -16,7 +16,7 @@
 # standard - see docs/internals/lane-calibration.md "Context mode" and
 # headed-arm.sh's own --context handling, which this wrapper reuses rather
 # than forking). What was missing was a fail-closed PIN: the resolved worker argv
-# must carry the cost-driving `--autocompact` (200000, or the profile's Sonnet 5.5
+# must carry the cost-driving `--autocompact` (200000, or the profile's Sonnet 5
 # or Opus 5 ceiling), not merely lack a [1m] model suffix. WORKER_SESSION_CONTEXT=1m therefore refuses with an actionable exit 2.
 # The raw model string is still headed-arm.sh's concern: a caller handing this
 # wrapper an already-[1m]-suffixed model gets it forwarded unchanged, and
@@ -55,8 +55,8 @@
 # fix: review why the worker was parked, then ack it). The check keys on the
 # session name and on the worktree slug in the handover doc's resume_cwd, reads
 # only the page/ack records under ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/
-# denial-acks} (never the denial log), and fails open: no record, an acked one,
-# a REPEAT, or an unreadable record launches. Exit 14 joins 2 usage, 10 fleet
+# denial-acks} (never the denial log). It launches on no record, an acked one or a
+# REPEAT, and fails CLOSED (exit 14) on an existing page record that is unreadable or corrupt. Exit 14 joins 2 usage, 10 fleet
 # cap, 11 bank exhausted, 12 macOS whitespace. Exit 18: the session folder (WORKER_SESSION_REPO, else
 # HEADED_ARM_REPO, else this checkout, after the resume_cwd fold) does not load the himmel guard hooks;
 # UNGUARDED_LAUNCH_OK=1 in the launching shell launches it anyway with one WARN.
@@ -118,7 +118,7 @@
 # --lane: native (default),
 # openrouter or deepseek (see lane_registry below; glm refuses).
 # OpenRouter uses HEADED_ARM_WORKER_OPENROUTER_BIN (default ../../claude-openrouter),
-# the same recorder/profile shim, a pinned Sonnet 5.5 slug and WORKER_SESSION_LANE=openrouter.
+# the same recorder/profile shim, a pinned Sonnet 5.6 slug and WORKER_SESSION_LANE=openrouter.
 # Its backend credit floor replaces subscription-bank admission, not fleet admission.
 # An unknown lane name is a usage error
 # (exit 2), not a silent fallback to native.
@@ -194,7 +194,7 @@
 #
 # --relay: launches the Sonnet relay half of a split chief.
 # Forces --profile chief-relay (a real --profile conflicts, exit 2); an
-# empty MODEL defaults to claude-sonnet-5-5 and WORKER_SESSION_EFFORT defaults low, both
+# empty MODEL defaults to claude-sonnet-5-6 and WORKER_SESSION_EFFORT defaults low, both
 # only under this flag. Exports HIMMEL_CONSOLE_RELAY=1, the marker
 # inbox-send.sh's Guard C already refuses --token under and the Task 26
 # write-deny hook will key writes off - a distinct signal from the profile.
@@ -202,7 +202,7 @@
 # --judge: launches a judge
 # session through this SAME launcher rather than a separate mechanism. Forces
 # --profile console-judge (a real --profile conflicts, exit 2, same shape as
-# --relay above); an empty MODEL defaults to claude-opus-5-5 at medium effort
+# --relay above); an empty MODEL defaults to claude-opus-5-6 at medium effort
 # (high when the doc carries an Effort exception line of high or xhigh),
 # but only on the native lane. HIMMEL_CONSOLE_LEG=1 is
 # already exported for every worker, so Guard E (go.sh refuses under it,
@@ -1103,30 +1103,30 @@ if [ "$RELAY" -eq 0 ] && [ "$CONSULT" -eq 0 ] && [ -f "$DOC" ]; then
 fi
 
 if [ "$RELAY" -eq 1 ]; then
-    [ -z "$MODEL" ] && MODEL=claude-sonnet-5-5
+    [ -z "$MODEL" ] && MODEL=claude-sonnet-5-6
     : "${WORKER_SESSION_EFFORT:=low}"
     export WORKER_SESSION_EFFORT
 fi
 
 EFFORT_ROLE_SOURCE=""
 if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
-    [ -z "$MODEL" ] && MODEL=claude-sonnet-5-5
+    [ -z "$MODEL" ] && MODEL=claude-sonnet-5-6
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-medium}"
     EFFORT_ROLE_SOURCE=consult
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
-    [ -z "$MODEL" ] && MODEL=claude-opus-5-5
+    [ -z "$MODEL" ] && MODEL=claude-opus-5-6
     JUDGE_DEFAULT_EFFORT=medium
     grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
     EFFORT_ROLE_SOURCE=judge
 fi
 if [ "$RM" -eq 1 ]; then
-    [ -z "$MODEL" ] && MODEL=claude-opus-5-5
+    [ -z "$MODEL" ] && MODEL=claude-opus-5-6
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
     EFFORT_ROLE_SOURCE=release-manager
 fi
-[ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-5}"
+[ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-6}"
 ASKED_MODEL="$MODEL"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -1138,13 +1138,22 @@ if [ "$IGNORE_DENIALS" -eq 0 ] && [ -r "$HERE/denial-ack-lib.sh" ]; then
     for _den_label in "$NAME" "$(denial_doc_label "$DOC" 2>/dev/null)"; do
         [ -n "$_den_label" ] || continue
         _den_key="$(denial_key "$_den_label")" || continue
+        if _den_bad="$(denial_record_problem "$_den_key")"; then
+            _launch_refusal_note denial-unacked "the denial record for $_den_key is ${_den_bad%% *}: ${_den_bad#* }"
+            case "${_den_bad%% *}" in
+                unreadable) _den_fix="restore access to the file and its directory, then launch again" ;;
+                *) _den_fix="review why the worker was parked, then delete the file and launch again" ;;
+            esac
+            echo "headed-arm-worker: refusing to launch $NAME: the denial record ${_den_bad#* } is ${_den_bad%% *}. Repair: $_den_fix (or pass --ignore-denials to launch anyway)" >&2
+            exit 14
+        fi
         if _den_hit="$(denial_unacked "$_den_key")"; then
             _launch_refusal_note denial-unacked "an un-acked ${_den_hit%% *} classifier denial (x${_den_hit##* }) is on record for $_den_key"
             echo "headed-arm-worker: refusing to launch $NAME: an un-acked ${_den_hit%% *} classifier denial (x${_den_hit##* }) is on record for $_den_key. Review why the worker was parked, then run: bash $HERE/ack-denial.sh $_den_key   (or pass --ignore-denials to launch anyway)" >&2
             exit 14
         fi
     done
-    unset _den_label _den_key _den_hit
+    unset _den_label _den_key _den_hit _den_bad _den_fix
 fi
 
 unset -v HEADED_ARM_LAUNCHER_ENV_LINES
@@ -1914,16 +1923,19 @@ if [ "$LANE" != "native" ]; then
 fi
 
 if [ "$LANE" = "openrouter" ]; then
-    OR_MODEL="${MODEL:-anthropic/claude-sonnet-5.5}"
+    OR_MODEL="${MODEL:-anthropic/claude-sonnet-5.6}"
     OR_MODEL="${OR_MODEL%\[1m\]}"
     case "$OR_MODEL" in
+        claude-sonnet-5-6) OR_MODEL=anthropic/claude-sonnet-5.6 ;;
         claude-sonnet-5-5) OR_MODEL=anthropic/claude-sonnet-5.5 ;;
+        claude-opus-5-6) OR_MODEL=anthropic/claude-opus-5.6 ;;
         claude-opus-5-5) OR_MODEL=anthropic/claude-opus-5.5 ;;
         claude-fable-5-1) OR_MODEL=anthropic/claude-fable-5.1 ;;
     esac
+    OR_TIER=""
     case "$OR_MODEL" in
-        anthropic/claude-sonnet-5.5) MODEL=sonnet ;;
-        anthropic/claude-opus-5.5) MODEL=opus ;;
+        anthropic/claude-sonnet-5.6|anthropic/claude-sonnet-5.5) MODEL=sonnet OR_TIER=OPENROUTER_SONNET ;;
+        anthropic/claude-opus-5.6|anthropic/claude-opus-5.5) MODEL=opus OR_TIER=OPENROUTER_OPUS ;;
         anthropic/claude-fable-5.1) MODEL="$OR_MODEL" ;;
         *) echo "headed-arm-worker: unsupported OpenRouter model: $OR_MODEL (no verified 1M slug; Haiku is not a worker tier)" >&2; exit 2 ;;
     esac
@@ -1931,6 +1943,11 @@ if [ "$LANE" = "openrouter" ]; then
     export HEADED_ARM_LAUNCHER="$LANE_BIN"
     worker_env_drop_token OPENROUTER_MODEL
     worker_propagate_env OPENROUTER_MODEL "$OR_MODEL"
+    if [ -n "$OR_TIER" ]; then
+        OR_TIER_SLUG="${!OR_TIER:-$OR_MODEL}"
+        worker_propagate_env "$OR_TIER" "$OR_TIER_SLUG"
+        [ "$OR_TIER_SLUG" = "$OR_MODEL" ] || MODEL="$OR_MODEL"
+    fi
     worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "${WORKER_SESSION_EFFORT:-medium}"
     export HEADED_ARM_RECORDER=1
 fi
