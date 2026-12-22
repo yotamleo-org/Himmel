@@ -2707,7 +2707,7 @@ if grepq "$c143_out" -F '100002 files' && ! grepq "$c143_out" -F 'partial'; then
 rm -r "$t"
 
 echo "== C146: the doctor flags a cronie.service sandbox that kills Node cron jobs =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c146.XXXXXX")" || { fail "C146: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t himmel-doctor-c146.XXXXXX)" || { fail "C146: mktemp -d failed"; exit 1; }
 mkdir -p "$t/home" "$t/claude" "$t/mac"
 printf '#!/bin/sh\necho Darwin\n' > "$t/mac/uname"
 cat > "$t/systemctl" <<'EOF'

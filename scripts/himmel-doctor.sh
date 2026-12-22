@@ -5503,7 +5503,7 @@ check_c143_agent_store_sizes() {
 check_c146_cronie_compat() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp pproc why="" dir=/etc/systemd/system/cronie.service.d fix
     if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
-        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below
+        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below; read-sink-ok: operator-set test fixture, only four unit properties are parsed from it and it is never executed
     elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
         emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
         return 0
@@ -5522,7 +5522,7 @@ check_c146_cronie_compat() {
     case "$mdwe:$ptmp:$pproc" in
         yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown}, ProtectProc=${pproc:-unknown})" "$fix" ;;
         no:yes:* | no:*:invisible)
-            [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get their own /tmp and share no file there with your sessions"
+            [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get a private temporary folder and share no file there with your sessions"
             [ "$pproc" = invisible ] && why="${why:+$why; and with }ProtectProc=invisible, so cron jobs cannot see other users' processes and himmel's process-ancestry check refuses them"
             emit WARN C146-cronie-compat "cronie.service runs with $why" "$fix" ;;
         no:no:?*) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=$pproc)" ;;

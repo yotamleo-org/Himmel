@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: on a Linux host the doctor fails when cronie.service denies the writable and executable memory Node needs, warns when it only keeps a private /tmp or hides other processes, prints the drop-in that fixes all three, and stays OK where cronie.service is not loaded
+# evidence: on a Linux host the doctor fails when cronie.service denies the writable and executable memory Node needs, warns when it only keeps a private temporary folder or hides other processes, prints the drop-in that fixes all three, and stays OK where cronie.service is not loaded
 # verify: feature
 # mutate: scripts/himmel-doctor.sh::run_check C146 check_c146_cronie_compat
 # not-shown: a real cronie.service on Arch or CachyOS and a Node cron job crashing under it; a fixture file stands in for the systemctl output (https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
@@ -33,7 +33,7 @@ case "$out" in *'FAIL C146-cronie-compat'*'MemoryDenyWriteExecute=yes'*) ;; *) f
 has_fix
 
 run loaded no yes default
-case "$out" in *'WARN C146-cronie-compat'*'PrivateTmp=yes'*) ;; *) fail "a private /tmp was not a WARN" ;; esac
+case "$out" in *'WARN C146-cronie-compat'*'PrivateTmp=yes'*) ;; *) fail "a private temporary folder was not a WARN" ;; esac
 [ "$rc" -eq 0 ] || fail "the WARN exited $rc, not 0"
 has_fix
 
