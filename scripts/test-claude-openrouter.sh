@@ -171,10 +171,10 @@ t "declared cell launches" 0
 for pair in \
   "ANTHROPIC_BASE_URL=https://openrouter.ai/api" \
   "ANTHROPIC_AUTH_TOKEN=or-test-123" \
-  "ANTHROPIC_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
   "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
-  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CONFIG_DIR=$FAKEHOME/.claude-openrouter"; do
   grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: child env missing $pair"; FAILS=$((FAILS+1)); }
@@ -400,7 +400,7 @@ for lane in standalone openrouter; do
     'ANTHROPIC_MODEL=anthropic/claude-sonnet-5' \
     'ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5' \
     'ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5' \
-    'ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5'; do
+    'ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6'; do
     grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: independent tiers missing $pair"; FAILS=$((FAILS+1)); }
   done
   for tier in HAIKU SONNET OPUS; do
@@ -481,11 +481,11 @@ rm -rf "$ATIME_DIR"
 for line in \
   "ANTHROPIC_BASE_URL=https://openrouter.ai/api" \
   "ANTHROPIC_API_KEY=" \
-  "ANTHROPIC_MODEL=anthropic/claude-opus-5.5" \
+  "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
   "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
-  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.5" \
-  "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.5 (OpenRouter)" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
+  "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.6 (OpenRouter)" \
   'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CODE_AUTO_MODE_SERVER=0"; do

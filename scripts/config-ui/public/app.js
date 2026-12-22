@@ -6,6 +6,7 @@ import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, se
 import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
+import { renderStatus, STATUS_REFRESH_MS } from "/status.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
@@ -89,6 +90,8 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let statusModel = null, statusErr = false, statusGen = 0;
+const statusUi = { view: "breakdown", mode: "chain", bell: false };
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify })), onVisit: () => { if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
@@ -97,6 +100,7 @@ const PAGES = [
   { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
   { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
+  { id: "status", label: "Status", needsFeed: false, render: () => (statusErr ? `<p class="sub">The status could not be read just now${statusModel ? "; this is the last good read" : ""}.</p>` : "") + (statusModel || !statusErr ? renderStatus(statusModel, statusUi) : ""), onVisit: () => loadStatus(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
@@ -166,11 +170,12 @@ addEventListener("hashchange", route);
 route();
 loadSources();
 loadLayers(landing ? currentPage.id : null);
+if (currentPage.id !== "status") loadStatus();
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
   const waiting = shift && shift.state === "open" ? shift.waiting.length : 0;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, waiting, theme });
+  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, waiting, needs: statusModel ? statusModel.needs.count : 0, theme });
 }
 
 async function loadLayers(landedPage) {
@@ -699,6 +704,38 @@ async function loadCost() {
   } catch (_) { if (gen !== costGen) return; costErr = true; }
   if (currentPage.id === "cost") paint();
 }
+async function loadStatus() {
+  const gen = ++statusGen;
+  try {
+    const r = await fetch("/api/status", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== statusGen) return;
+    const text = JSON.stringify(m, (k, v) => (k === "generatedAt" ? undefined : k === "ageMs" && typeof v === "number" ? Math.floor(v / 60_000) : v));
+    if (text === statusText && !statusErr) return;
+    statusText = text; statusModel = m; statusErr = false;
+  } catch (_) { if (gen !== statusGen) return; statusErr = true; statusText = null; }
+  renderPages();
+  if (currentPage.id !== "status") return;
+  const keep = statusKeep();
+  paint();
+  statusRestore(keep);
+}
+let statusText = null;
+const focusKey = (el) => { const a = el && el.attributes && [...el.attributes].find((x) => /^data-st-/.test(x.name)); return a ? `[${a.name}="${a.value}"]` : null; };
+function statusKeep() {
+  const a = document.activeElement;
+  return { scroll: [...document.querySelectorAll("#main .tw")].map((e) => e.scrollLeft), focus: a && a.closest && a.closest("#main") ? focusKey(a) : null };
+}
+function statusRestore(k) {
+  document.querySelectorAll("#main .tw").forEach((e, i) => { e.scrollLeft = k.scroll[i] || 0; });
+  if (k.focus) { const el = document.querySelector("#main " + k.focus); if (el && el !== document.activeElement) el.focus(); }
+}
+function statusMount() {
+  for (const el of document.querySelectorAll("#main [data-w]")) el.style.width = `${el.dataset.w}%`;
+  const t = setInterval(() => { if (document.visibilityState === "visible") loadStatus(); }, STATUS_REFRESH_MS); // t13b-ok: a bounded tick that lives and dies with the open Status page
+  return () => clearInterval(t);
+}
 async function loadSoaks() {
   const gen = ++soaksGen;
   try {
@@ -1208,4 +1245,12 @@ document.addEventListener("click", (e) => {
   theme = toggleTheme(document.documentElement, themeStore);
   renderPages();
   $("#pages [data-theme-toggle]")?.focus();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-st-view],[data-st-mode],[data-st-bell]");
+  if (!b || currentPage.id !== "status") return;
+  if (b.dataset.stView) statusUi.view = b.dataset.stView;
+  else if (b.dataset.stMode) statusUi.mode = b.dataset.stMode;
+  else statusUi.bell = !statusUi.bell;
+  paint();
 });

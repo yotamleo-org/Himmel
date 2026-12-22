@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+; the vbox clone path needs VBoxManage and the lease on the Linux station.
-# Usage: builder-vm-loop.sh start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>
+# Usage: builder-vm-loop.sh start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N] | sync --session <id> | run --session <id> -- <cmd...> | stop --session <id>. Exit: run returns the guest command's exact exit code; 2 usage or a bad name; 3 refused (primary checkout, main branch, bad worktree, held slot, tracked secret, guest link, source image); 4 session limit passed, only stop works; 1 other failure.
 # loop-lib: 1
 
 BVL_SELF="${BASH_SOURCE[0]}"
@@ -108,25 +108,36 @@ holder_self() {
     H_ID="$(proc_tree_process_identity "$H_PID")" || H_ID=""
 }
 
+lock_reclaim() {
+    local lk="$1" seen="$2" tmp="$3" rc=1
+    command -v python3 >/dev/null 2>&1 || return 1
+    case "$lk" in "$SLOTS"/*/verb.lock) ;; *) return 1 ;; esac
+    exec 8>> "$lk.reclaim" || return 1
+    if python3 -I -c 'import fcntl, signal; signal.alarm(10); fcntl.flock(8, fcntl.LOCK_EX)' 2>/dev/null \
+        && [ "$(cat "$lk" 2>/dev/null)" = "$seen" ]; then
+        rm -f "$lk"
+        if ln "$tmp" "$lk" 2>/dev/null; then rc=0; fi
+    fi
+    exec 8>&-
+    return "$rc"
+}
+
 lock_try() {
-    local d f tmp ident lp li rc
+    local d f tmp ident seen lp li rc
     d="$(slot_dir "$1")"; f="$d/verb.lock"
     mkdir -p "$d" || return 1
     tmp="$d/.lock.$$.$RANDOM"
     ident="$(proc_tree_process_identity "$$")" || ident=""
     printf 'session=%s\npid=%s\nidentity=%s\n' "$2" "$$" "$ident" > "$tmp" || return 1
     if ln "$tmp" "$f" 2>/dev/null; then rm -f "$tmp"; LOCK_VM="$1"; return 0; fi
-    lp="$(kv "$f" pid)"; li="$(kv "$f" identity)"
+    seen="$(cat "$f" 2>/dev/null)" || seen=""
+    if [ -z "$seen" ] && ln "$tmp" "$f" 2>/dev/null; then rm -f "$tmp"; LOCK_VM="$1"; return 0; fi
+    lp="$(printf '%s\n' "$seen" | sed -n 's/^pid=//p' | head -n 1)"
+    li="$(printf '%s\n' "$seen" | sed -n 's/^identity=//p' | head -n 1)"
     rc=0
     if isnum "$lp"; then proc_tree_liveness_matches "$lp" "$li" || rc=$?; else rc=1; fi
-    if [ "$rc" -ne 1 ]; then rm -f "$tmp"; return 1; fi
-    if mv "$f" "$f.stale.$$" 2>/dev/null; then
-        if [ "$(kv "$f.stale.$$" pid)" = "$lp" ]; then
-            rm -f "$f.stale.$$"
-            if ln "$tmp" "$f" 2>/dev/null; then rm -f "$tmp"; LOCK_VM="$1"; return 0; fi
-        else
-            ln "$f.stale.$$" "$f" 2>/dev/null; rm -f "$f.stale.$$"
-        fi
+    if [ "$rc" -eq 1 ] && [ -n "$seen" ] && lock_reclaim "$f" "$seen" "$tmp"; then
+        rm -f "$tmp"; LOCK_VM="$1"; return 0
     fi
     rm -f "$tmp"
     return 1
@@ -203,6 +214,27 @@ bvl_clone_init() {
     BVL_CLONE_READY=1
 }
 
+clone_source_check() {
+    local src="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}" snap="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+    valid_name "$src" || die "invalid source image name '$src' (HIMMEL_VM_AR_SOURCE_VM)" 2
+    valid_name "$snap" || die "invalid snapshot name '$snap' (HIMMEL_VM_AR_SNAPSHOT)" 2
+    case "$src" in himmel-bvl-*) die "refusing source image '$src': it is a loop clone, not a golden image" 3 ;; esac
+    [ "$src" = ubuntu_new ] || vms_user "$src" >/dev/null \
+        || die "refusing source image '$src': it is not listed with a guest user in $VMS_JSON" 3
+}
+
+clone_source_match() {
+    local f made
+    f="$(slot_dir "$1")/clone-source"
+    if vm_ar_vm_exists "$1"; then
+        made="$(kv "$f" source)"
+        [ -n "$made" ] || made=ubuntu_new
+        [ "$made" = "$SOURCE_VM" ] || die "refusing: the clone $1 was made from '$made', not '$SOURCE_VM'; set HIMMEL_VM_AR_SOURCE_VM=$made, or delete the clone (VBoxManage unregistervm $1 --delete)" 3
+    else
+        printf 'source=%s\n' "$SOURCE_VM" > "$f" || die "cannot record the source image of $1"
+    fi
+}
+
 clone_poweroff() {
     bvl_clone_init
     CLONE_NAME="$1"
@@ -219,35 +251,24 @@ under_link() {
 }
 
 manifest() {
-    local wt="$1" out="$2" p kind secret bad=0 mode
+    local wt="$1" out="$2" stage="${3:-$2-stage}" p kind bad=0 mode
     rm -f "$out" "$out".*
+    rm -rf "$stage"
     git -C "$wt" -c core.quotepath=off ls-files -z > "$out.tracked.z" || { rm -f "$out".*; return 1; }
     git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z > "$out.all.z" || { rm -f "$out".*; return 1; }
     tr '\0' '\n' < "$out.tracked.z" | LC_ALL=C sort > "$out.tracked"
-    : > "$out.reg"; : > "$out.mode"; : > "$out.lnk"; : > "$out.refused"; : > "$out.nl"
+    : > "$out.cand.z"; : > "$out.reg"; : > "$out.mode"; : > "$out.lnk"; : > "$out.refused"; : > "$out.nl"
     while IFS= read -r -d '' p; do
         [ -n "$p" ] || continue
         case "$p" in *$'\n'*) printf '%q\n' "$p" >> "$out.nl"; continue ;; esac
         if under_link "$wt" "$p"; then continue; fi
-        if [ -L "$wt/$p" ]; then kind=l; elif [ -f "$wt/$p" ]; then kind=f; else continue; fi
-        secret=0
+        [ -L "$wt/$p" ] || [ -f "$wt/$p" ] || continue
         if vm_guest_loop_refused_name "$p"; then
-            secret=1
-        elif [ "${p##*/}" = .npmrc ]; then
-            if ! grep -Fxq -- "$p" "$out.tracked"; then continue; fi
-            if [ "$kind" = f ] && vm_guest_loop_npmrc_credential "$wt/$p"; then secret=1; fi
-        fi
-        if [ "$secret" = 1 ]; then
             if grep -Fxq -- "$p" "$out.tracked"; then printf '%s\n' "$p" >> "$out.refused"; fi
             continue
         fi
-        if [ "$kind" = l ]; then
-            printf '%s\n' "$p" >> "$out.lnk"
-        else
-            printf '%s\n' "$p" >> "$out.reg"
-            if [ -x "$wt/$p" ]; then mode=100755; else mode=100644; fi
-            printf '%s\n' "$mode" >> "$out.mode"
-        fi
+        if [ "${p##*/}" = .npmrc ] && ! grep -Fxq -- "$p" "$out.tracked"; then continue; fi
+        printf './%s\0' "$p" >> "$out.cand.z"
     done < "$out.all.z"
     if [ -s "$out.nl" ]; then
         say "refusing: a file name holds a newline, nothing was sent: $(tr '\n' ' ' < "$out.nl")"
@@ -258,22 +279,56 @@ manifest() {
         bad=1
     fi
     if [ "$bad" = 1 ]; then rm -f "$out".*; return 3; fi
-    ( cd "$wt" && git hash-object --no-filters --stdin-paths < "$out.reg" ) > "$out.regsha" || { rm -f "$out".*; return 1; }
+    mkdir -m 700 "$stage" || { rm -f "$out".*; return 1; }
+    if [ -s "$out.cand.z" ] && ! ( set -o pipefail; tar -C "$wt" --no-recursion --null -T "$out.cand.z" -cf - | tar -C "$stage" -xpf - ); then
+        rm -f "$out".*; rm -rf "$stage"; return 1
+    fi
+    while IFS= read -r -d '' p; do
+        p="${p#./}"
+        if under_link "$wt" "$p" || under_link "$stage" "$p"; then continue; fi
+        if [ -L "$stage/$p" ]; then kind=l; elif [ -f "$stage/$p" ]; then kind=f; else continue; fi
+        if [ "${p##*/}" = .npmrc ] && [ "$kind" = f ] && vm_guest_loop_npmrc_credential "$stage/$p"; then
+            printf '%s\n' "$p" >> "$out.refused"
+            continue
+        fi
+        if [ "$kind" = l ]; then
+            printf '%s\n' "$p" >> "$out.lnk"
+        else
+            printf '%s\n' "$p" >> "$out.reg"
+            if [ -x "$stage/$p" ]; then mode=100755; else mode=100644; fi
+            printf '%s\n' "$mode" >> "$out.mode"
+        fi
+    done < "$out.cand.z"
+    if [ -s "$out.refused" ]; then
+        say "refusing: tracked secret file(s), nothing was sent: $(tr '\n' ' ' < "$out.refused")"
+        rm -f "$out".*; rm -rf "$stage"; return 3
+    fi
+    ( cd "$stage" && git hash-object --no-filters --stdin-paths < "$out.reg" ) > "$out.regsha" || { rm -f "$out".*; rm -rf "$stage"; return 1; }
     paste "$out.mode" "$out.regsha" "$out.reg" > "$out.rows"
     while IFS= read -r p; do
         [ -n "$p" ] || continue
-        printf '120000\t%s\t%s\n' "$(readlink "$wt/$p" | git hash-object --stdin)" "$p" >> "$out.rows"
+        printf '120000\t%s\t%s\n' "$(readlink "$stage/$p" | git hash-object --stdin)" "$p" >> "$out.rows"
     done < "$out.lnk"
-    LC_ALL=C sort "$out.rows" > "$out" || { rm -f "$out" "$out".*; return 1; }
+    LC_ALL=C sort "$out.rows" > "$out" || { rm -f "$out" "$out".*; rm -rf "$stage"; return 1; }
     rm -f "$out".*
     return 0
 }
 
+# shellcheck disable=SC2016  # literal guest-shell text: the guest shell expands it
+BVL_GUEST_PLAN='set -f; nl=$(printf "\n."); nl=${nl%.}; IFS=$nl; plan=$(cat) || exit 1; dl=$nl; for e in $plan; do case "$e" in D:*) dl="$dl${e#??}$nl" ;; esac; done; chk() { r=$1; p=; while :; do case "$r" in */*) p=${p:+$p/}${r%%/*}; r=${r#*/} ;; *) return 0 ;; esac; if [ -L "$p" ]; then if [ "$2" = C ]; then case "$dl" in *"$nl$p$nl"*) return 0 ;; esac; fi; printf "bvl-link: %s\n" "$p"; exit 3; fi; done; }; for e in $plan; do case "$e" in D:*) chk "${e#??}" D ;; C:*) chk "${e#??}" C ;; esac; done; for e in $plan; do case "$e" in D:*) rm -rf -- "${e#??}" || exit 1 ;; esac; done'
+
+push_fail() {
+    rm -f "$new" "$changed" "$gone" "$dirfix" "$plan"
+    rm -rf "$stage"
+    [ -z "${1:-}" ] || say "$1"
+}
+
 push_changes() {
-    local mode="${1:-delta}" new old changed gone dirfix st rc g p nrm
-    new="$STATE_DIR/$G_SESSION.manifest.new"; old="$STATE_DIR/$G_SESSION.manifest"
+    local mode="${1:-delta}" new old changed gone dirfix stage plan st rc g p nrm links
+    new="$STATE_DIR/$G_SESSION.manifest.new"; old="$STATE_DIR/$G_SESSION.manifest"; stage="$STATE_DIR/$G_SESSION.stage"
     changed="$STATE_DIR/$G_SESSION.changed"; gone="$STATE_DIR/$G_SESSION.gone"; dirfix="$STATE_DIR/$G_SESSION.dirfix"
-    manifest "$G_WT" "$new"; rc=$?
+    plan="$STATE_DIR/$G_SESSION.plan.z"
+    manifest "$G_WT" "$new" "$stage"; rc=$?
     if [ "$rc" -ne 0 ]; then rm -f "$new"; [ "$rc" -eq 3 ] || say "cannot read the worktree files"; return "$rc"; fi
     if [ "$mode" = full ] || [ ! -f "$old" ]; then : > "$old"; fi
     if ! ( set -o pipefail; LC_ALL=C sort "$old" > "$old.s" && LC_ALL=C sort "$new" > "$new.s" \
@@ -281,44 +336,59 @@ push_changes() {
         && cut -f3- "$old" | LC_ALL=C sort > "$old.p" && cut -f3- "$new" | LC_ALL=C sort > "$new.p" \
         && LC_ALL=C comm -23 "$old.p" "$new.p" > "$gone" \
         && awk 'NR==FNR { s=$0; while (match(s, /\/[^\/]*$/)) { s=substr(s,1,RSTART-1); d[s]=1 } next } ($0 in d) { print }' "$old.p" "$changed" > "$dirfix" ); then
-        rm -f "$new" "$changed" "$gone" "$dirfix" "$old.s" "$new.s" "$old.p" "$new.p"
-        say "cannot write the sync plan to $STATE_DIR"
+        rm -f "$old.s" "$new.s" "$old.p" "$new.p"
+        push_fail "cannot write the sync plan to $STATE_DIR"
         return 1
     fi
     rm -f "$old.s" "$new.s" "$old.p" "$new.p"
     for g in "$gone" "$dirfix"; do
         while IFS= read -r p; do
             [ -n "$p" ] || continue
-            case "$p" in /* | .. | ../* | */../* | */..) say "refusing to delete '$p' on the guest"; rm -f "$new" "$changed" "$gone" "$dirfix"; return 1 ;; esac
+            case "$p" in /* | .. | ../* | */../* | */..) push_fail "refusing to delete '$p' on the guest"; return 1 ;; esac
         done < "$g"
     done
-    g_ssh "mkdir -p $G_DIR" || { rm -f "$new" "$changed" "$gone" "$dirfix"; say "cannot reach the guest"; return 1; }
-    cat "$gone" "$dirfix" | tr '\n' '\0' > "$gone.z"
-    if [ -s "$gone.z" ]; then
-        if ! g_ssh "cd $G_DIR && xargs -0 rm -rf --" < "$gone.z" >/dev/null 2>&1; then
-            rm -f "$new" "$changed" "$gone" "$dirfix" "$gone.z"
-            say "the delete on the guest failed; the next sync deletes again"
+    g_ssh "mkdir -p $G_DIR" || { push_fail "cannot reach the guest"; return 1; }
+    PUSH_WROTE=1
+    { sed 's/^/D:/' "$gone" "$dirfix" && sed 's/^/C:/' "$changed"; } > "$plan" || { push_fail "cannot write the sync plan to $STATE_DIR"; return 1; }
+    if [ -s "$plan" ]; then
+        links="$(g_ssh "[ ! -L \$HOME/himmel-bvl ] && [ ! -L $G_DIR ] && cd $G_DIR && sh -c '$BVL_GUEST_PLAN'" < "$plan" 2>/dev/null)"; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            links="$(printf '%s\n' "$links" | sed -n "s/^bvl-link: \(.*\)$/'\1'/p" | tr '\n' ' ')"
+            if [ -n "$links" ]; then
+                push_fail "refusing: on the guest, ${links}is a link where the loop keeps a folder; nothing was deleted or copied through it. Remove the link on the guest, or stop the session"
+                return 3
+            fi
+            push_fail "the delete on the guest failed; the next sync deletes again"
             return 1
         fi
     fi
     if [ -s "$changed" ]; then
-        sed 's|^|./|' "$changed" | tr '\n' '\0' | tar -C "$G_WT" --null -T - -cf - | g_ssh "tar -C $G_DIR -xf -"
+        sed 's|^|./|' "$changed" | tr '\n' '\0' | tar -C "$stage" --no-recursion --null -T - -cf - | g_ssh "tar -C $G_DIR -xf -"
         st=("${PIPESTATUS[@]}")
         if [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -ne 0 ]; then
-            rm -f "$new" "$changed" "$gone" "$dirfix" "$gone.z"; say "the copy to the guest did not complete"; return 1
+            push_fail "the copy to the guest did not complete"; return 1
         fi
     fi
     nrm="$(wc -l < "$gone" | tr -d ' ')"
     printf 'synced %s changed, %s removed\n' "$(wc -l < "$changed" | tr -d ' ')" "$nrm"
-    mv -f "$new" "$old" || { say "cannot save the manifest"; return 1; }
-    rm -f "$changed" "$gone" "$dirfix" "$gone.z"
+    rm -rf "$stage"
+    mv -f "$new" "$old" || { push_fail "cannot save the manifest"; return 1; }
+    rm -f "$changed" "$gone" "$dirfix" "$plan"
     return 0
 }
 
-R_LEASE=0 R_BOOT=0 R_VM="" R_SESSION="" R_STATE=0 START_PENDING=0
+R_LEASE=0 R_BOOT=0 R_VM="" R_SESSION="" R_STATE=0 START_PENDING=0 PUSH_WROTE=0
 
 start_rollback() {
     local keep=0
+    if [ "$PUSH_WROTE" = 1 ] && ! g_ssh "rm -rf $G_DIR && [ ! -e $G_DIR ]" >/dev/null 2>&1; then
+        if [ "${G_CLONE:-0}" = 1 ]; then
+            say "could not remove the staged copy from $R_VM; its next start restores the clone"
+        else
+            say "could not remove the staged copy from $R_VM: the session, slot and lease are kept; run builder-vm-loop.sh stop --session $R_SESSION"
+            return 0
+        fi
+    fi
     if [ "$R_LEASE" = 1 ]; then
         bash "$LEASE" drop "$R_VM" >/dev/null 2>&1 || { say "lease drop $R_VM failed: drop it by hand (vm-lease.sh drop $R_VM)"; keep=1; }
     fi
@@ -392,10 +462,11 @@ cmd_start() {
     ref="$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" || ref=""
     case "$ref" in refs/heads/main | refs/heads/master) die "refusing a worktree on '${ref#refs/heads/}': use a feature branch" 3 ;; esac
 
+    [ -n "$vm" ] || clone_source_check
     mkdir -p "$STATE_DIR" "$SLOTS" || die "cannot create $STATE_DIR"
     tmpm="$STATE_DIR/precheck.$$"
-    manifest "$wt" "$tmpm"; rc=$?
-    rm -f "$tmpm" "$tmpm".*
+    manifest "$wt" "$tmpm" "$STATE_DIR/precheck-stage.$$"; rc=$?
+    rm -f "$tmpm" "$tmpm".*; rm -rf "$STATE_DIR/precheck-stage.$$"
     [ "$rc" -eq 0 ] || die "the worktree has files the loop will not send" "$rc"
 
     now="$(date +%s)"; limit=$((now + maxmin * 60))
@@ -424,6 +495,7 @@ cmd_start() {
         # shellcheck disable=SC2034  # read by the sourced vm-clone.sh
         CLONE_NAME="$vm"
         G_CLONE=1; G_VM="$vm"
+        clone_source_match "$vm"
         vm_clone_ensure "$SNAPSHOT" >&2
         vm_restore "$SNAPSHOT" >&2
         R_BOOT=1
@@ -448,7 +520,7 @@ cmd_start() {
     [ "$rc" -eq 0 ] || die "staging failed" "$rc"
     # shellcheck disable=SC2088  # the guest shell, not this one, expands the tilde
     vm_guest_assert_clean bvl_guest_sh "~/himmel-bvl/$session" loop >&2 \
-        || { g_ssh "rm -rf $G_DIR" >/dev/null 2>&1; die "the guest scan found a secret file; refusing" 3; }
+        || die "the guest scan found a secret file; refusing" 3
     g_ssh "cd $G_DIR && { git init -q . && git add -A && git -c user.name=bvl -c user.email=bvl@localhost commit -qm baseline; } >/dev/null 2>&1 || true" || true
     START_PENDING=0
     printf '%s\n' "$session"

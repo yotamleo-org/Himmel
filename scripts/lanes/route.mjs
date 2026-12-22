@@ -388,8 +388,10 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   if (!onThisChain) return { refuse: `lane ${named} is not on the ${chainName} chain by name` };
   if (!L?.up) return { refuse: `lane ${named} is down` };
   if (!NATIVE_ENTRIES.includes(named) && L.egress !== 'allow') return { refuse: `lane ${named} may not see this content` };
+  const nativeLaneOf = (id) => aliasOfModel(table, id)
+    ?? claudeLanes(registry).find((l) => (l.models ?? []).some((m) => m.id === id))?.id;
   const bankOfModel = (id) => named === 'parent' || named === 'native'
-    ? snapshot.lanes[aliasOfModel(table, id)]?.bank ?? 'unknown'
+    ? snapshot.lanes[nativeLaneOf(id)]?.bank ?? 'unknown'
     : L.models?.[id]?.bank ?? snapshot.lanes[entry]?.models?.[id]?.bank ?? L.bank ?? snapshot.lanes[entry]?.bank ?? 'unknown';
   if (present(ask.caller_model)) {
     const downTier = nativeCallerTierDown(table, snapshot, named, ask.caller_model);

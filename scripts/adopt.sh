@@ -320,7 +320,7 @@ seed_claude_only_critics() {
   "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
   "panel": [
     { "slug": "codex", "mode": "best-effort", "required": false },
-    { "slug": "claude", "model": "claude-opus-5-5", "provider": "claude-subscription", "effort": "medium", "mode": "hard" }
+    { "slug": "claude", "model": "claude-opus-5-6", "provider": "claude-subscription", "effort": "medium", "mode": "hard" }
   ]
 }
 JSON
