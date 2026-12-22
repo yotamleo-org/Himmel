@@ -200,7 +200,11 @@ t1_h4="$gc_h4"
 
 capped t3
 _="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$t1_h4" --reason "other branch")"; u_rc=$?
-assert_eq "$u_rc" 15 "live head <from> with a <to> on another branch is refused (rc 15)"
+assert_eq "$u_rc" 15 "live head <from> with a <to> on a divergent branch that does not descend from <from> is refused (rc 15)"
+git -C "$repo" tag -a -m t3 t3-tag "$gc_h4" || fail "t3: fixture tag"
+t3_tag="$(git -C "$repo" rev-parse t3-tag)"
+_="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$t3_tag" --reason "tag object")"; u_rc=$?
+assert_eq "$u_rc" 15 "live head <from> with a <to> that is an annotated tag object, not a commit, is refused (rc 15)"
 p_out="$(GG_HEAD_OVERRIDE="$gc_h3" grant bash "$GD" 79 "$gc_h3" "$gc_h4" --reason "grant before the push")"; p_rc=$?
 assert_eq "$p_rc" 0 "GREEN: live head <from> with an unpushed local descendant <to> writes the grant (rc 0: $p_out)"
 p_file="$(printf '%s\n' "$p_out" | tail -n 1)"

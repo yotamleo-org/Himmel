@@ -2,7 +2,7 @@
 # evidence: grant-delta.sh signs a round grant when the PR's live head is <from> and <to> is an unpushed local commit that descends from it, and still exits 15 when <to> is an older commit, a missing commit, or the live head is neither
 # verify: fix
 # mutate: scripts/handover/chief-kit/grant-delta.sh::merge-base --is-ancestor
-# not-shown: review-round.sh start consuming the pre-push grant and the real pre-push hook; descent is git merge-base --is-ancestor (https://git-scm.com/docs/git-merge-base)
+# not-shown: review-round.sh start verifying the grant's mac and consuming the pre-push grant and the real pre-push hook; descent is git merge-base --is-ancestor (https://git-scm.com/docs/git-merge-base)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -70,7 +70,7 @@ grant from from to
 [ "$rc" -eq 0 ] || fail "the unpushed descendant <to> was refused while the live head is <from> (rc $rc)"
 rec="${out##*$'\n'}"
 grep -qx "to: $to" "$rec" || fail "the grant record does not name the unpushed <to>"
-grep -q '^mac: [0-9a-f]\{64\}$' "$rec" || fail "the grant record is not signed"
+grep -q '^mac: [0-9a-f]\{64\}$' "$rec" || fail "the grant record carries no mac line"
 grant to from to
 [ "$rc" -eq 17 ] || fail "the pushed head re-granted the same pair (rc $rc)"
 echo "EVIDENCE-CLAIM holds"

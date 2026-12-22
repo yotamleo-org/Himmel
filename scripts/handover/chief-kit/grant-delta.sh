@@ -79,7 +79,7 @@ if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --br
     exit 12
 fi
 if [ "$live_head" = "$FROM" ]; then
-    git -C "$PRIMARY" cat-file -e "${TO}^{commit}" 2>/dev/null || { echo "grant-delta: PR $PR's live head is $FROM and $TO is not a local commit; a grant for another head buys nothing" >&2; exit 15; }
+    [ "$(git -C "$PRIMARY" rev-parse --verify --quiet "${TO}^{commit}")" = "$TO" ] || { echo "grant-delta: PR $PR's live head is $FROM and $TO is not a local commit; a grant for another head buys nothing" >&2; exit 15; }
     git -C "$PRIMARY" merge-base --is-ancestor "$FROM" "$TO" 2>/dev/null || { echo "grant-delta: PR $PR's live head is $FROM and $TO does not descend from it; a grant for another head buys nothing" >&2; exit 15; }
 elif [ "$live_head" != "$TO" ]; then
     echo "grant-delta: PR $PR's live head ($live_head) is neither $FROM nor $TO; a grant for another head buys nothing" >&2
