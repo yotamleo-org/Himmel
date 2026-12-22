@@ -16,6 +16,10 @@ jq -e --arg p "$gpin" '
     | .synced_base == "0.9.131"
       and (.fork.note | startswith("The pin is " + $p)))' scripts/upstreams.json >/dev/null || fail "graphify registry row does not match the pin"
 
+jq -e --arg p "$gpin" '
+  ([.forks[] | select((.fork_repo | endswith("/graphify"))) | ."hold-reason" | contains($p)] | any)' scripts/upstreams.json >/dev/null || fail "graphify forks row does not name the pin"
+jq -e '.[] | select((.nwo | endswith("/graphify"))) | .pin_branch == "himmel-main-upstream-0.9.131"' scripts/guardrails/himmel-adapters.json >/dev/null || fail "graphify adapter pin branch is not the rebased branch"
+
 bun=$(cat .bun-version) || fail "no .bun-version"
 sha=$(sed -n "s/^    $bun) echo \"\([0-9a-f]*\)\".*/\1/p" scripts/machine-setup/installer-pins.sh)
 [ "${#sha}" -eq 64 ] || fail "no 64-hex bun sha256 for $bun"
