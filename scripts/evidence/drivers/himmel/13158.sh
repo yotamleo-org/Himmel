@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/ci/tree-invariant-suites.txt::profile-matrix\.(mjs|json)|plugin-profiles\.json)
 set -u
-# not-shown: the Actions run itself (https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/manually-running-a-workflow), the alert issue workflow-red.yml opens, and the other rows of the tree-invariant list
+# not-shown: the Actions run itself (https://docs.github.com/actions), the alert issue workflow-red.yml opens, and the other rows of the tree-invariant list
 cd "${EVIDENCE_REPO:-.}" || exit 2
 
 [ -f scripts/docs/test-workflow-page-drift.sh ] || { echo "setup: the page drift suite is absent"; exit 2; }
