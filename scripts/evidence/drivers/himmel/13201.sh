@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a merged GO step recorded by go_step_record exports with a derived-key marker and rebuilds with zero differences, while a secret-shaped note on the same kind of row still stops the export.
-# not-shown: the station's own state database and bucket, and the hourly state-ledger unit and doctor check C131 firing on them
+# verify: fix
 # mutate: scripts/state/ledger.mjs::const goDerived = (r, body) =>
+# not-shown: the station's own state database and bucket, and the hourly state-ledger unit and doctor check C131 firing on them (https://nodejs.org/api/sqlite.html)
 set -u
 
 CLI=scripts/state/himmel-state.mjs
