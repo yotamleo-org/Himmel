@@ -43,7 +43,7 @@ need skills '### Skills, agents and commands' '.agents/skills/*/SKILL.md' '.clau
     '.claude/commands/*.md' '<HARD-GATE>' 'scripts/lanes/route.mjs' 'reasoning_extraction' 'limits/soft.tsv'
 
 echo "== 5. operational lessons"
-need ops 'scripts/cr/critics.json' 'judge_fallback.order' 'wording-sites.json' 'prompt-targets.json' 'test-docs-dropped-terms.sh'
+need ops 'scripts/cr/critics.json' 'judge_fallback.order' 'wording-sites.json' 'scripts/models/prompt-targets' 'test-docs-dropped-terms.sh'
 
 if [ -n "$bad" ]; then
     echo "EVIDENCE-CLAIM fails:$bad"
