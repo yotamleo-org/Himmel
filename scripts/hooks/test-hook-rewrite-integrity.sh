@@ -668,6 +668,7 @@ OFFLINE='disk bytes are not on the first-parent anchor line within 256 commits'
 PINOFF='pinned blob is not on the first-parent anchor line within 256 commits'
 
 expect_record_same() {
+  # read-sink-ok: every caller passes a record the suite wrote under its own mktemp dir
   if [ "$1" = "$(cat "$2")" ]; then ok "$3"; else bad "$3 — the record changed to $(cat "$2")"; fi
 }
 
@@ -950,9 +951,11 @@ printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/d.sh"\nexit 0\n' 
 write_record "$FX_OUT" h32lib "$H32A" "$FX_REF" "$FX_GIT" "$RS" "$(fx_blob "$RS")"
 launch "$FX_PROJ" "$FX_OUT" h32lib "$LAUNCHER" --optional "$FX_PROJ/$RS"
 expect_deny "R13149-32: an unpinned lib at a descendant's bytes is not adopted" 'it is on no commit of the anchor line'
+expect_pin "$FX_OUT/h32lib.json" "$RD" "" "R13149-32: the refused lib stays unpinned"
 guard_write "$FX_PROJ/$RD" A
 launch "$FX_PROJ" "$FX_OUT" h32lib "$LAUNCHER" --optional "$FX_PROJ/$RS"
 expect_allow "R13149-32 control: the same lib at its own line version is adopted"
+expect_pin "$FX_OUT/h32lib.json" "$RD" "$BLOB_H32A" "R13149-32 control: the adopted lib's pin is persisted"
 guard_write "$FX_PROJ/$RD" C
 write_record "$FX_OUT" h32pin "$H32A" "$FX_REF" "$FX_GIT" "$RD" "$BLOB_H32I"
 launch "$FX_PROJ" "$FX_OUT" h32pin "$LAUNCHER" --optional "$FX_PROJ/$RD"
