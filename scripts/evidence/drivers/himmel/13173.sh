@@ -65,7 +65,7 @@ const check = (name: string, ok: boolean, got: unknown): void => {
   if (!ok) bad.push(name);
 };
 
-const daemon = (hits: string[]) => {
+const stubIndex = (hits: string[]) => {
   const requests: string[][] = [];
   return { requests, health: async () => true, search: async (q: { collections: string[] }) => { requests.push(q.collections); return hits.map((file) => ({ file })); } };
 };
@@ -73,8 +73,8 @@ const TAGGED = "notes/tagged.md";
 const pathsOf = (r: { body: any }): string[] => (r.body.result?.hits ?? []).map((h: { path: string }) => h.path);
 
 function world(named: boolean) {
-  const shared = daemon(["qmd://luna/notes/plain.md", "qmd://salus/notes/plain.md"]);
-  const own = daemon(["qmd://salus/notes/plain.md", "qmd://salus/notes/tagged.md", "qmd://salus/.claude/x.md"]);
+  const shared = stubIndex(["qmd://luna/notes/plain.md", "qmd://salus/notes/plain.md"]);
+  const own = stubIndex(["qmd://salus/notes/plain.md", "qmd://salus/notes/tagged.md", "qmd://salus/.claude/x.md"]);
   const rows: { tool: string; collection: string; verdict: string; reason: string | null }[] = [];
   const deps = {
     roots: new Map([["luna", join(base, "luna")], ["salus", join(base, "salus")]]),
