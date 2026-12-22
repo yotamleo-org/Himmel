@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the two path lints accept the payload lines of the literal guard's suite and fixtures and the guard's two shell-name lines, and still refuse any other such line beside them
+# evidence: the two path lints accept the literal guard's payload lines and its two shell-name lines, and still refuse any other line, a scratch write in the suite included
 # verify: fix
-# mutate: scripts/lint/no-tmp-literal-allow.tsv::the suite never runs them, and its own scratch is TMPDIR
+# mutate: scripts/lint/no-tmp-literal-allow.tsv::the suite never runs them
+# not-shown: the guard rewrite these rows are for, which lands in its own PR as after https://github.com/yotamleo-org/Himmel/pull/7750
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -35,7 +36,7 @@ for l in check-no-tmp-literal.sh check-platform-dropped.sh; do
     echo "ok   $l accepts the intended lines"
 done
 
-printf 'cp a.sh %s/b.sh\n' "$t" > "$hooks/other-guard.sh" || fail "no control"
+printf 'out=%s/run.log\n' "$t" >> "$hooks/test-guard-pr-check-literal.sh" || fail "no control"
 printf 'tool.%s\n' "$x" >> "$hooks/guard-pr-check-literal.sh" || fail "no control"
 save control
 for l in check-no-tmp-literal.sh check-platform-dropped.sh; do
