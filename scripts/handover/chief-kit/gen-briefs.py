@@ -38,7 +38,7 @@ Writes name scripts/config-ui/ (adds the Playwright MCP server and a brief line 
 worker-docs when every Write is under docs/ or is a *.md file; worker-eval is only ever an explicit key. A profile
 with a sonnetAutocompact ceiling gives a native claude-sonnet-5 launch 400000, so ab_arm needs another profile
 there (worker-docs)),
-model (default claude-sonnet-5-5; a non-native lane needs a model key; an opus or fable model is
+model (default claude-sonnet-5-6; a non-native lane needs a model key; an opus or fable model is
 refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT; an opus or
 fable model at high or xhigh also needs effort_reason, a non-blank one-line reason: the brief gets `> **Effort exception:** <effort> — <reason>`
 and nothing is written without it, so no worker runs Opus high by default),
@@ -257,7 +257,7 @@ UI_LINE = ("> **UI work:** the chief starts `himmelctl ui` from YOUR worktree an
            "`ui-check.png`): the server writes it under its own output root (`.playwright-mcp` by default) and refuses a "
            "path outside it, so cite the path the server returns, and copy the file afterwards only into your scratch dir.\n")
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
-DEFAULT_MODEL = 'claude-sonnet-5-5'
+DEFAULT_MODEL = 'claude-sonnet-5-6'
 READS_HANDOVER_ROOT = ('native',)
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
 HIGH_EFFORTS = ('high', 'xhigh')
