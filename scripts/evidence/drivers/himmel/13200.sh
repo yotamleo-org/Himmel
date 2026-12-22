@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the doctor ages a clip from a bare-epoch telegram_ts, and the thread backfill reports that a checked single post leaves the thread queue while a failed check does not.
-# not-shown: the applied frontmatter write (the test-x-thread-backfill rows, which need js-yaml)
-# not-shown: a nightly run of the backfill, which no runner calls yet, and macOS
+# verify: fix
+# mutate: scripts/lib/doctor-luna-checks.sh::ts=$((10#$stamp))
+# not-shown: the applied frontmatter write (needs https://github.com/nodeca/js-yaml), a nightly run of the backfill and macOS
 set -u
 
 tmp="$(mktemp -d "${TMPDIR:?}/ev-13200.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
