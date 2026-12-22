@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: core-check still asks for a spec on a core Bug ranked Highest or Blocker, and a red-main label still lifts that ask (https://bun.sh/docs/cli/run)
-# verify: feature
+# verify: fix
 # mutate: scripts/jira/src/release/core.ts::return emergencyOf(snap) ?? (snap.type
 # tools: bun
 # not-shown: the built jira CLI and a real mirror (the ref's core.ts runs from source), the operator waive-spec record (the vitest suite covers it, https://vitest.dev/guide/) and macOS
