@@ -795,7 +795,7 @@ runs `scripts/web/research/test_research_path.py`.
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
 
 Fixed-literal PR-publish utility: `worker-pr-open.sh <title-file> <body-file>
-[--base <branch>]` reads title/body from files and opens or updates a PR
+[--base <branch>] [--notify-ready] [--chief-thread <id>]` reads title/body from files and opens or updates a PR
 through the forge seam (`forge_pr_find_open` / `forge_pr_create` /
 `forge_pr_set_body` in `scripts/lib/forge.sh`) — idempotent (updates an
 existing open PR's body instead of opening a second one), refuses on `main`,
