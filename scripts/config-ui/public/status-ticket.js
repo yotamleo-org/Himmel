@@ -1,6 +1,241 @@
-// The page of one ticket.
-export function ticketPage(_model, _ui, _go) {
-  const el = document.createElement("div");
-  el.className = "w21-ticket";
+// The page of one ticket: its steps, its subtasks, what it is tied to and who works on it.
+import {
+  RUNNING, STOP, btn, cap, dayOf, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, versionName,
+} from "./status.js";
+import { listHead, ticketRow } from "./status-breakdown.js";
+
+const PART = /\s*\((?:Slice\s+)?([A-Z]{1,2}\d{1,2})[a-z]?(?![A-Za-z0-9])[^()]{0,30}\)\s*$/;
+const STARTS = new Set(["feat", "refactor", "perf"]);
+const upper = (s) => s.slice(0, 1).toUpperCase() + s.slice(1);
+/** A pull request title as a plain name: without its kind, its ticket keys and its number. */
+const plain = (title) => upper(title.replace(/\s*\(#\d+\)\s*$/, "").replace(/^\w+(\([^)]*\))?!?:\s*/, "").replace(/\[[A-Z][A-Z0-9]*-\d+\]\s*/g, "").trim());
+
+/**
+ * The pull requests of a ticket as subtasks, the newest first. Where the titles name their part, that name is the subtask.
+ * Elsewhere a feature starts one, and the fixes after it join it. `merged` is null when the titles are not read.
+ */
+export function subtasks(ticket, merged) {
+  const prs = (merged ?? ticket.merged.map((number) => ({ number, day: "", title: "" }))).map((m) => {
+    const name = plain(m.title);
+    return { number: m.number, day: m.day, kind: /^\w*/.exec(m.title)[0], part: PART.exec(name)?.[1] ?? "", name: name.replace(PART, "") || `Pull request #${m.number}` };
+  });
+  const named = prs.some((p) => p.part), done = [];
+  let label = "";
+  for (const p of prs.reverse()) {
+    const starts = !done.length || !p.kind || (named ? p.part && p.part !== label : STARTS.has(p.kind));
+    label = p.part || label;
+    if (starts) done.push({ name: named && label ? `${label} · ${p.name}` : p.name, label: named ? label : "", step: "done/merged", parts: [p] });
+    else done.at(-1).parts.push(p);
+  }
+  const out = done.reverse(), open = ticket.prs ?? [], stage = stageOf(ticket.step);
+  if (open.length) out.unshift(...open.map((pr) => ({ name: `Pull request #${pr.number}`, label: "", step: pr.step, parts: [{ ...pr, open: true, name: `Pull request #${pr.number}` }] })));
+  else if (RUNNING.includes(stage)) out.unshift({ name: "Work in flight, no pull request yet", label: "", step: ticket.step, parts: [] });
+  else if (stage === "todo" && out.length) out.unshift({ name: "Remaining work", label: "", step: ticket.step, parts: [] });
+  return out;
+}
+
+/** Every ticket this one is tied to. `outside` holds the children and the waiting tickets of other versions, each once. */
+export function connections(model, key) {
+  const { all, by, waiting } = indexOf(model), t = by.get(key), waits = waiting.get(key) ?? [];
+  const away = Object.entries(model.outside).filter(([k, o]) => !by.has(k) && (o.parent === key || o.blockedBy?.includes(key))).map(([k]) => k);
+  return {
+    waitsOn: t?.blockedBy ?? [], neededBy: waits.filter((k) => by.has(k)), children: all.filter((x) => x.parent === key).map((x) => x.key),
+    outside: away, parent: t?.parent ?? null,
+  };
+}
+
+function ladder(model, step) {
+  const wrap = make("div", "w21-scroll"), g = make("div", "w21-ladder"), at = model.stages.findIndex((s) => s.id === stageOf(step));
+  model.stages.forEach((s, i) => {
+    const col = make("div", `w21-lad ${i === at ? "w21-cur" : i < at ? "w21-past" : "w21-ahead"}`), l = make("div", "w21-shl");
+    l.append(sw(s.id), s.label);
+    col.append(l);
+    col.dataset.stage = s.id;
+    for (const x of s.steps) {
+      const row = make("div", `w21-f${x.id === step ? " w21-cur" : ""}${x.live ? "" : " w21-nf"}`, x.live ? x.label : `– ${x.label}`);
+      row.dataset.step = x.id;
+      if (x.id === step) row.setAttribute("aria-current", "step");
+      col.append(tip(row, `${meaning(model, x.id)}${x.live ? "" : " Nothing reports this step yet."}`.trim(), true));
+    }
+    col.append(tip(make("div", "w21-gt", s.gate), s.gateWhy, true));
+    g.append(col);
+  });
+  wrap.append(g);
+  return wrap;
+}
+function means(model, step, note) {
+  const m = make("div", "w21-means");
+  m.append(make("b", "", `${stepLabel(model, step)}. `), meaning(model, step), note ? ` ${note}.` : "");
+  return m;
+}
+const pane = (title, ...kids) => {
+  const p = make("section", "w21-pane");
+  p.append(make("h2", "", title), ...kids);
+  return p;
+};
+const line = (text, cls = "w21-fact") => make("div", cls, text);
+
+const CI = { green: "checks passed", running: "checks running", red: "checks failing", unknown: "checks not known" };
+function pullRequests(model, t) {
+  const p = pane("Open pull requests");
+  for (const pr of t.prs ?? []) {
+    const row = make("div", "w21-rel");
+    row.append(prLink(model, pr), make("small", STOP.has(pr.step) ? "w21-stop" : "", [pr.draft ? "draft" : "", stepLabel(model, pr.step), CI[pr.ci], pr.note ?? ""].filter(Boolean).join(" · ")));
+    p.append(row);
+  }
+  if (!t.prs?.length) p.append(line("None."));
+  return p;
+}
+
+const KIND = { build: "Building", review: "Reviewing", design: "Designing", chief: "Directing", other: "Session running" };
+function sessions(model, t, now) {
+  const p = pane("Who is working on it"), src = model.sources.t3;
+  if (src.state !== "ok") p.append(line(`Live sessions cannot be read${src.reason ? `: ${src.reason}` : ""}.`, "w21-fact w21-warn"));
+  else if (!t.sessions?.length) p.append(line("No live session."));
+  for (const s of t.sessions ?? []) {
+    const row = make("div", "w21-ses");
+    row.dataset.kind = s.kind;
+    row.append(make("b", "", KIND[s.kind]), make("span", "", s.title), make("small", "", [s.role, s.model ?? "model not known", s.since == null ? "start not known" : `started ${span(now - s.since)} ago`].join(" · ")));
+    p.append(row);
+  }
+  return p;
+}
+
+function relation(model, key, go) {
+  const t = indexOf(model).by.get(key), o = outsideOf(model, key);
+  if (!t && !o) return line(`${key} · not found, so it holds nothing`);
+  const b = btn("w21-rel", titleOf(model, key), () => go({ t: key }));
+  b.dataset.ticket = key;
+  b.append(make("small", o ? "w21-warn" : "", t ? `${key} · ${t.type} · ${stepLabel(model, t.step)}` : `${key} · ${o.type} · ${o.jira} · ${versionName({ name: o.version ?? "none" })}`));
+  return b;
+}
+function relations(model, key, c, go) {
+  const p = pane("Connections"), part = (label, keys) => p.append(make("div", "w21-lab", label), ...(keys.length ? keys.map((k) => relation(model, k, go)) : [line("Nothing")]));
+  part("Waits on", c.waitsOn);
+  part("Needed by", c.neededBy);
+  if (c.parent) part("Parent", [c.parent]);
+  return p;
+}
+function outsideList(model, c, go) {
+  if (!c.outside.length) return [];
+  const f = make("section", "w21-out");
+  f.dataset.list = "outside";
+  f.append(cap(`Outside this version (${fmt(c.outside.length)})`), ...c.outside.map((k) => relation(model, k, go)));
+  return [f];
+}
+function rows(model, ui, go, label, keys) {
+  if (!keys.length) return [];
+  const f = make("section", "w21-list"), { by } = indexOf(model);
+  f.append(cap(label, keys.length), listHead(), ...keys.map((k) => ticketRow(by.get(k), { model, ui }, go)));
+  return [f];
+}
+
+const fetched = (model, now) => {
+  const at = Date.parse(model.sources.git.at ?? "");
+  return Number.isFinite(at) ? `, as fetched ${span(now - at)} ago` : "";
+};
+function mergedNote(model, count, now) {
+  const src = model.sources.git;
+  if (src.state !== "ok" && !count) return `Merged pull requests cannot be read${src.reason ? `: ${src.reason}` : ""}.`;
+  return count ? "" : `No pull request on main${fetched(model, now)}.`;
+}
+
+function subtaskList(model, t, cut, more, ui, go, now) {
+  const f = make("section", "w21-subs"), total = cut.reduce((n, s) => n + s.parts.length, 0), none = mergedNote(model, t.merged.length, now);
+  f.append(cap("Subtasks", cut.length, ` · ${many(total, "pull request")}`));
+  if (typeof more === "string") f.append(line("The titles of the merged pull requests could not be read, so they are listed by number.", "w21-hint w21-warn"));
+  if (cut.length) f.append(line(`Newest first. ${cut.some((s) => s.label) ? "These subtasks are named in the pull request titles." : "No title names a part, so a subtask here is one feature and the fixes that followed it."} Work that is planned but not started is not recorded, and neither are the files and lines of a pull request.`, "w21-hint"));
+  if (none) f.append(line(none, "w21-none"));
+  if (t.openSubtasks) f.append(line(`${many(t.openSubtasks, "subtask")} still open in the state database.`, "w21-hint"));
+  const shown = ui.allSubs ? cut : cut.slice(0, 8);
+  shown.forEach((s, i) => {
+    const n = cut.length - i, row = make("div", "w21-tk w21-subtask"), k = s.parts.length, name = btn("w21-nm", s.name, () => go({ sub: String(n) })), last = s.parts.at(-1);
+    const small = s.step === "done/merged" ? `Merged ${last.day ? dayOf(last.day, now) : ""}${k > 1 ? ` · ${k} pull requests` : ""}` : stepLabel(model, s.step);
+    name.append(make("small", STOP.has(s.step) ? "w21-stop" : "", small));
+    row.dataset.subtask = String(n);
+    row.append(sw(stageOf(s.step)), make("span", "w21-key", String(n)), name, k === 1 ? prLink(model, s.parts[0]) : make("span", "w21-key", k ? `${k} PRs` : ""));
+    f.append(row);
+  });
+  if (cut.length > shown.length) f.append(btn("w21-more", `Show all ${fmt(cut.length)} subtasks`, () => go({ allSubs: true })));
+  return f;
+}
+function subtaskPage(model, t, s, now) {
+  const el = make("div", "w21-ticket"), three = make("div", "w21-three"), a = pane("This subtask"), b = pane("Pull requests in this subtask");
+  const fact = (k, v) => {
+    const d = make("div", "w21-fact");
+    d.append(make("span", "", k), make("b", "", v));
+    a.append(d);
+  };
+  fact("Part of", t.title);
+  fact("Step", stepLabel(model, s.step));
+  fact("Pull requests", fmt(s.parts.length));
+  if (!s.parts.length) b.append(line("None yet."));
+  for (const p of s.parts) {
+    const row = make("div", "w21-rel", p.name);
+    row.append(make("small", "", p.open ? "open · " : p.day ? `merged ${dayOf(p.day, now)} · ` : "merged · "));
+    row.lastChild.append(prLink(model, p));
+    b.append(row);
+  }
+  three.append(a, b);
+  el.append(ladder(model, s.step), means(model, s.step), three);
   return el;
+}
+
+/** The merged pull requests with their titles, or null while they are not read. */
+const readMore = (model, key) => model.more?.[key] ?? null;
+const cutOf = (model, t) => subtasks(t, readMore(model, t.key)?.merged ?? null);
+
+/** A ticket of another version: what is known of it, what here needs it, and the way to its own version. */
+function awayPage(model, ui, go, now) {
+  const el = make("div", "w21-ticket"), more = readMore(model, ui.t), o = outsideOf(model, ui.t);
+  if (more === "missing") {
+    el.append(line(`Not found. The Jira copy does not know ${ui.t}.`, "w21-none"));
+    return el;
+  }
+  if (more === "failed" && !o) {
+    el.append(line(`${ui.t} could not be read just now.`, "w21-none"));
+    return el;
+  }
+  if (!more && !o) {
+    el.append(line(`Reading ${ui.t}…`, "w21-none"));
+    return el;
+  }
+  const info = typeof more === "object" && more ? more : { ...o, merged: null }, name = versionName({ name: info.version ?? "none" }), c = connections(model, ui.t), three = make("div", "w21-three");
+  el.append(line(`This ticket is ${info.version ? `in ${name}` : "in no version"}, not in ${versionName(model.version ?? { name: "this list" })}.`, "w21-means"));
+  if (model.versions.some((v) => v.name === (info.version ?? "none"))) el.append(btn("w21-chip w21-openv", `Open in ${name}`, () => go({ v: info.version ?? "none", t: ui.t })));
+  const prs = pane("Merged pull requests"), none = info.merged ? mergedNote(model, info.merged.length, now) : "Not read yet.";
+  if (none) prs.append(line(none));
+  for (const m of info.merged ?? []) {
+    const row = make("div", "w21-rel", plain(m.title));
+    row.append(make("small", "", `merged ${dayOf(m.day, now)} · `));
+    row.lastChild.append(prLink(model, m));
+    prs.append(row);
+  }
+  three.append(prs);
+  el.append(three, ...rows(model, ui, go, "Waiting on it here", c.neededBy), ...rows(model, ui, go, "Part of it here", c.children));
+  return el;
+}
+
+export function ticketPage(model, ui, go) {
+  const t = indexOf(model).by.get(ui.t), now = Date.now();
+  if (!t) return awayPage(model, ui, go, now);
+  const cut = cutOf(model, t), picked = cut[cut.length - Number(ui.sub)];
+  if (ui.sub && picked) return subtaskPage(model, t, picked, now);
+  const el = make("div", "w21-ticket"), three = make("div", "w21-three"), c = connections(model, t.key);
+  three.append(sessions(model, t, now), pullRequests(model, t), relations(model, t.key, c, go));
+  el.append(ladder(model, t.step), means(model, t.step, t.note), three, subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
+  return el;
+}
+
+/** The title and the line under it, and the crumbs, for the page of a ticket. */
+export function ticketTop(model, ui) {
+  const t = indexOf(model).by.get(ui.t), more = readMore(model, ui.t), o = outsideOf(model, ui.t), far = typeof more === "object" && more ? more : o;
+  if (!t) return { title: far?.title ?? ui.t, trail: [[far?.title ?? ui.t, null]], sub: far ? [jiraLink(model, ui.t), typeChip(far.type), make("span", "", far.jira), make("span", "w21-warn", versionName({ name: far.version ?? "none" }))] : [] };
+  const cut = ui.sub ? cutOf(model, t) : [], s = cut[cut.length - Number(ui.sub)];
+  if (s) return { title: s.name, trail: [[t.title, { sub: "" }], [s.name, null]], sub: [make("span", "", "Subtask of"), jiraLink(model, t.key), ...s.parts.slice(0, 3).map((p) => prLink(model, p))] };
+  const { epics } = indexOf(model), epic = t.parent && epics.has(t.parent) ? t.parent : null, sub = [jiraLink(model, t.key), typeChip(t.type), ...(t.prs ?? []).map((pr) => prLink(model, pr))];
+  sub.push(make("span", STOP.has(t.step) ? "w21-stop" : "", stepLabel(model, t.step)), make("span", "", `${t.jira} in Jira`), make("span", "", t.priority ? `${t.priority} priority` : "No priority"));
+  sub.push(epic ? link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(epic)}`, `Epic: ${titleOf(model, epic)}`, "") : make("span", "", `No epic${t.area ? ` · ${t.area}` : ""}`));
+  if (t.owed) sub.push(make("span", "w21-warn", `${many(t.owed, "proof")} still owed`));
+  return { title: t.title, trail: [[t.title, null]], sub };
 }
