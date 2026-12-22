@@ -112,7 +112,7 @@ for n in 1 2; do
         cat "$w/stub$n"
         printf '%s\n' 'jq -nr "1 # .extra_usage.utilization" > "$W/out"'
     } > "$w/o$n/run.sh"
-    "$BASH" "$w/o$n/run.sh" "$w/o$n"
+    "$BASH" "$w/o$n/run.sh" "$w/o$n" || bad="$bad stub-exit-$n"
     got="answer $(cat "$w/o$n/out"), cache $(jq -r .v "$w/o$n/sc.json"), swap $([ -e "$w/o$n/late" ] && echo after || echo before) the answer"
     echo "   stub $n: $got"
     [ "$got" = "answer 1, cache new, swap before the answer" ] || bad="$bad order-$n"
