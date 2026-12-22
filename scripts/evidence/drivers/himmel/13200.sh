@@ -18,12 +18,15 @@ echo "   $line (want an OK line with a 1h wait)"
 case "$line" in "OK "*"wait 1h"*) ;; *) bad="$bad epoch-misread" ;; esac
 
 printf -- '---\nsource: https://x.com/solo/status/81\nneeds_thread: true\n---\n## The Idea\nonly post\n' > "$tmp/x/Clippings/a.md"
-backfill() { FXT_THREAD_FIXTURE="$tmp/thread.json" node marketplace/plugins/obsidian-triage/tools/x-thread-backfill.mjs --vault "$tmp/x" 2>/dev/null; }
+printf '{"status":"error"}' > "$tmp/scrapling.json"
+backfill() { FXT_SCRAPLING_FIXTURE="$tmp/scrapling.json" FXT_THREAD_FIXTURE="$tmp/thread.json" node marketplace/plugins/obsidian-triage/tools/x-thread-backfill.mjs --vault "$tmp/x" 2>/dev/null; }
 
 echo "2. a flagged clip whose post has no continuation"
 printf '{"code":200,"thread":[{"id":"81","author":{"screen_name":"solo"},"text":"only post"}]}' > "$tmp/thread.json"
-n="$(backfill | grep -c '^thread flags to clear: 1$')"
-echo "   flags to clear: $n (want 1)"
+out="$(backfill)"; rc=$?
+n="$(printf '%s\n' "$out" | grep -c '^thread flags to clear: 1$')"
+echo "   exit $rc (want 0), flags to clear: $n (want 1)"
+[ "$rc" = 0 ] || bad="$bad backfill-failed"
 [ "$n" = 1 ] || bad="$bad single-post-stuck"
 
 echo "3. the same clip when the check fails"

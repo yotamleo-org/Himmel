@@ -26,7 +26,7 @@
  * clips count in neither bucket below. The run ends with
  *   non-x skipped: N
  *   write-failed: W          (only when W is not 0)
- *   thread flags cleared: C  (only when C is not 0; "to clear" in a dry run)
+ *   thread flags cleared: F  (only when F is not 0; "to clear" in a dry run)
  *   mode: apply | dry-run
  *   summary: seen=N adds-text=A no-new-text=B fetch-failed=C
  * where N = A + B + C + W.
