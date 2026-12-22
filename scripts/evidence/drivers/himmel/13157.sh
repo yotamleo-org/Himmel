@@ -2,13 +2,13 @@
 # evidence: the judge, judge-ro and auditor agents are recorded as tuned for Opus 5.6, no agent file or judge brief template says 'your reasoning', and the wording inventory holds the twelve new Opus 5.6 claims with every anchor present in its file.
 # verify: feature
 # mutate: scripts/models/wording-sites.json::"id": "auditor-opus56-other-agents"
-# not-shown: a live judge or auditor turn on claude-opus-5-6; the driver reads the prompts and registries, not model behaviour (https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6)
+# not-shown: a live judge or auditor turn on claude-opus-5-6; the driver reads the prompts and registries, not model behaviour (https://platform.claude.com/docs/en/about-claude/models/overview)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-INV=scripts/models/wording-sites.json
+INV="scripts/models/wording-sites.json"
 [ -f "$INV" ] || fail "no wording inventory"
 w="$(mktemp -d "${TMPDIR:?}/ev-13157.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -31,9 +31,8 @@ for id in lc-opus56-research lc-opus56-more-checks lc-opus56-slow-command-remind
     lc-opus56-visuals judge-opus56-evidence-not-reasoning judge-opus56-other-agents \
     judgero-opus56-evidence-not-reasoning judgero-opus56-other-agents auditor-opus56-other-agents \
     st-opus56-suite-once audit-opus56-style-rules; do
-    file="$(jq -r --arg id "$id" '.sites[] | select(.id == $id) | .file' "$INV")"
-    [ -n "$file" ] || fail "the inventory has no row $id"
-    echo "$id -> $file"
+    jq -e --arg id "$id" 'any(.sites[]; .id == $id)' "$INV" > /dev/null || fail "the inventory has no row $id"
+    echo "$id has a row"
 done
 
 echo "4. the inventory suite passes, and goes red when the auditor anchor no longer matches"
