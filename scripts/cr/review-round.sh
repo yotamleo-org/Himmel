@@ -1454,11 +1454,11 @@ for (const q of top) {
   if (q.startsWith(".")) continue;
   const qdir = path.join(e.VS_DIR, q);
   let names;
+  const plain = seg.test(q);
   try {
     if (!fs.statSync(qdir).isDirectory()) continue;
     names = fs.readdirSync(qdir);
-  } catch (_) { continue; }
-  const plain = seg.test(q);
+  } catch (_) { if (plain) out.push("S " + q); continue; }
   let named = false;
   for (const n of names) {
     if (n.startsWith(".") || !n.endsWith(".md")) continue;
@@ -1469,7 +1469,7 @@ for (const q of top) {
       buf = fs.readFileSync(f);
     } catch (_) { named = true; continue; }
     if (buf.length === 0 || buf.includes(0)) { named = true; continue; }
-    if (buf.includes(want)) named = true;
+    if (buf.includes(want) || (buf.includes(13) && buf.toString("latin1").replace(/\r/g, "").includes(e.VS_WANT))) named = true;
     if (e.VS_MODE === "nogo" && plain) {
       const l8 = buf.toString("latin1").split("\n")[7];
       const m = l8 === undefined ? null : nogo.exec(l8.replace(/\r/g, ""));
@@ -1483,6 +1483,12 @@ for (const h of heads) out.push("H " + h);
 if (probe) out.push("P " + probe);
 if (out.length) process.stdout.write(out.join("\n") + "\n");
 '
+}
+
+verdict_skip() {
+    case "$1" in [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*) ;; *) return 1 ;; esac
+    case "$1" in *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) return 1 ;; esac
+    case " $2 " in *" $1 "*) return 1 ;; esac
 }
 
 verdict_sel_read() {
@@ -1578,13 +1584,7 @@ judge_nogo_record() (
         qid="${qdir##*/}"
         if [ ! -d "$qdir" ] || [ -L "$qdir" ]; then continue; fi
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         consumed=0 bound=""
         if [ -d "$git_dir/cr-review-rounds" ]; then
             scan=0
@@ -1752,7 +1752,7 @@ EOF_GRANT
 )
 
 nogo_superseded_by_go() {
-    local dir="$1" want="$2" scope="$3" nf="$4" rel nq nn npr gd gq nr gf gn sset out
+    local dir="$1" want="$2" scope="$3" nf="$4" sel="$5" rel nq nn npr gd gq nr gf gn sset out
     NSG_SET="" NSG_GO=""
     rel="${nf#"$dir"/}"; nq="${rel%%/*}"; nn="${rel#*/}"; nn="${nn%.md}"
     go_verdict_snapshot "$nf" || return 1
@@ -1762,6 +1762,7 @@ nogo_superseded_by_go() {
         gq="${gd%/}"; gq="${gq##*/}"
         case "$gq" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|go-pr-*|lane-pr*) continue ;; esac
         [ ! -L "${gd%/}" ] || continue
+        if verdict_skip "$gq" "$sel"; then continue; fi
         nr="$(go_newest_real_go "${gd%/}" "$want" "$scope" "$npr")" || continue
         [ -n "$nr" ] && [ "${nr##* }" = single ] || continue
         gf="${nr#* }"; gf="${gf% *}"
@@ -1784,13 +1785,7 @@ head_nogo_scan() {
     for nf in "$dir"/*/*.md; do
         if [ ! -f "$nf" ] || [ -L "$nf" ]; then continue; fi
         qid="${nf#"$dir"/}"; qid="${qid%%/*}"
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         if ! go_verdict_snapshot "$nf"; then
             printf 'unreadable %s\n' "${nf#"$dir"/}"
             return 0
@@ -1798,7 +1793,7 @@ head_nogo_scan() {
         nl8=$(printf '%s' "$GO_VERDICT_SNAP" | sed -n '8p' | tr -d '\r')
         case "$nl8" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
-                if [ -n "$scope" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$nf"; then continue; fi
+                if [ -n "$scope" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$nf" "$sel"; then continue; fi
                 printf 'nogo %s\n' "${nf#"$dir"/}"
                 return 0 ;;
         esac
@@ -1857,13 +1852,7 @@ judge_scope_record() (
         qid="${qdir##*/}"
         if [ ! -d "$qdir" ] || [ -L "$qdir" ]; then continue; fi
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         if [ -d "$git_dir/cr-review-rounds" ]; then
             scan=0
             grep -rqsF --include='*.verdicts' " $qid/" "$git_dir/cr-review-rounds" 2>/dev/null || scan=$?
@@ -1955,11 +1944,22 @@ judge_go_record() (
         [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
     done
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+    vs_out="$(verdict_select "$dir" "$want" scope)"; vs_rc=$?
+    if [ "$vs_rc" -ne 0 ]; then
+        echo "review-round: verdict selection failed (rc $vs_rc) - the judge GO is refused" >&2
+        exit 8
+    fi
+    verdict_sel_read "$vs_out"
+    if [ -n "$vs_probe" ] && ! go_verdict_snapshot "$dir/$vs_probe"; then
+        echo "review-round: $vs_probe cannot be read whole - the judge GO is refused" >&2
+        exit 8
+    fi
     pr_want="" pr_none=""
     hit="" gos="" sup_hit="" sup_set=""
     for f in "$dir"/*/*.md; do
         if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
         qid="${f#"$dir"/}"; qid="${qid%%/*}"
+        if verdict_skip "$qid" "$sel"; then continue; fi
         name="${f##*/}"; name="${name%.md}"
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
         case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
@@ -1976,7 +1976,7 @@ $snap
 EOF_SNAP
         case "$(printf '%s' "$l8" | tr -d '\r')" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
-                if ! nogo_superseded_by_go "$dir" "$want" "$scope" "$f"; then
+                if ! nogo_superseded_by_go "$dir" "$want" "$scope" "$f" "$sel"; then
                     echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
                     exit 8
                 fi
