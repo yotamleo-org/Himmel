@@ -416,12 +416,16 @@ function channelReleaseHasBytes(gitDir, tip, relPath, actual) {
   return gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', `${commit}:${relPath}`])) === actual;
 }
 
+function exactPath(relPath) {
+  return [`:(top,literal)${relPath}`, `:(top,exclude,literal)${relPath}/`];
+}
+
 const ANCHOR_LINE_WINDOW = 256;
 
 function anchorLineAccepts(gitDir, tip, relPath, actual, pinned) {
   const listing = gitInRecordedRepo(gitDir, [
     'log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev',
-    '--format=commit %H', '-n', String(ANCHOR_LINE_WINDOW), tip, '--', `:(top,literal)${relPath}`,
+    '--format=commit %H', '-n', String(ANCHOR_LINE_WINDOW), tip, '--', ...exactPath(relPath),
   ]);
   if (!listing || listing.status !== 0) return { ok: false, reason: 'the anchor line could not be read' };
   let row = -1;
@@ -491,7 +495,7 @@ function resolveMismatchInner(context) {
     if (!ancestor || ancestor.status !== 0) return deny('anchor rewind');
 
     const history = gitStdout(gitInRecordedRepo(gitDir, [
-      'log', '--full-history', `--find-object=${pinned}`, '--format=%H', '-n', '1', tip, '--', `:(top,literal)${relPath}`,
+      'log', '--full-history', `--find-object=${pinned}`, '--format=%H', '-n', '1', tip, '--', ...exactPath(relPath),
     ]));
     if (!history) return deny('pinned blob is not on the anchor line');
 
@@ -1102,7 +1106,7 @@ function onAnchorLine(runIn, tip, relPath, actual) {
   const atTip = gitStdout(runIn(['rev-parse', '--verify', '--quiet', `${tip}:${relPath}`]));
   if (atTip === actual) return true;
   return Boolean(gitStdout(runIn([
-    'log', '--full-history', `--find-object=${actual}`, '--format=%H', '-n', '1', tip, '--', `:(top,literal)${relPath}`,
+    'log', '--full-history', `--find-object=${actual}`, '--format=%H', '-n', '1', tip, '--', ...exactPath(relPath),
   ])));
 }
 

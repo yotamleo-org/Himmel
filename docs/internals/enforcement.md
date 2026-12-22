@@ -7094,7 +7094,7 @@ highest release only) runs first and still decides alone for bytes at or
 below the pin's newest occurrence or off the first-parent line; above the pin
 the walk accepts a non-highest release's bytes too. A pin equal to the disk
 spawns no git, as before. Suite: `scripts/hooks/test-hook-rewrite-integrity.sh`
-rows R13149-1 to R13149-9, R13149-27 to R13149-29 and R13149-31, and the rebuilt channel
+rows R13149-1 to R13149-9, R13149-27 to R13149-29, R13149-31 and R13149-32, and the rebuilt channel
 rows 65 to 70.
 
 **The literal git repair route.** A drifted pin used to deny every Bash call,
@@ -7133,8 +7133,9 @@ Residuals and limits: the Bash tool's own shell (`CLAUDE_ENV_FILE`, the shell
 snapshot) is not visible to the launcher, so a git variable set only there
 steers the literal; a skipped hook's verdict on the literal is not consulted.
 `origin/<D>` is git's short name, so a local branch or tag of that name shadows
-the remote-tracking ref in the merge, as it does when every hook is intact; the
-next call still checks the merged hook bytes against the full anchor ref.
+the remote-tracking ref in the merge, as it does when every hook is intact;
+merged hook bytes that differ from their pin are still checked against the full
+anchor ref on the next call.
 The plugin-delivered entries run the plugin cache's launcher, so they carry the
 route only after `himmel-update` installs the bumped `himmel-ops` version and
 the session reloads. A worktree on a branch cut before this change runs its

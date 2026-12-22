@@ -941,7 +941,7 @@ fi
 git -C "$PS" tag other
 run_recorder "$PS" "$OUTS" "sess-s-tag" >/dev/null 2>&1
 sbS4="$(jq -r '.start_branch // "<absent>"' "$OUTS/sess-s-tag.json" 2>/dev/null)"
-if [ "$sbS4" = "other" ]; then
+if git -C "$PS" rev-parse --verify --quiet refs/tags/other >/dev/null && [ "$sbS4" = "other" ]; then
   ok "H13149-4: a tag named like the branch does not change start_branch"
 else
   bad "H13149-4: start_branch is '$sbS4' (want other)"

@@ -912,12 +912,37 @@ RG='scripts/hooks/g[1].sh'
 RGS='scripts/hooks/g1.sh'
 H31A="$(fx_commit_path "$RG" A c1)"; fx_publish "$H31A"; BLOB_H31A="$(fx_blob "$RG")"
 fx_commit_path "$RGS" SIBLING c2 >/dev/null
-H31C="$(fx_commit_path "$RG" C c3)"; fx_publish "$H31C"
+fx_commit_path "$RG" B c3 >/dev/null
+H31C="$(fx_commit_path "$RG" C c4)"; fx_publish "$H31C"
 guard_write "$FX_PROJ/$RG" SIBLING
 write_record "$FX_OUT" h31 "$H31A" "$FX_REF" "$FX_GIT" "$RG" "$BLOB_H31A"
 launch "$FX_PROJ" "$FX_OUT" h31 "$LAUNCHER" --optional "$FX_PROJ/$RG"
 expect_deny "R13149-31: bytes of a sibling the hook's name globs are denied" "$OFFLINE"
 expect_pin "$FX_OUT/h31.json" "$RG" "$BLOB_H31A" "R13149-31: the pin is unchanged"
+guard_write "$FX_PROJ/$RG" B
+launch "$FX_PROJ" "$FX_OUT" h31 "$LAUNCHER" --optional "$FX_PROJ/$RG"
+expect_allow "R13149-31 control: the bracket-named hook's own line version is allowed"
+
+fixture h32
+RD='scripts/hooks/d.sh'
+H32A="$(fx_commit_path "$RD" A c1)"; fx_publish "$H32A"; BLOB_H32A="$(fx_blob "$RD")"
+git -C "$FX_PROJ" rm -q "$RD"
+mkdir -p "$FX_PROJ/$RD"
+fx_commit_path "$RD/inner.sh" INNER c2 >/dev/null
+git -C "$FX_PROJ" rm -q -r "$RD"
+mkdir -p "$FX_PROJ/scripts/hooks"
+H32C="$(fx_commit_path "$RD" C c3)"; fx_publish "$H32C"
+guard_write "$FX_PROJ/$RD" INNER
+if [ -n "$(git -C "$FX_PROJ" rev-parse --verify --quiet "$H32C~1:$RD/inner.sh")" ] \
+  && [ "$(fx_blob "$RD")" = "$(git -C "$FX_PROJ" rev-parse "$H32C~1:$RD/inner.sh")" ]; then
+  ok "R13149-32 control: the disk bytes are a descendant's bytes on the line"
+else
+  bad "R13149-32 control: the fixture holds no descendant blob on the line"
+fi
+write_record "$FX_OUT" h32 "$H32A" "$FX_REF" "$FX_GIT" "$RD" "$BLOB_H32A"
+launch "$FX_PROJ" "$FX_OUT" h32 "$LAUNCHER" --optional "$FX_PROJ/$RD"
+expect_deny "R13149-32: bytes of a file under a directory that once had the hook's name are denied" "$OFFLINE"
+expect_pin "$FX_OUT/h32.json" "$RD" "$BLOB_H32A" "R13149-32: the pin is unchanged"
 
 fixture h3
 H3A="$(fx_commit A c1)"; fx_publish "$H3A"
@@ -1881,6 +1906,11 @@ chan_fixture h29
 chan_tag v1.0.0 "$CA"
 chan_tag v1.5.0 "$CB"
 chan_tag v2.0.0 "$CC"
+if [ "$(git -C "$FX_PROJ" ls-remote origin refs/tags/v1.5.0 | cut -f1)" = "$CB" ]; then
+  ok "R13149-29 control: the middle release tag is published at B"
+else
+  bad "R13149-29 control: origin has no v1.5.0 tag at B"
+fi
 write_record "$FX_OUT" h29 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" h29 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "R13149-29: a non-highest release's bytes above the pin are allowed by the walk (I1 residual)"
