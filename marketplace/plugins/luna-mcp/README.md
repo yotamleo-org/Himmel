@@ -111,7 +111,8 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
   `collections: ["gmail"]`. A key without that collection never learns that it exists.
 * The search goes only to that index's daemon. Every hit is checked on disk like any other hit.
 * `read_doc`, `multi_read`, `list_dir` and `recent_docs` read the files under the root, with the same
-  path jail, and need no daemon.
+  path jail, and need no daemon. A call that names no collection uses the key's first shared one, and a
+  named-index one only when the key holds nothing else.
 * The egress matrix still decides which provider may see the collection.
 
 ### The salus index

@@ -710,6 +710,21 @@ describe("salus served from its own named index", () => {
     assert.equal(world.qmd.requests.length + world.salusQmd!.requests.length, 0);
   });
 
+  it("defaults a mixed key to its shared collection, whatever the order, and a salus-only key to salus", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const mixed = (await world.mint({ collections: ["salus", "luna"] })).token;
+    assert.equal((await world.ops("list_collections", {}, mixed)).body.result.default, "luna");
+    for (const op of ["list_dir", "recent_docs"]) {
+      const res = await world.ops(op, {}, mixed);
+      assert.deepEqual([res.status, res.body.result?.collection], [200, "luna"], op);
+    }
+    await world.ops("read_doc", { path: TAGGED }, mixed);
+    assert.equal((await lines(world)).at(-1)!.collection, "luna");
+    const own = (await world.mint({ collections: ["salus"] })).token;
+    assert.equal((await world.ops("list_collections", {}, own)).body.result.default, "salus");
+    assert.equal((await world.ops("read_doc", { path: PLAIN }, own)).body.result.collection, "salus");
+  });
+
   it("refuses the tag in another named index too", async (t) => {
     const world = await makeWorld(t, { salus: true, gmail: true });
     await put(world.gmailRoot!, "2026/11/tagged.md", salusNote("Fixture mail"));

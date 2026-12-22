@@ -527,7 +527,7 @@ review, not a code edit.
   every `openai-chatgpt` purpose on salus stays a hard deny. The matrix cannot see
   which index a collection comes from, so the read service enforces that part: it
   serves salus from its own named index only, never from the shared index, in a
-  default search or mixed with another collection. No `openrouter` row changes.
+  default search or in a search mixed with another collection. No `openrouter` row changes.
 - **qmd enforcement.** qmd's model config is per index, not per
   collection, so salus lives in its own index (`qmd --index salus`, own
   `salus.yml`/db/daemon port, local models). `scripts/qmd/qmd-jina-gate.mjs`

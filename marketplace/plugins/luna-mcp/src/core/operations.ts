@@ -78,11 +78,12 @@ function defineOp<S extends z.ZodObject>(def: {
 }
 
 const usableOf = (deps: OpDeps, principal: Principal): string[] => principal.allowedCollections.filter((c) => c !== SALUS || deps.isolated.has(c));
+const defaultOf = (deps: OpDeps, usable: readonly string[]): string | undefined => usable.find((c) => !deps.isolated.has(c)) ?? usable[0];
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 const clip = (s: string): string => s.slice(0, 512);
 
 function collectionOrDefault(deps: OpDeps, principal: Principal, collection: string | undefined, path: string | null): string {
-  const chosen = collection ?? usableOf(deps, principal)[0];
+  const chosen = collection ?? defaultOf(deps, usableOf(deps, principal));
   if (chosen === undefined) throw new OpError(403, "collection_forbidden", "no collection is permitted for this key", { path, reason: "collection-not-allowed" });
   return chosen;
 }
@@ -177,7 +178,7 @@ const listCollections = defineOp({
   run: async (deps, principal) => {
     const collections = usableOf(deps, principal);
     return {
-      data: { collections, default: collections[0] ?? null },
+      data: { collections, default: defaultOf(deps, collections) ?? null },
       accesses: [{ collection: collections.join(",") || null, corpus: null, path: null, verdict: "allow", reason: null }],
     };
   },

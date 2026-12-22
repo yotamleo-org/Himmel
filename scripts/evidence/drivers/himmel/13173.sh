@@ -99,6 +99,8 @@ const open = ["xai-grokbot", "openai-chatgpt"]
   .flatMap((p) => rules.purposes.map((u: string) => `${p} x ${u}`))
   .filter((c) => c !== "xai-grokbot x luna-mcp-read" && cell(...(c.split(" x ") as [string, string])).verdict !== "deny");
 check("other open xai-grokbot or openai-chatgpt cells on salus", open.length === 0, open);
+const wall = rules.rules.find((r: any) => r.corpus === "salus" && r.provider === "*" && r.purpose === "*");
+check("the salus wildcard is a hard deny", wall?.verdict === "deny" && wall.hard === true, [wall?.verdict, wall?.hard]);
 
 console.log("2. salus from its own named index");
 const w = world(true);
