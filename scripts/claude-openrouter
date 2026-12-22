@@ -413,13 +413,47 @@ or_opus_label="$OPENROUTER_OPUS"
 export ANTHROPIC_DEFAULT_SONNET_MODEL_NAME="$or_sonnet_label"
 export ANTHROPIC_DEFAULT_OPUS_MODEL_NAME="$or_opus_label"
 export CLAUDE_CODE_AUTO_MODE_SERVER=0
+# Opus and Sonnet 5.6 and later answer HTTP 400 to any thinking type but
+# adaptive, and to sampling parameters or forced tool choice:
+# https://platform.claude.com/docs/en/about-claude/models/migration-guide
+or_adaptive_only() {
+  local rest ver maj min
+  rest="${1#anthropic/claude-}"
+  case "$rest" in opus-*|sonnet-*) ;; *) return 1 ;; esac
+  ver="${rest#*-}"; ver="${ver%%[!0-9.]*}"
+  maj="${ver%%.*}"; min=0
+  case "$ver" in *.*) min="${ver#*.}"; min="${min%%.*}" ;; esac
+  case "$maj" in ''|*[!0-9]*) return 1 ;; esac
+  case "$min" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$maj" -gt 5 ] || { [ "$maj" -eq 5 ] && [ "$min" -ge 6 ]; }
+}
 or_all_anthropic=1
+or_adaptive=0
 for or_slug in "$OPENROUTER_MODEL" "$OPENROUTER_HAIKU" "$OPENROUTER_SONNET" "$OPENROUTER_OPUS"; do
   case "$or_slug" in anthropic/claude-*) ;; *) or_all_anthropic=0 ;; esac
+  ! or_adaptive_only "$or_slug" || or_adaptive=1
 done
 if [ "$or_all_anthropic" -eq 1 ]; then
   if [ -z "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
-    export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":2048}}'
+    if [ "$or_adaptive" -eq 1 ]; then
+      export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive"}}'
+    else
+      export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":2048}}'
+    fi
+  elif [ "$or_adaptive" -eq 1 ]; then
+    or_rejected="$(node -e '
+let b; try { b = JSON.parse(process.argv[1]); } catch { process.exit(0); }
+if (!b || typeof b !== "object" || Array.isArray(b)) process.exit(0);
+const bad = [];
+if (b.thinking !== undefined && !(b.thinking && b.thinking.type === "adaptive")) bad.push("thinking.type " + JSON.stringify(b.thinking && b.thinking.type));
+for (const k of ["temperature", "top_p", "top_k"]) if (k in b) bad.push(k);
+if (b.tool_choice && (b.tool_choice.type === "any" || b.tool_choice.type === "tool")) bad.push("tool_choice.type " + JSON.stringify(b.tool_choice.type));
+process.stdout.write(bad.join(", "));
+' "$CLAUDE_CODE_EXTRA_BODY")"
+    if [ -n "$or_rejected" ]; then
+      echo "claude-openrouter: CLAUDE_CODE_EXTRA_BODY sets $or_rejected, which Opus and Sonnet 5.6 reject with HTTP 400; unset it or send {\"thinking\":{\"type\":\"adaptive\"}} and set the effort instead. Refusing to launch." >&2
+      exit 2
+    fi
   fi
 else
   case "$(printf '%s' "${CLAUDE_CODE_EXTRA_BODY:-}" | tr '[:upper:]' '[:lower:]')" in

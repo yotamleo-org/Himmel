@@ -155,6 +155,13 @@ for (const k of ["maxRequests", "maxRunUsd", "maxTokens", "minCredit", "dailyMax
 if (!opt.matrix || !opt.portFile) die(2, "--matrix and --port-file are required");
 if (opt.pins.size < 1 || !opt.dataset) die(2, "--dataset and at least one --pin model=Provider are required");
 for (const [m, p] of opt.pins) if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._:-]+$/.test(m) || !/^[A-Za-z0-9 ._-]{1,40}$/.test(p)) die(2, "bad pin");
+const adaptiveOnly = (m) => {
+  const v = /^anthropic\/claude-(?:opus|sonnet)-(\d+)(?:\.(\d+))?(?![\d.])/.exec(m);
+  return !!v && (Number(v[1]) > 5 || (Number(v[1]) === 5 && Number(v[2] ?? 0) >= 6));
+};
+for (const m of opt.pins.keys()) {
+  if (adaptiveOnly(m)) die(2, "pin " + m + " answers HTTP 400 to this run's temperature 0, disabled reasoning and forced tool choice (Opus and Sonnet 5.6 and later); pin a model that accepts them");
+}
 if (!/^https:\/\/openrouter\.ai\//.test(opt.upstream + "/") && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(opt.upstream + "/")) {
   die(3, "REFUSED - upstream must be https://openrouter.ai or loopback");
 }
