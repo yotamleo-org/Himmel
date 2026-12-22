@@ -49,7 +49,7 @@ grep -E '^(LOCAL|LOCAL-FAST|CI) ' "$w/plan1"
 if grep -q '^LOCAL-FAST scripts/docs/test-workflow-page-drift\.sh ' "$w/plan1"; then
     echo 'ok    the whole-tree check CI selects is planned LOCAL-FAST, so pre-push runs it'
 elif grep -qx 'CI scripts/docs/test-workflow-page-drift\.sh' "$w/plan1"; then
-    echo 'FAILS the whole-tree check CI selects is left to CI'
+    echo 'fails the whole-tree check CI selects is left to CI'
     fail="the listed whole-tree check was left to CI"
 else
     broken "the page-drift stub was not selected at all on the data.txt range"
@@ -60,7 +60,7 @@ plan plain/other.txt "$w/plan2"; rc=$?
 ran "$w/plan2" 'other.txt range'
 grep -E '^(LOCAL|LOCAL-FAST|CI) |^impacted-suites: plan ' "$w/plan2"
 if grep -q '^LOCAL-FAST ' "$w/plan2"; then
-    echo 'FAILS a listed check CI does not select was planned anyway'
+    echo 'fails a listed check CI does not select was planned anyway'
     fail="${fail:-a listed check ran for a range CI does not select it for}"
 else
     echo 'ok    a listed check CI does not select stays out of the plan'
