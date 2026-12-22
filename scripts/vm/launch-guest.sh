@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: launcher into a test VM; the operator or chief arming it is the billed act
 # launch-guest.sh - start ONE claude session on a himmel test VM, the sanctioned guest launch for the worker-vm profile.
-# Usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ...
+# Usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ... (start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N])
 # launch-profile-ok-file: the claude runs on the guest's own login and config, where no host profile applies
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -20,7 +20,7 @@ if [ "${1:-}" = loop ]; then
     exec bash "$HERE/builder-vm-loop.sh" "$@"
 fi
 DRY=0
-USAGE="usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ..."
+USAGE="usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ... (start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N]; no --vm takes a himmel-bvl clone)"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1; shift ;;

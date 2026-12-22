@@ -126,6 +126,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `animejs-skills` | anime.js skill (single root SKILL.md). | `BowTiedSwan/animejs-skills` sha `cf2bed8d66` | ON-DEMAND | `creative`, `design-motion` |
 | `anthropic-design-skills` | anthropics/skills: the whole upstream skills/ dir loads (a marketplace skills list cannot subset it), including the source-available docx/pdf/pptx/xlsx; the design ones are theme-factory, brand-guidelines, canvas-design. | `anthropics/skills` sha `c82f95bc9d` | ON-DEMAND | `design-reference` |
 | `anydesign` | Capture a site into a design system (capture_site.py needs Playwright). | `uxKero/anydesign` tag `v0.6.0` | ON-DEMAND | `design-reference` |
+| `archify` | Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. | `tt-a1i/archify` sha `fdca69ddb1`, path `archify` | ON-DEMAND | `creative`, `design-diagram` |
 | `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `19f45ceeab` | ON-DEMAND | `creative`, `design`, `design-diagram` |
 | `cook` | Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). | `Leonxlnx/cook` sha `b23cac6fd9` | ON-DEMAND | `creative`, `design` |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
@@ -794,7 +795,7 @@ runs `scripts/web/research/test_research_path.py`.
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
 
 Fixed-literal PR-publish utility: `worker-pr-open.sh <title-file> <body-file>
-[--base <branch>]` reads title/body from files and opens or updates a PR
+[--base <branch>] [--notify-ready] [--chief-thread <id>]` reads title/body from files and opens or updates a PR
 through the forge seam (`forge_pr_find_open` / `forge_pr_create` /
 `forge_pr_set_body` in `scripts/lib/forge.sh`) — idempotent (updates an
 existing open PR's body instead of opening a second one), refuses on `main`,

@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: A signed live receipt written for a change is accepted for that change, and is refused once the change's own runtime file is edited, so a receipt cannot vouch for code it never ran against.
+# evidence: A signed live receipt written for a change is accepted for that change, and is refused once the change's own runtime file is edited, so a receipt cannot vouch for code it never ran against; the builder-vm-loop clone slots, hardened sync and session limit from the earlier slice still pass.
 # mutate: scripts/verify/live-receipt.sh::[ "$(jq -r '.own_sha256' <<<"$json")" = "$own" ]
-# not-shown: a receipt made on a real VM (this uses a scratch repository and a scratch signing key) and the wiring into the prove and prepublish gates (https://www.rfc-editor.org/rfc/rfc2104).
+# not-shown: a receipt made on a real VM (this uses a scratch repository and a scratch signing key), the wiring into the prove and prepublish gates (https://www.rfc-editor.org/rfc/rfc2104), and a real VirtualBox or Tart guest for the builder-vm-loop rows, which run against a fake VBoxManage, lease, guest-exec and ssh (https://www.virtualbox.org/manual/).
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/verify/live-receipt.sh ] || fail "no live-receipt.sh at this ref"
+[ -f scripts/vm/test-builder-vm-loop.sh ] || fail "no builder-vm-loop suite at this ref"
 LR="$PWD/scripts/verify/live-receipt.sh"
+
+echo "0. bash scripts/vm/test-builder-vm-loop.sh"
+out="$(bash scripts/vm/test-builder-vm-loop.sh 2>&1)"
+rc=$?
+printf '%s\n' "$out" | grep -E '^(FAIL|builder-vm-loop:)'
+echo "   exit $rc"
+for row in "start: the first clone is himmel-bvl-1" "start: second session takes the other slot" "sync: mode change is sent" \
+    "sync: dangling link is sent as a link" "start: a tracked secret name refuses" "limit: sync after it exits 4"; do
+    printf '%s\n' "$out" | grep -qxF "PASS $row" || fail "no passing row: $row"
+done
+[ "$rc" -eq 0 ] || fail "the builder-vm-loop suite failed"
 
 work="$(mktemp -d "${TMPDIR:-$HOME}/ev13102.XXXXXX")" || fail "no scratch folder" # prim-ok: hermetic driver scratch under the sandbox HOME
 trap 'rm -rf -- "$work"' EXIT

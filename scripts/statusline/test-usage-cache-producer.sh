@@ -991,6 +991,23 @@ run_test "(28c) a non-JSON line from the CLI is skipped; CLAUDE_BIN is the fallb
   exit 0;
 '
 
+run_test "(28e) a failed probe names its reason in the WARN and the backoff marker; the cache stays byte-identical" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null FAKE_LOG="$W/fake.log";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":95},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+  before=$(cat "$CLAUDE_USAGE_CACHE");
+  printf "{}" | bash "$PRODUCER" 2>"$W/err" || exit 1;
+  grep -q "usage fetch failed (claude-usage-probe: CLI has no rate limits to report right now); keeping previous cache" "$W/err" || { cat "$W/err" >&2; exit 1; };
+  [ "$(cat "$CLAUDE_USAGE_CACHE.probe-failed")" = "claude-usage-probe: CLI has no rate limits to report right now" ] || exit 1;
+  printf "{}" | bash "$PRODUCER" 2>"$W/err2" || exit 1;
+  grep -q "backing off.*keeping previous cache" "$W/err2" || exit 1;
+  grep -q "(claude-usage-probe: CLI has no rate limits to report right now)" "$W/err2" || { cat "$W/err2" >&2; exit 1; };
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
+  [ ! -e "$HUD_USAGE_SNAPSHOT" ] || exit 1;
+  exit 0;
+'
+
 run_test "(28d) a malformed five_hour window is not read as idle: previous five_hour kept, primaries not stamped" '
   W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=malformed FAKE_LOG="$W/fake.log";

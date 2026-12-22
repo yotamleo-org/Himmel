@@ -10,7 +10,7 @@
 # HIMMEL_FILL_ORDER overriding it. A reader takes the path from a chief doc's `fill-order:` line, a flag, or this `path`.
 # fill_order.py is the only parser: `propose` prints the read-back and a 12-hex code, writes nothing; `apply` appends the
 # revision with the operator's words, his yes and a decision number, then commits the record in its state repo.
-# Exit: 0 ok; 1 invalid candidate; 2 usage; 3 the code does not match; 4 the line landed but the commit or doc step failed;
+# Exit: 0 ok; 1 invalid candidate or ticket snapshot; 2 usage; 3 the code does not match; 4 the line landed but the commit or doc step failed;
 # 5 the record is stale or unreadable.
 # PLATFORM GUARD: the chief kit is Linux-only.
 set -u
@@ -24,7 +24,7 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 . "$REPO/scripts/lib/user-slug.sh"
 
 usage() {
-    echo 'usage: priority.sh path | show [--line] [--keys] [--fill-order PATH] | propose --from FILE | apply --from FILE --confirm HEX --words-file FILE --yes-file FILE --decision N [--doc DOC] [--by SESSION]' >&2
+    echo 'usage: priority.sh path | show [--line] [--keys] [--fill-order PATH] | export-json [--tickets-json FILE] [--fill-order PATH] | propose --from FILE | apply --from FILE --confirm HEX --words-file FILE --yes-file FILE --decision N [--doc DOC] [--by SESSION]' >&2
     exit 2
 }
 record_path() {
@@ -42,17 +42,18 @@ case "$verb" in
         [ "$#" -eq 0 ] || usage
         record_path || exit 2
         ;;
-    show)
+    show|export-json)
         rest=(); given=""
         while [ "$#" -gt 0 ]; do
             case "$1" in
                 --fill-order) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; given="$2"; shift 2 ;;
+                --tickets-json) [ "$#" -ge 2 ] || usage; rest+=("$1" "$2"); shift 2 ;;
                 --line|--keys) rest+=("$1"); shift ;;
                 *) usage ;;
             esac
         done
         if [ -n "$given" ]; then path="$given"; else path="$(record_path)" || exit 2; fi
-        exec python3 -I "$HERE/fill_order.py" show --path "$path" ${rest[@]+"${rest[@]}"}
+        exec python3 -I "$HERE/fill_order.py" "$verb" --path "$path" ${rest[@]+"${rest[@]}"}
         ;;
     propose|apply)
         path="$(record_path)" || exit 2

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ui-names.mjs — the shared UI glossary: internal names to the plain-English names a user reads.
-// Fail closed: a malformed glossary throws, never half-loads. CLI: ui-names.mjs validate | dump | step <internal> | word <internal>  (+ --file <path>, --fallback)
+// Fail closed: a malformed glossary throws, never half-loads. CLI: ui-names.mjs validate | dump | step <internal> | word <internal> | label <internal>  (+ --file <path>, --fallback)
 import { readFileSync } from 'node:fs';
 import { isMain } from './is-main.mjs';
 import { dirname, join } from 'node:path';
@@ -25,7 +25,10 @@ function checkRows(data, field) {
     if (row.note !== undefined && typeof row.note !== 'string') {
       throw new Error(`glossary ${at}.note must be a string when present`);
     }
-    if (namesOf(field, row.internal).some((a) => seen.has(a))) throw new Error(`glossary ${at}.internal "${row.internal}" is a duplicate`);
+    const names = namesOf(field, row.internal);
+    if (names.some((a) => a === '')) throw new Error(`glossary ${at}.internal "${row.internal}" has an empty alias`);
+    if (new Set(names).size !== names.length) throw new Error(`glossary ${at}.internal "${row.internal}" repeats an alias (duplicate)`);
+    if (names.some((a) => seen.has(a))) throw new Error(`glossary ${at}.internal "${row.internal}" is a duplicate`);
     namesOf(field, row.internal).forEach((a) => seen.add(a));
   });
 }
@@ -62,6 +65,10 @@ export function uiWordName(internal, glossary = loadGlossary()) {
   return row ? row.ui : undefined;
 }
 
+export function formatDisplayLabel(internal, glossary = loadGlossary()) {
+  return uiWordName(internal, glossary) ?? uiStepName(internal, glossary) ?? internal;
+}
+
 function cli(argv) {
   const args = [...argv];
   let file;
@@ -77,15 +84,16 @@ function cli(argv) {
   }
   const [cmd, key, ...extra] = rest;
   const usage = () => Object.assign(
-    new Error('usage: ui-names.mjs validate | dump | step <internal> | word <internal> [--file <path>] [--fallback]'),
+    new Error('usage: ui-names.mjs validate | dump | step <internal> | word <internal> | label <internal> [--file <path>] [--fallback]'),
     { usage: true },
   );
   if (extra.length) throw usage();
-  const known = (cmd === 'validate' || cmd === 'dump') ? key === undefined : (cmd === 'step' || cmd === 'word') && key !== undefined;
+  const known = (cmd === 'validate' || cmd === 'dump') ? key === undefined : (cmd === 'step' || cmd === 'word' || cmd === 'label') && key !== undefined;
   if (!known) throw usage();
   const g = loadGlossary(file);
   if (cmd === 'validate') return { out: `ui-names OK (${g.steps.length} steps, ${g.words.length} words)`, code: 0 };
   if (cmd === 'dump') return { out: JSON.stringify(g, null, 2), code: 0 };
+  if (cmd === 'label') return { out: formatDisplayLabel(key, g), code: 0 };
   const ui = (cmd === 'step' ? uiStepName : uiWordName)(key, g);
   if (ui !== undefined) return { out: ui, code: 0 };
   if (fallback) return { out: key, code: 0 };
@@ -97,9 +105,9 @@ if (isMain(import.meta.url)) {
     const r = cli(process.argv.slice(2));
     if (r.out !== undefined) console.log(r.out);
     if (r.err) console.error(r.err);
-    process.exit(r.code);
+    process.exitCode = r.code;
   } catch (e) {
     console.error(`ui-names: ${e.message}`);
-    process.exit(2);
+    process.exitCode = 2;
   }
 }
