@@ -38,6 +38,11 @@ echo "   exit $rc (want 0), flags to clear: $n (want 0)"
 [ "$rc" = 0 ] || bad="$bad backfill-failed"
 [ "$n" = 0 ] || bad="$bad failed-check-cleared"
 
+echo "4. the backfill suite, applied writes included"
+TMPDIR="$tmp" node marketplace/plugins/obsidian-triage/tools/test-x-thread-backfill.mjs > "$tmp/suite.log" 2>&1; rc=$?
+echo "   exit $rc (want 0): $(grep -c '^ok - ' "$tmp/suite.log") cases passed"
+[ "$rc" = 0 ] || bad="$bad suite-failed"
+
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
