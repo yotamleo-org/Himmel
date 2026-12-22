@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: Saving one Setup secret keeps what was typed into the other secret fields, and a save whose audit line could not be written says so on the row and in the server's answer instead of reading plain saved.
-# mutate: scripts/config-ui/public/app.js:602
+# mutate: scripts/config-ui/public/app.js:603
 # tools: bun
 # not-shown: A real browser painting the Setup page (the Playwright journey, https://playwright.dev), and the Telegram group and login writes on the same page, which keep their own messages.
 set -uo pipefail

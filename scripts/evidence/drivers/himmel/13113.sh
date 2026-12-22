@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/config-ui/status-db.ts:39
+# mutate: scripts/config-ui/status-db.ts::if (t.state === "wrapped"
 # tools: bun
 # evidence: GET /api/status of the config UI server (served by Bun, https://bun.com/docs/api/http) reads a populated himmel-state.db read-only and answers the exact stage counts, a ticket in the operator's UI name and the Needs you count the database holds, and the database file is byte-identical afterwards
 # not-shown: the Status page drawn in a browser (the Playwright suite, https://playwright.dev, proves that on the station and in CI), the live station database, and macOS

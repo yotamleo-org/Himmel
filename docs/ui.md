@@ -255,7 +255,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 The Status page (`#/status`, first in the rail) reads the state database read-only and never writes it.
 It has four views: Breakdown (tickets by stage and step), Live (what is being worked on, open pull
 requests, holds), Waves (each queue document with its tickets, and the merge queue) and Workflow
-(Whole chain, Main line or By short step, with a live count on every step). A bell lists what needs
+(Whole chain, Main line or By short step, with a live count on every step the database reports). A bell lists what needs
 you: a pull request with no assigned agent, a hold whose review is overdue, a ticket waiting for the
 chief's decision. With no state database the page says so and shows no ticket.
 
