@@ -3,7 +3,7 @@ import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { startServer } from "../server";
 import type { Closed, StatusModel } from "../status-types";
 // @ts-ignore the fixture is plain ESM
@@ -114,13 +114,13 @@ test("every source has the same bytes after the reads", async () => {
 });
 
 test("the answer holds no file path and no queue document", async () => {
-  const { ask, dir, src } = boot();
+  const { ask, dir, src, db } = boot();
   writeFileSync(join(src!.bucket, "owed.jsonl"), JSON.stringify({ op: "add", id: "p1", kind: "step", key: "PROJ-4", actor: "operator", text: `Read ${dir}/notes/plan.md, ~/x/y.txt and wave-a.md, then /api/status` }) + "\n");
   writeFileSync(join(src!.state, "workers", "PROJ-3.json"), "{");
   let all = "";
   for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1"]) all += await (await ask(q)).text();
   expect(all).toContain("Read (file), (file) and (file), then /api/status");
-  for (const word of [dir, tmpdir() + "/", "wave-a", ".sqlite", "himmel-state", "owed.jsonl", process.env.HOME!]) expect([word, all.includes(word)]).toEqual([word, false]);
+  for (const word of [dir, tmpdir() + "/", "wave-a", ".sqlite", parse(db.dbPath).name, "owed.jsonl", process.env.HOME!]) expect([word, all.includes(word)]).toEqual([word, false]);
 });
 
 test("the version is chosen by name, No version is one of them, and an unknown one is refused", async () => {

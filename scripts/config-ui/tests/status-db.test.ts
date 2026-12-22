@@ -36,7 +36,7 @@ test("a database that is switched off says so, and a missing one is an error the
 test("a database path outside the scratch root is refused through env too", () => {
   const s = seed(), other = seed();
   expect(readDbFacts(s.env).tickets).toHaveLength(7);
-  expect(() => readDbFacts({ ...s.env, HIMMEL_STATE_DB_DIR: other.root })).toThrow();
+  expect(() => readDbFacts({ ...other.env, HOME: s.env.HOME, HIMMEL_TMP_ROOT: s.env.HIMMEL_TMP_ROOT })).toThrow();
   const link = join(scratch(), "inner");
   mkdirSync(link);
   expect(() => readDbFacts({ ...s.env, HIMMEL_TMP_ROOT: link })).toThrow();
