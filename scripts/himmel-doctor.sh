@@ -5502,11 +5502,14 @@ check_c143_agent_store_sizes() {
 
 check_c146_cronie_compat() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp dir=/etc/systemd/system/cronie.service.d fix
-    if [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
+    if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
+        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below
+    elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
         emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
         return 0
+    else
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
     fi
-    show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
     load="$(sed -n 's/^LoadState=//p' <<< "$show")"
     mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"
     ptmp="$(sed -n 's/^PrivateTmp=//p' <<< "$show")"

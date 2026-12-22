@@ -2748,6 +2748,9 @@ if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat'; then pas
 : > "$t/calls"
 c146_out="$(c146_run PATH="$t/mac:$PATH")"; c146_rc=$?
 if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat' && [ ! -s "$t/calls" ]; then pass "C146 macOS -> OK without running systemctl"; else fail "C146 macOS (rc=$c146_rc) -> $c146_out"; fi
+: > "$t/calls"
+c146_out="$(c146_run PATH="$t/mac:$PATH" HIMMEL_DOCTOR_CRONIE_FIXTURE="$t/show")"; c146_rc=$?
+if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && [ ! -s "$t/calls" ]; then pass "C146 HIMMEL_DOCTOR_CRONIE_FIXTURE -> judged from the file on any OS, without running systemctl"; else fail "C146 fixture (rc=$c146_rc) -> $c146_out"; fi
 c146_js="$(env PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C146 --json --no-color 2>/dev/null)"
 if [ "$(jq -r 'select(.id == "C146-cronie-compat") | "\(.sev) \(.scope)"' <<< "$c146_js")" = "FAIL shared" ]; then pass "C146 --json -> the machine-wide row is scope shared"; else fail "C146 scope -> $c146_js"; fi
 rm -r "$t"
