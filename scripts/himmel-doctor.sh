@@ -5419,6 +5419,8 @@ c143_scan() {
     return 0
 }
 
+c143_real() { (cd -P "$1" 2>/dev/null && pwd) || printf '%s\n' "$1"; }
+
 check_c143_agent_store_sizes() {
     local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
     local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
@@ -5460,19 +5462,19 @@ check_c143_agent_store_sizes() {
             n=""
         else
             if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
-            roots=("$dir/")
+            roots=("$(c143_real "$dir")/")
             n_homes=0
             if [ "$label" = "Antigravity provider homes" ]; then
                 for home in "$dir"/*/; do
                     [ -d "$home" ] || continue
                     n_homes=$((n_homes+1))
-                    if [ -L "${home%/}" ]; then roots+=("$home"); fi
+                    if [ -L "${home%/}" ]; then roots+=("$(c143_real "$home")/"); fi
                 done
             fi
             rc=0
             c143_scan "$scratch/out" "$deadline" "${roots[@]}" || rc=$?
             case "$rc" in 1) state="partial" ;; 2) state="incomplete" ;; esac
-            kb="$(awk '{ s += $1; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
+            kb="$(awk '{ k = $1; sub(/^[^\t]*\t/, "") } !seen[$0]++ { s += k; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
             n="${kb#* } files"; kb="${kb% *}"
             if [ "$label" = "Antigravity provider homes" ]; then n="$n_homes homes, $n"; fi
         fi
