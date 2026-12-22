@@ -830,6 +830,27 @@ pb_ruling JVP "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed
 chk 93 "$SHA" --trust-path yes
 check    "16f: the judge line clears the disproved finding -> exit 0" "$rc" "0"
 contains "16f: it passes as upheld" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
+
+rm -rf "$VD"/JVP "$HDIR/.locks"
+pb_ruling JVN "pb-imp@$FHEAD pushback-fixed"
+verdict "$HDIR" JVN "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld" judge-noop e "" "delta: no-op"
+chk 93 "$SHA" --trust-path yes
+check    "16g: a delta no-op record never rules a pushback, a real GO of the same qid still does -> exit 1" "$rc" "1"
+contains "16g: the Critical in the no-op record stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
+contains "16g: the Important in the real GO passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVN)"
+
+rm -rf "$VD"/JVN "$HDIR/.locks"
+k14
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+chk 93 "$SHA" --trust-path yes
+check    "16h: a GO that supersedes a ci NO-GO rules the pushbacks -> exit 0" "$rc" "0"
+contains "16h: the Critical passes" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVJ)"
+rm -rf "$VD"/JVJ "$HDIR/.locks"
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge e "$T2_14"
+chk 93 "$SHA" --trust-path yes
+check    "16h: a GO that names no supersede stays vetoed by the NO-GO -> exit 1" "$rc" "1"
+contains "16h: the reason names the NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
+rm -rf "$VD"/JVJ "$VD"/JVK
 export READY_STUB_BRANCH=t14
 
 echo "---"
