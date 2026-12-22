@@ -12,11 +12,11 @@ src="$repo/scripts/cr/review-round.sh"
 [ -f "$src" ] || fail "review-round.sh is absent"
 w="$(mktemp -d "${TMPDIR:?}/ev-11295.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/.config/himmel" "$w/handover" "$w/bin" "$w/fx" || fail "no scratch tree"
-printf '%064d\n' 7 > "$w/home/.config/himmel/go-hmac.key"
-chmod 600 "$w/home/.config/himmel/go-hmac.key"
+mkdir -p "$w/hm/.config/himmel" "$w/handover" "$w/bin" "$w/fx" || fail "no scratch tree"
+printf '%064d\n' 7 > "$w/hm/.config/himmel/go-hmac.key"
+chmod 600 "$w/hm/.config/himmel/go-hmac.key"
 
-export HOME="$w/home" HANDOVER_DIR="$w/handover" USER_SLUG=tuser
+export HOME="$w/hm" HANDOVER_DIR="$w/handover" USER_SLUG=tuser
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
 at=@
