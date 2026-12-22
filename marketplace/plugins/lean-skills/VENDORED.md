@@ -146,6 +146,7 @@ copies upstream over it: redo all of it.
 deviation=skills/systematic-debugging/SKILL.md marker=first:
 
 Deviation, same reason: "The Iron Law" and its all-caps block are "The Rule",
-one sentence with its reason; "ALWAYS find root cause", "You MUST complete each
-phase" and "MUST have before fixing" are plain imperatives. No phase, order or
+one sentence with its reason; "ALWAYS find root cause", "Use for ANY technical issue", "BEFORE attempting
+ANY fix", "You MUST complete each phase" and "MUST have before fixing" are
+plain imperatives. No phase, order or
 requirement changed. A re-vendor copies upstream over it: redo all of it.
