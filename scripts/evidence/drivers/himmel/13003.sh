@@ -39,6 +39,8 @@ Object.assign(globalThis, {
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: none, pinsFromSearch: () => [], searchWithPins: none, togglePin: () => ({ pins: [], msg: "" }),
   renderWorkflow: none, parseWorkflowRoute: () => null, renderCost: none, renderSoaks: none, renderAgentSetup: none,
   apiRolesDraft: () => null, render: none, renderShift: none, renderReport: none, reportBar: none,
+  statusPage: () => ({ render: none, mount: () => () => {}, load: async () => {} }), openNotes: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
+  sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }),
   navLinks: nav.navLinks, parseLanding: nav.parseLanding, railMarkup: nav.railMarkup, landingPage: nav.landingPage,
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",

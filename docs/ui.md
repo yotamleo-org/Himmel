@@ -10,7 +10,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app, its rail grouped Project (Status, Configure, Board), Chief (Shift, Morning report, Fleet), Maintainer (Tool health, Workflow, Cost) and System (Health, Agent setup); a Chief or Maintainer entry shows only when its data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Workflow, Cost, Health); Shift, Morning report, Fleet, Tool health, Workflow and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -150,7 +150,13 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
   `<chief doc>.board.json`, which the waiter's sample tick has `board.mjs` rewrite beside the doc (no chief turn does), and
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
-- **Pages** (the left rail): `#/shift` (the Shift page, first in the rail, with a badge counting
+- **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
+  page; the second row lists only the pages of the open area. Docs and the light theme switch are
+  always there. On the right, the bell counts the notifications you have not resolved, **Needs you**
+  counts the questions that wait for you and opens them on the Status page, and **View settings**
+  holds the display choices of the Status page. The counts are read again every minute while the
+  tab is visible.
+- **Pages**: `#/shift` (the Shift page, first under Telemetry, with a badge counting
   the rows that wait on you: a shift is the whole fleet between cuts, never one chief's run. It
   shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
   Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
@@ -182,7 +188,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
   (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
-  Velocity, Cost and Health cards from the weekly roll-up follows, see below; the rail's project picker
+  Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
   project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (tool-call failure and
   denial rates by model and lane), `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
@@ -252,7 +258,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
   `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
 
-The Status page (`#/status`, first in the rail) reads the state database read-only and never writes it.
+The Status page (`#/status`, first in the bar) reads the state database read-only and never writes it.
 It has four views: Breakdown (tickets by stage and step), Live (what is being worked on, open pull
 requests, holds), Waves (each queue document with its tickets, and the merge queue) and Workflow
 (Whole chain, Main line or By short step, with a live count on every step the database reports). A bell lists what needs

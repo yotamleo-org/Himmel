@@ -11,15 +11,22 @@
 </head>
 <body>
 <div id="read-only-banner" role="status" hidden><strong>Read-only.</strong> This config UI was started with --read-only: it shows the config and refuses every change.</div>
-<div class="shell">
-  <aside class="rail" aria-label="Regions">
-    <div class="brand">himmel
-      <header class="top" id="top"><span class="ver">himmel</span><span class="k">probing…</span></header>
+<svg class="w21-icons" id="w21-icons" aria-hidden="true"></svg>
+<header class="w21-top">
+  <div class="w21-sky"><svg viewBox="0 0 420 210" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 210a200 200 0 0 1 400 0" opacity=".07"/><path d="M75 210a135 135 0 0 1 270 0" opacity=".11"/><path d="M140 210a70 70 0 0 1 140 0" opacity=".17"/></svg></div>
+  <div class="brand"><span class="w21-sr">himmel</span>
+    <svg class="w21-emblem" aria-hidden="true"><use href="#emblem"/></svg><svg class="w21-wordmark" aria-hidden="true"><use href="#wordmark"/></svg>
+    <div class="w21-id">
+      <div class="top" id="top"><span class="ver">himmel</span><span class="k">probing…</span></div>
       <small id="where">127.0.0.1</small>
     </div>
-    <nav class="pages" id="pages" aria-label="Pages"></nav>
-    <nav class="nav" id="nav"></nav>
-  </aside>
+  </div>
+  <nav class="pages" id="pages" aria-label="Pages"></nav>
+  <div class="w21-tools" id="w21-tools"></div>
+  <div id="w21-pop"></div>
+</header>
+<div class="shell">
+  <nav class="nav" id="nav" aria-label="Sections"></nav>
   <main id="main"><p class="sub" id="status">loading…</p></main>
 </div>
 <div class="toast" id="toast" hidden></div>
