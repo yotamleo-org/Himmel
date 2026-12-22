@@ -258,12 +258,16 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
   `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
 
-The Status page (`#/status`, first in the bar) reads the state database read-only and never writes it.
-It has four views: Breakdown (tickets by stage and step), Live (what is being worked on, open pull
-requests, holds), Waves (each queue document with its tickets, and the merge queue) and Workflow
-(Whole chain, Main line or By short step, with a live count on every step the database reports). A bell lists what needs
-you: a pull request with no assigned agent, a hold whose review is overdue, a ticket waiting for the
-chief's decision. With no state database the page says so and shows no ticket.
+The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. The local Jira copy
+(`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
+the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
+merged pull requests. Four views draw the same data: **Breakdown** (promises or priorities against the steps, with
+filters), **Live** (what is worked on now, what waits and what is next), **Waves** (open tickets ordered by what
+blocks them) and **Workflow** (each step of one ticket, with the number of tickets in it now). A click on a ticket
+opens its own page. A dash marks a step that nothing reports yet, and a line under the heading gives the age of the
+Jira copy. The bell lists what needs a look, such as an open pull request with no assigned agent. With no Jira copy
+the page falls back to the state database, and with neither it says so and shows no ticket. A state bucket may hold
+extra notes for the Workflow view; `GET /api/status?part=chain` answers `null` when it has none.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).
