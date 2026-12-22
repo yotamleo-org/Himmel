@@ -29,8 +29,8 @@ g checkout -qb fix/x && printf 'b\n' >> "$w/repo/a.txt" && g commit -qam local |
 tip="$(g rev-parse HEAD)"
 side="$(g commit-tree -p "$live" -m side "$live^{tree}")" || exit 2
 g branch -q fix/side "$side" || exit 2
-printf '%s fix/x\n' "$live" > "$w/pr-77"
-printf '%s fix/side\n' "$tip" > "$w/pr-78"
+printf '%s fix/x false\n' "$live" > "$w/pr-77"
+printf '%s fix/side false\n' "$tip" > "$w/pr-78"
 
 spec() {
     printf '{"qid": "%s", "ticket": "ACME-1", "pr": %s, "head": "%s", "question": "Does the change hold?", "reason": "Disputed review finding at the unpushed tip.", "prior": "ACME-0 (fixture). Source: none.", "tier": {"category": "unverified-finding", "reason": "a finding the chief could not verify"}}\n' "$1" "$2" "$3" > "$w/$1.json"

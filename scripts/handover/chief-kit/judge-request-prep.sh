@@ -82,9 +82,9 @@ fi
 [ -d "$BUCKET" ] || die "bucket $BUCKET is not a directory" 2
 
 GH_READ_BIN="$ANCHOR/scripts/lib/gh-read.sh"
-PRJSON="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,headRefName,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
+PRJSON="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,headRefName,isCrossRepository,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
 CUR="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
-PR_BRANCH="$(printf '%s' "$PRJSON" | jq -r '.headRefName // empty')"
+PR_BRANCH="$(printf '%s' "$PRJSON" | jq -r 'if .isCrossRepository == false then .headRefName // empty else empty end')"
 TITLE="$(printf '%s' "$PRJSON" | jq -r '.title // empty')"
 if [ -z "$HEAD_SHA" ]; then
     [ -n "$CUR" ] || die "PR $PR has no readable live head to judge"

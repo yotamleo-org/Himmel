@@ -362,10 +362,11 @@ GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or (GH_READ if os.path.isfile(GH_READ)
 
 
 def live_head(pr):
-    """(head, branch) of the PR as gh reads it, or (None, '') when unreadable."""
+    """(head, branch) of the PR as gh reads it, or (None, '') when unreadable; branch is '' for a fork PR."""
     try:
-        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid,headRefName', '--jq',
-                            '.headRefOid + " " + (.headRefName // "")'], cwd=ANCHOR,
+        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid,headRefName,isCrossRepository', '--jq',
+                            '.headRefOid + " " + (.headRefName // "") + " " + (.isCrossRepository | tostring)'],
+                           cwd=ANCHOR,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                            timeout=30)
     except (OSError, subprocess.SubprocessError, UnicodeError):
@@ -373,7 +374,7 @@ def live_head(pr):
     out = r.stdout.split()
     if r.returncode != 0 or not out or not re.fullmatch(r'[0-9a-f]{40}', out[0].lower()):
         return None, ''
-    return out[0].lower(), (out[1] if len(out) > 1 else '')
+    return out[0].lower(), (out[1] if len(out) > 2 and out[2] == 'false' else '')
 
 
 # git-env-ok: local_descendant runs git with an env that drops every GIT_* name
@@ -889,7 +890,8 @@ def evidence_text(s):
              'the push, so no live-head check or fetch reaches it.'
              % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip'))
     if unpub:
-        live_check = '(check `git cat-file -t %s` prints `commit`; ' % s.get('head')
+        live_check = ('(check `git rev-parse refs/heads/%s` prints the head, or stop: the branch moved on and this '
+                      'head is superseded; ' % unpub[0])
     elif s.get('pr'):
         live_check = ('(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints '
                       '`commit`, a bare `git fetch origin` if not, never a refspec fetch; ' % (s['pr'], s.get('head')))

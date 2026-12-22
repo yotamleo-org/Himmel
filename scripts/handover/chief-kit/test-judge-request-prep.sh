@@ -256,14 +256,17 @@ has "re-judge: the delta judge carries the DELTA-JUDGE line" "$(printf '%s' "$so
 himmel_branch="$(git -C "$REPO_ROOT" symbolic-ref -q --short HEAD)"
 himmel_parent="$(git -C "$REPO_ROOT" rev-parse -q --verify "HEAD^{commit}^" 2>/dev/null)"
 if [ -n "$himmel_branch" ] && [ -n "$himmel_parent" ]; then
-    printf '{"headRefOid":"%s","headRefName":"%s","title":"fix(x): [%s-9001] an unpushed head"}\n' "$himmel_parent" "$himmel_branch" "$KP" > "$WORK/pr-6526.json"
+    printf '{"headRefOid":"%s","headRefName":"%s","isCrossRepository":false,"title":"fix(x): [%s-9001] an unpushed head"}\n' "$himmel_parent" "$himmel_branch" "$KP" > "$WORK/pr-6526.json"
     prep 6526 "$himmel_head"
     eq "13148 unpushed: the local tip on top of the PR's live head prepares" "$rc" 0
     has "13148 unpushed: the brief is marked unpublished" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "UNPUBLISHED head \`$himmel_head\`"
     prep 6526 "$(printf '%s' "$himmel_head" | cut -c1-12)"
     eq "13148 unpushed: a short head resolves to the local tip" "$rc" 0
     has "13148 unpushed: the short head's block names the full local tip" "$so" "head: $himmel_head"
-    printf '{"headRefOid":"%s","headRefName":"no-such-branch-13148","title":"fix(x): [%s-9001] no local branch"}\n' "$himmel_parent" "$KP" > "$WORK/pr-6527.json"
+    printf '{"headRefOid":"%s","headRefName":"%s","isCrossRepository":true,"title":"fix(x): [%s-9001] a fork PR"}\n' "$himmel_parent" "$himmel_branch" "$KP" > "$WORK/pr-6528.json"
+    prep 6528 "$himmel_head"
+    if [ "$rc" != 0 ]; then pass "13148 unpushed: a fork PR's branch name never selects the local tip"; else fail "13148 unpushed: rc 0 for a fork PR"; fi
+    printf '{"headRefOid":"%s","headRefName":"no-such-branch-13148","isCrossRepository":false,"title":"fix(x): [%s-9001] no local branch"}\n' "$himmel_parent" "$KP" > "$WORK/pr-6527.json"
     prep 6527 "$himmel_head"
     if [ "$rc" != 0 ]; then pass "13148 unpushed: a head that is not the local tip of the PR's branch refuses"; else fail "13148 unpushed: rc 0 with no local branch"; fi
     has "13148 unpushed: the refusal names the live head" "$se" "$himmel_parent"

@@ -891,18 +891,18 @@ if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'branch brz is not on' "$WORK
 else fail "13148 branch u5 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 
 prun() { dj_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?; }
-printf '%s bry\n' "$DJ" > "$GH_STUB_DIR/420"
+printf '%s bry false\n' "$DJ" > "$GH_STUB_DIR/420"
 lspec p1 420 "$NDOC" jp420a; prun p1
 if [ "$dj_rc" = 0 ] && grep -q "unpublished: head $NDOC is the local tip of bry" "$WORK/dj.err"; then pass "13148 PR: the local tip on top of the PR's live head dispatches, marked unpublished"
 else fail "13148 PR p1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 has "13148 PR: the brief names the unpublished head and the live head" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
 lacks "13148 PR: an unpublished brief asks for no live-head check" "$(jf prompt)" "headRefOid\` equals the head"
 lacks "13148 PR: an unpublished brief asks for no fetch" "$(jf prompt)" "git fetch origin"
-has "13148 PR: an unpublished brief still checks the head is a local commit" "$(jf prompt)" "(check \`git cat-file -t $NDOC\` prints \`commit\`; then"
+has "13148 PR: an unpublished brief checks the branch still points at the head" "$(jf prompt)" "(check \`git rev-parse refs/heads/bry\` prints the head, or stop: the branch moved on and this head is superseded; then"
 lspec p2 420 "$NSRC" jp420b; prun p2
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 420' "$WORK/dj.err"; then pass "13148 PR: a descendant of the live head that is not the local tip is refused"
 else fail "13148 PR p2 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
-printf '%s bry\n' "$NCI" > "$GH_STUB_DIR/421"
+printf '%s bry false\n' "$NCI" > "$GH_STUB_DIR/421"
 lspec p3 421 "$NDOC" jp421a; prun p3
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 421' "$WORK/dj.err"; then pass "13148 PR: a local tip that does not descend from the live head is refused"
 else fail "13148 PR p3 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
@@ -911,10 +911,14 @@ lspec p4 422 "$NDOC" jp422a; prun p4
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ]; then pass "13148 PR: a PR whose branch gh does not name is refused off its live head"
 else fail "13148 PR p4 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 git -C "$DREPO" branch -qf "ev\$(id)" "$NDOC" || fail "13148: cannot make the shell-syntax branch fixture"
-printf '%s %s\n' "$DJ" "ev\$(id)" > "$GH_STUB_DIR/423"
+printf '%s %s false\n' "$DJ" "ev\$(id)" > "$GH_STUB_DIR/423"
 lspec p6 423 "$NDOC" jp423a; prun p6
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 423' "$WORK/dj.err"; then pass "13148 PR: a branch name carrying shell syntax is never accepted as the local tip"
 else fail "13148 PR p6 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s bry true\n' "$DJ" > "$GH_STUB_DIR/424"
+lspec p7 424 "$NDOC" jp424a; prun p7
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 424' "$WORK/dj.err"; then pass "13148 PR: a fork PR's branch name never selects a local tip"
+else fail "13148 PR p7 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 lspec p5 420 "$NDOC" jp420c; srun p5
 if [ "$s_rc" = 1 ] && [ -z "$s_out" ]; then pass "13148 PR: a checkout without the branch refuses the unpushed head"
 else fail "13148 PR p5 rc=$s_rc err: $(cat "$WORK/s.err")"; fi
