@@ -369,7 +369,7 @@ check "dry-run --relay: exit 0" "$rc" "0"
 contains "dry-run --relay: reports HIMMEL_CONSOLE_RELAY=1" "$out" "HIMMEL_CONSOLE_RELAY=1"
 contains "dry-run --relay: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --relay: forces profile=chief-relay" "$out" "profile=chief-relay"
-contains "dry-run --relay: defaults the model to claude-sonnet-5-6" "$out" "worker.log claude-sonnet-5-6 standard"
+contains "dry-run --relay: defaults the model to claude-sonnet-5-6" "$out" "/worker.log claude-sonnet-5-6 standard"
 
 rc=0; out="$(bash "$SCRIPT" --dry-run --relay --profile worker-impl PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run --relay --profile worker-impl: refused with exit 2" "$rc" "2"
