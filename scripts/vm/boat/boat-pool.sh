@@ -19,7 +19,8 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> [--wait-sec
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
-    otherwise 0 ok, 1 a fanout suite failed, 2 usage, refusal or malformed state, 4 no start admitted, 6 cleanup incomplete"
+    fanout exits 125 when a suite could not be run; otherwise 0 ok, 1 a fanout suite failed,
+    2 usage, refusal or malformed state, 4 no start admitted or the start failed, 6 cleanup incomplete"
 
 log() { printf 'boat-pool: %s\n' "$*" >&2; }
 die() { local rc="$1"; shift; log "$*"; exit "$rc"; }
@@ -71,7 +72,7 @@ STATE_OK='type == "object" and .version == 1 and (.sandboxes | type) == "array" 
         (.slot | type) == "string" and (.slot | test("^[A-Za-z0-9_-]+$")) and (.state | IN("starting", "warm", "reaping", "lost"))
         and (if .id == null then (.state | IN("starting", "lost")) else (.id | type) == "string" and (.id | test("^[A-Za-z0-9_-]+$")) end)
         and (.type | IN("small", "default")) and (.created_at | type) == "number" and (.last_used | type) == "number"
-        and (.idle_ttl | type) == "number" and (.worktree | type) == "string"
+        and (.idle_ttl | type) == "number" and (.worktree | type) == "string" and (.config | type) == "string"
         and (.busy == null or ((.busy.pid | type) == "number" and (.busy.since | type) == "number" and (.busy.until | type) == "number")))
     and ([.sandboxes[].slot] | unique | length) == (.sandboxes | length)
     and ([.sandboxes[].id | strings] | (unique | length) == length)'
@@ -156,6 +157,16 @@ cli_reason() {
     printf '%s' "$text"
 }
 
+pool_label() {
+    local f="$POOL/id" id
+    if [ ! -e "$f" ]; then
+        id="$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" && [ "${#id}" = 16 ] || return 1
+        (umask 077 && printf '%s-%s\n' "$POOL_NAME" "$id" >"$f.$$") || return 1
+        ln "$f.$$" "$f" 2>/dev/null
+        rm -f "$f.$$"
+    fi
+    LABEL="$(cat "$f")" && [[ "$LABEL" =~ ^[a-z0-9-]{1,32}-[0-9a-f]{16}$ ]] || return 1
+}
 kill_sandbox() {
     boat_cli delete "$1" --yes </dev/null >/dev/null 2>&1 && return 0
     boat_cli stop "$1" --yes </dev/null >/dev/null 2>&1
@@ -164,10 +175,18 @@ kill_sandbox() {
 labelled() {
     local out
     out="$(boat_cli list --json --all --label "$1=$2" </dev/null 2>/dev/null)" || return 1
-    jq -rse --arg k "$1" --arg v "$2" '[.. | objects | select((.id | type) == "string" and (.labels | type) == "object" and .labels[$k] == $v)
-        | select(.id | test("^[A-Za-z0-9_-]+$")) | [.id, (.labels["himmel-pool-slot"] // "")] | @tsv] | unique | .[]' <<<"$out" 2>/dev/null
+    jq -rse --arg k "$1" --arg v "$2" 'if length == 1 and (.[0] | type == "array" or (type == "object" and any(.[]; type == "array")))
+        then [.. | objects | select((.id | type) == "string" and (.labels | type) == "object" and .labels[$k] == $v)
+            | select(.id | test("^[A-Za-z0-9_-]+$")) | [.id, (.labels["himmel-pool-slot"] // "")] | @tsv] | unique | .[]
+        else error("unexpected list response") end' <<<"$out" 2>/dev/null
     case "$?" in 0 | 4) return 0 ;; *) return 1 ;; esac
 }
+gone_remote() {
+    local rows
+    rows="$(labelled himmel-pool-slot "$2")" || return 1
+    ! grep -q "^$1"$'\t' <<<"$rows"
+}
+end_sandbox() { kill_sandbox "$1" || gone_remote "$1" "$2"; }
 forget() {
     local gone
     gone="$(tx '([.sandboxes[] | select(.slot == $slot)] | first) as $e
@@ -187,8 +206,9 @@ reconcile_slot() {
     return "$rc"
 }
 reap_unrecorded() {
-    local known="$1" rows id slot rc=0
-    rows="$(labelled himmel-pool "$POOL_NAME")" || { log "cannot list the pool's sandboxes"; return 1; }
+    local rows id slot rc=0 known=""
+    rows="$(labelled himmel-pool "$LABEL")" || { log "cannot list the pool's sandboxes"; return 1; }
+    if [ "$1" = recorded ]; then known="$(state_read | jq -r '.sandboxes[].slot')" || return 1; fi
     while IFS=$'\t' read -r id slot; do
         [ -n "$id" ] || continue
         ! grep -Fxq -- "$slot" <<<"$known" || continue
@@ -205,13 +225,13 @@ start_one() {
     out="$(tx 'if (.sandboxes | length) >= $max then {state: ., out: {refused: "pool-full"}}
         elif ([.starts[] | select($now - . < 86400)] | length) >= $budget then {state: ., out: {refused: "local-day-budget"}}
         else {state: (.starts = ([.starts[] | select($now - . < 86400)] + [$now])
-            | .sandboxes += [{id: null, slot: $slot, state: "starting", type: $type, created_at: $now, last_used: $now, idle_ttl: $ttl,
+            | .sandboxes += [{id: null, slot: $slot, state: "starting", type: $type, config: $config, created_at: $now, last_used: $now, idle_ttl: $ttl,
                 worktree: "", busy: {pid: $pid, since: $now, until: ($now + 900)}}]), out: {}} end' \
         --argjson max "$MAX" --argjson budget "$DAY_BUDGET" --argjson now "$NOW" --argjson ttl "$IDLE_TTL" --argjson pid "$$" \
-        --arg slot "$slot" --arg type "$TYPE")" || die 2 "$MALFORMED"
+        --arg slot "$slot" --arg type "$TYPE" --arg config "$CONFIG")" || die 2 "$MALFORMED"
     reason="$(jq -r '.refused // empty' <<<"$out")"
     [ -z "$reason" ] || { log "admission refused: $reason"; return 4; }
-    set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$POOL_NAME" --label "himmel-pool-slot=$slot" --json
+    set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
     [ -z "$FROM" ] || set -- "$@" --from "$FROM"
     new="$(boat_cli "$@" </dev/null 2>"$SCRATCH/new.err")"
@@ -224,9 +244,15 @@ start_one() {
         return 4
     fi
     now
-    tx '.sandboxes |= map(if .slot == $slot then .id = $id | .state = "warm" | .last_used = $now
-            | .busy = (if $hold == "hold" then {pid: $pid, since: $now, until: $until} else null end) else . end) | {state: ., out: null}' \
-        --arg slot "$slot" --arg id "$id" --arg hold "$hold" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) >/dev/null || die 2 "$MALFORMED"
+    out="$(tx '{state: (.sandboxes |= map(if .slot == $slot then .id = $id | .state = "warm" | .last_used = $now
+            | .busy = (if $hold == "hold" then {pid: $pid, since: $now, until: $until} else null end) else . end)),
+        out: any(.sandboxes[]; .slot == $slot)}' \
+        --arg slot "$slot" --arg id "$id" --arg hold "$hold" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)))" || die 2 "$MALFORMED"
+    if [ "$out" != true ]; then
+        log "slot $slot was dropped while $id started; deleting it"
+        kill_sandbox "$id" || log "cannot delete $id; reap deletes it by label"
+        return 4
+    fi
     log "started $id (slot $slot)"
     NEW_ID="$id"
 }
@@ -234,13 +260,13 @@ start_one() {
 lease() {
     local out
     now
-    out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl)]
+    out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
                 out: {action: "reuse", id: $pick.id, worktree: $pick.worktree}}
           elif (.sandboxes | length) < $max then {state: ., out: {action: "start"}}
           else {state: ., out: {action: "full"}} end' \
-        --arg wt "$1" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
+        --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
         reuse) LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"; log "reused $LEASE_ID (0 starts)" ;;
         start) start_one hold || return 4; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
@@ -250,31 +276,41 @@ lease() {
 }
 renew() {
     now
-    tx '.sandboxes |= map(if .id == $id and .busy != null then .busy.until = $until else . end) | {state: ., out: null}' \
-        --arg id "$1" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) >/dev/null
+    [ "$(tx '{state: (.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy.until = $until else . end)),
+        out: any(.sandboxes[]; .id == $id and .busy.pid == $pid)}' \
+        --arg id "$1" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)))" = true ] || { log "the lease of $1 was lost"; return 1; }
     boat_cli extend "$1" --ttl $((TIMEOUT + IDLE_TTL)) </dev/null >/dev/null 2>&1
 }
 release() {
-    local id="$1" wt="${2-}"
-    boat_cli extend "$id" --ttl "$IDLE_TTL" </dev/null >/dev/null 2>&1 || log "cannot shorten the TTL of $id; its own TTL and the reaper still stop it"
+    local id="$1" wt="${2-}" mine
     now
-    tx '.sandboxes |= map(if .id == $id then .busy = null | .last_used = $now | .idle_ttl = $ttl
-            | (if $wt != "" then .worktree = $wt else . end) else . end) | {state: ., out: null}' \
-        --arg id "$id" --arg wt "$wt" --argjson now "$NOW" --argjson ttl "$IDLE_TTL" >/dev/null || log "$MALFORMED"
+    mine="$(tx '{state: (.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null | .last_used = $now | .idle_ttl = $ttl
+            | (if $wt != "" then .worktree = $wt else . end) else . end)),
+        out: any(.sandboxes[]; .id == $id and .busy.pid == $pid)}' \
+        --arg id "$id" --arg wt "$wt" --argjson pid "$$" --argjson now "$NOW" --argjson ttl "$IDLE_TTL")" || log "$MALFORMED"
     HELD="${HELD/ $id / }"
+    [ "$mine" = true ] || return 0
+    boat_cli extend "$id" --ttl "$IDLE_TTL" </dev/null >/dev/null 2>&1 || log "cannot shorten the TTL of $id; its own TTL and the reaper still stop it"
 }
 drop() {
     local slot
-    slot="$(tx '.sandboxes |= map(if .id == $id then .state = "reaping" | .busy = null else . end)
-        | {state: ., out: ([.sandboxes[] | select(.id == $id) | .slot] | first)}' --arg id "$1")" || return 2
+    slot="$(tx '([.sandboxes[] | select(.id == $id and .busy.pid == $pid) | .slot] | first) as $s
+        | {state: (.sandboxes |= map(if .slot == $s then .state = "reaping" | .busy = null else . end)), out: $s}' \
+        --arg id "$1" --argjson pid "$$")" || return 2
     HELD="${HELD/ $1 / }"
-    kill_sandbox "$1" && forget "$(jq -r . <<<"$slot")"
+    [ "$slot" != null ] || return 0
+    slot="$(jq -r . <<<"$slot")"
+    end_sandbox "$1" "$slot" && forget "$slot"
 }
 
 secret_path() {
+    case "/$1" in
+        */.aws/* | */.ssh/* | */.gnupg/* | */.docker/* | */.kube/* | */.config/gcloud/*) return 0 ;;
+    esac
     case "${1##*/}" in
         .env.example) return 1 ;;
         .env | .env.* | .envrc | .npmrc | .netrc | .pypirc | .git-credentials | *.local.json | credentials.json | id_rsa | id_ed25519 | *.pem | *.key) return 0 ;;
+        credentials | credentials.* | .pgpass | id_dsa | id_ecdsa | *.p12 | *.pfx) return 0 ;;
     esac
     return 1
 }
@@ -285,31 +321,49 @@ manifest() {
         [ -n "$p" ] || continue
         [ -f "$wt/$p" ] || continue
         secret_path "$p" && continue
-        printf '%s\n' "$p"
-    done >"$out.paths"
+        if [ -x "$wt/$p" ]; then printf 'x\t%s\n' "$p"; else printf -- '-\t%s\n' "$p"; fi
+    done >"$out.modes" || return 1
+    cut -f2- "$out.modes" >"$out.paths" || return 1
     (cd "$wt" && git hash-object --stdin-paths <"$out.paths") >"$out.shas" || return 1
-    paste "$out.shas" "$out.paths" >"$out"
+    paste "$out.shas" "$out.modes" >"$out"
 }
 remove_remote() {
     local id="$1"
     shift
-    boat_cli exec "$id" --cwd "$DEST" --timeout 120 -- rm -f -- "$@" </dev/null >/dev/null 2>&1 || { log "cannot remove deleted files on $id"; return 1; }
+    boat_cli exec "$id" --cwd "$DEST" --timeout 120 -- "$@" </dev/null >/dev/null 2>&1 || { log "cannot $1 files on $id"; return 1; }
+}
+remote_paths() {
+    local id="$1" list="$2" g
+    shift 2
+    local -a batch=()
+    while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        case "$g" in /* | .. | ../* | */../* | */..) log "refusing to touch '$g' on $id"; return 1 ;; esac
+        batch+=("$g")
+        [ "${#batch[@]}" -lt 100 ] || { remove_remote "$id" "$@" "${batch[@]}" || return 1; batch=(); }
+    done <"$list"
+    [ "${#batch[@]}" -eq 0 ] || remove_remote "$id" "$@" "${batch[@]}" || return 1
 }
 sync_tree() {
-    local id="$1" wt="$2" prev="$3" old="$POOL/manifests/$1" w="$SCRATCH/sync.$1" g st full=0
-    local -a batch
+    local id="$1" wt="$2" prev="$3" old="$POOL/manifests/$1" w="$SCRATCH/sync.$1" st
     manifest "$wt" "$w.new" || { log "cannot read the worktree files"; return 1; }
+    if [ "$prev" = "$wt" ] && [ -f "$old" ] &&
+        ! boat_cli exec "$id" --cwd "$DEST" --timeout 120 -- sh -c 'test -d .git && test -z "$(git status --porcelain --untracked-files=all)"' </dev/null >/dev/null 2>&1; then
+        log "the checkout on $id changed since its last sync; syncing it whole"
+        prev=""
+    fi
     if [ "$prev" != "$wt" ] || [ ! -f "$old" ]; then
-        full=1
         boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
         : >"$old" || return 1
     fi
-    sort "$old" >"$w.old.s"
-    sort "$w.new" >"$w.new.s"
-    comm -13 "$w.old.s" "$w.new.s" | cut -f2- >"$w.changed"
-    cut -f2- "$old" | sort >"$w.old.p"
-    cut -f2- "$w.new" | sort >"$w.new.p"
-    comm -23 "$w.old.p" "$w.new.p" >"$w.gone"
+    sort "$old" >"$w.old.s" && sort "$w.new" >"$w.new.s" &&
+        comm -13 "$w.old.s" "$w.new.s" | cut -f3- >"$w.changed" &&
+        cut -f3- "$old" | sort >"$w.old.p" && cut -f3- "$w.new" | sort >"$w.new.p" &&
+        comm -23 "$w.old.p" "$w.new.p" >"$w.gone" &&
+        awk -F '\t' 'NR == FNR {m[$3] = $2; next} ($3 in m) && m[$3] != $2 {print > (FILENAME ".mode" $2)}' "$old" "$w.new" &&
+        { [ ! -f "$w.new.modex" ] || cut -f3- "$w.new.modex" >"$w.plusx"; } &&
+        { [ ! -f "$w.new.mode-" ] || cut -f3- "$w.new.mode-" >"$w.minusx"; } || { log "cannot compare the manifests"; return 1; }
+    remote_paths "$id" "$w.gone" rm -f -- || return 1
     if [ -s "$w.changed" ]; then
         rm -rf "$w.stage" && mkdir -p "$w.stage" || return 1
         sed 's|^|./|' "$w.changed" | tr '\n' '\0' | tar -C "$wt" --null -T - -cf - | tar -C "$w.stage" -xf -
@@ -318,18 +372,10 @@ sync_tree() {
         boat_cli push "$id" "$w.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
         rm -rf "$w.stage"
     fi
-    batch=()
-    while IFS= read -r g; do
-        [ -n "$g" ] || continue
-        case "$g" in /* | .. | ../* | */../* | */..) log "refusing to delete '$g' on $id"; return 1 ;; esac
-        batch+=("$g")
-        [ "${#batch[@]}" -lt 100 ] || { remove_remote "$id" "${batch[@]}" || return 1; batch=(); }
-    done <"$w.gone"
-    [ "${#batch[@]}" -eq 0 ] || remove_remote "$id" "${batch[@]}" || return 1
-    if [ "$full" = 1 ]; then
-        boat_cli exec "$id" --cwd "$DEST" --timeout 300 -- sh -c 'git init -q . && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -qm baseline' \
-            </dev/null >/dev/null 2>&1 || true
-    fi
+    [ ! -s "$w.plusx" ] || remote_paths "$id" "$w.plusx" chmod 755 -- || return 1
+    [ ! -s "$w.minusx" ] || remote_paths "$id" "$w.minusx" chmod 644 -- || return 1
+    boat_cli exec "$id" --cwd "$DEST" --timeout 300 -- sh -c '{ test -d .git || git init -q .; } && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
+        </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $id"; return 1; }
     mv -f "$w.new" "$old" || return 1
     log "synced $(wc -l <"$w.changed" | tr -d ' ') changed, $(wc -l <"$w.gone" | tr -d ' ') removed to $id"
 }
@@ -340,7 +386,7 @@ remote() {
 }
 
 reap_pass() {
-    local mode="$1" ttl=null all=false picked row id slot rc=0 known
+    local mode="$1" ttl=null all=false picked row id slot rc=0
     sweep_leases || return 2
     [ "$IDLE_SET" = 0 ] || ttl="$IDLE_TTL"
     [ "$mode" != drain ] || all=true
@@ -353,13 +399,12 @@ reap_pass() {
         [ -n "$row" ] || continue
         id="$(jq -r '.id // empty' <<<"$row")" slot="$(jq -r .slot <<<"$row")"
         if [ -n "$id" ]; then
-            if kill_sandbox "$id"; then forget "$slot"; log "deleted $id"; else rc=6; log "cannot delete $id; it stays recorded"; fi
+            if end_sandbox "$id" "$slot"; then forget "$slot"; log "deleted $id"; else rc=6; log "cannot delete $id; it stays recorded"; fi
         elif reconcile_slot "$slot"; then forget "$slot"
         else rc=6; log "slot $slot is unresolved; it stays recorded"; fi
     done < <(jq -c '.[]' <<<"$picked")
     [ "$mode" != quiet ] || return "$rc"
-    known="$(state_read | jq -r '.sandboxes[].slot')" || return 2
-    reap_unrecorded "$known" || rc=6
+    reap_unrecorded recorded || rc=6
     return "$rc"
 }
 tidy() {
@@ -392,6 +437,7 @@ on_exit() {
 setup() {
     (umask 077 && mkdir -p "$POOL/manifests") || die 2 "no pool state directory"
     SCRATCH="$(mktemp -d "$POOL/scratch.XXXXXX")" || die 2 "no scratch directory" # prim-ok: the scratch stays on the pool state's disk, beside the manifests it is moved into
+    pool_label || die 2 "cannot read or create the pool's label"
     trap on_exit EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -404,7 +450,7 @@ worktree_root() {
 }
 idle_ids() {
     now
-    state_read | jq -r --argjson now "$NOW" '.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl) | .id'
+    state_read | jq -r --argjson now "$NOW" --arg config "$CONFIG" '.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config) | .id'
 }
 
 cmd_acquire() {
@@ -593,7 +639,7 @@ cmd_drain() {
     else
         bad=1
         log "the pool state is malformed; draining by label"
-        reap_unrecorded "" || rc=6
+        reap_unrecorded all || rc=6
     fi
     [ "$rc" = 0 ] || die 6 "drain is incomplete; a sandbox may still run"
     if [ "$bad" = 1 ]; then
@@ -639,6 +685,7 @@ while [ "$#" -gt 0 ]; do
     shift 2
 done
 [ -z "$ENVIRONMENT" ] || [ -z "$FROM" ] || die 2 "--environment and --from exclude each other"
+CONFIG="$TYPE/$ENVIRONMENT/$FROM"
 POOL="$POOL_ROOT/$POOL_NAME"
 case "$verb" in
     acquire) cmd_acquire ;;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fake-boat-cli.sh — an offline stand-in for the boat CLI (https://docs.boat.dev/cli-reference.md): a sandbox is a local folder.
-# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb> switches).
+# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb>, fail-git and list-garbage switches, on-new and on-exec hooks).
 set -uo pipefail
 F="$(cd "$(dirname "$0")/.." && pwd)/fake"
 mkdir -p "$F/sandboxes"
@@ -33,6 +33,7 @@ case "$verb" in
         mkdir -p "$F/sandboxes/$id/root"
         : >"$F/sandboxes/$id/running"
         jq -cn --arg id "$id" --argjson l "$labels" '{id: $id, state: "idle", labels: $l}' >"$F/sandboxes/$id/meta.json"
+        [ ! -x "$F/on-new" ] || "$F/on-new"
         if [ -e "$F/new-garbage" ]; then echo "created, see dashboard"; exit 0; fi
         printf '{"event":"creating","id":"%s"}\n{"event":"ready","id":"%s","ip":"203.0.113.7","state":"idle"}\n' "$id" "$id" ;;
     exec)
@@ -49,6 +50,8 @@ case "$verb" in
             esac
         done
         [ "$#" -gt 0 ] || { echo "no command" >&2; exit 2; }
+        case "$*" in *git*) [ ! -e "$F/fail-git" ] || exit 1 ;; esac
+        [ ! -x "$F/on-exec" ] || "$F/on-exec"
         args=()
         for a in "$@"; do args+=("$(local_path "$id" "$a")"); done
         if [ -n "$cwd" ]; then cd "$cwd" 2>/dev/null || { echo "no such directory" >&2; exit 1; }; fi
@@ -72,6 +75,7 @@ case "$verb" in
         printf '%s %s\n' "$verb" "$1" >>"$F/ended.log" ;;
     list)
         refused
+        if [ -e "$F/list-garbage" ]; then echo '{"message":"moved"}'; exit 0; fi
         want=""
         while [ "$#" -gt 0 ]; do
             case "$1" in --label) want="$2"; shift 2 ;; *) shift ;; esac
