@@ -74,7 +74,7 @@ mk_wt() {
     mkdir -p "$(dirname "$path")"
     git -C "$REPO" worktree add -q "$path" -b "$branch" >/dev/null 2>&1 || bad "worktree add $branch"
 }
-commit_in() { git -C "$1" add -A && git -C "$1" commit -q -m "$2"; }
+commit_in() { { git -C "$1" add -A && git -C "$1" commit -q -m "$2"; } || bad "commit in $1"; }
 
 run_prune() {
     (
@@ -298,19 +298,31 @@ echo "CASE 10: another process acts between the last check and the removal"
 RACE_BIN="$TMP_ROOT/race-bin"; mkdir -p "$RACE_BIN"
 REAL_GIT=$(command -v git) || bad "git"
 export REAL_GIT REPO
+REAL_MV=$(command -v mv) || bad "mv"
+export REAL_MV
+cat > "$RACE_BIN/relock" <<'SHIM'
+#!/usr/bin/env bash
+"$REAL_GIT" -C "$REPO" worktree unlock "$RACE_WT" 2>/dev/null
+"$REAL_GIT" -C "$REPO" worktree lock --reason "live holder" "$RACE_WT"
+SHIM
+cat > "$RACE_BIN/mv" <<'SHIM'
+#!/usr/bin/env bash
+case "$RACE:$1" in claim:*/locked) relock ;; esac
+exec "$REAL_MV" "$@"
+SHIM
 cat > "$RACE_BIN/git" <<'SHIM'
 #!/usr/bin/env bash
-relock() { "$REAL_GIT" -C "$REPO" worktree unlock "$RACE_WT" 2>/dev/null; "$REAL_GIT" -C "$REPO" worktree lock --reason "live holder" "$RACE_WT"; }
 case "$RACE:$*" in
     commit:*"worktree remove"*"$RACE_WT")
         echo late > "$RACE_WT/late.txt"
         "$REAL_GIT" -C "$RACE_WT" add late.txt && "$REAL_GIT" -C "$RACE_WT" commit -q -m late ;;
     swap:*"worktree unlock $RACE_WT"|swap:"-C $RACE_WT rev-parse --absolute-git-dir") relock ;;
     relock:*"worktree remove"*"$RACE_WT") relock ;;
+    checkout:*"update-ref"*" -d refs/heads/"*) "$REAL_GIT" -C "$REPO" worktree add -q "$RACE_WT-other" feat/checkout ;;
 esac
 exec "$REAL_GIT" "$@"
 SHIM
-chmod +x "$RACE_BIN/git"
+chmod +x "$RACE_BIN/git" "$RACE_BIN/mv" "$RACE_BIN/relock"
 run_race() { ( export RACE="$1" RACE_WT="$2"; shift 2; STUB_DIR="$RACE_BIN:$STUB_DIR" run_prune --apply "$@" ); }
 lock_reason() { git -C "$REPO" worktree list --porcelain | awk -v p="$1" '$0 == "worktree " p { f = 1; next } /^$/ { f = 0 } f && /^locked/ { print }'; }
 
@@ -328,7 +340,14 @@ printf 'feat/late-a merged\n' >> "$STATES"
 out=$(run_race commit "$W_LATE_A")
 expect "10: a late commit on a merged branch keeps its branch" "$out" test "$(git -C "$REPO" log -1 --format=%s feat/late-a 2>/dev/null)" = late
 
-for kind in swap relock; do
+W_CHECKOUT="$TMP_ROOT/wt-checkout"; mk_wt "$W_CHECKOUT" feat/checkout
+printf 'x\n' > "$W_CHECKOUT/work.txt"; commit_in "$W_CHECKOUT" "work"
+checkout_tip=$(git -C "$REPO" rev-parse feat/checkout)
+printf 'feat/checkout merged\n' >> "$STATES"
+out=$(run_race checkout "$W_CHECKOUT")
+expect "10: a branch another tree checked out during the prune is kept" "$out" test "$(git -C "$W_CHECKOUT-other" rev-parse -q --verify HEAD)" = "$checkout_tip"
+
+for kind in swap claim relock; do
     w="$TMP_ROOT/wt-$kind"; mk_wt "$w" "feat/$kind"
     printf 'x\n' > "$w/work.txt"; commit_in "$w" "work"
     printf 'feat/%s merged\n' "$kind" >> "$STATES"

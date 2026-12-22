@@ -680,9 +680,11 @@ PRUNE_TS=$(date -u +%Y%m%dT%H%M%SZ)
 
 delete_branch_at() {
     local br="$1" tip="$2" list
-    list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null) || return 1
-    ! grep -qxF "branch refs/heads/$br" <<<"$list" || return 1
     git -C "$PRIMARY_WORKTREE" update-ref --no-deref -d "refs/heads/$br" "$tip" 2>/dev/null || return 1
+    if ! list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null) || grep -qxF "branch refs/heads/$br" <<<"$list"; then
+        git -C "$PRIMARY_WORKTREE" update-ref "refs/heads/$br" "$tip" "" 2>/dev/null || true
+        return 1
+    fi
     git -C "$PRIMARY_WORKTREE" config --local --remove-section "branch.$br" 2>/dev/null || true
 }
 
@@ -693,13 +695,14 @@ claim_stale_lock() {
     gd=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || return 1
     LOCK_FILE="$gd/locked"
     LOCK_CLAIM="$gd/locked.prune-$$"
+    now=$(cat "$LOCK_FILE" 2>/dev/null) && [ "$now" = "$seen" ] && lock_reason_stale "$now" || return 1
     mv "$LOCK_FILE" "$LOCK_CLAIM" 2>/dev/null || return 1
-    if now=$(cat "$LOCK_CLAIM" 2>/dev/null) && [ "$now" = "$seen" ] && lock_reason_stale "$now"; then return 0; fi
+    if now=$(cat "$LOCK_CLAIM" 2>/dev/null) && [ "$now" = "$seen" ]; then return 0; fi
     restore_lock || true
     return 1
 }
 restore_lock() {
-    ln "$LOCK_CLAIM" "$LOCK_FILE" 2>/dev/null || [ -e "$LOCK_FILE" ] || return 1
+    ln "$LOCK_CLAIM" "$LOCK_FILE" 2>/dev/null || [ -e "$LOCK_FILE" ] || mv -n "$LOCK_CLAIM" "$LOCK_FILE" 2>/dev/null || return 1
     rm -f "$LOCK_CLAIM"
 }
 
