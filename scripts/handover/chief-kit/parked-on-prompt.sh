@@ -49,7 +49,7 @@ elif [ ! -r "$ledger" ] && [ ! -d "$trust_dir/days" ] && [ ! -d "$trust_dir/lega
     exit 0
 fi
 
-wdir="$(mktemp "${TMPDIR:-/tmp}/parked-on-prompt.XXXXXX")" || { echo 'parked=?'; exit 0; }
+wdir="$(mktemp -t parked-on-prompt.XXXXXX)" || { echo 'parked=?'; exit 0; }
 trap 'rm -f "$wdir" "$wdir.main" "$wdir.legacy1" "$wdir.legacy2"' EXIT
 windows=()
 if [ -r "$ledger" ]; then
