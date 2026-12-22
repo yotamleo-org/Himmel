@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 gpin=d028523911d97c7f2c8773bf8e8d03cb5218128f
 
-grep -q "GRAPHIFY_FORK_REF:-$gpin}" scripts/lib/graphify-bin.sh || fail "graphify pin is not $gpin"
+grep -q "GRAPHIFY_FORK_REF:-$gpin}" scripts/lib/graphify-bin.sh || fail "graphify pin is not ${gpin:0:7}"
 
 jq -e --arg p "$gpin" '
   (.entries[] | select(.name == "graphify")
