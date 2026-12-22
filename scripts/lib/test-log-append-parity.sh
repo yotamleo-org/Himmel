@@ -395,6 +395,8 @@ done
 env PATH="$bare/none" /bin/bash "$SH" "$root/none-sh.log" x 2>/dev/null
 check "sh with neither python3 nor node refuses" "$?" "1"
 [ ! -e "$root/none-sh.log" ] && [ ! -e "$root/none-sh.log.lock" ] && ok || bad "sh wrote without python3 or node"
+(cd "$HERE/.." && CDPATH=. bash lib/log-append.sh "$root/cdpath-sh.log" x)
+check "sh invoked by a relative path under CDPATH=. appends" "$(cat "$root/cdpath-sh.log" 2>/dev/null)" "x"
 
 echo "== a failed publish after a rotation restores the live log and the archive; a directory swapped in is never written into"
 real_ln=$(command -v ln)
@@ -548,6 +550,9 @@ class Lib(object):
 
         def call(*a):
             moving_into(a[1] if name == "renamex_np" else a[3])
+            if os.environ.get("NOEXCL"):
+                ctypes.set_errno(22)
+                return -1
             return fn(*a)
 
         return call
@@ -589,9 +594,9 @@ link_run() {
     printf 'live-1\nlive-2\n' > "$f"
     printf 'ARCHIVE\n' > "$f.1"
     case "$impl" in
-        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" RENAME_FAIL="$fail_to" PY_HOOK="$hooks/fail_link.py" PATH="$shim:$pyshim:$PATH" tmo 20 env "$@" bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 env "$@" node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
-        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 env "$@" python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        sh) LINK_TARGET="$f" LINK_KIND="$kind" MV_FAIL="$fail_to" RENAME_FAIL="$fail_to" PY_HOOK="$hooks/fail_link.py" PATH="$shim:$pyshim:$PATH" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= "$@" bash "$SH" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        mjs) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= "$@" node --import "$hooks/fail-link.mjs" "$MJS" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
+        py) LINK_TARGET="$f" LINK_KIND="$kind" RENAME_FAIL="$fail_to" LOG_APPEND_PY="$PY" tmo 20 env RECREATE= FAIL_ALL= NOEXCL= "$@" python3 "$hooks/fail_link.py" --max-bytes 20 "$f" "newline-newline" 2>/dev/null ;;
     esac
 }
 for impl in sh mjs py; do
@@ -645,6 +650,15 @@ for impl in sh mjs py; do
     check "$impl without hard links, a live log recreated under the publish is never clobbered" "$(cat "$d/n.log" 2>/dev/null)" "FOREIGN"
     check "$impl without hard links, recreated live log: the old live log survives in .1" "$(cat "$d/n.log.1" 2>/dev/null)" "$(printf 'live-1\nlive-2')"
     [ -z "$(ls "$d"/n.log.new.* 2>/dev/null)" ] && ok || bad "$impl left a staged file after a recreated live log"
+    link_run "$impl" nolink "$d/x.log" "" NOEXCL=1
+    check "$impl without hard links or a no-replace rename: rotation succeeds" "$?" "0"
+    check "$impl without hard links or a no-replace rename: the line lands" "$(cat "$d/x.log")" "newline-newline"
+    check "$impl without hard links or a no-replace rename: the old log is the archive" "$(cat "$d/x.log.1")" "$(printf 'live-1\nlive-2')"
+    [ -z "$(ls "$d"/x.log.new.* "$d"/x.log.bak.* 2>/dev/null)" ] && ok || bad "$impl left a staged or backup file without a no-replace rename"
+    link_run "$impl" nolink "$d/y.log" "" RECREATE=1 NOEXCL=1
+    rc=$?
+    [ "$rc" -ne 0 ] && ok || bad "$impl exited 0 after a live log reappeared under a copy publish"
+    check "$impl without a no-replace rename, a live log recreated under the publish is never clobbered" "$(cat "$d/y.log" 2>/dev/null)" "FOREIGN"
 done
 
 shim2="$root/shim2"

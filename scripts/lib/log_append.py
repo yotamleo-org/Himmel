@@ -209,14 +209,13 @@ def copy_new(src, dst, dfd):
             raise OSError(errno.EINVAL, "not a regular file", src)
         tfd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
         try:
-            while True:
-                chunk = os.read(sfd, 65536)
-                if not chunk:
-                    break
+            for chunk in iter(lambda: os.read(sfd, 65536), b""):
                 write_all(tfd, chunk)
         except OSError:
+            made = os.fstat(tfd)
             os.close(tfd)
-            quietly(os.unlink, dst, dir_fd=dfd)
+            if same(made, lstat(dst, dfd)):
+                quietly(os.unlink, dst, dir_fd=dfd)
             raise
         os.close(tfd)
     finally:

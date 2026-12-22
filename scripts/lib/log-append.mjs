@@ -125,8 +125,9 @@ const copyNew = (src, dst) => {
       const buf = Buffer.alloc(65536);
       for (let n = fs.readSync(sfd, buf); n > 0; n = fs.readSync(sfd, buf)) writeAll(tfd, buf.subarray(0, n));
     } catch (e) {
+      const made = fs.fstatSync(tfd);
       fs.closeSync(tfd);
-      fs.rmSync(dst, { force: true });
+      if (same(made, lstat(dst))) fs.rmSync(dst, { force: true });
       throw e;
     }
     fs.closeSync(tfd);
