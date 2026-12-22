@@ -22,7 +22,7 @@ fi
 out=$(bash "$tst" 2>&1) || bad="$bad suite"
 echo "$out"
 for row in "empty root package.json: git stash denied" "empty root package.json: git status allowed"; do
-    printf '%s\n' "$out" | grep -qF "PASS $row" || bad="$bad row"
+    grep -qF "PASS $row" <<<"$out" || bad="$bad row"
 done
 
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
