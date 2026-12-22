@@ -1581,6 +1581,9 @@ printf "import '../foo-lib.mjs';\n" > "$CJ/scripts/jira/x.test.ts"
 mkdir -p "$CJ/marketplace/plugins/luna-mcp/src" "$CJ/marketplace/plugins/luna-mcp/tests"
 printf '// lm\n' > "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
 printf "run('lm.ts');\nimport '../../../../scripts/foo-lib.mjs';\n" > "$CJ/marketplace/plugins/luna-mcp/tests/e.test.ts"
+mkdir -p "$CJ/scripts/lib/tests"
+printf '// sl\n' > "$CJ/scripts/sl-store.mjs"
+printf "import '../../sl-store.mjs';\n" > "$CJ/scripts/lib/tests/s.test.mjs"
 git -C "$CJ" add -A
 git -C "$CJ" commit -q -m "chore: suites"
 j_root="$(git -C "$CJ" rev-parse HEAD)"
@@ -1605,6 +1608,10 @@ printf '// changed\n' >> "$CJ/scripts/jira/jl.ts"
 printf '// changed\n' >> "$CJ/scripts/api-lane/w.test.mjs"
 git -C "$CJ" commit -q -am "fix: the jira lib and one api-lane suite"
 j_on="$(git -C "$CJ" rev-parse HEAD)"
+git -C "$CJ" checkout -q -b sl "$j_base"
+printf '// changed\n' >> "$CJ/scripts/sl-store.mjs"
+git -C "$CJ" commit -q -am "fix: the lib a scripts/lib/tests suite imports"
+j_rng_sl="${j_base}..$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b lon "$j_base"
 printf '// changed\n' >> "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
 git -C "$CJ" commit -q -am "fix: the luna-mcp lib"
@@ -1635,6 +1642,12 @@ out="$( cd "$CJ" && printf '%s\n' 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1'; then pass "J6 HIMMEL_SUITES_LOCAL=1 refuses a JS/TS = CI"; else fail "J6 local flag: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" "$JW" 'SUITE scripts/jira/live/jira-live.test.ts = CI' 'SUITE scripts/jira/live/teardown.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/live/jira-live.test.ts (CI skips it' && ! grepq "$out" -F 'NOT ACCEPTED scripts/jira/live/teardown.test.ts' && grepq "$out" -F '5 impacted, 1 without a verdict, 1 to CI'; then pass "J7 a CI-skips suite is refused and its directory neighbour accepted"; else fail "J7 CI skips: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = CI')"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7b a scripts/lib/tests suite given = CI is refused: CI writes no line for it"; else fail "J7b lib tests = CI: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = PASS')"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J7c a scripts/lib/tests suite given = PASS is accepted"; else fail "J7c lib tests = PASS: rc=$rc out=$out"; fi
+out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
@@ -2273,7 +2286,7 @@ out=$(fn_plan HIMMEL_SUITES_LOCAL=1)
 fl_expect 'FN7 HIMMEL_SUITES_LOCAL=1 plans the untouched suite LOCAL' '^LOCAL scripts/test-fn-other\.sh \(HIMMEL_SUITES_LOCAL=1'
 
 echo "== fast-local static floor =="
-ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" {on=1; next} on && $0 == "\"" {exit} on' "$IS")
+ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" || $0 == "FAST_LOCAL_ALWAYS=\"" {on=1; next} on && $0 == "\"" {on=0} on' "$IS")
 ff_max=$(sed -n 's/^FAST_LOCAL_MAX_SECS=//p' "$IS")
 ff_bad=""
 ff_n=0
@@ -2342,6 +2355,23 @@ if [ "$rc" -eq 0 ] && grepq "$out" '^verdict ok'; then pass 'FF4c green floor re
 ff_change plain/data.txt more
 ff_is --plan "$ff_base..HEAD"
 if [ "$rc" -eq 0 ] && ! grepq "$out" 'test-ws5-invariants'; then pass 'FF5 impacted selection does not run the floor'; else fail "FF5 floor leaked into an impacted selection: rc=$rc out=$out"; fi
+git -C "$FFL" reset -q --hard "$ff_base" || exit 1
+mkdir -p "$FFL/scripts/docs"
+printf '#!/usr/bin/env bash\n! grep -q DRIFT plain/data.txt\n' > "$FFL/scripts/docs/test-workflow-page-drift.sh"
+printf 'scripts/docs/test-workflow-page-drift.sh\t1\n' >> "$FFL/scripts/ci/suite-durations.tsv"
+printf 'ok\n' > "$FFL/plain/other.txt"
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: always-list fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change plain/data.txt DRIFT
+ff_is --plan "$ff_base..HEAD"
+fl_expect 'FA1 an impacted selection plans a selected FAST_LOCAL_ALWAYS suite LOCAL-FAST' '^LOCAL-FAST scripts/docs/test-workflow-page-drift\.sh '
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=0 fail=1 '; then pass 'FA2 the planted drift is red in --fast-local, before push'; else fail "FA2 planted drift rc=$rc out=$out"; fi
+ff_change plain/other.txt more
+ff_is --plan "$ff_base..HEAD"
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/docs/test-workflow-page-drift\.sh'; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="
@@ -4126,6 +4156,63 @@ px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
 px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
+
+MT="$(fixture_mktemp_dir)" || exit 1
+(
+    fixture_enter_git_init_dir "$MT" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+MT_SUITE=scripts/evidence/test-mutate-targets.sh
+mt_mk() { mkdir -p "$MT/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$MT/$1"; }
+mt_mk "$MT_SUITE" '# fixture: names no scanned file'
+mt_mk scripts/evidence/drivers/himmel/1.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/targ.sh:2\necho x'
+mt_mk scripts/evidence/drivers/himmel/2.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/textt.sh::echo target: a, b\necho x'
+mt_mk scripts/evidence/drivers/himmel/3.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/old.sh:2\necho x'
+mt_mk scripts/tools/targ.sh $'# t\necho target'
+mt_mk scripts/tools/textt.sh $'# t\necho target: a, b'
+mt_mk scripts/tools/old.sh $'# t\necho renamed target'
+mt_mk scripts/tools/other.sh $'# t\necho other'
+git -C "$MT" add -A
+git -C "$MT" commit -q -m "chore: base"
+mt_commit() {
+    git -C "$MT" add -A || return 1
+    git -C "$MT" commit -q -m "fix: $1" || return 1
+    mt_range="$(git -C "$MT" rev-parse HEAD~1)..$(git -C "$MT" rev-parse HEAD)"
+}
+mt_change() { printf '# changed\n' >> "$MT/$1" && mt_commit "change $1"; }
+mt_is() { ( cd "$MT" && bash "$IS" "$@" 2>/dev/null ); }
+
+mt_change scripts/tools/targ.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: plain selects test-mutate-targets.sh for a line-form target edit"; else fail "mutate target: plain: $out"; fi
+mt_shim="$MT/.git/shim"
+mkdir -p "$mt_shim"
+printf '%s\n' '#!/bin/sh' 'if [ "$1" = -v ] && [ "$2" = "^$" ]; then exit 2; fi' 'exec /usr/bin/grep "$@"' > "$mt_shim/grep"
+chmod +x "$mt_shim/grep"
+mt_err="$( cd "$MT" && PATH="$mt_shim:$PATH" bash "$IS" "$mt_range" 2>&1 >/dev/null )"
+mt_rc=0
+( cd "$MT" && PATH="$mt_shim:$PATH" bash "$IS" "$mt_range" >/dev/null 2>&1 ) || mt_rc=$?
+if [ "$mt_rc" -eq 2 ] && grepq "$mt_err" -F "listing the mutation target paths failed"; then pass "mutate target: a failing path-list stage stops with io_fail, not an empty list"; else fail "mutate target: path-list failure: rc=$mt_rc err=$mt_err"; fi
+out="$(mt_is "$mt_range" --shell)"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: --shell selects test-mutate-targets.sh"; else fail "mutate target: --shell: $out"; fi
+printf '%s\n' scripts/tools/targ.sh > "$MT/mt-paths.txt"
+out="$( cd "$MT" && bash "$IS" --paths-file "$MT/mt-paths.txt" "$mt_range" 2>/dev/null )"
+if grepq "$out" -Fx "scripts/tools/targ.sh	$MT_SUITE"; then pass "mutate target: --paths-file pairs the target with test-mutate-targets.sh"; else fail "mutate target: --paths-file: $out"; fi
+mt_change scripts/tools/textt.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: a text-form target whose text holds a comma and a colon is read by its path"; else fail "mutate target: text form: $out"; fi
+git -C "$MT" mv scripts/tools/old.sh scripts/tools/new.sh && mt_commit "rename old.sh"
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: rename old name selects test-mutate-targets.sh"; else fail "mutate target: rename old name: $out"; fi
+mt_change scripts/evidence/drivers/himmel/1.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: driver edited selects test-mutate-targets.sh"; else fail "mutate target: driver edited: $out"; fi
+mt_change scripts/tools/other.sh
+out="$(mt_is "$mt_range")"
+if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
+rm -rf "$MT"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

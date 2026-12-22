@@ -59,7 +59,7 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     echo "WARN headed-arm: $_caps_lib did not load; this launch carries no subagent caps" >&2
 fi
 
-NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-5}"
+NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-6}"
 [ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-5"
 _context_profile="chief"
 [ "$ROLE" != "signer" ] || _context_profile="signer"

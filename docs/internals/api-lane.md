@@ -21,6 +21,7 @@ feature's own switch.
 | `scripts/cr/critic-first-pass.sh` (claude critic) | no standing row: the panel has no claude row, and the `claude_floor` critic (codex out of quota, with a loud alert from the panel) runs on the subscription, not the API lane; a claude row an adopter adds in `critics.local.json` is the only critic route here | provider `claude-api` for that adopter row; with the lane off, the refusal sends no alert (the lane is off by design) and the critic is skipped; a critic never runs on the subscription, for any refusal or failure; a policy refusal (exit 2 with the launcher's `claude-api: policy refusal:` line) makes the critic print `claude critic BROKE` and exit 1, never a clean skip |
 | `scripts/graphify/graph-cadence.sh --semantic` | `claude-cli` when run bare; the scheduled `graph-publish-himmel` runner passes `claude-api` on auto | `GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api` |
 | `scripts/cleanup/steering-cull-cadence.sh` | `claude-cli` | `STEERING_CULL_BACKEND=claude-api`, or `arm --backend claude-api --api-account A\|B\|C\|D` |
+| A live proof of one release version | none: a proof call is billed spend and never runs unless a signed allowance covers it | `HIMMEL_API_PROOF=<version>:<TICKET-KEY>` on a `claude-api.sh` call; see [Live-proof allowance](#live-proof-allowance) |
 
 Both cadences default to the subscription (`claude-cli`) because every API
 account (A, B, C and D) can run dry; the API lane is an explicit opt-in there.
@@ -683,8 +684,132 @@ There is no `auto` account routing, role map, subscription fallback or Telegram 
 Sender-side `--corpus` / `--purpose` enforcement on `claude-api.sh` and `openai-api.mjs`, live station Google roster
 provisioning, and the one live capped Gemini receipt remain owed on the tracking ticket.
 
+## Live-proof allowance
+
+A version's live proofs spend against one operator-set allowance: a signed
+`allowance` row (and `allowance-top-up` rows) in a declared release's operator
+chain, which an agent session cannot write. The launcher books each proof call
+in the credit ledger and refuses the call that would pass the allowance.
+
+**The tag.** `HIMMEL_API_PROOF=<version>:<TICKET-KEY>`, for example
+`v1.1.3:ACME-1`. A call with no tag is untouched. A tagged call runs these
+steps first, before any roster key, pick or ledger access, in this order:
+
+1. the tag must match `<version>:<TICKET-KEY>`;
+2. the reader, `release allowance-status --version <v> --json`, runs with a 15
+   second limit and must return a `valid` allowance;
+3. a caller `ANTHROPIC_API_KEY` is refused (`allowance-caller-key`): a proof call
+   draws the roster key of the account the ledger books;
+4. a moved release seam (`seam_moved`) with the default credit roster is refused
+   (`allowance-seam-moved`); a test roster may move the seam;
+5. the job id becomes `proof:<version>:<KEY>:<job id>`, with the prefix added
+   once, so a rotated retry keeps its id;
+6. `api-credit-state.mjs reserve` runs with `--proof`, `--allowance-usd`,
+   `--allowance-proofs`, `--allowance-anchor <rows>:<last>` and
+   `--allowance-chain <digest,...>`, one sha-256 digest per allowance row, each
+   over the one before and over the row's release, id and signature. The reader
+   prints them as `anchor.chain`; an answer with no chain, one that does not
+   have exactly `rows` lowercase hex digests, is `allowance-reader-failed`.
+
+Every refusal in this list, and every answer to the tagged reserve that is not
+`PROCEED`, prints `claude-api: refused-allowance: <reason>` and exits 2 before
+the alert stamp and before any subscription fallback: no alert, no fallback and
+nothing spawned, whatever `HIMMEL_API_FALLBACK` says. The reasons:
+`allowance-bad-tag`, `allowance-reader-failed`, `no-allowance` (the reader finds
+no signed row, which is also what a Mac host reports, since the verb is
+Linux-only), `allowance-unreadable`, `allowance-caller-key`,
+`allowance-seam-moved`, `allowance-job-id`, and the reserve's own:
+`over-allowance`, `proof-not-named` (the KEY is not on the allowance),
+`proof state unseeded`, `chain shrank`, `chain rewritten`, `invalid-identity`.
+
+**The ledger.** `scripts/lib/api-credit-state.mjs` keeps a `proof_anchors`
+entry per version, the `{rows, last, digest}` of the operator chain the ledger has seen;
+`digest` is the chain digest at row `rows`, so it binds the content of every row up to it.
+All four proof commands take the ledger lock:
+
+- `proof-anchor --version <v> --rows <n> --last <id> --chain <digests>` only raises the anchor
+  (a shorter chain, or the same rows with another last id, is refused `chain
+  shrank`; a chain whose digest at the stored row count differs from the stored
+  digest, so any earlier row was rewritten or deleted, is refused `chain
+  rewritten`), and runs with no account set. `release operator allowance` calls it after it
+  appends its row; if that call fails the row stays written and the verb exits 3
+  with the line to run.
+- `proof-anchor --reset ... --chain <digests> [--carry-usd <n>]` sets the anchor exactly, so it
+  may lower it, and with `--carry-usd` books one settled job
+  `proof:<v>:carry:<epoch>` at that amount. It refuses when `CLAUDECODE` is set.
+- `proof-status --version <v> --allowance-usd <n>` prints
+  `{version, usd, booked, left, by_proof}` with no account set. The launcher
+  prints it after settle as `claude-api: proof spend: ...`.
+- `reserve --proof <v>:<KEY> ...` keeps its account (`HIMMEL_API_ACCOUNT`, and the
+  job is stored under it) but books across every account's `proof:<v>:` jobs.
+  Inside the lock, in order: refuse `proof state unseeded` when the reader
+  shows rows and the ledger has neither an anchor nor a `proof:<v>:` job; refuse
+  `chain shrank` when the reader has fewer rows than the stored anchor, or the
+  same rows with another last id; refuse `chain rewritten` when the reader's
+  digest at the stored row count is not the stored digest; compute `booked`; refuse `SKIPPED-ALLOWANCE`
+  when `booked` plus the call's budget passes the allowance (this holds with
+  `enforce_budget: false`); write the job, store the larger anchor, and print
+  `PROCEED` with `allowance: {usd, booked, left}`, where `booked` includes this
+  call's budget.
+
+**The booking rule.** A job books its `actual_usd` when it is settled above zero
+and was not released by the sweep; every other job (reserved, unknown, released,
+or settled at zero) books its `maximum_usd`. `proof-status` and `reserve` share
+the one computation.
+
+**Rollover.** `rollover` clears an account's jobs, but first it moves what its
+`proof:<v>:` jobs booked (the settled actual, else the maximum, by the booking
+rule) into a ledger-level `proof_carry[<v>]` of `{usd, by}`. `reserve` and
+`proof-status` add that carry to the version's booking (its per-proof split
+keeps the ticket keys), and a version with a carry counts as seen, so the next
+tagged call is neither unseeded nor free of the earlier spend. No operator
+re-seed is needed for a rollover, and carries from several rollovers add up.
+
+**Anchor upgrade.** An anchor written before the digest existed has no
+`digest`. It is accepted once: the same rows need the same last id, and the
+next reserve or `proof-anchor` that passes stores the digest. From then on the
+rewrite check applies.
+
+**Re-seeding.** A truncated or restored operator chain makes the next
+reserve refuse `chain shrank` or `chain rewritten`. The operator, from a terminal no
+Claude session started, runs
+
+```text
+release operator allowance <release> --version <v> --anchor-only [--carry-usd <n>]
+```
+
+which runs the same operator fence as the verb, re-reads the verified chain and
+calls `proof-anchor --reset`; `--carry-usd` books an amount the ledger lost for
+another reason, since a rollover now keeps its own spend and jobs still held by
+other accounts are already booked.
+
+**Residuals.**
+
+- The reader and the verb are Linux-only for the operator: on a Mac host the
+  reader finds no row, so a tagged call there is refused `no-allowance`.
+- A rotated or retried call books its failed first attempt at its maximum (a
+  failed call settles at zero, which books the maximum), so retries spend the
+  allowance faster than the provider bills.
+- An operator chain restored to an older state is refused (`chain shrank`), and
+  one rewritten anywhere before the stored count is refused (`chain rewritten`),
+  because the digest at each row binds the rows before it. A hand-edited ledger
+  file, or one restored from before the anchor was set, is caught only by those
+  and the `proof state unseeded` refusal, and a ledger whose stored anchor was
+  deleted by hand is seeded again from the reader. What stays trusted is the
+  reader: the digests come from the signed chain the launcher reads. A chain of
+  more than 2000 rows is refused as an invalid argument.
+- `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the reader only under a fixture
+  credit roster (`HIMMEL_API_CREDIT_CONFIG`) whose `ledger_path` lies outside the
+  real state directory; the default roster, a copy or a link of it, and a config
+  that is missing or has no `ledger_path` all ignore it.
+- `HIMMEL_API_PROOF`, `HIMMEL_API_PROOF_CHIEF` and that seam are removed from the
+  spawned `claude` and by `strip-env.sh`.
+
 ## Test seams
 
+- `HIMMEL_API_ALLOWANCE_READER=<path>` replaces the allowance reader (called as
+  `<path> release allowance-status --version <v> --json`), honoured only under a
+  `HIMMEL_API_CREDIT_CONFIG` whose `ledger_path` is outside the real state directory.
 - `HIMMEL_API_ALERT_CMD=<path>` replaces the Telegram sender. Every test that
   can reach the failure path sets a stub, so no test sends a real message.
 - `HIMMEL_API_ALERT_DIR=<dir>` moves the rate-limit stamps.

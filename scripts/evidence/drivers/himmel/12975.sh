@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a branch that adds a code comment clears the review marker with no comments row, while a guard diff with no blast row is still refused
 # not-shown: hosted CI, live critics and the prepublish and comment lints, which run in their own suites. The fixture runs the clear gate alone.
-# mutate: scripts/cr/clear-review-marker.sh:1702
+# mutate: scripts/cr/clear-review-marker.sh:1715
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER

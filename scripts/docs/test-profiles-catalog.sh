@@ -98,9 +98,10 @@ d=$(mkfix rel) && (cd "$TMP" && bash "$GEN" --check --root rel >/dev/null 2>&1);
 [ "$rc" = 0 ] && ok "--root accepts a relative directory" || bad "--root with a relative directory rc=$rc"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
-for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
+for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'have the same tools' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
     grep -qF -- "$needle" "$PAGE" && ok "near-duplicates: $needle" || bad "near-duplicates: missing $needle"
 done
+[ "$(grep -c '(profiles-matrix.md)' "$PAGE")" = 1 ] && ok "page links profiles-matrix.md exactly once" || bad "page does not hold exactly one link to profiles-matrix.md"
 HEADER='| name | kind | model | effort | tools | MCP | permission mode | launch line |'
 [ "$(grep -m1 '^| name |' "$PAGE")" = "$HEADER" ] && ok "page header row is exactly the eight columns" || bad "page header row is not the eight columns"
 for k in install launch agent route antigravity; do
