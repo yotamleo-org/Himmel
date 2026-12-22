@@ -28,9 +28,10 @@ echo "   flags to clear: $n (want 1)"
 
 echo "3. the same clip when the check fails"
 printf '{"code":500}' > "$tmp/thread.json"
-n="$(backfill | grep -c '^thread flags')"
-echo "   flags to clear: $n (want 0)"
-[ "$n" = 0 ] || bad="$bad failed-check-cleared"
+out="$(backfill)"; rc=$?
+n="$(printf '%s\n' "$out" | grep -c '^thread flags')"
+echo "   exit $rc (want 0), flags to clear: $n (want 0)"
+[ "$rc" = 0 ] && [ "$n" = 0 ] || bad="$bad failed-check-cleared"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

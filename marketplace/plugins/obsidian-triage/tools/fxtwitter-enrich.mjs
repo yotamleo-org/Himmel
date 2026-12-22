@@ -1408,11 +1408,11 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   if (adds && existing) {
     const { head } = splitThreadTail(existing[0]);
     if (head.trimEnd() === `\n${section}`) { adds = false; why = "thread already in the clip"; }
-    else if (threadWouldShrink(head, section)) return { kind: "no-new-text", chars: 0, message: `${rel} -- kept the fuller thread already in the clip` };
+    else if (threadWouldShrink(head, section)) { adds = false; why = "kept the fuller thread already in the clip"; }
   }
-  const cleared = !adds && Object.keys(markers).length > 0;
+  const cleared = Object.keys(markers).length > 0;
   const out = adds
-    ? { kind: "adds-text", chars: cap.extraChars, message: `${rel} -- thread adds ${cap.extraChars} chars` }
+    ? { kind: "adds-text", chars: cap.extraChars, cleared, message: `${rel} -- thread adds ${cap.extraChars} chars` }
     : { kind: "no-new-text", chars: 0, cleared, message: `${rel} -- ${why}${cleared ? "; thread flag cleared" : ""}` };
   if (!apply || (!adds && !cleared)) return out;
 

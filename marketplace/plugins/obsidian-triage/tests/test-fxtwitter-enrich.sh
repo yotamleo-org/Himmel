@@ -1037,6 +1037,7 @@ printf -- '---\nsource: https://x.com/alice/status/142\nneeds_thread: true\n---\
 t24n_sum="$(vault_sum "$t24n_vault")"
 printf '{ "code": 500 }\n' >"$t24_fx/142.json"
 FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24n_vault" --apply >"$tmpdir/t24n.out" 2>&1
+assert "Test24e: the failed thread check still exits 0" "0" "$?"
 assert "Test24e: a failed thread check keeps needs_thread for a retry" "$t24n_sum" "$(vault_sum "$t24n_vault")"
 
 t24h_vault="$tmpdir/vault-t24h"; mk_x_clip "$t24h_vault" a.md alice 150

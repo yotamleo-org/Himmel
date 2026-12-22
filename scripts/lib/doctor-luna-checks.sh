@@ -112,7 +112,7 @@ luna_check_enrichment_sla() {
         case "$stamp" in
             '') ;;
             *[!0-9]*) ts=$(date -d "$stamp" +%s 2>/dev/null || date -j -f %Y-%m-%d "${stamp%%T*}" +%s 2>/dev/null) ;;  # gnu-ok: BSD date -j is paired on the same line
-            *) ts=$stamp ;;
+            *) ts=$((10#$stamp)) ;;
         esac
         [ -n "$ts" ] || ts=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || ts=$now  # gnu-ok: BSD stat -f is paired on the same line
         age=$((now - ts)); [ "$age" -ge 0 ] || age=0

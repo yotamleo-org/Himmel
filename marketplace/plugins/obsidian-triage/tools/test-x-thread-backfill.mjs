@@ -7,13 +7,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderThreadSection } from "./fxtwitter-enrich.mjs";
 
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), "x-thread-backfill.mjs");
 const root = mkdtempSync(join(tmpdir(), "x-thread-backfill-"));
 const URL_81 = ["https:", "", "x.com", "solo", "status", "81"].join("/");
 const LINK = ["https:", "", "example.com", "code"].join("/");
 
-const clipText = (extra) => `---
+const clipText = (extra, held = "") => `---
 source: ${URL_81}
 processed: true
 needs_thread: true
@@ -21,17 +22,18 @@ ${extra}---
 ## The Idea
 only post
 
+${held}
 ## Source
 ${URL_81}
 `;
 const post = (id, who, text) => ({ id, author: { screen_name: who }, text });
 const alone = { code: 200, thread: [post("81", "solo", "only post")] };
 
-function run(name, { extra = "", answer = alone, scrapling = null, apply = true }) {
+function run(name, { extra = "", answer = alone, scrapling = null, apply = true, held = "" }) {
   const vault = join(root, name);
   mkdirSync(join(vault, "Clippings"), { recursive: true });
   const clip = join(vault, "Clippings", "a.md");
-  writeFileSync(clip, clipText(extra));
+  writeFileSync(clip, clipText(extra, held));
   const fixture = join(vault, "thread.json");
   writeFileSync(fixture, JSON.stringify(answer));
   const env = { ...process.env, FXT_THREAD_FIXTURE: fixture, LUNA_STATE_DIR: join(vault, "state") };
@@ -73,11 +75,16 @@ try {
     assert.strictEqual(text, clipText(""));
     assert.match(out, /^thread flags to clear: 1$/m);
   });
+  test("a clip holding a fuller thread than the answer is cleared too", () => {
+    const held = renderThreadSection([{ id: "81", handle: "solo", mine: true, text: "only post" }, { id: "83", handle: "solo", mine: true, text: "the continuation" }]);
+    const { text } = run("fuller", { answer: { code: 200, thread: [...alone.thread, post("82", "bob", `code: ${LINK}`)] }, held });
+    assert.ok(!/^needs_thread:/m.test(text) && text.includes("the continuation") && !text.includes(LINK), text);
+  });
   const down = { code: 500 };
   for (const [name, opts] of [
     ["a failed fetch", { answer: down, scrapling: { status: "error" } }],
     ["a Scrapling-only page", { answer: down, scrapling: { status: "ok", posts: [post("81", "solo", "only post")] } }],
-    ["an answer without the clipped post", { answer: { code: 200, thread: null } }],
+    ["an answer without the clipped post", { answer: { code: 200, thread: [post("82", "bob", "other")] } }],
   ]) {
     test(`${name} keeps needs_thread`, () => {
       const { text } = run(name.replace(/\W+/g, "-"), opts);
