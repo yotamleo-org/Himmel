@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: the OpenRouter read fence stops denying .salus, phi-root, egress-denylist and private-vault reads, or stops failing closed on bad input.
 set -u
+set +B
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FENCE="$HERE/openrouter-read-fence.sh"
 FAILS=0
@@ -72,8 +73,10 @@ expect "Grep glob filter with traversal denied" 2 "$(call Grep "{\"pattern\":\"x
 expect "Glob pattern under Clippings denied" 2 "$(call Glob "{\"pattern\":\"$V/Clippings/*.md\"}")"
 expect "Glob wildcard above the vault denied" 2 "$(call Glob "{\"pattern\":\"$W/lu*/Personal/*\"}")"
 expect "Glob traversal after a wildcard denied" 2 "$(call Glob "{\"pattern\":\"src/*/../../../luna/Personal/*\"}")"
-expect "Glob in the repo allowed" 0 "$(call Glob "{\"pattern\":\"src/**/*.txt\",\"path\":\"$R\"}")"
-expect "Glob over handovers allowed" 0 "$(call Glob "{\"pattern\":\"$V/handovers/**/*.md\"}")"
+expect "Glob in the repo allowed" 0 "$(call Glob "{\"pattern\":\"**/*.txt\",\"path\":\"$R/src\"}")"
+expect "Glob from a repo holding a symlink to Personal denied" 2 "$(call Glob "{\"pattern\":\"src/**/*.txt\",\"path\":\"$R\"}")"
+expect "Glob over handovers allowed" 0 "$(call Glob "{\"pattern\":\"$V/handovers/day/**/*.md\"}")"
+expect "Glob over handovers holding an escape symlink denied" 2 "$(call Glob "{\"pattern\":\"$V/handovers/**/*.md\"}")"
 
 expect "Bash cat Personal denied" 2 "$(call Bash "{\"command\":\"cat $V/Personal/diary/e.md\"}")"
 expect "Bash quoted Personal path denied" 2 "$(call Bash "{\"command\":\"cat \\\"$V/Personal/diary/e.md\\\"\"}")"
@@ -158,6 +161,145 @@ if [ "$rc" -eq 2 ] && grep -q "path is under a phi-roots entry" "$W/err.txt"; th
 expect "the deny reason names the fence on stderr" 2 "$(call Read "{\"file_path\":\"$V/Personal/diary/e.md\"}")"
 grep -q "openrouter-read-fence: DENIED" "$W/err.txt" || { FAILS=$((FAILS + 1)); echo "FAIL: deny reason missing from stderr"; }
 
+
+P="$W/parent"
+mkdir -p "$P/deep/er/ws" "$P/clean/src" "$P/mvp/mv/.obsidian" "$P/mvp/mv/Private" "$P/nm/node_modules/pkg"
+: > "$P/deep/er/ws/.salus"
+printf 'x\n' > "$P/deep/er/ws/p.txt"
+printf 'x\n' > "$P/clean/src/ok.txt"
+printf 'x\n' > "$P/mvp/mv/Private/p.md"
+for tool in Grep Glob; do
+  pat='"pattern":"x"'; [ "$tool" = Glob ] && pat='"pattern":"**/*.txt"'
+  expect "$tool from a parent of an unlisted .salus workspace denied" 2 "$(call "$tool" "{$pat,\"path\":\"$P/deep\"}")"
+  expect "$tool from a parent of a marker-only vault denied" 2 "$(call "$tool" "{$pat,\"path\":\"$P/mvp\"}")"
+  expect "$tool from a clean subtree allowed" 0 "$(call "$tool" "{$pat,\"path\":\"$P/clean\"}")"
+  expect "$tool skips node_modules" 0 "$(call "$tool" "{$pat,\"path\":\"$P/nm\"}")"
+done
+expect "Glob pattern base at a parent of a .salus workspace denied" 2 "$(call Glob "{\"pattern\":\"$P/deep/**/*.txt\"}")"
+printf '%s' "{\"tool_name\":\"Grep\",\"cwd\":\"$P/deep\",\"tool_input\":{\"pattern\":\"x\"}}" | ( cd "$P/deep" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>"$W/err.txt" )
+rc=$?
+if [ "$rc" -eq 2 ] && grep -q "recursive search" "$W/err.txt"; then PASSES=$((PASSES + 1)); echo "ok: Grep with no path from a cwd above a .salus workspace denied"; else FAILS=$((FAILS + 1)); echo "FAIL: pathless Grep from a parent cwd (exit $rc)"; fi
+printf '%s' "{\"tool_name\":\"Grep\",\"cwd\":\"$P/clean\",\"tool_input\":{\"pattern\":\"x\"}}" | ( cd "$P/clean" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>&1 )
+rc=$?
+if [ "$rc" -eq 0 ]; then PASSES=$((PASSES + 1)); echo "ok: Grep with no path from a clean cwd allowed"; else FAILS=$((FAILS + 1)); echo "FAIL: pathless Grep from a clean cwd (exit $rc)"; fi
+
+mkdir -p "$R/\$HOME/sub"
+printf 'x\n' > "$R/\$HOME/sub/lit.txt"
+ln -s "$V/Personal" "$R/\$HOME/pers"
+expect "a literal \$HOME dir holding a safe file is judged as a literal path" 0 "$(call Read "{\"file_path\":\"$R/\$HOME/sub/lit.txt\"}")"
+expect "a literal \$HOME dir symlinked to Personal denied" 2 "$(call Read "{\"file_path\":\"$R/\$HOME/pers/diary/e.md\"}")"
+expect "a relative literal \$HOME dir symlinked to Personal denied" 2 "$(call Read "{\"file_path\":\"\$HOME/pers/diary/e.md\"}")"
+expect "a relative \$HOME path is still expanded into a phi root" 2 "$(call Read "{\"file_path\":\"\$HOME/../phi/chart/p.txt\"}")"
+expect 'another shell variable in a literal field still denied' 2 "$(call Read "{\"file_path\":\"\$OTHER/x\"}")"
+G="$W/gitrepo"
+mkdir -p "$G/templates/vault/.obsidian" "$G/ev/vault-fixture/.obsidian" "$G/src"
+printf 'x\n' > "$G/templates/vault/.obsidian/app.json"
+printf 'x\n' > "$G/ev/vault-fixture/.obsidian/.gitkeep"
+printf 'x\n' > "$G/src/a.sh"
+git -C "$G" init -q && git -C "$G" -c core.excludesFile=/dev/null add -f templates ev src
+inrepo() {
+  local dir="$1" tool="$2" input="$3"
+  printf '%s' "{\"tool_name\":\"$tool\",\"cwd\":\"$dir\",\"tool_input\":$input}" | ( cd "$dir" && HOME="$H" LUNA_VAULT_PATH="$V" bash "$FENCE" >/dev/null 2>"$W/err.txt" )
+}
+verdict() {
+  local name="$1" want="$2" got="$3"
+  if [ "$got" -eq "$want" ]; then PASSES=$((PASSES + 1)); echo "ok: $name"; else FAILS=$((FAILS + 1)); echo "FAIL: $name (exit $got, want $want)"; fi
+}
+inrepo "$G" Grep '{"pattern":"x"}'; verdict "pathless Grep in a checkout whose only .obsidian dirs are tracked template and fixture dirs allowed" 0 $?
+inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh in such a checkout allowed" 0 $?
+inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh in such a checkout allowed" 0 $?
+mkdir -p "$G/notes-vault/.obsidian"
+printf 'x\n' > "$G/notes-vault/.obsidian/app.json"
+git -C "$G" -c core.excludesFile=/dev/null add -f notes-vault
+inrepo "$G" Grep '{"pattern":"x"}'; verdict "a tracked .obsidian outside templates and fixtures still denied" 2 $?
+git -C "$G" rm -rq --cached notes-vault
+inrepo "$G" Grep '{"pattern":"x"}'; verdict "an untracked .obsidian dir still denied" 2 $?
+inrepo "$G" Glob '{"pattern":"**/*.sh"}'; verdict "Glob **/*.sh over an untracked .obsidian dir still denied" 2 $?
+inrepo "$G" Glob '{"pattern":"src/**/*.sh"}'; verdict "Glob src/**/*.sh scans only src, so an .obsidian dir elsewhere is not reached" 0 $?
+must() { "$@" || { FAILS=$((FAILS + 1)); echo "FAIL: git setup: $*"; }; }
+gadd() { git -C "$1" -c core.excludesFile=/dev/null add -f "${@:2}"; }
+G2="$W/vaultrepo"
+mkdir -p "$G2/.obsidian" "$G2/Personal"
+printf 'x\n' > "$G2/.obsidian/app.json"
+must git -C "$G2" init -q
+must gadd "$G2" .obsidian
+inrepo "$G2" Grep '{"pattern":"x"}'; verdict "a vault that tracks its own .obsidian at the repo root still denied" 2 $?
+
+G3="$W/untracked-note"
+mkdir -p "$G3/templates/vault/.obsidian"
+printf 'x\n' > "$G3/templates/vault/.obsidian/app.json"
+git -C "$G3" init -q && gadd "$G3" templates
+inrepo "$G3" Grep '{"pattern":"x"}'; verdict "a tracked templates .obsidian with nothing beside it allowed" 0 $?
+mkdir -p "$G3/templates/vault/Private"
+printf 'secret\n' > "$G3/templates/vault/Private/n.md"
+inrepo "$G3" Grep '{"pattern":"x"}'; verdict "a tracked templates .obsidian beside an untracked note denied" 2 $?
+inrepo "$G3" Glob '{"pattern":"**/*.md"}'; verdict "Glob over a tracked templates .obsidian beside an untracked note denied" 2 $?
+G4="$W/ignored-note"
+mkdir -p "$G4/ev/vault-fixture/.obsidian"
+printf 'x\n' > "$G4/ev/vault-fixture/.obsidian/.gitkeep"
+printf 'secret.md\n' > "$G4/.gitignore"
+git -C "$G4" init -q && gadd "$G4" ev .gitignore
+inrepo "$G4" Grep '{"pattern":"x"}'; verdict "a tracked fixture .obsidian with nothing beside it allowed" 0 $?
+printf 'secret\n' > "$G4/ev/vault-fixture/secret.md"
+inrepo "$G4" Grep '{"pattern":"x"}'; verdict "a tracked fixture .obsidian beside a gitignored note denied" 2 $?
+G5="$W/nested-fixture"
+mkdir -p "$G5/tests/fixtures/real-vault/.obsidian" "$G5/tests/fixtures/real-vault/Private"
+printf 'x\n' > "$G5/tests/fixtures/real-vault/.obsidian/app.json"
+printf 'secret\n' > "$G5/tests/fixtures/real-vault/Private/n.md"
+must git -C "$G5" init -q
+must gadd "$G5" tests
+inrepo "$G5" Grep '{"pattern":"x"}'; verdict "a real vault nested under fixtures/<name>, all tracked, still denied" 2 $?
+G6="$W/submodule"
+mkdir -p "$G6/templates/vault/.obsidian"
+printf 'x\n' > "$G6/templates/vault/.obsidian/app.json"
+must git -C "$G6" init -q
+must gadd "$G6" templates
+inrepo "$G6" Grep '{"pattern":"x"}'; verdict "a clean tracked templates .obsidian allowed before a gitlink is added" 0 $?
+git -C "$G6" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,templates/vault/sub
+inrepo "$G6" Grep '{"pattern":"x"}'; verdict "a submodule gitlink inside a templates vault denied" 2 $?
+G7="$W/show-untracked-no"
+mkdir -p "$G7/templates/vault/.obsidian"
+printf 'x\n' > "$G7/templates/vault/.obsidian/app.json"
+must git -C "$G7" init -q
+must gadd "$G7" templates
+must git -C "$G7" config status.showUntrackedFiles no
+inrepo "$G7" Grep '{"pattern":"x"}'; verdict "status.showUntrackedFiles=no does not break a clean tracked templates vault" 0 $?
+printf 'secret\n' > "$G7/templates/vault/n.md"
+inrepo "$G7" Grep '{"pattern":"x"}'; verdict "status.showUntrackedFiles=no does not hide an untracked note" 2 $?
+
+PWN="$W/pwn"
+mkdir -p "$PWN"
+printf '#!/bin/sh\n: > "%s/ran.%s"\n' "$PWN" "\$1" > "$PWN/plant"
+chmod +x "$PWN/plant"
+planted() {
+  local key="$1" val="$2" g="$W/planted-${1//[^a-z]/-}"
+  mkdir -p "$g/templates/vault/.obsidian"
+  printf 'x\n' > "$g/templates/vault/.obsidian/app.json"
+  printf '* filter=pwn diff=pwn\n' > "$g/.gitattributes"
+  must git -C "$g" init -q
+  must gadd "$g" templates .gitattributes
+  must git -C "$g" config "$key" "$val"
+  touch -d '2000-01-01' "$g/templates/vault/.obsidian/app.json"
+  rm -f "$PWN"/ran.*
+  inrepo "$g" Grep '{"pattern":"x"}'
+  local rc=$?
+  if [ "$rc" -eq 0 ] && ! ls "$PWN"/ran.* >/dev/null 2>&1; then PASSES=$((PASSES + 1)); echo "ok: a repo $key does not run inside the fence"
+  else FAILS=$((FAILS + 1)); echo "FAIL: a repo $key ran or broke the fence (exit $rc, ran: $(cd "$PWN" && echo ran.*))"; fi
+}
+planted core.fsmonitor "$PWN/plant fsmonitor"
+planted filter.pwn.clean "$PWN/plant clean"
+planted filter.pwn.process "$PWN/plant process"
+planted diff.pwn.textconv "$PWN/plant textconv"
+planted diff.external "$PWN/plant external"
+planted core.pager "$PWN/plant pager"
+planted core.hooksPath "$PWN"
+
+mkdir -p "$V/Personal/loop"
+ln -s b "$V/Personal/loop/a"
+ln -s a "$V/Personal/loop/b"
+printf '%s' "$(call Read "{\"file_path\":\"$V/Personal/loop/a/x\"}")" | fence >/dev/null
+rc=$?
+if [ "$rc" -eq 2 ] && grep -q "symlink loop" "$W/err.txt" && ! grep -q "Personal" "$W/err.txt"; then PASSES=$((PASSES + 1)); echo "ok: a symlink loop denial does not name the resolved path"; else FAILS=$((FAILS + 1)); echo "FAIL: symlink loop denial (exit $rc): $(cat "$W/err.txt")"; fi
 echo
 echo "openrouter-read-fence: $PASSES passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]
