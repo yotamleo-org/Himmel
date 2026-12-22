@@ -6,8 +6,8 @@ expiring, revocable key, and it logs every call. It is a standalone `systemd --u
 Claude plugin: it has no skills, commands or hooks, and it is not listed in the marketplace.
 
 Stage 1 ships the `reader` role only. The role list, the role-path gate and the key schema already
-carry the seams for writer, manager, admin and salus, but none of those exist yet and a key that
-names one is refused.
+carry the seams for writer, manager and admin, but none of those exist yet and a key that names one
+is refused.
 
 ## What it serves
 
@@ -28,8 +28,8 @@ input schema, limits and caps.
    `LUNA_MCP_PUBLIC_URL`. Keys are stored as SHA-256 hashes and compared in constant time. A key needs
    a finite `expiresAt`. The key file is re-read as soon as its size, inode or timestamps change, so a
    revocation applies on the very next call.
-3. The requested collections are intersected with the key's `allowedCollections`. `salus` is never
-   served, and an empty list is never sent to QMD (QMD would treat it as "search everything").
+3. The requested collections are intersected with the key's `allowedCollections`. `salus` is
+   served only from a named index (see The salus index), and an empty list is never sent to QMD (QMD would treat it as "search everything").
 4. Egress: the collection must map to corpora in `scripts/qmd/qmd-collection-corpus.json`, and for
    every one of them `scripts/guardrails/egress-matrix.json` must hold a literal
    `(corpus, provider, luna-mcp-read)` row whose verdict is `allow+log`, and
@@ -49,7 +49,7 @@ input schema, limits and caps.
    The file's leading YAML
    frontmatter is parsed with a real YAML parser on the first 64 KiB. `repo: salus` is refused in any
    YAML spelling (quoted, tagged, block scalar, list, anchor or merge key; any case; a string or any
-   list element). A header that does not close inside that window, does not parse, is not a mapping,
+   list element); the one exception is the salus index below. A header that does not close inside that window, does not parse, is not a mapping,
    repeats a key, or holds a `repo` value that cannot be classified is refused too.
 7. Search hits are never trusted as QMD sent them. Each `qmd://` URI is decoded per segment, run
    through the same jail and disk check, and the returned `title` and `snippet` are rebuilt from the
@@ -114,6 +114,27 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
   path jail, and need no daemon.
 * The egress matrix still decides which provider may see the collection.
 
+### The salus index
+
+`salus` is the medical vault. It is served only when a named index defines it, for example:
+
+```json
+{ "salus": { "url": "http://localhost:8182", "tokenFile": "/abs/path/http-token-salus", "config": "/abs/path/salus.yml" } }
+```
+
+* In the shared index it is refused, and it is never part of `all` or of a default search. The refusal
+  also covers a shared collection under another name that the corpus map assigns to `salus`.
+* Inside that index every markdown note is readable, in any folder: a `repo: salus` tag, or a header
+  that does not parse, refuses nothing there. The exemption belongs to the salus corpus of the named
+  index, not to the key, so the tag still refuses a note in `luna` and in every other collection.
+* The rest of the jail still applies: dot-folders (`.git`, `.claude`, `.obsidian`), symlinks that leave
+  the root, non-markdown and oversized files are refused.
+* The egress matrix admits one provider, `xai-grokbot`. Give the medical connector its own key with
+  `--collections salus`, so revoking it leaves the Luna connector working. A key without `salus` gets
+  the same answers about it as about a collection that does not exist.
+* Send medical queries to that connector only: a query sent to the Luna connector reaches the shared
+  daemon.
+
 ## Install
 
 Build once, then run as a user service. The unit binds loopback only, mounts the home directory
@@ -167,7 +188,8 @@ npm run --silent keys -- revoke <keyId>
 ```
 
 * `--collections all` expands to every collection in the QMD config except `salus`; a list such as
-  `luna-pa` makes a Luna-only key. A name that is not in the QMD config is refused.
+  `luna-pa` makes a Luna-only key. A name that is not in the QMD config is refused. `salus` is granted
+  (and a key that holds it is rotated) only while a named index in `LUNA_MCP_INDEXES` defines it.
   A named-index collection is never part of `all`; add it by name, as in `--collections all,gmail`
   or `--collections gmail`.
 * `--resource` defaults to `LUNA_MCP_PUBLIC_URL`; the key only works on that URL.

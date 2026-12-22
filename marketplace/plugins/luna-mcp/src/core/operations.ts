@@ -5,6 +5,7 @@ import { decodeQmdUri, isVaultCollection, Denied, type PolicyScope } from "../pa
 import { QmdUnavailable, verifyHits, type QmdProxy, type RateLimiter } from "../qmd-proxy.js";
 import { listDir, overlayDocs, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
 import { readWatermarkMs } from "../enrichment.js";
+import { SALUS } from "../indexes.js";
 
 export interface Access {
   collection: string | null;
@@ -76,12 +77,12 @@ function defineOp<S extends z.ZodObject>(def: {
   };
 }
 
-const usableOf = (principal: Principal): string[] => principal.allowedCollections.filter((c) => c !== "salus");
+const usableOf = (deps: OpDeps, principal: Principal): string[] => principal.allowedCollections.filter((c) => c !== SALUS || deps.isolated.has(c));
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 const clip = (s: string): string => s.slice(0, 512);
 
-function collectionOrDefault(principal: Principal, collection: string | undefined, path: string | null): string {
-  const chosen = collection ?? usableOf(principal)[0];
+function collectionOrDefault(deps: OpDeps, principal: Principal, collection: string | undefined, path: string | null): string {
+  const chosen = collection ?? usableOf(deps, principal)[0];
   if (chosen === undefined) throw new OpError(403, "collection_forbidden", "no collection is permitted for this key", { path, reason: "collection-not-allowed" });
   return chosen;
 }
@@ -96,7 +97,7 @@ interface Authorized {
 
 async function authorize(deps: OpDeps, principal: Principal, collection: string, path: string | null): Promise<Authorized> {
   const shown = path === null ? null : clip(path);
-  if (!usableOf(principal).includes(collection)) {
+  if (!usableOf(deps, principal).includes(collection)) {
     throw new OpError(403, "collection_forbidden", "collection not permitted for this key", { collection, path: shown, reason: "collection-not-allowed" });
   }
   const root = deps.roots.get(collection);
@@ -112,12 +113,21 @@ async function authorize(deps: OpDeps, principal: Principal, collection: string,
       reason: decision.reason ?? "egress-denied",
     });
   }
+  const isolated = deps.isolated.has(collection);
+  if (!isolated && decision.corpora.includes(SALUS)) {
+    throw new OpError(403, "egress_denied", "egress policy denies this collection", { collection, corpus: decision.corpora.join(","), path: shown, reason: "salus-shared-index" });
+  }
   return {
     collection,
     root,
     corpora: decision.corpora,
     corpusLabel: decision.corpora.join(","),
-    scope: { vault: isVaultCollection(collection, decision.corpora), roles: principal.roles, allowHandoversRead: principal.allowHandoversRead },
+    scope: {
+      vault: isVaultCollection(collection, decision.corpora),
+      roles: principal.roles,
+      allowHandoversRead: principal.allowHandoversRead,
+      salusIndex: isolated && decision.corpora.every((c) => c === SALUS),
+    },
   };
 }
 
@@ -164,8 +174,8 @@ const listCollections = defineOp({
   name: "list_collections",
   description: "List the collections this key may search and read. Other collections are never revealed.",
   input: z.object({}),
-  run: async (_deps, principal) => {
-    const collections = usableOf(principal);
+  run: async (deps, principal) => {
+    const collections = usableOf(deps, principal);
     return {
       data: { collections, default: collections[0] ?? null },
       accesses: [{ collection: collections.join(",") || null, corpus: null, path: null, verdict: "allow", reason: null }],
@@ -177,7 +187,7 @@ const qmdSearch = defineOp({
   name: "qmd_search",
   aliases: ["luna_search"],
   description:
-    "Search the indexed collections with typed sub-queries (lex = keywords, vec = meaning, hyde = a hypothetical answer). Results carry collection, path, title, score, line and a snippet taken from the file itself.",
+    "Search the indexed collections with typed sub-queries (lex = keywords, vec = meaning, hyde = a hypothetical answer). Results carry collection, path, title, score, line and a snippet taken from the file itself. Send a medical or health query only through a connector set up for medical notes, never through a general notes connector.",
   input: z.object({
     searches: z.array(z.object({ type: z.enum(["lex", "vec", "hyde"]), query: z.string().min(1).max(1000) })).min(1).max(5),
     collections: z.array(CollectionName).min(1).max(20).optional(),
@@ -185,7 +195,7 @@ const qmdSearch = defineOp({
     minScore: z.number().min(0).max(1).optional(),
   }),
   run: async (deps, principal, args, signal) => {
-    const usable = usableOf(principal);
+    const usable = usableOf(deps, principal);
     const requested = unique(args.collections ?? usable.filter((c) => !deps.isolated.has(c)));
     const aloneOnly = usable.find((c) => deps.isolated.has(c));
     if (requested.length === 0 && aloneOnly !== undefined) {
@@ -279,7 +289,7 @@ const readDocOp = defineOp({
   description: "Read one markdown note by collection and path. Returns content, sha256, size and mtime. Capped at 512 KiB. " + PATH_HINT,
   input: z.object({ collection: CollectionName.optional(), path: DocPath }),
   run: async (deps, principal, args) => {
-    const collection = collectionOrDefault(principal, args.collection, args.path);
+    const collection = collectionOrDefault(deps, principal, args.collection, args.path);
     const az = await authorize(deps, principal, collection, args.path);
     try {
       const doc = await readDoc(az.root, collection, args.path, az.scope);
@@ -302,7 +312,7 @@ const multiRead = defineOp({
       let collection: string | undefined = entry.collection;
       let az: Authorized | undefined;
       try {
-        collection = collectionOrDefault(principal, entry.collection, entry.path);
+        collection = collectionOrDefault(deps, principal, entry.collection, entry.path);
         az = await authorize(deps, principal, collection, entry.path);
         let doc: DocResult;
         try {
@@ -342,7 +352,7 @@ const listDirOp = defineOp({
     limit: z.number().int().min(1).max(100).default(50),
   }),
   run: async (deps, principal, args) => {
-    const collection = collectionOrDefault(principal, args.collection, args.dir ?? "");
+    const collection = collectionOrDefault(deps, principal, args.collection, args.dir ?? "");
     const az = await authorize(deps, principal, collection, args.dir ?? "");
     try {
       const page = await listDir(az.root, args.dir, az.scope, { cursor: args.cursor, limit: args.limit });
@@ -358,7 +368,7 @@ const recentDocsOp = defineOp({
   description: "List the most recently modified markdown notes of a collection, newest first. Returned paths are relative to the collection root; pass them unchanged to read_doc (no leading /, no ..).",
   input: z.object({ collection: CollectionName.optional(), limit: z.number().int().min(1).max(50).default(20) }),
   run: async (deps, principal, args) => {
-    const collection = collectionOrDefault(principal, args.collection, null);
+    const collection = collectionOrDefault(deps, principal, args.collection, null);
     const az = await authorize(deps, principal, collection, null);
     try {
       const out = await recentDocs(az.root, az.scope, args.limit, RECENT_WALK_BUDGET);

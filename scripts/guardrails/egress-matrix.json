@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-22",
   "doc": "docs/internals/egress-matrix.md",
   "semantics": {
     "evaluation": "first-match-wins over `rules`, then `default`. '*' matches any value.",
@@ -163,6 +163,11 @@
       "grant": "egress.google_private_corpora_ok",
       "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
       "why": "Decision 1866 (2026-12-01): Google Colab may take salus inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the salus wildcard hard deny"
+    },
+    {
+      "corpus": "salus", "provider": "xai-grokbot", "purpose": "luna-mcp-read",
+      "verdict": "allow+log",
+      "why": "Operator ruling 2026-12-22 (decision 2209): the xai-grokbot assistant may search and read the whole salus vault, read only, through the audited qmd MCP read service, scoped per key by the service's allowed collections; the service serves salus from its own named index and never as part of a default search. Full result text leaves the machine, so the executing service MUST append a ledger line per call. No write purpose is declared. Every other purpose for this provider, and every other assistant, stays on the hard salus wildcard directly below"
     },
     {
       "corpus": "salus", "provider": "*", "purpose": "*",
