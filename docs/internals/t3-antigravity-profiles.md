@@ -86,7 +86,7 @@ A T3 project with no pinned default model inherits the last instance used, so a 
 a chief one can start as the chief. Pin each non-himmel project's default instance (see "Antigravity
 profile instances" in `docs/internals/t3-provider-instances.md`).
 
-`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace), loaded via `localSkills` on all four profiles (`design`, `creative`, `worker`, `chief`): general Gemini 4 habits, per-model Carbon/Neon/Hydrogen prompting styles and multimodal/cache guidance (`references/gemini-4.md`), Antigravity's native `image-generator` (Nano Banana) guide and routing vs. Higgsfield (`references/antigravity-image-generator.md`), and the Higgsfield codec rule
+`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace), loaded via `localSkills` on all four profiles (`design`, `creative`, `worker`, `chief`): general Gemini 4 habits, per-model Carbon/Neon/Helium prompting styles and multimodal/cache guidance (`references/gemini-4.md`), Antigravity's native `image-generator` (Nano Banana) guide and routing vs. Higgsfield (`references/antigravity-image-generator.md`), and the Higgsfield codec rule
 (`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
 `ffmpeg -c:v libx264 -pix_fmt yuv420p`). `higgsfield-prompting` is loaded via `localSkills` from
 `marketplace/plugins/higgsfield-prompting/skills` (and excluded from `excludePlugins` so an installed

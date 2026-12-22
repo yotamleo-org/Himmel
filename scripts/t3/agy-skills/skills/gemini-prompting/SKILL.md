@@ -16,6 +16,8 @@ Applies to every `antigravity_*` thread on Gemini 4 Carbon, Gemini 4 Neon or Gem
 - Gemini answers briefly by default. Ask for more detail only when you need it, and say how much.
 - Name what to avoid as a positive instruction ("two font families, body 13px or larger")
   rather than a list of bans.
+- Do not ask for step-by-step reasoning: Gemini 4 already thinks. On a hard problem, "think
+  very hard" still helps. Tell it to say when information is missing rather than guess.
 
 ## Long context
 
@@ -31,6 +33,7 @@ Applies to every `antigravity_*` thread on Gemini 4 Carbon, Gemini 4 Neon or Gem
 - Match thinking effort to the task: raise effort before switching to a bigger model.
   Use low, medium or high on Carbon. Neon and Helium also support xhigh.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
+- For agent work, keep going until the task is done and cap the retries of any one step.
 
 For per-model prompting styles (Carbon, Neon, Helium), effort defaults, multimodal files,
 sampling parameters, repeated prompt prefixes, and worked briefs, read
@@ -41,7 +44,7 @@ sampling parameters, repeated prompt prefixes, and worked briefs, read
 For stills, icons, UI assets, transparent PNGs, and conversational single-element edits, use
 Antigravity's native `image-generator` subagent before spending Higgsfield credits. Read
 [Antigravity image generation](references/antigravity-image-generator.md) for the prompt order,
-edit-locking pattern, leaf-caller guard note, and routing vs. Higgsfield.
+edit-locking pattern, the workspace guard note, and routing vs. Higgsfield.
 
 ## Skills and rules
 

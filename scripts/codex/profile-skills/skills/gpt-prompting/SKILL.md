@@ -1,6 +1,6 @@
 ---
 name: gpt-prompting
-description: How to prompt and work as a GPT model in a Codex design or creative thread: separate developer rules from the user's request, write a plan before editing, answer in short structured output, and check UI quality (layout, hierarchy, spacing, contrast, responsive states) with a screenshot before saying done. Use before writing a long prompt or a brief for a sub-task, and before reporting a UI change as finished.
+description: How to prompt and work as a GPT model in a Codex design or creative thread: separate developer rules from the user's request, plan before editing, report the result first with its proof, and check UI quality (layout, hierarchy, spacing, contrast, responsive states) with a screenshot before saying done. Use before writing a long prompt or a brief for a sub-task, and before reporting a UI change as finished.
 ---
 
 # GPT and Codex prompting
@@ -23,12 +23,15 @@ the Antigravity profiles carry.
 
 ## Plan before you edit
 
-- For work with more than three steps or more than one file, write a numbered plan first:
-  what you will change, in which files, and how you will check each step. Then execute it
-  in order and tick the steps off.
+- For work with more than three steps or more than one file, write a short plan first: the
+  outcome, the files you will change, and the check that proves it. Choose the
+  implementation yourself within the brief's scope.
 - When the work is already authorized and the plan is clear, go straight from the plan to
   execution and verification; do not wait for a second approval. A planning-only request
   ends at the plan, and required approvals and scope limits still apply.
+- Make reasonable, reversible assumptions, say what they are, and keep going. Pause only at
+  a required approval, a material ambiguity or the brief's stated stop (`Done when: ...`).
+  When you brief a long sub-task, write that stop condition into it.
 - For a small edit, skip the plan and do it.
 - Read the existing code and styles first. Match the project's tokens, components and
   naming rather than inventing new ones.
@@ -39,7 +42,8 @@ the Antigravity profiles carry.
 
 - Follow the requested format. Otherwise lead with the result, then proof a reader can trace
   (file, command or run), then material gaps: what you did not verify or what blocks. No
-  recap, generic praise or speculative follow-ups.
+  recap, generic praise or speculative follow-ups. Write the final answer so it stands on
+  its own once the progress updates collapse, and do not trim the proof to make it shorter.
 - Use a list or a small table only when the content is a list or a comparison. One idea
   per paragraph otherwise.
 - Name files and commands exactly. Do not narrate each step you took.
