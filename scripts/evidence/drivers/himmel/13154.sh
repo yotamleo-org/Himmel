@@ -2,15 +2,14 @@
 # evidence: the add-model skill carries the migration-guide and breaking-API audit, the Claude instruction-file audit, the shared AGENTS.md and GEMINI.md audit and the skills, agents and commands audit, each with the sites and checks it names.
 # verify: feature
 # mutate: scripts/evidence/drivers/himmel/13154.claims.sh::has() { grep -qF
-# not-shown: whether an onboarding follows the skill, and the vendor guide it summarises (https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+# not-shown: whether an onboarding follows the skill, and the vendor guides it summarises (https://platform.claude.com/docs)
 set -u
 
-repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
-helper="$repo/scripts/evidence/drivers/himmel/13154.claims.sh"
-[ -f "$helper" ] || { echo "EVIDENCE-CLAIM fails: this tree has no claims check for the add-model skill"; exit 1; }
-[ -f "$repo/marketplace/plugins/himmel-ops/skills/add-model/SKILL.md" ] || { echo "EVIDENCE-CLAIM fails: no add-model skill"; exit 1; }
-# shellcheck source=scripts/evidence/drivers/himmel/13154.claims.sh
-. "$helper" "$repo"
+cd "${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}" || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
+[ -f scripts/evidence/drivers/himmel/13154.claims.sh ] || { echo "EVIDENCE-CLAIM fails: this tree has no claims check for the add-model skill"; exit 1; }
+# shellcheck disable=SC1091,SC2154
+. scripts/evidence/drivers/himmel/13154.claims.sh
+[ -f "$skill" ] || { echo "EVIDENCE-CLAIM fails: no add-model skill"; exit 1; }
 
 echo "== 1. migration guide and breaking API audit"
 need migration '### Migration guide and breaking API audit' "Read the vendor's migration guide" \
@@ -20,7 +19,7 @@ need migration '### Migration guide and breaking API audit' "Read the vendor's m
 
 echo "== 2. Claude instruction files"
 need claude-md '### Claude instruction files' "git ls-files '*CLAUDE.md'" 'docs/internals/claude-md-detail.md' \
-    'templates/luna-second-brain/_CLAUDE.md'
+    'second-brain/_CLAUDE.md'
 
 echo "== 3. shared and non-Claude instruction files"
 need agents-md '### Shared and non-Claude instruction files' 'AGENTS.md' 'GEMINI.md' 'gpt-prompting' \
