@@ -34,7 +34,7 @@ echo "new suite on the shifted tree: exit $new_rc"
 bash "$t/scripts/docs/test-workflow-page-drift-old.sh" "$t" > "$w/old.out" 2>&1; old_rc=$?
 echo "old suite on the same tree: exit $old_rc"
 if [ "$old_rc" -eq 0 ] || ! grep -q 'moved to line' "$w/old.out"; then bad="$bad old-not-red"; echo "the old suite did not go red on the shift"; fi
-grep -m2 'moved to line' "$w/old.out"
+echo "the old suite names $(grep -c 'moved to line' "$w/old.out") moved lines"
 
 echo
 echo "== 2. control: a cited text really gone still fails"
@@ -43,7 +43,7 @@ node -e 'const fs=require("fs");const m=require(process.argv[1]);const x=[...m.n
 bash "$t/scripts/docs/test-workflow-page-drift.sh" "$t" > "$w/gone.out" 2>&1; gone_rc=$?
 echo "new suite with the text of $first reworded: exit $gone_rc"
 if [ "$gone_rc" -eq 0 ] || ! grep -q 'the text is gone' "$w/gone.out"; then bad="$bad gone-not-red"; echo "a reworded target did not fail"; fi
-grep -m2 'the text is gone' "$w/gone.out"
+echo "the new suite names $(grep -c 'the text is gone' "$w/gone.out") missing texts"
 
 echo
 echo "== 3. two merges, each green alone, red together"
@@ -78,7 +78,7 @@ git -C "$r" merge -q --no-edit a >/dev/null 2>&1 || { bad="$bad merge-conflict";
 run_suite "$r"; both_rc=$?
 echo "A and B merged: exit $both_rc"
 [ "$both_rc" -ne 0 ] || { bad="$bad both-green"; echo "the merged tree was green"; }
-grep -m2 -E 'no pluginPortability row' "$w/pm.out"
+grep -m1 -o -E 'zzdemo@himmel: no pluginPortability row' "$w/pm.out"
 if grep -qF 'scripts/lanes/tests/profile-matrix.test.mjs' scripts/ci/tree-invariant-suites.txt; then echo "the push job runs this suite: it is a row of tree-invariant-suites.txt"; else bad="$bad not-in-list"; echo "the suite is not in the list"; fi
 
 echo
