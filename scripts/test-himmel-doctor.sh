@@ -2,6 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2154  # failures is set by the sourced testlib
 # Usage: bash scripts/test-himmel-doctor.sh
+# suite-sandbox: git-overlay
 KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
