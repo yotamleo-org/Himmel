@@ -2877,6 +2877,8 @@ _suite_attempts() {
     export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     export HIMMEL_TEST_FIXTURE=1
     unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
+    [ "$SUITE_TIER_MODE" != fast ] || export GUARD_CORPUS_TIER=fast
+    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
