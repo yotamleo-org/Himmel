@@ -327,6 +327,7 @@ judge_ruled() {
     scope=$(go_verdict_scope "$ANCHOR" "$VREPO") || return 1
     for f in "$ROOT/$scope/verdicts/$1"/*.md; do
         [ -f "$f" ] || continue
+        [ -z "${4:-}" ] || [ "$f" = "$4" ] || continue
         go_verdict_snapshot "$f" || continue
         snap=$GO_VERDICT_SNAP
         line=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || continue
@@ -336,7 +337,7 @@ judge_ruled() {
         text=$(printf '%s' "$snap" | tr -d '\r')
         [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
         if [ "${3:-}" != d1 ]; then
-            [ "${3:-}" != pb ] || ! printf '%s\n' "$text" | grep -qx 'delta: no-op' || continue
+            [ "${3:-}" != pb ] || ! grep -qx 'delta: no-op' <<< "$text" || continue
             printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
             continue
         fi
@@ -465,6 +466,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
         fi
         hit="" rule=""
         for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+            only=""
             if [ -n "$VC_VETO" ]; then
                 r=0; qset=$(go_supersede_of "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || r=$?
                 if [ "$r" -ne 0 ]; then
@@ -478,9 +480,12 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
                     *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
                        exit 2 ;;
                 esac
+                only=$(go_newest_real_go "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || continue
+                only=${only#* }; only=${only% *}
+                [ -n "$only" ] || continue
             fi
             for rule in pushback-upheld pushback-fixed; do
-                if judge_ruled "$q" "$fid@$fhead $rule" pb; then hit=$q; break 2; fi
+                if judge_ruled "$q" "$fid@$fhead $rule" pb "$only"; then hit=$q; break 2; fi
             done
         done
         if [ -z "$hit" ] && [ -n "$VC_VETO" ]; then

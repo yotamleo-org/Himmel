@@ -850,6 +850,13 @@ verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-uphe
 chk 93 "$SHA" --trust-path yes
 check    "16h: a GO that names no supersede stays vetoed by the NO-GO -> exit 1" "$rc" "1"
 contains "16h: the reason names the NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
+rm -rf "$VD"/JVJ "$HDIR/.locks"
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge-old e 2026-11-01T12:00:00Z
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-imp@$FHEAD pushback-fixed" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+chk 93 "$SHA" --trust-path yes
+check    "16i: an older GO of the superseding judge rules nothing under the veto -> exit 1" "$rc" "1"
+contains "16i: the Critical only the older GO ruled stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
+contains "16i: the Important the superseding GO ruled passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVJ)"
 rm -rf "$VD"/JVJ "$VD"/JVK
 export READY_STUB_BRANCH=t14
 
