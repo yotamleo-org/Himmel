@@ -1517,3 +1517,130 @@ test('monthly credit: the accounts listing shows the monthly balance and the res
   assert.equal(row.available_est_usd, '100.000000');
   assert.equal(row.resets_at, '2026-12-27T00:00:00Z');
 });
+
+const V = 'v1.1.3';
+const NO_ACCOUNT = { HIMMEL_API_ACCOUNT: undefined };
+const proofEnv = (f, env) => Object.fromEntries(Object.entries({ ...f.env, ...env }).filter(([, v]) => v !== undefined));
+const proofRun = (f, command, extra, env = {}) => {
+  const r = spawnSync(process.execPath, [SUT, command, ...extra], { env: proofEnv(f, env), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const reserveArgs = (id, usd, o = {}) => ['--id', id, '--usd', usd, '--proof', o.proof ?? `${V}:ACME-1`,
+  '--allowance-usd', o.allow ?? '10', '--allowance-proofs', o.proofs ?? 'ACME-1,ACME-2', '--allowance-anchor', o.anchor ?? '1:O-R1-0001'];
+const proofReserve = (f, id, usd, o = {}, env = {}) => proofRun(f, 'reserve', reserveArgs(id, usd, o), env);
+const roomy = (f) => {
+  for (const account of ['A', 'B']) {
+    f.config.accounts[account].cap_usd = '100.00';
+    Object.assign(f.snapshot.accounts[account], { grant_usd: '100.00', remaining_usd: '100.00' });
+  }
+  f.save();
+};
+const seed = (f, rows = 1, last = 'O-R1-0001') => roomy(f) ?? proofRun(f, 'proof-anchor',['--version', V, '--rows', String(rows), '--last', last], NO_ACCOUNT);
+
+test('P-18: a proof reserve on a ledger that never saw the version is refused unseeded; after proof-anchor it proceeds', () => {
+  const f = fixture();
+  const refused = proofReserve(f, `proof:${V}:ACME-1:j1`, '1');
+  assert.equal(refused.reason, 'proof state unseeded');
+  assert.notEqual(refused.verdict, 'PROCEED');
+  assert.equal(existsSync(f.paths.state), false);
+  seed(f);
+  const ok = proofReserve(f, `proof:${V}:ACME-1:j1`, '1');
+  assert.equal(ok.verdict, 'PROCEED', JSON.stringify(ok));
+  assert.deepEqual(ok.allowance, { usd: '10.000000', booked: '1.000000', left: '9.000000' });
+});
+
+test('R16: proof-anchor only raises; --reset sets it exactly, refuses under CLAUDECODE, and --carry-usd books one settled carry job', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  assert.equal(seed(f, 2, 'O-R1-0002').reason, 'chain shrank');
+  assert.equal(seed(f, 3, 'O-R1-9999').reason, 'chain shrank');
+  assert.equal(seed(f, 3, 'O-R1-0003').changed, false);
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 3, last: 'O-R1-0003' });
+  seed(f, 5, 'O-R1-0005');
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005' });
+  const agent = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001'], { ...NO_ACCOUNT, CLAUDECODE: '1' });
+  assert.notEqual(agent.verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005' });
+  const reset = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001', '--carry-usd', '2.5'], { ...NO_ACCOUNT, CLAUDECODE: undefined });
+  assert.equal(reset.verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 1, last: 'O-R1-0001' });
+  const carry = Object.entries(ledger(f).accounts.A.jobs).filter(([k]) => k.startsWith(`proof:${V}:carry:`));
+  assert.equal(carry.length, 1);
+  assert.equal(carry[0][1].status, 'settled');
+  assert.equal(carry[0][1].actual_usd, '2.500000');
+  const status = proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT);
+  assert.deepEqual(status, { version: V, usd: '10.000000', booked: '2.500000', left: '7.500000', by_proof: { carry: '2.500000' } });
+});
+
+test('R17: proof-status books exactly as reserve does: settled and not released is actual, anything else is maximum, across accounts', () => {
+  const f = fixture();
+  seed(f);
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:a1`, '1').verdict, 'PROCEED');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:a2`, '2').verdict, 'PROCEED');
+  proofRun(f, 'settle', ['--id', `proof:${V}:ACME-1:a1`, '--usd', '0.4', '--completion', 'verified']);
+  const b = proofReserve(f, `proof:${V}:ACME-2:b1`, '3', { proof: `${V}:ACME-2` },{ HIMMEL_API_ACCOUNT: 'B' });
+  assert.equal(b.verdict, 'PROCEED', JSON.stringify(b));
+  const st = proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT);
+  assert.deepEqual(st, { version: V, usd: '10.000000', booked: '5.400000', left: '4.600000', by_proof: { 'ACME-1': '2.400000', 'ACME-2': '3.000000' } });
+  assert.deepEqual(b.allowance, { usd: '10.000000', booked: '5.400000', left: '4.600000' });
+  assert.equal(proofRun(f, 'proof-status', ['--version', 'v9.9.9', '--allowance-usd', '10'], NO_ACCOUNT).booked, '0.000000');
+});
+
+test('R15: two accounts reserving at once against one allowance never book past it', async () => {
+  const f = fixture();
+  seed(f);
+  const go = (account, n) => new Promise((done) => {
+    const c = spawn(process.execPath, [SUT, 'reserve', ...reserveArgs(`proof:${V}:ACME-1:${account}${n}`, '3')],
+      { env: proofEnv(f, { HIMMEL_API_ACCOUNT: account }), stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.on('close', () => done(JSON.parse(out)));
+  });
+  const got = await Promise.all([go('A', 1), go('B', 1), go('A', 2), go('B', 2), go('A', 3), go('B', 3)]);
+  assert.equal(got.filter((r) => r.verdict === 'PROCEED').length, 3, JSON.stringify(got));
+  assert.equal(got.filter((r) => r.verdict === 'SKIPPED-ALLOWANCE').length, 3);
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT).booked, '9.000000');
+});
+
+test('P-4: a missing or mismatched --proof against the job id prefix is invalid-identity and writes nothing', () => {
+  const f = fixture();
+  seed(f);
+  assert.equal(proofRun(f, 'reserve', ['--id', `proof:${V}:ACME-1:j`, '--usd', '1']).reason, 'invalid-identity');
+  for (const [id, o] of [['plain-job', {}], [`proof:${V}:ACME-2:j`, {}], ['proof:v1.1.4:ACME-1:j', {}], [`proof:${V}:ACME-1:j`, { proof: 'bad' }]]) {
+    assert.equal(proofReserve(f, id, '1', o).reason, 'invalid-identity', id);
+  }
+  assert.equal(ledger(f).accounts?.A, undefined);
+});
+
+test('P-10: a reader chain shorter than the stored anchor, or the same length with another last row, is refused as shrunk', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s1`, '1', { anchor: '2:O-R1-0002' }).reason, 'chain shrank');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s2`, '1', { anchor: '3:O-R1-0009' }).reason, 'chain shrank');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s3`, '1', { anchor: '3:O-R1-0003' }).verdict, 'PROCEED');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s4`, '1', { anchor: '4:O-R1-0004' }).verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 4, last: 'O-R1-0004' });
+});
+
+test('P-13: an over-allowance reserve is SKIPPED-ALLOWANCE and writes no job, whatever enforce_budget says', () => {
+  for (const enforce of [true, false]) {
+    const f = fixture();
+    f.config.enforce_budget = enforce;
+    f.save();
+    seed(f);
+    assert.equal(proofReserve(f, `proof:${V}:ACME-1:o1`, '6').verdict, 'PROCEED');
+    const over = proofReserve(f, `proof:${V}:ACME-1:o2`, '4.000001');
+    assert.equal(over.verdict, 'SKIPPED-ALLOWANCE', JSON.stringify(over));
+    assert.equal(Object.keys(ledger(f).accounts.A.jobs).length, 1);
+    assert.equal(proofReserve(f, `proof:${V}:ACME-1:o3`, '4').verdict, 'PROCEED');
+    assert.equal(proofReserve(f, `proof:${V}:ACME-9:o4`, '0.1', { proof: `${V}:ACME-9` }).verdict, 'SKIPPED-ALLOWANCE');
+  }
+});
+
+test('proof-anchor and proof-status run with no account set, and refuse a bad argument', () => {
+  const f = fixture();
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '5'], NO_ACCOUNT).left, '5.000000');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', 'x', '--last', 'O-1'], NO_ACCOUNT).verdict, 'PROCEED');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '1'], NO_ACCOUNT).verdict, 'PROCEED');
+});

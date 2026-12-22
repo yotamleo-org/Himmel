@@ -195,6 +195,7 @@ lines = [
     "| agent | `.claude/agents/*.md`, `marketplace/plugins/*/agents/*.md` |",
     f"| route | `{ROUTES}` |",
     f"| antigravity | `{AGY}` |", "",
+    "Harness matrix (which profile runs on Claude, Antigravity and Codex, and why): [profiles-matrix.md](profiles-matrix.md).", "",
     "A route's model column is its resolved class (leaf, standard, deep, top); several rows for one kind are listed in table order.", "",
     "| name | kind | model | effort | tools | MCP | permission mode | launch line |",
     "|---|---|---|---|---|---|---|---|",

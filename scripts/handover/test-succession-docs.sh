@@ -514,6 +514,22 @@ before 'merges: the record comes before the span and the brief' "$gorule" 'worke
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'preface: a probe quoting the current token is answered, any other ignored' "$(flat "$(cat "$PREFACE")")" 'A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.'
 
+shard="$(flat "$(awk '/^## 3c\. Sub-chief shard ownership/ { f = 1; next } f && /^## / { exit } f' "$RETASK")")"
+contains 'retask 3c: the shard owns workers, capacity, checkpoint' "$shard" "its workers, its capacity (live-worker count against the lane's slots), its checkpoint (the \`HIMMEL-<provider>-lane-chief-HANDOFF\` file and its Results lines)"
+contains 'retask 3c: the shard owns its waiter' "$shard" 'and its waiter'
+contains 'retask 3c: one shard retiring touches no other' "$shard" "One shard's retirement never touches another's"
+contains 'retask 3c: the successor resumes the shard alone from the checkpoint' "$shard" 'resumes that shard alone, from the checkpoint'
+contains 'retask 3c: a stale checkpoint is BLOCKED, not rebuilt' "$shard" "a missing or stale checkpoint is \`BLOCKED\`, never rebuilt from memory"
+contains 'retask 3c: escalation goes one step up only' "$shard" 'one step up only'
+contains 'retask 3c: main-fleet GO and merge stay with the main chief' "$shard" 'main-fleet GO and the merge stay with the main chief'
+contains 'retask 3c: provider lane authority is retained' "$shard" 'Provider lane authority is retained'
+contains 'retask 3c: the pause threshold is 3 untransferred approvals' "$shard" 'at 3 untransferred approvals the sub-chief pauses'
+contains 'retask 3c: a sub-chief records an approval as SHARD-APPROVAL' "$shard" "\`SHARD-APPROVAL shard=<id> pr=<n>\`"
+contains 'retask 3c: the main chief SHARD-APPROVAL-TAKEN bullet is the transfer acknowledgement' "$shard" "\`SHARD-APPROVAL-TAKEN shard=<id> pr=<n>\` bullet is the acknowledgement"
+contains 'retask 3c: the sweep names retry, replace or escalate per shard' "$shard" 'retry, replace or escalate'
+contains 'retask 3c: fleet fill refuses duplicate shards and mismatched manifests' "$shard" 'a duplicate shard, a manifest naming another shard'
+contains 'retask 3c: a shard at 3 untransferred approvals gets STOP shard-paused' "$shard" "\`STOP shard-paused\`"
+
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-succession-docs.sh'
     exit 0

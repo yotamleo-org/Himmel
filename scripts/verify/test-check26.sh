@@ -2,7 +2,7 @@
 # Promise: check26.sh judges a runtime PR by handing its driver to the anchor's verify.py, never decides from a worker file, spot-checks a signed pass receipt instead of trusting it, and logs a would-fail and an unreadable control as separate ledger verdicts.
 # Layer: shell CLI over a fixture git repo and a stub anchor whose record.sh replays scripted side results; the real verify.py, required.sh, secret-scan.mjs, go-gate.sh and record.sh --print-header run.
 # Nearest test: scripts/evidence/test-verify.sh covers the verifier itself, scripts/verify/test-paths.sh covers only the gate-mode and paths.tsv data.
-# shellcheck disable=SC2015,SC2034,SC2012
+# shellcheck disable=SC2015,SC2034,SC2012,SC2016,SC2030,SC2031
 set -uo pipefail
 [ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (check26.sh refuses other platforms)" >&2; exit 2; }
 
@@ -51,6 +51,9 @@ mkdir -p "$A/scripts/evidence" "$A/scripts/verify" "$A/scripts/lib" "$A/marketpl
 cp "$ROOT/scripts/evidence/required.sh" "$ROOT/scripts/evidence/verify.py" "$ROOT/scripts/evidence/secret-scan.mjs" "$A/scripts/evidence/"
 cp "$ROOT/scripts/verify/paths.tsv" "$A/scripts/verify/paths.tsv"
 cp "$ROOT/scripts/lib/go-gate.sh" "$A/scripts/lib/go-gate.sh"
+for lib in forge git-clean handover-path load-dotenv user-slug; do cp "$ROOT/scripts/lib/$lib.sh" "$A/scripts/lib/$lib.sh"; done
+export HANDOVER_DIR="$SUITE/handover" USER_SLUG=tester
+mkdir -p "$HANDOVER_DIR"
 cp "$ROOT"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$A/marketplace/plugins/himmel-ops/scripts/"
 cat > "$A/scripts/evidence/record.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -460,6 +463,96 @@ pr_begin; put scripts/config-ui/server.ts "export const a = 1"; drv 9001 fix; pr
 fix_sides
 run
 has "26p3: a config-ui module not on the backend allowlist is still unread even with a driver" "$OUT" "unread ui-not-judged"
+
+EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
+[ -d "$EVSCR" ] || (umask 077 && mkdir -p "$EVSCR") || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }
+EVD="$(mktemp -d "$EVSCR/test-check26.XXXXXX")" || { echo "FAIL - no evidence scratch" >&2; exit 1; }
+trap 'chmod -R u+rwX "$SUITE" 2>/dev/null; rm -rf "$SUITE" "$EVD"' EXIT
+KIT="$SUITE/k/repo"
+mkdir -p "$KIT/scripts/handover/chief-kit" "$KIT/scripts/cr"
+cp -R "$ROOT/scripts/lib/." "$KIT/scripts/lib/"
+cp "$ROOT/scripts/chokepoints.json" "$KIT/scripts/chokepoints.json"
+cp "$ROOT/scripts/cr/anchor-handoff.sh" "$KIT/scripts/cr/"
+cp "$ROOT/scripts/handover/chief-kit/write-verdict.sh" "$ROOT/scripts/handover/chief-kit/residual-lines.sh" "$KIT/scripts/handover/chief-kit/"
+git init -q "$KIT"
+ui_verdict() {
+    local head="$1" qid="$2" answer="$3" fields="$4"
+    printf '%s\n\nevidence: screenshots read\n' "$fields" > "$EVD/ui-evidence.md"
+    ( cd "$REPO" && env -u HIMMEL_CONSOLE_LEG HIMMEL_REPO="$REPO" HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=low \
+        CLAUDE_CODE_SESSION_ID=sess-ui bash "$KIT/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$answer" "$head" \
+        --branch feat/ui --base main --evidence-file "$EVD/ui-evidence.md" ) > "$SUITE/ui-verdict.out" 2>&1 \
+        || { bad "ui_verdict: the real write-verdict.sh refused ($(cat "$SUITE/ui-verdict.out"))"; return 1; }
+}
+UI_OK=$'playwright-e2e: pass\nui-visual-verified: yes'
+
+reset_sides
+pr_begin; put marketplace/plugins/himmel-ops/skills/foo/template.html "<p>x</p>"; drv 9001 fix; pr_end
+fix_sides
+side before "opened='marketplace/plugins/himmel-ops/skills/foo/template.html'"
+side after1 "opened='marketplace/plugins/himmel-ops/skills/foo/template.html'"
+side after2 "opened='marketplace/plugins/himmel-ops/skills/foo/template.html'"
+run
+lacks "26p4: a vendored plugin html file is non-ui, never ui-not-judged" "$OUT" "ui-not-judged"
+has "26p4: and the driver verdict is a pass" "$OUT" "[PASS] 26. verified: fix TEST-9001"
+
+rm -rf "${HANDOVER_DIR:?}"/*
+reset_sides
+pr_begin; put scripts/config-ui/public/app.js "ui"; drv 9001 fix; pr_end
+fix_sides
+ui_verdict "$HEAD" ui1 GO "playwright-e2e: pass"
+run
+has "26p5: a signed GO without ui-visual-verified stays ui-not-judged" "$OUT" "unread ui-not-judged"
+ui_verdict "$HEAD" ui1 GO "ui-visual-verified: yes"
+run
+has "26p5: a signed GO without playwright-e2e stays ui-not-judged" "$OUT" "unread ui-not-judged"
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
+for vf in "$HANDOVER_DIR"/*/*/verdicts/ui1/judge.md; do sed 's/screenshots read/forged/' "$vf" > "$vf.new" && mv "$vf.new" "$vf"; done
+run
+has "26p5: a tampered signed verdict stays ui-not-judged" "$OUT" "unread ui-not-judged"
+rm -rf "${HANDOVER_DIR:?}"/*
+printf '## Verdict\n\n**GO** for head `%s`\n\npr: 7\n%s\n' "$HEAD" "$UI_OK" > "$SUITE/unsigned.md"
+scope=$(. "$A/scripts/lib/go-gate.sh"; go_verdict_scope "$REPO" "")
+mkdir -p "$HANDOVER_DIR/$scope/verdicts/ui1"; cp "$SUITE/unsigned.md" "$HANDOVER_DIR/$scope/verdicts/ui1/judge.md"
+run
+has "26p5: an unsigned verdict stays ui-not-judged" "$OUT" "unread ui-not-judged"
+
+rm -rf "${HANDOVER_DIR:?}"/*
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
+for sd in before after1 after2; do side $sd "opened='scripts/config-ui/public/app.js'"; done
+run
+lacks "26p6: a signed GO for this head with both attestations clears ui-not-judged" "$OUT" "ui-not-judged"
+has "26p6: and the driver verdict is a pass" "$OUT" "[PASS] 26. verified: fix TEST-9001"
+
+ui_verdict "$HEAD" ui2 NO-GO $'class: other\nclass-reason: fixture\nplaywright-e2e: fail'
+run
+has "26p8: a signed same-head NO-GO in another qid vetoes the signed GO" "$OUT" "unread ui-not-judged"
+
+rm -rf "${HANDOVER_DIR:?}"/*
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
+mkdir -p scripts/lib
+printf 'touch "%s/planted-ran"\n' "$SUITE" > scripts/lib/load-dotenv.sh
+OUT="$( unset HANDOVER_DIR; bash "$CHECK" --pr 7 --head "$HEAD" --base "$PRB" --title "$TITLE" --keys "$KEYS" --names "$SUITE/names" --anchor "$A" --proof-dir "$MIRROR" 2>&1 )"
+rm -f scripts/lib/load-dotenv.sh
+check "26p9: a load-dotenv.sh planted in the reviewed checkout never runs" "$(ls "$SUITE/planted-ran" 2>/dev/null | wc -l | tr -d ' ')" "0"
+has "26p9: and the run reached the UI check, not an early exit" "$OUT" "unread ui-not-judged"
+
+rm -rf "${HANDOVER_DIR:?}"/*
+ui_verdict "$HEAD" ui1 GO "$UI_OK"
+ui_verdict "$HEAD" ui3 NO-GO $'class: other\nclass-reason: fixture\nplaywright-e2e: fail'
+chmod 000 "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md
+if [ -r "$(echo "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md)" ]; then
+    pass "26p10: skipped, the mode-000 verdict is still readable here (root), so the fixture cannot be made unreadable"
+else
+    run
+    has "26p10: an unreadable verdict file makes the scan fail closed, never a partial clear" "$OUT" "unread ui-not-judged"
+fi
+chmod 600 "$HANDOVER_DIR"/*/*/verdicts/ui3/judge.md
+
+rm -rf "${HANDOVER_DIR:?}"/*
+ui_verdict "$C0" ui1 GO "$UI_OK"
+run
+has "26p7: a signed GO for another head does not clear ui-not-judged" "$OUT" "unread ui-not-judged"
+rm -rf "${HANDOVER_DIR:?}"/*
 
 reset_sides
 pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 macos-only; pr_end
