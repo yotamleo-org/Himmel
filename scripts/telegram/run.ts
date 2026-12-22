@@ -379,7 +379,7 @@ export function laneEffort(model: string, registry: LaneRegistry = loadLanes()):
   return tier?.effort && EFFORT_LEVELS.has(tier.effort) ? tier.effort : undefined;
 }
 
-const TIER_PIN: Record<string, string> = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-5" };
+const TIER_PIN: Record<string, string> = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" };
 export function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun) {
   const model = modelOverride === undefined ? undefined : (Object.hasOwn(TIER_PIN, modelOverride) ? TIER_PIN[modelOverride] : modelOverride);
   const { cmd } = buildRunArgs(prompt, permissionMode, model, settings, mcpConfig, bridge);

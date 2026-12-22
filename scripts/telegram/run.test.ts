@@ -268,10 +268,10 @@ test("sessionEnv still strips TELEGRAM_OWN_POLLER when extraEnv is present", () 
     expect("TELEGRAM_OWN_POLLER" in sessionEnv({ GGS_ROLE: "readonly" })).toBe(false);
   } finally { delete process.env.TELEGRAM_OWN_POLLER; }
 });
-test("spawnSpec pins the opus/sonnet tier aliases to Opus 5.6 and Sonnet 5.5, leaves other models alone", () => {
+test("spawnSpec pins the opus/sonnet tier aliases to Opus 5.6 and Sonnet 5.6, leaves other models alone", () => {
   const model = (s: { cmd: string[] }) => s.cmd[s.cmd.indexOf("--model") + 1];
   expect(model(spawnSpec("p", undefined, undefined, "opus"))).toBe("claude-opus-5-6");
-  expect(model(spawnSpec("p", undefined, undefined, "sonnet"))).toBe("claude-sonnet-5-5");
+  expect(model(spawnSpec("p", undefined, undefined, "sonnet"))).toBe("claude-sonnet-5-6");
   expect(model(spawnSpec("p", undefined, undefined, "haiku"))).toBe("haiku");
   expect(model(spawnSpec("p", undefined, undefined, "constructor"))).toBe("constructor");
 });

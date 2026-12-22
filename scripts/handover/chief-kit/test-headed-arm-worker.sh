@@ -369,7 +369,7 @@ check "dry-run --relay: exit 0" "$rc" "0"
 contains "dry-run --relay: reports HIMMEL_CONSOLE_RELAY=1" "$out" "HIMMEL_CONSOLE_RELAY=1"
 contains "dry-run --relay: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --relay: forces profile=chief-relay" "$out" "profile=chief-relay"
-contains "dry-run --relay: defaults the model to claude-sonnet-5-5" "$out" "/tmp/worker.log claude-sonnet-5-5 standard"
+contains "dry-run --relay: defaults the model to claude-sonnet-5-6" "$out" "/tmp/worker.log claude-sonnet-5-6 standard"
 
 rc=0; out="$(bash "$SCRIPT" --dry-run --relay --profile worker-impl PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run --relay --profile worker-impl: refused with exit 2" "$rc" "2"
@@ -1051,7 +1051,7 @@ rc=0; out="$(WORKER_SESSION_LANE=native bash "$SCRIPT" --dry-run --no-profile --
 check "openrouter: flag selects lane" "$rc" "0"
 contains "openrouter: lane reported" "$out" "lane=openrouter"
 contains "openrouter: bank lane remains openrouter" "$out" "CADENCE_USAGE_LANE=openrouter"
-contains "openrouter: default Sonnet slug pinned" "$out" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5"
+contains "openrouter: default Sonnet slug pinned" "$out" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.6"
 contains "openrouter: backend is claude-openrouter" "$out" "claude-openrouter"
 contains "openrouter: alias route uses sonnet" "$out" " sonnet "
 contains "openrouter: recorder enabled" "$out" "recorder=1"
@@ -1120,17 +1120,17 @@ OR_CURL
 chmod 755 "$or_bin/claude" "$or_bin/curl"
 unset OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS
 printf '%s' '{"providers":{"openrouter":{}},"rules":[{"corpus":"*","provider":"openrouter","purpose":"inference","verdict":"allow"}]}' > "$tmp/or-matrix.json"
-rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_HAIKU=wrong CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
+rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 OPENROUTER_HAIKU=wrong CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
 check "openrouter backend: invalid tier refuses" "$rc" "2"
 contains "openrouter backend: invalid tier diagnostic" "$out" "unknown or malformed OPENROUTER_HAIKU"
 not_contains "openrouter backend: invalid tier never executes Claude" "$out" 'ANTHROPIC_MODEL=sonnet'
-rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
+rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
 check "openrouter backend: launches stub" "$rc" "0"
 contains "openrouter backend: model alias Sonnet" "$out" "ANTHROPIC_MODEL=sonnet"
 contains "openrouter backend: HAIKU model independent" "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5"
 contains "openrouter backend: HAIKU label" "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME=anthropic/claude-haiku-5.5"
-contains "openrouter backend: SONNET model pinned" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5"
-contains "openrouter backend: SONNET label" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME=Sonnet 5.5 (OpenRouter)"
+contains "openrouter backend: SONNET model pinned" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6"
+contains "openrouter backend: SONNET label" "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME=Sonnet 5.6 (OpenRouter)"
 contains "openrouter backend: OPUS model independent" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6"
 contains "openrouter backend: OPUS label" "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=anthropic/claude-opus-5.6"
 contains "openrouter backend: client auto classifier" "$out" "CLAUDE_CODE_AUTO_MODE_SERVER=0"
@@ -1142,10 +1142,10 @@ check "openrouter onboarding: primary root trusted" "$(jq -r --arg root "$or_pri
 check "openrouter onboarding: unrelated top-level data preserved" "$(jq -r '.keep' "$or_home/.claude-openrouter/.claude.json")" "preserved"
 check "openrouter onboarding: unrelated trust preserved" "$(jq -r '.projects["/other"].hasTrustDialogAccepted' "$or_home/.claude-openrouter/.claude.json")" "false"
 or_mtime="$(node -e 'console.log(require("fs").statSync(process.argv[1]).mtimeMs)' "$or_home/.claude-openrouter/.claude.json")"
-rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
+rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
 check "openrouter onboarding: second launch succeeds" "$rc" "0"
 check "openrouter onboarding: second launch does not rewrite config" "$(node -e 'console.log(require("fs").statSync(process.argv[1]).mtimeMs)' "$or_home/.claude-openrouter/.claude.json")" "$or_mtime"
-rc=0; out="$(GIT_DIR="$tmp/not-a-git-dir" GIT_COMMON_DIR="$tmp/not-a-git-common-dir" HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
+rc=0; out="$(GIT_DIR="$tmp/not-a-git-dir" GIT_COMMON_DIR="$tmp/not-a-git-common-dir" HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
 check "openrouter onboarding: poisoned Git env cannot steer trust lookup" "$rc" "0"
 
 for or_case in low-credit exhausted-key unknown-credit unknown-cap; do
@@ -1158,7 +1158,7 @@ for or_case in low-credit exhausted-key unknown-credit unknown-cap; do
         unknown-cap) or_key_body='not-json' ;;
     esac
     rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter \
-      OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 \
+      OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 \
       OR_CREDIT_BODY="$or_credit_body" OR_KEY_BODY="$or_key_body" \
       CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" \
       bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
@@ -1168,7 +1168,7 @@ done
 or_valid_config="$(cat "$or_home/.claude-openrouter/.claude.json")"
 printf '%s' 'not-json' > "$or_home/.claude-openrouter/.claude.json"
 rc=0; out="$(HOME="$or_home" PATH="$or_bin:$PATH" WORKER_SESSION_LANE=openrouter \
-  OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 \
+  OPENROUTER_API_KEY=hermetic-fixture OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 \
   CLAUDE_OPENROUTER_EGRESS_MATRIX="$tmp/or-matrix.json" \
   bash "$HERE/../../claude-openrouter" --model sonnet 2>&1)" || rc=$?
 check "openrouter trust: malformed lane config refuses" "$rc" "4"
@@ -1194,7 +1194,7 @@ check "openrouter arm: exit 0" "$rc" "0"
 rec_or="$(cat "$d_or/record" 2>/dev/null || true)"
 contains "openrouter arm: recorder uses log" "$rec_or" "script -q -a -f $d_or/log -c"
 contains "openrouter arm: alias argv" "$rec_or" "--model sonnet"
-contains "openrouter arm: pinned slug reaches child" "$rec_or" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5"
+contains "openrouter arm: pinned slug reaches child" "$rec_or" "OPENROUTER_MODEL=anthropic/claude-sonnet-5.6"
 contains "openrouter arm: backend retained" "$(cat "$d_or/env-record" 2>/dev/null || true)" "WORKER_SESSION_CLAUDE_BIN=$HERE/../../claude-openrouter"
 contains "openrouter arm: namespace channel appended" "$(cat "$d_or/PROJ-9999-or-arm.worker-preface.md" 2>/dev/null || true)" "# OpenRouter coordination"
 
@@ -2197,7 +2197,7 @@ contains "tier gate (k): missing-line refusal names the operator-ruling reason" 
 
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and no Tier line runs Sonnet (dry-run exit 0)" "$rc" "0"
-contains "tier gate (l): the no-model launch names claude-sonnet-5-5" "$out" "claude-sonnet-5-5"
+contains "tier gate (l): the no-model launch names claude-sonnet-5-6" "$out" "claude-sonnet-5-6"
 not_contains "tier gate (l): the no-model launch is not Opus" "$out" "claude-opus-5-5"
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and an opus Tier line proceeds (dry-run exit 0)" "$rc" "0"

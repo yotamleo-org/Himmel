@@ -5,7 +5,7 @@ Read on demand: `worker-preface.md` names this file when the context guard denie
 **When the context guard denies a call, checkpoint or hand off.** The guard
 (`guard-worker-context-handoff.sh`) runs when your chief sets
 `--context-guard compact|handoff` or your profile enables it. The launcher sets
-`HIMMEL_WORKER_SESSION_CONTEXT_MODE`. Native Sonnet 5.5
+`HIMMEL_WORKER_SESSION_CONTEXT_MODE`. Native Sonnet 5.6
 on `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
 default to compaction with a 400000 ceiling and a 70 % share, a deny at
 280000 tokens. If the handover root is unavailable or contains

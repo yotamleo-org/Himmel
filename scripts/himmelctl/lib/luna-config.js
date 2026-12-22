@@ -40,7 +40,7 @@ function defaultConfig() {
           synthesize: { time: '03:00' },
           health: { time: '04:00', day: 'SUN' },
         },
-        models: { harvest: 'claude-sonnet-5-5', synthesize: 'claude-sonnet-5-5', health: 'haiku' },
+        models: { harvest: 'claude-sonnet-5-6', synthesize: 'claude-sonnet-5-6', health: 'haiku' },
       },
       phi: { declared: false },
     },
