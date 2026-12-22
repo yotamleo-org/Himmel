@@ -23,12 +23,14 @@ set -uo pipefail
 
 min="${TICK_PARKED_MIN:-5}"
 tail_bytes="${TICK_PARKED_TAIL_BYTES:-16777216}"
-ledger="${HIMMEL_TRUST_LEDGER_DIR:-$HOME/.claude/himmel/trust}/ledger.jsonl"
+trust_dir="${HIMMEL_TRUST_LEDGER_DIR:-$HOME/.claude/himmel/trust}"
+ledger="$trust_dir/ledger.jsonl"
+single=0
 docs=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --min) min="${2:-}"; shift; [ "$#" -gt 0 ] && shift ;;
-        --ledger) ledger="${2:-}"; shift; [ "$#" -gt 0 ] && shift ;;
+        --ledger) ledger="${2:-}"; single=1; shift; [ "$#" -gt 0 ] && shift ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) docs+=("$1"); shift ;;
     esac
@@ -36,14 +38,52 @@ done
 case "$min" in ''|*[!0-9]*) min=5 ;; esac
 case "$tail_bytes" in ''|*[!0-9]*) tail_bytes=16777216 ;; esac
 
-if [ ! -r "$ledger" ] || [ "${#docs[@]}" -eq 0 ]; then
+if [ "${#docs[@]}" -eq 0 ]; then
+    echo 'parked=none'
+    exit 0
+fi
+if [ "$single" -eq 1 ]; then
+    [ -r "$ledger" ] || { echo 'parked=none'; exit 0; }
+elif [ ! -r "$ledger" ] && [ ! -d "$trust_dir/days" ] && [ ! -d "$trust_dir/legacy" ]; then
     echo 'parked=none'
     exit 0
 fi
 
-window="$(mktemp "${TMPDIR:-/tmp}/parked-on-prompt.XXXXXX")" || { echo 'parked=?'; exit 0; }
-trap 'rm -f "$window"' EXIT
-tail -c "$tail_bytes" "$ledger" > "$window" 2>/dev/null || { echo 'parked=?'; exit 0; }
+wdir="$(mktemp "${TMPDIR:-/tmp}/parked-on-prompt.XXXXXX")" || { echo 'parked=?'; exit 0; }
+trap 'rm -f "$wdir" "$wdir.main" "$wdir.legacy1" "$wdir.legacy2"' EXIT
+windows=()
+if [ -r "$ledger" ]; then
+    tail -c "$tail_bytes" "$ledger" > "$wdir.main" 2>/dev/null || { echo 'parked=?'; exit 0; }
+    windows+=("$wdir.main")
+fi
+if [ "$single" -eq 0 ]; then
+    legacy=()
+    for f in "$trust_dir"/legacy/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].jsonl; do
+        [ -f "$f" ] && legacy+=("$f")
+    done
+    n=0
+    first=$(( ${#legacy[@]} > 2 ? ${#legacy[@]} - 2 : 0 ))
+    for f in ${legacy[@]+"${legacy[@]:$first}"}; do
+        n=$((n + 1))
+        if tail -c "$tail_bytes" "$f" > "$wdir.legacy$n"; then windows+=("$wdir.legacy$n"); fi
+    done
+fi
+
+newest_row() {
+    local sid="$1" cands="" f one
+    for f in ${windows[@]+"${windows[@]}"}; do
+        one="$(grep -F "\"session_id\":\"$sid\"" "$f" | tail -n 1)"
+        [ -n "$one" ] && cands="${cands:+$cands$'\n'}$one"
+    done
+    if [ "$single" -eq 0 ]; then
+        for f in "$trust_dir"/days/*/s-"$sid".jsonl "$trust_dir"/days/*/s-"$sid".*.jsonl; do
+            [ -f "$f" ] || continue
+            one="$(grep -F "\"session_id\":\"$sid\"" "$f" | tail -n 1)"
+            [ -n "$one" ] && cands="${cands:+$cands$'\n'}$one"
+        done
+    fi
+    [ -n "$cands" ] && printf '%s\n' "$cands" | LC_ALL=C sort | tail -n 1
+}
 
 now="$(date +%s)"
 out=""
@@ -52,7 +92,7 @@ for doc in "${docs[@]}"; do
     sids="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^session_ids:/{print;exit}' "$doc" 2>/dev/null | grep -oE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')"
     [ -n "$sids" ] || continue
     for sid in $(printf '%s\n' "$sids" | tac); do
-        last="$(grep -F "\"session_id\":\"$sid\"" "$window" | tail -n 1)"
+        last="$(newest_row "$sid")"
         [ -n "$last" ] || continue
         case "$last" in
             *'"kind":"permission_request"'*|*'"kind":"notification"'*'"notification_type":"permission_prompt"'*) ;;
