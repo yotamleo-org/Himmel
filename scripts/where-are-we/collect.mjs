@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { jiraRecords, prRecords, gitRecords } from './lib/collect.mjs';
 import { branchToKey } from './lib/query.mjs';
-import { appendRecords } from './lib/append.mjs';
+import { appendRecords, compactLedger, LEDGER_BOUND_BYTES } from './lib/append.mjs';
 import { readRecords } from './lib/ledger.mjs';
 import { fold, inFlight } from './lib/fold.mjs';
 import { UsageError } from './lib/errors.mjs';
@@ -322,6 +322,11 @@ function collectLocked(a, { readers, strict, budget }) {
         renameSync(tmp, a.marker);
       } finally { try { unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     }
+  }
+  if (!r.dropped && Object.values(health).every((h) => !h.error_count)) {
+    try {
+      if (statSync(a.ledger).size > LEDGER_BOUND_BYTES) compactLedger(a.ledger, { held: true });
+    } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {
     throw new Error('collection incomplete; evidence persisted, freshness unchanged');
