@@ -55,6 +55,7 @@ run() { ( cd "$1" && shift && env -u GITHUB_EVENT_NAME -u GITHUB_REF bash "$W" "
 mkfwd() {
   local main pr
   if ! { main="$(git -C "$1" rev-parse 'HEAD^1')" && pr="$(git -C "$1" rev-parse 'HEAD^2')" \
+    && { [ -z "${2:-}" ] || main="$(git -C "$1" commit-tree 'HEAD^1^{tree}' -p 'HEAD^1^' -m "$2")"; } \
     && git -C "$1" update-ref refs/remotes/origin/main "$main" \
     && git -C "$1" checkout -q --detach "$pr" \
     && git -C "$1" merge -q --no-ff --no-edit -m "Merge remote-tracking branch 'origin/main'" "$main"; }; then
@@ -348,6 +349,8 @@ out="$(run "$t" $(attest_args security --base "$up"))"; rc=$?
 expect "merge-forward tip, attested branch, --base -> security rc0" 0 "$rc" "$out"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "merge-forward tip, attested branch, origin/main only -> rc0" 0 "$rc" "$out"
+out="$(run "$t" $(attest_args platforms --base "$(git -C "$t" merge-base 'HEAD^1' 'HEAD^2')"))"; rc=$?
+expect "merge-forward tip, attested branch, --base older than the merged main -> rc0" 0 "$rc" "$out"
 out="$( cd "$t" && GITHUB_REF=refs/pull/1/merge env -u GITHUB_EVENT_NAME bash "$W" $(attest_args platforms --base "$up") 2>&1 )"; rc=$?
 expect "GITHUB_REF=refs/pull/N/merge keeps HEAD^1..HEAD^2 (base side unattested) -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
@@ -360,13 +363,18 @@ out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "merge-forward tip, unattested branch, origin/main only -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 
+t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"; mkfwd "$t" "chore: main attested$TRAIL"
+out="$(run "$t" $(attest_args platforms --base "$(git -C "$t" merge-base 'HEAD^1' 'HEAD^2')"))"; rc=$?
+expect "merge-forward tip, unattested branch, attested main, --base older than the merged main -> rc1" 1 "$rc" "$out"
+rm -rf "$t"
+
 t="$(mk)"; mkpr "$t" "feat: ACME-1 no trailers"
-git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1'
+git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1' || fail "origin/main fixture setup"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "synthetic merge ref with origin/main, unattested PR -> rc1" 1 "$rc" "$out"
 rm -rf "$t"
 t="$(mk)"; mkpr "$t" "feat: ACME-1 attested$TRAIL"
-git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1'
+git -C "$t" update-ref refs/remotes/origin/main 'HEAD^1' || fail "origin/main fixture setup"
 out="$(run "$t" $(attest_args platforms))"; rc=$?
 expect "synthetic merge ref with origin/main, attested PR -> rc0" 0 "$rc" "$out"
 out="$( cd "$t" && GITHUB_REF=refs/pull/1/merge env -u GITHUB_EVENT_NAME bash "$W" $(attest_args security) 2>&1 )"; rc=$?

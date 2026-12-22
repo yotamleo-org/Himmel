@@ -85,10 +85,9 @@ echo "extra starts on the wallet: exit $rc, $(grep -o 'admission refused: .*' "$
 [ "$rc" = 125 ] && grep -q 'extra-starts-not-fail' "$case_dir/err" && [ "$(starts)" = 1 ] || fail start-sent-without-extra-starts-fail
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
-export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1
+export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@localhost GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@localhost
 unset GITHUB_REF GITHUB_EVENT_NAME TICKET_ID_TRUSTED_AUTHOR COMMIT_RANGE_BASE
-git config --global user.name t || fail setup-git-config
-git config --global user.email t@localhost || fail setup-git-config
 trailers=$'\n\nPlatforms tested: linux\nSecurity reviewed: manual, read the diff'
 forward() {
     local d="$case_dir/$1"

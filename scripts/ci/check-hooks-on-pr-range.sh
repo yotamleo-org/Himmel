@@ -29,8 +29,8 @@
 #   <hook> is a repo-relative path under scripts/hooks/.
 #
 # Range: a PR merge ref (HEAD^2 exists, not already in the base) -> HEAD^1..HEAD^2,
-# as check-commit-range.sh --merge-ref; a local merge-forward of the base (HEAD^2 in
-# --base / $COMMIT_RANGE_BASE / origin/main) and a plain HEAD -> <base>..HEAD.
+# as check-commit-range.sh --merge-ref; a local merge-forward (HEAD^2 in the base or
+# in origin/main, whose merge base is then the base) and a plain HEAD -> <base>..HEAD.
 # GITHUB_REF=refs/pull/<N>/merge is always a merge ref. No base -> exit 0, but under
 # GITHUB_EVENT_NAME=pull_request an unresolved or empty range, or a shallow checkout,
 # is exit 2: a dropped fetch-depth: 0 must fail the gate, never pass it vacuously.
@@ -90,25 +90,23 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] \
 fi
 
 want="${BASE:-${COMMIT_RANGE_BASE:-}}"
-upstream="$want"
-if [ -z "$upstream" ]; then
-  for b in main master; do
-    if git rev-parse --verify --quiet "refs/remotes/origin/$b" >/dev/null 2>&1; then upstream="origin/$b"; break; fi
-  done
-fi
 merge_ref=0
 if git rev-parse --verify --quiet 'HEAD^2' >/dev/null 2>&1; then
   merge_ref=1
   case "${GITHUB_REF:-}" in
     refs/pull/*/merge) ;;
     *)
-      if [ -n "$upstream" ] && git merge-base --is-ancestor 'HEAD^2' "$upstream" 2>/dev/null; then
-        merge_ref=0
-        if [ -z "$want" ]; then
-          want="$(git merge-base "$upstream" HEAD)" \
-            || { echo "ERR hooks-on-range: no merge base of $upstream and HEAD" >&2; exit 2; }
+      for upstream in "$want" refs/remotes/origin/main refs/remotes/origin/master; do
+        [ -n "$upstream" ] || continue
+        if git merge-base --is-ancestor 'HEAD^2' "$upstream" 2>/dev/null; then
+          merge_ref=0
+          if [ "$upstream" != "$want" ]; then
+            want="$(git merge-base "$upstream" HEAD)" \
+              || { echo "ERR hooks-on-range: no merge base of $upstream and HEAD" >&2; exit 2; }
+          fi
+          break
         fi
-      fi ;;
+      done ;;
   esac
 fi
 if [ "$merge_ref" = 1 ]; then

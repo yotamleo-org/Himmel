@@ -2102,7 +2102,8 @@ python3 -I "$FIXB" "$docA120" "$fx120" "$root" "$sid120"
 predq120="$(grep '^queue:' "$docA120")"
 rc120=0; next120 b120 >"$tmp/next120.out" 2>"$tmp/next120.err" || rc120=$?
 check "120 next on the 28 November shape writes the successor" "$rc120" "0"
-doc_tmp_fixed_len "$docB120" > "$tmp/docB120.fixed-tmp.md"
+rc120=0; doc_tmp_fixed_len "$docB120" > "$tmp/docB120.fixed-tmp.md" || rc120=$?
+check "120 the temp-root swap writes the measured copy" "$rc120" "0"
 outside120="$(doc_outside "$tmp/docB120.fixed-tmp.md")"; whole120="$(doc_whole "$docB120")"
 echo "# 120 measure: predecessor=$(doc_whole "$docA120") successor=$whole120 outside-direction=$outside120 (raw $(doc_outside "$docB120"), tmp ${#tmp} bytes -> ${#TMP_FIXED_LEN_STANDIN}, $(grep -oF -- "$tmp" "$docB120" | wc -l | tr -d ' ') uses)"
 check "120 T1 the bytes outside ## Current direction are at most 26000" "$([ "$outside120" -le 26000 ] && echo yes)" "yes"
