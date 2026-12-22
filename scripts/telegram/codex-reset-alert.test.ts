@@ -74,6 +74,26 @@ describe("once per reset window", () => {
     expect(h.sent).toEqual([alertText(100, WINDOW_A), alertText(100, WINDOW_B)]);
   });
 
+  for (const [name, first, second] of [
+    ["1s earlier", "2026-12-25T04:37:14.000Z", "2026-12-25T04:37:13.000Z"],
+    ["1s later", "2026-12-25T04:37:13.000Z", "2026-12-25T04:37:14.000Z"],
+    ["1s across a minute boundary", "2026-12-25T04:37:59.500Z", "2026-12-25T04:38:00.500Z"],
+  ]) {
+    test(`a reset time that jitters ${name} stays in the same window`, () => {
+      const h = harness();
+      h.run(measured(100, first));
+      expect(h.run(measured(100, second))).toBe("suppressed");
+      expect(h.sent).toEqual([alertText(100, first)]);
+    });
+  }
+
+  test("a reset time just past the tolerance is a new window", () => {
+    const h = harness();
+    h.run(measured(100, "2026-12-25T04:37:14.000Z"));
+    expect(h.run(measured(100, "2026-12-25T04:38:15.000Z"))).toBe("sent");
+    expect(h.sent).toHaveLength(2);
+  });
+
   test("a custom threshold applies", () => {
     const h = harness({ CODEX_EXHAUSTED_ALERT_PCT: "95" });
     expect(h.run(measured(96, WINDOW_A))).toBe("sent");
