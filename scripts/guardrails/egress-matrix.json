@@ -136,7 +136,7 @@
     {
       "corpus": "salus", "provider": "grok-harness", "purpose": "inference",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-26 (decision 1375 R2, `x`): the xAI Grok harness (provider grok-harness) may take salus work, inference only. This opens the egress fence only. The xai-grokbot assistant is a different provider and stays on the hard salus wildcard below"
+      "why": "Operator ruling 2026-11-26 (decision 1375 R2, `x`): the xAI Grok harness (provider grok-harness) may take salus work, inference only. This opens the egress fence only. The xai-grokbot assistant is a different provider and keeps only its luna-mcp-read row"
     },
     {
       "corpus": "salus", "provider": "copilot-cli", "purpose": "inference",
