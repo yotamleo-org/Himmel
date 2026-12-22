@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the Morning report counts release progress past 1000 tickets from the Jira mirror, takes its spend from the Cost store, ends a closed shift's chief at the close, points the backlog at Status and says when it was written; its page shows today's live shipped count (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/handover/generate-morning-briefing.sh::(.span.end // $closed)[11:16]
+# mutate: scripts/handover/generate-morning-briefing.sh::&& cost_line="${cost_line:+
 # tools: bun
 # not-shown: the live Jira, GitHub and usage store of a station, and the page in a browser (https://github.com/yotamleo-org/Himmel)
 set -u
