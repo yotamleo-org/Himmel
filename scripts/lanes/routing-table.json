@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-21.1",
+  "version": "2026-12-22.1",
   "decisions": {
     "1589": "the operator asked for one modular router for model, effort and lane",
     "1618": "the operator answered rules 2 to 8 as recommended; rule 1 (which builds start on Opus) waits on the eval ticket 11710",
@@ -10,7 +10,7 @@
   "classes": ["leaf", "standard", "deep", "top"],
   "spare_cap_6h": 2,
   "$class-map": "lanes.json says which model of each provider fills each class on each chain (model_class, chains, efforts, evidence); this table says which lanes serve each chain and in what order. route.mjs table --lint fails a model ranked for a chain whose lanes here leave out its lane.",
-  "alias": { "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-6", "fable": "claude-fable-5-2" },
+  "alias": { "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6", "fable": "claude-fable-5-2" },
   "efforts": ["low", "medium", "high", "xhigh", "max", "persistent"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {

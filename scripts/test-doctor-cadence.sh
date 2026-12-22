@@ -799,16 +799,16 @@ exit "${WT_STUB_RC:-0}"
 SH
 gc_reset
 run_cad_ok "a run with worktree.sh present"
-check "the run prunes once, with the plain prune verb and a time budget only, before the doctor" "wt prune --time-budget 240
+check "the run prunes once, with the prune verb, --apply and a time budget only, before the doctor" "wt prune --apply --time-budget 240
 doctor" "$(cat "$GC_LOG")"
 case "$(cat "$STATE/worktree-prune.log")" in *"rc 0"*"pruned something"*) pass "the prune log keeps the rc and the output" ;; *) fail "the prune log keeps the rc and the output ($(cat "$STATE/worktree-prune.log" 2>/dev/null))" ;; esac
 gc_reset
 DOCTORCAD_WORKTREE_PRUNE_BUDGET=50 run_cad_ok "a run with a set prune budget"
-check "the prune budget is env-tunable" "wt prune --time-budget 50
+check "the prune budget is env-tunable" "wt prune --apply --time-budget 50
 doctor" "$(cat "$GC_LOG")"
 gc_reset
 WT_STUB_RC=3 run_cad_ok "a run whose prune fails"
-check "a failing prune never fails the run: the doctor still ran" "wt prune --time-budget 240
+check "a failing prune never fails the run: the doctor still ran" "wt prune --apply --time-budget 240
 doctor" "$(cat "$GC_LOG")"
 case "$(cat "$STATE/worktree-prune.log")" in *"rc 3"*) pass "a failing prune is logged with its rc" ;; *) fail "a failing prune is logged with its rc ($(cat "$STATE/worktree-prune.log" 2>/dev/null))" ;; esac
 gc_reset

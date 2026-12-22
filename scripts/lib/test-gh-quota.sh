@@ -43,6 +43,7 @@ rem=4000; reset=$((now + 1800)); extra=""
 case "$mode" in
     hung) exec sleep 30 ;;
     unreadable) echo "gh: HTTP 502: Bad Gateway" >&2; exit 1 ;;
+    at) rem="$STUB_REM" ;;
     low) rem=100 ;;
     out) rem=0 ;;
     out-soon) rem=0; reset=$((now + 5)) ;;
@@ -69,7 +70,7 @@ STUB
 chmod +x "$W/bin/gh"
 export PATH="$W/bin:$PATH" HOME="$W/home" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     STUB_LOG="$W/gh.log" GH_READ_ENV_ROOT="$W/root" GHQ_PROBE_TIMEOUT=2
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GHQ_GH_CMD
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GHQ_GH_CMD GH_BUDGET_FLOOR GH_BUDGET_PREFLIGHT
 : > "$STUB_LOG"
 
 # shellcheck source=scripts/lib/gh-quota.sh
@@ -260,6 +261,39 @@ check "I9 no mode ever calls gh api rate_limit" "no" "$(asks_rate_limit "$W/all.
 printf 'main api rate_limit --jq .resources\n' > "$W/bad.log"
 check "I9b control: a caller that asks rate_limit is caught" "yes" "$(asks_rate_limit "$W/bad.log" && echo yes || echo no)"
 
+graphql_both() {
+    local s w
+    export STUB_MAIN=at STUB_REM="$1" SLEEP_LOG="$W/agree.sleeps"
+    fresh agree
+    ghq_scan_gate main graphql x >/dev/null; s=$?
+    ghb_wait_for_budget 0 "$W/nosleep" >/dev/null 2>&1; w=$GHB_WAITED
+    unset STUB_MAIN STUB_REM
+    printf '%s %s' "$s" "$w"
+}
+core_all() {
+    local s w l
+    export GH_READ_ENV_ROOT="$W/emptyroot" STUB_MAIN=at STUB_REM="$1" SLEEP_LOG="$W/agree.sleeps"
+    fresh agree-core
+    ghq_scan_gate main core x >/dev/null; s=$?
+    ghq_core_low; l=$?
+    ghq_wait_core 0 "$W/nosleep" main >/dev/null 2>&1; w=$GHQ_CORE_WAITED
+    export GH_READ_ENV_ROOT="$W/root"
+    unset STUB_MAIN STUB_REM
+    printf '%s %s %s' "$s" "$l" "$w"
+}
+check "A1 graphql 499: scan pauses and the budget waits" "75 1" "$(graphql_both 499)"
+check "A2 graphql 500: both proceed" "0 0" "$(graphql_both 500)"
+check "A3 graphql 501: both proceed" "0 0" "$(graphql_both 501)"
+check "A4 GH_BUDGET_FLOOR moves both, just under" "75 1" "$(GH_BUDGET_FLOOR=400 graphql_both 399)"
+check "A5 GH_BUDGET_FLOOR moves both, at" "0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 400)"
+check "A6 GH_BUDGET_FLOOR moves both, just over" "0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 401)"
+check "A7 GHQ_SCAN_FLOOR moves both, just under" "75 1" "$(GHQ_SCAN_FLOOR=50 graphql_both 49)"
+check "A8 GHQ_SCAN_FLOOR moves both, at" "0 0" "$(GHQ_SCAN_FLOOR=50 graphql_both 50)"
+check "A9 core 499: the gate pauses, core is low, the wait sleeps" "75 0 1" "$(core_all 499)"
+check "A10 core 500: all proceed" "0 1 0" "$(core_all 500)"
+check "A11 core 501: all proceed" "0 1 0" "$(core_all 501)"
+check "A12 GH_BUDGET_FLOOR is the GraphQL floor only" "75 0 1" "$(GH_BUDGET_FLOOR=100 core_all 499)"
+
 fresh line
 STUB_MAIN=out ghq_refresh
 check "L1 a gate's line omits a row older than its refusal, and any floor" "QUOTA-PAUSE github graphql token=main caller=go.sh nothing-was-judged" "$(ghq_line main graphql scripts/handover/chief-kit/go.sh rate-limit $(( $(date +%s) + 5 )))"
@@ -367,6 +401,11 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
     pass "S2 shellcheck absent here (CI runs it)"
 fi
+
+mkdir -p "$W/nowrap"
+cp "$LIB" "$HERE/timeout-bin.sh" "$HERE/prim.sh" "$W/nowrap/"
+bash -c '. "$1"' _ "$W/nowrap/gh-quota.sh" >/dev/null 2>&1
+check "W1 sourcing without the gh-graphql-budget wrapper succeeds" "0" "$?"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]

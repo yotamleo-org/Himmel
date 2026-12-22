@@ -239,8 +239,7 @@ gate-edge	scripts/lib/coderabbit-trigger-ledger.sh	bash "$helper"	scripts/lib/pr
 gate-edge	scripts/lib/critics-config.sh	"$node"	-	variable or substitution in command position
 gate-edge	scripts/lib/forge-bitbucket.sh	$(_bb_cmd)	-	variable or substitution in command position
 gate-edge	scripts/lib/forge.sh	"$fn"	-	variable or substitution in command position
-gate-edge	scripts/lib/gh-graphql-budget.sh	"$sleep_cmd"	-	variable or substitution in command position
-gate-edge	scripts/lib/gh-graphql-budget.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"}	-	variable or substitution in command position
+gate-edge	scripts/lib/gh-quota.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"}	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-quota.sh	"$sleep_cmd"	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-read.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
 gate-edge	scripts/lib/go-gate.sh	"$gh_bin"	-	variable or substitution in command position
@@ -525,3 +524,6 @@ gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/claude-floor.mjs"	
 gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/../lib/station-id.cjs"	scripts/lib/station-id.cjs	unresolved word
 gate-edge	scripts/lib/worktree-inuse.sh	eval "$_WORKTREE_INUSE_SAVED_TRAPS"	-	eval
 gate-edge	scripts/lib/worktree-inuse.sh	"$lsof_bin"	-	variable or substitution in command position
+gate-edge	scripts/handover/merge-on-green.sh	. "$himmel_repo/scripts/lib/go-step-record.sh"	scripts/lib/go-step-record.sh	unresolved word
+gate-edge	scripts/lib/go-step-record.sh	$to	-	variable or substitution in command position, an empty or timeout prefix
+gate-edge	scripts/lib/go-step-record.sh	node "$cli"	-	unresolved word, runs the state CLI, which opens only the state database
