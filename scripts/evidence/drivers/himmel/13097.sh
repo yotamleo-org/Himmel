@@ -34,7 +34,7 @@ export CLAUDE_USAGE_PROBE_BIN="$stub/null-claude.js" "CLAUDE_USAGE_PROBE_""TIMEO
 marker="${CLAUDE_USAGE_CACHE}.probe-failed"
 reason='claude-usage-probe: CLI has no rate limits to report right now'
 
-printf '%s' '{"oauthAccount":{"accountUuid":"uuid-13097","emailAddress":"a@example.invalid","organizationUuid":"org-1"}}' > "$HOME/.claude.json"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-13097","emailAddress":"login-13097","organizationUuid":"org-1"}}' > "$HOME/.claude.json"
 # shellcheck source=scripts/lib/usage-cache-identity.sh
 account="$(. scripts/lib/usage-cache-identity.sh && current_account_hash)"
 now="$(date +%s)"
@@ -45,7 +45,7 @@ stale_cache() {
         "$account" "$((now - 7200))" > "$CLAUDE_USAGE_CACHE"
 }
 t3_entry() {
-    printf '{"driver":"claudeAgent","enabled":true,"auth":{"status":"authenticated","email":"a@example.invalid","workspaceId":"org-1"},"usageLimits":{"checkedAt":"%s","windows":[{"id":"five_hour","label":"Session","usedPercent":%s},{"id":"seven_day","label":"Weekly","usedPercent":%s}]}}' \
+    printf '{"driver":"claudeAgent","enabled":true,"auth":{"status":"authenticated","email":"login-13097","workspaceId":"org-1"},"usageLimits":{"checkedAt":"%s","windows":[{"id":"five_hour","label":"Session","usedPercent":%s},{"id":"seven_day","label":"Weekly","usedPercent":%s}]}}' \
         "$(jq -rn --argjson t "$((now - $2))" '$t | todateiso8601')" "$3" "$4" > "$HOME/.t3/caches/claudeAgent$1.json"
 }
 expect_verdict() {
