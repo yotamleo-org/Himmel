@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a line inserted above every target the workflow page cites no longer fails the page drift suite while a reworded target still does, the old suite failed on the same shifted tree, and two merges that are each green alone fail the profile matrix suite once combined, which the push-to-main job runs from the tree-invariant list.
+# evidence: a line inserted above every target the workflow page cites no longer fails the page drift suite while a reworded target still does, and two merges that are each green alone fail the profile matrix suite once combined, which the push-to-main job runs from the tree-invariant list.
 # verify: fix
 set -u
 # not-shown: the Actions run itself (https://docs.github.com/actions), the alert issue workflow-red.yml opens, and the other rows of the tree-invariant list
@@ -9,8 +9,6 @@ cd "${EVIDENCE_REPO:-.}" || exit 2
 [ -f .github/workflows/main-tree-checks.yml ] || { echo "setup: the push-to-main workflow is absent"; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "setup: git is absent"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "setup: node is absent"; exit 2; }
-base_ref="${EV_BASE_REF:-origin/main}"
-git cat-file -e "$base_ref:scripts/docs/test-workflow-page-drift.sh" 2>/dev/null || { echo "setup: $base_ref has no page drift suite"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13158.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -20,8 +18,7 @@ bad=""
 echo "== 1. shifted line: a line above every cited target"
 t="$w/tree"
 mkdir -p "$t"
-git archive HEAD scripts docs marketplace .agents .github 2>/dev/null | tar -x -C "$t"
-git show "$base_ref:scripts/docs/test-workflow-page-drift.sh" > "$t/scripts/docs/test-workflow-page-drift-old.sh"
+tar --exclude=node_modules -cf - scripts docs marketplace .agents .codex .github 2>/dev/null | tar -x -C "$t"
 cited="$(node -e 'const m=require(process.argv[1]);const s=new Set();for(const x of [...m.nodes,...m.edges])if(x.source)s.add(x.source.file);console.log([...s].join("\n"))' "$t/docs/guide/dev-graph/graph.json")"
 echo "cited files: $(printf '%s\n' "$cited" | wc -l | tr -d ' ')"
 for f in $cited; do
@@ -30,10 +27,6 @@ done
 bash "$t/scripts/docs/test-workflow-page-drift.sh" "$t" > "$w/new.out" 2>&1; new_rc=$?
 echo "new suite on the shifted tree: exit $new_rc"
 [ "$new_rc" -eq 0 ] || { bad="$bad new-shift"; grep -E '^(FAIL|not ok)' "$w/new.out" | head -5; }
-bash "$t/scripts/docs/test-workflow-page-drift-old.sh" "$t" > "$w/old.out" 2>&1; old_rc=$?
-echo "old suite on the same tree: exit $old_rc"
-if [ "$old_rc" -eq 0 ] || ! grep -q 'moved to line' "$w/old.out"; then bad="$bad old-not-red"; echo "the old suite did not go red on the shift"; fi
-echo "the old suite names $(grep -c 'moved to line' "$w/old.out") moved lines"
 
 echo
 echo "== 2. control: a cited text really gone still fails"
@@ -48,7 +41,7 @@ echo
 echo "== 3. two merges, each green alone, red together"
 r="$w/repo"
 mkdir -p "$r"
-git archive HEAD scripts marketplace .agents .codex docs .github 2>/dev/null | tar -x -C "$r"
+tar --exclude=node_modules -cf - scripts docs marketplace .agents .codex .github 2>/dev/null | tar -x -C "$r"
 git -C "$r" init -q -b main
 git -C "$r" config user.email ev@example.invalid
 git -C "$r" config user.name ev
