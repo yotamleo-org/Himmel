@@ -71,6 +71,7 @@ new_case() {
         echo 'private' >keys/id_rsa
         echo 'private' >keys/server.pem
         echo 'private' >.aws/credentials
+        echo 'private' >.aws/config
         echo 'noise' >ignored.log
         printf '#!/usr/bin/env bash\necho ok-suite\nexit 0\n' >scripts/t/test-ok.sh
         cp scripts/t/test-ok.sh scripts/t/test-ok2.sh
@@ -126,7 +127,7 @@ core() {
     check "the start sends --no-env, the small type and a TTL" grep -qE '^new --type small --ttl 900 --no-env --label himmel-pool=default-[0-9a-f]{16} --label himmel-pool-slot=[A-Za-z0-9-]+ --json$' "$F/calls.log"
     check "a tracked file is pushed" pushed a.txt
     check "the example env file is pushed" pushed '\.env\.example'
-    check "no secret path is pushed" not_pushed '(\.env$|\.env\.production|local\.json|\.npmrc|id_rsa|\.pem|credentials)'
+    check "no secret path is pushed" not_pushed '(\.env$|\.env\.production|local\.json|\.npmrc|id_rsa|\.pem|credentials|\.aws/)'
     check "no ignored file is pushed" not_pushed 'ignored\.log'
     check "no secret file lands on the sandbox" test -z "$(find "$F/sandboxes" -name .env -o -name '*.local.json' -o -name id_rsa -o -name .npmrc -o -name credentials)"
     check "the CLI sees no station variable" bash -c '! grep -qE "HIMMEL_|GH_TOKEN|CLAUDE|ANTHROPIC" "$0"' "$F/env.log"
@@ -149,6 +150,10 @@ core() {
     run -- sh -c 'cat a.txt'
     check "a file the last run changed remotely is synced back" printed gamma
     check "a remote change forces a whole sync" said "changed since its last sync"
+    run -- sh -c 'echo committed >a.txt && git -c user.name=t -c user.email=t@localhost commit -qam remote'
+    run -- sh -c 'cat a.txt'
+    check "a change the last run committed remotely is synced back" printed gamma
+    check "a remote commit forces a whole sync" said "changed since its last sync"
     chmod +x "$WT/a.txt"
     run -- sh -c 'test -x a.txt'
     check "an executable bit set without a content change reaches the sandbox" rc_is 0
@@ -160,6 +165,11 @@ core() {
     run -- sh -c 'cat d/e'
     check "a file that became a directory: exit 0" rc_is 0
     check "a file that became a directory: its content" printed two
+    rm -r "$WT/d"
+    echo three >"$WT/d"
+    run -- sh -c 'cat d'
+    check "a directory that became a file: exit 0" rc_is 0
+    check "a directory that became a file: its content" printed three
     check "no start for the reshaped tree" calls_are new 1
     starts="$(calls new)"
     run --type default -- true
@@ -367,7 +377,22 @@ chmod +x "$F/on-exec"
 run -- true
 check "a lease taken over during the run: the run still returns its code" rc_is 0
 check "a lease taken over during the run: the new owner keeps it" state_is '.sandboxes[0].busy.pid' "$$"
+check "a lease taken over during the run: its TTL is not shortened" bash -c '! grep -qx "extend bx_fake1 --ttl 600" "$0"' "$F/calls.log"
 rm "$F/on-exec"
+new_case evict
+run -- true
+run --type default --max-sandboxes 1 -- true
+check "a full pool with an idle sandbox of another type: exit 0" rc_is 0
+check "a full pool with an idle sandbox of another type: it is replaced" said "of another configuration to make room"
+check "a full pool with an idle sandbox of another type: one sandbox left" state_is '.sandboxes | length' 1
+: >"$F/fail-delete"
+: >"$F/fail-stop"
+: >"$F/list-bare"
+clock $((T0 + 5000))
+pool reap
+check "a failed delete with an unlabelled list row: exit 6" rc_is 6
+check "a failed delete with an unlabelled list row: the sandbox stays recorded" state_is '.sandboxes | length' 1
+rm "$F/fail-delete" "$F/fail-stop" "$F/list-bare"
 new_case failsync
 : >"$F/fail-git"
 run -- true

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fake-boat-cli.sh — an offline stand-in for the boat CLI (https://docs.boat.dev/cli-reference.md): a sandbox is a local folder.
-# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb>, fail-git and list-garbage switches, on-new and on-exec hooks).
+# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb>, fail-git, list-garbage and list-bare switches, on-new and on-exec hooks).
 set -uo pipefail
 F="$(cd "$(dirname "$0")/.." && pwd)/fake"
 mkdir -p "$F/sandboxes"
@@ -81,6 +81,6 @@ case "$verb" in
             case "$1" in --label) want="$2"; shift 2 ;; *) shift ;; esac
         done
         for m in "$F"/sandboxes/*/meta.json; do [ ! -f "$m" ] || cat "$m"; done |
-            jq -cs --arg k "${want%%=*}" --arg v "${want#*=}" 'map(select($k == "" or .labels[$k] == $v))' ;;
+            jq -cs --arg k "${want%%=*}" --arg v "${want#*=}" --arg bare "$([ -e "$F/list-bare" ] && echo 1)" 'map(select($k == "" or .labels[$k] == $v)) | if $bare == "1" then map(del(.labels)) else . end' ;;
     *) echo "unknown command" >&2; exit 2 ;;
 esac
