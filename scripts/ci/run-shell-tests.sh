@@ -120,7 +120,7 @@
 #                      A cap overrun is rerun only if a full cap still fits
 #                      inside it, or inside HOME_CANARY_TIMEOUT when smaller
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
-#                      runner the CPU count, capped at 4, except on Windows).
+#                      runner the CPU count, capped at 2, except on Windows).
 #                      Each suite keeps its own log, rc, cap and retry; its
 #                      output prints as one block when it finishes
 #   SUITE_PARALLEL_DENY the list of suites that run alone (default
@@ -2721,7 +2721,7 @@ if [ -n "${SUITE_JOBS:-}" ]; then
 elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
   suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
   suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
-  [ "$suite_jobs" -le 4 ] || suite_jobs=4
+  [ "$suite_jobs" -le 2 ] || suite_jobs=2
 elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
   suite_jobs=2
   [ "$_ncpu" -lt 16 ] || suite_jobs=4

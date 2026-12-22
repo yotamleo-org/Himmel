@@ -20,8 +20,8 @@
 #  P11. A hard-listed suite that writes a live-state sentinel in one lane
 #       fails with [LIVE-STATE]; the clean suite in the other lane passes.
 #  P12. An unreadable deny-list runs a parallel run one suite at a time.
-#  P13. With no SUITE_JOBS, GitHub Actions uses the CPU count (2 or 4)
-#       capped at 4, and a runner inside a suite (HIMMEL_TEST_FIXTURE=1)
+#  P13. With no SUITE_JOBS, GitHub Actions uses the CPU count
+#       capped at 2, and a runner inside a suite (HIMMEL_TEST_FIXTURE=1)
 #       stays serial.
 #  P14. A deny-list whose last line has no final newline still keeps that
 #       entry's suite alone.
@@ -396,10 +396,10 @@ p13_run() {
 if sb=$(mk_sandbox); then
   for _n in a b c d e; do mk_suite "$sb" "test-$_n.sh" 15; done
   p13_run 4 -
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 4 ] && grepq "$out" -F 'parallel: up to 4 suites at once'; then
-    pass "P13: 4 CPUs ran 4 suites at once"
+  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ] && grepq "$out" -F 'parallel: up to 2 suites at once'; then
+    pass "P13: 4 CPUs are capped at 2 lanes"
   else
-    fail "P13: 4 CPUs: expected rc 0, 4 lanes and a running count of 4, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
+    fail "P13: 4 CPUs: expected rc 0, 2 lanes and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
   fi
   p13_run 2 -
   if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ] && grepq "$out" -F 'parallel: up to 2 suites at once'; then
@@ -408,10 +408,10 @@ if sb=$(mk_sandbox); then
     fail "P13: 2 CPUs: expected rc 0, 2 lanes and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
   fi
   p13_run 16 -
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 4 ] && grepq "$out" -F 'parallel: up to 4 suites at once'; then
-    pass "P13: 16 CPUs are capped at 4 lanes"
+  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ] && grepq "$out" -F 'parallel: up to 2 suites at once'; then
+    pass "P13: 16 CPUs are capped at 2 lanes"
   else
-    fail "P13: 16 CPUs: expected rc 0, 4 lanes and a running count of 4, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
+    fail "P13: 16 CPUs: expected rc 0, 2 lanes and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
   fi
   p13_run 16 1
   if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 1 ] && ! grepq "$out" -F 'parallel: up to'; then
