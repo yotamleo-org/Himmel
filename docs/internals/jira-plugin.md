@@ -436,14 +436,14 @@ version-repair request is set aside as held, any other request stays claimed). A
 `placeByRules` (`scripts/jira/src/release/filing-rules.ts`, the function the door calls too), and writes the version in the
 create POST: an operator ask (the `operator-directed` label, the bridge pointer, or the operator's verified `--decision` and
 `--words`) goes to the version it names, else current; a `--remainder` follow-up goes to its parent's declared version;
-High and Highest go to current; anything else goes to the backlog (the label `backlog`, no INTAKE). In a frozen current a
+High and Highest go to current; anything else goes to the backlog (the status Backlog, no INTAKE). In a frozen current a
 filer-set label (`red-main`, `regression`, `update-item`, `user-facing` on a Bug), `--gate critical|regression` and an ordinary
 follow-up of a current parent only propose: the ticket is filed with no version, the label `proposed-<current>` and an INTAKE
 whose evidence carries the `rules:*` ground, and the chief or the operator's words place it. On a `--residual-of` a gate or
 label only proposes, frozen or not. `--proposed-version <v>` names a version only for an operator ask; on any other ticket it
 places nothing and create says so on stderr. Every placement prints `jira: placed <KEY> in <v|backlog> by <ground> (<reason>)`.
-Create's own explicit placements skip the rules: `--backlog` (with `--proposed-version backlog` and `--why`; the label
-`backlog` only), `--fix-version` with its gate or chief override, `--gate must:<ref>` and `--gate receipt` (the earliest
+Create's own explicit placements skip the rules: `--backlog` (with `--proposed-version backlog` and `--why`; the status
+Backlog only), `--fix-version` with its gate or chief override, `--gate must:<ref>` and `--gate receipt` (the earliest
 unreleased version, an admissions row with no kind), `--blocks`/`--split-from` inheritance, a Done parent in an unfrozen
 current (`create-followup`) and a test project. `--proposed-version` cannot be combined with `--fix-version` or `--gate`,
 applies to a Bug, Task or Story only, and a named version must exist and be unreleased.
@@ -473,7 +473,7 @@ caller's cwd. `edit`'s depth-2 drop only warns, and says so when no release is d
 No count of what a version holds refuses, labels, redirects or displaces a filing, and no resident is moved out to make
 room for it.
 `next-dispatchable.sh` counts the open versionless operator-directed, High+ Bug, `scope-<version>`, `proposed-<earliest version>`
-and worker-held tickets (a key labelled `backlog` is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
+and worker-held tickets (a key in Backlog, or in To Do with the legacy label, is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
 `# intake <m> for <version>: <keys>` line; the waiter's WAKE text names them and the INTAKE command.
 `create --priority <name>` sets the Jira priority. There is no date cutoff (the v1 bug freeze was removed) and the release gate is the `v1-blocker` label and priority.
 

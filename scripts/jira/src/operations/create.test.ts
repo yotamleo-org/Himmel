@@ -71,6 +71,13 @@ describe('runCreate', () => {
     expect(mutations()).toHaveLength(1);
   });
 
+  it('13091: a failed Backlog step runs last and leaves the links written', async () => {
+    vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('transition unavailable'));
+    await expect(runCreate(task({ blocks: ['ACME-6'], splitFrom: 'ACME-7' })))
+      .rejects.toThrow(/PARTIAL: Created ACME-1 but transition to Backlog failed: transition unavailable; still owed: nothing else/);
+    expect(mockRequest.mock.calls.filter((c) => c[0] === 'POST' && c[1] === '/issueLink')).toHaveLength(2);
+  });
+
   it('prints the browse: link on the line right after Created KEY when a site URL is set', async () => {
     await runCreate(task());
     const printed = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
