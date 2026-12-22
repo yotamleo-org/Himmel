@@ -21,7 +21,7 @@ exit 1
 GH
 chmod +x "$w/gh"
 
-g() { git -C "$w/repo" -c user.email=e@e -c user.name=e -c commit.gpgsign=false "$@"; }
+g() { git -C "$w/repo" -c user.email=t -c user.name=t -c commit.gpgsign=false "$@"; }
 g init -q -b main && printf 'a\n' > "$w/repo/a.txt" && g add a.txt && g commit -qm live \
     && g update-ref refs/remotes/origin/main HEAD || exit 2
 live="$(g rev-parse HEAD)"
