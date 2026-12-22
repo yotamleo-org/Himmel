@@ -716,6 +716,39 @@ test('loadRegistry: finds the lanes.local.json overlay under HIMMELCTL_CACHE_DIR
   assert.ok(json.some((l) => l.id === 'zzz-cache-overlay-test-lane'));
 });
 
+const overlayLane = (id) => ({ id, class: 'impl', bestFor: 'test', effort: 'low', probe: { kind: 'always' } });
+function resolveWithOverlays({ unified, legacy }) {
+  const dir = makeTmpDir('lanes-unified-');
+  const cacheDir = join(dir, 'cache');
+  mkdirSync(cacheDir);
+  const cfg = join(dir, 'config.json');
+  if (unified !== undefined) writeFileSync(cfg, typeof unified === 'string' ? unified : JSON.stringify({ overlays: { lanes: unified } }));
+  if (legacy !== undefined) writeFileSync(join(cacheDir, 'lanes.local.json'), JSON.stringify(legacy));
+  const env = { ...process.env, HIMMELCTL_CACHE_DIR: cacheDir, HIMMEL_LUNA_CONFIG_PATH: cfg };
+  delete env.LANES_REGISTRY;
+  return spawnSync(process.execPath, [RESOLVER, '--json'], { env, encoding: 'utf8' });
+}
+test('lanes.local.json is the one-release fallback when overlays.lanes is absent', () => {
+  const r = resolveWithOverlays({ unified: '{"version":1}', legacy: { lanes: [overlayLane('zzz-legacy-lane')] } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(JSON.parse(r.stdout).some((l) => l.id === 'zzz-legacy-lane'));
+});
+test('overlays.lanes and a lanes.local.json that differ refuse loudly', () => {
+  const r = resolveWithOverlays({ unified: { lanes: [overlayLane('zzz-a')] }, legacy: { lanes: [overlayLane('zzz-b')] } });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /conflict: overlays\.lanes in config\.json and .*lanes\.local\.json hold different values/);
+});
+test('overlays.lanes equal to lanes.local.json is not a conflict', () => {
+  const same = { lanes: [overlayLane('zzz-same')] };
+  const r = resolveWithOverlays({ unified: same, legacy: same });
+  assert.equal(r.status, 0, r.stderr);
+});
+test('a malformed config.json refuses the lane overlay instead of reading it as absent', () => {
+  const r = resolveWithOverlays({ unified: '{nope' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /config\.json is not valid JSON/);
+});
+
 test('applyProfileAllowlist: preserves overrides and converges allowlist + scope ids', () => {
   const local = { lanes: [{ id: 'a', probe: { kind: 'never' } }], other: true };
   const next = applyProfileAllowlist(local, ['b', 'b', 'a'], ['a', 'b', 'a']);
@@ -808,6 +841,8 @@ function makeClonePair() {
   for (const f of ['resolve.mjs', 'probe.mjs', 'bank-status-core.mjs', 'profile-managed.cjs', 'lanes.json']) {
     writeFileSync(join(primary, 'scripts', 'lanes', f), readFileSync(join(TEST_DIR, '..', f)));
   }
+  mkdirSync(join(primary, 'scripts', 'lib'), { recursive: true });
+  writeFileSync(join(primary, 'scripts', 'lib', 'unified-overlay.cjs'), readFileSync(join(TEST_DIR, '..', '..', 'lib', 'unified-overlay.cjs')));
   git(primary, 'init', '-q', '-b', 'main');
   git(primary, 'add', '-A');
   git(primary, 'commit', '-q', '-m', 'seed');
@@ -815,8 +850,16 @@ function makeClonePair() {
   return { primary, wt, cache: join(root, 'cache') };
 }
 const SHARED_OVERLAY_LANES = [{ id: 'zz-extra', label: 'zz', class: 'impl', bestFor: 'x', effort: 'low', probe: { kind: 'always' } }];
-const laneIdsFrom = (clone, dir) => JSON.parse(execFileSync(process.execPath, [join(dir, 'scripts', 'lanes', 'resolve.mjs'), '--json'],
-  { env: { ...process.env, HIMMELCTL_CACHE_DIR: clone.cache, LANES_REGISTRY: '' }, encoding: 'utf8' })).map((l) => l.id);
+const laneIdsFrom = (clone, dir, config = join(clone.cache, 'config.json')) => JSON.parse(execFileSync(process.execPath, [join(dir, 'scripts', 'lanes', 'resolve.mjs'), '--json'],
+  { env: { ...process.env, HIMMELCTL_CACHE_DIR: clone.cache, HIMMEL_LUNA_CONFIG_PATH: config, LANES_REGISTRY: '' }, encoding: 'utf8' })).map((l) => l.id);
+
+test('unified overlays.lanes in config.json is read when no lanes.local.json exists anywhere', () => {
+  const clone = makeClonePair();
+  const config = join(clone.primary, 'config.json');
+  writeFileSync(config, JSON.stringify({ overlays: { lanes: { lanes: SHARED_OVERLAY_LANES } } }));
+  assert.ok(laneIdsFrom(clone, clone.primary, config).includes('zz-extra'));
+  assert.ok(laneIdsFrom(clone, clone.wt, config).includes('zz-extra'));
+});
 
 test('an overlay written in the primary checkout is read in a linked worktree', () => {
   const clone = makeClonePair();

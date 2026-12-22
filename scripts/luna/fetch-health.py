@@ -341,11 +341,41 @@ def firecrawl_ledger_append(env: dict[str, str], endpoint: str, credits: int, ok
         pass
 
 
+def unified_config_path(env: dict[str, str]) -> Path:
+    explicit = env.get("HIMMEL_LUNA_CONFIG_PATH", "")
+    return Path(explicit) if explicit else Path.home() / ".himmel" / "config.json"
+
+
+def firecrawl_base_url(env: dict[str, str]) -> str:
+    legacy = env.get("FIRECRAWL_BASE_URL", "").strip()
+    path = unified_config_path(env)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return legacy
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"fetch-health: WARN: {path}: cannot be read ({error}); using FIRECRAWL_BASE_URL", file=sys.stderr)
+        return legacy
+    try:
+        doc = json.loads(text)
+    except ValueError as error:
+        print(f"fetch-health: WARN: {path}: config.json is not valid JSON ({error}); using FIRECRAWL_BASE_URL", file=sys.stderr)
+        return legacy
+    egress = doc.get("egress") if isinstance(doc, dict) else None
+    unified = egress.get("firecrawl_base_url") if isinstance(egress, dict) else None
+    if not isinstance(unified, str) or not unified.strip():
+        return legacy
+    unified = unified.strip()
+    if legacy and legacy != unified:
+        print(f"fetch-health: WARN: conflict: egress.firecrawl_base_url in {path} and FIRECRAWL_BASE_URL differ; using egress.firecrawl_base_url", file=sys.stderr)
+    return unified
+
+
 def probe_firecrawl(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
     api_key = env.get("FIRECRAWL_API_KEY", "").strip()
     if not api_key:
         return ProbeResult("auth-or-cookie-expired", "Firecrawl API key missing")
-    base_url = re.sub(r"/v2$", "", env.get("FIRECRAWL_BASE_URL", "").strip().rstrip("/")) or "https://api.firecrawl.dev"
+    base_url = re.sub(r"/v2$", "", firecrawl_base_url(env).rstrip("/")) or "https://api.firecrawl.dev"
     api_host = (urllib.parse.urlparse(base_url).hostname or "").lower()
     endpoint = "/v2/team/credit-usage"
     try:

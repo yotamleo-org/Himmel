@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { transcribe, realExec, type ExecFn, type ExecResult } from "./transcribe";
+import { transcribe, realExec, resolveWhisperModel, type ExecFn, type ExecResult } from "./transcribe";
 
 const ok = (stdout = ""): ExecResult => ({ code: 0, stdout, stderr: "" });
 const fail = (stderr = "boom"): ExecResult => ({ code: 1, stdout: "", stderr });
@@ -144,6 +144,28 @@ test("transcribe: with no WHISPER_CLI and none on PATH, falls back to WHISPER_DI
 
 test("transcribe: an explicit WHISPER_CLI still wins over PATH", async () => {
   expect(await whisperBinFor({ WHISPER_CLI: "/custom/whisper-cli" })).toBe("/custom/whisper-cli");
+});
+
+test("resolveWhisperModel: unified bridge.whisper.modelPath wins, WHISPER_MODEL is the one-release fallback, conflict is loud", () => {
+  const dir = mkdtempSync(join(tmpdir(), "whisper-unified-"));
+  const cfg = join(dir, "config.json");
+  const env = (extra: Record<string, string> = {}) => ({ HIMMEL_LUNA_CONFIG_PATH: cfg, ...extra });
+  try {
+    expect(resolveWhisperModel(env(), "/w")).toBe("/w/ggml-small.bin");
+    expect(resolveWhisperModel(env({ WHISPER_MODEL: "/legacy.bin" }), "/w")).toBe("/legacy.bin");
+    writeFileSync(cfg, JSON.stringify({ bridge: { whisper: { modelPath: "/unified.bin" } } }));
+    expect(resolveWhisperModel(env(), "/w")).toBe("/unified.bin");
+    expect(resolveWhisperModel(env({ WHISPER_MODEL: "/unified.bin" }), "/w")).toBe("/unified.bin");
+    const warns: string[] = [];
+    expect(resolveWhisperModel(env({ WHISPER_MODEL: "/legacy.bin" }), "/w", (m) => warns.push(m))).toBe("/unified.bin");
+    expect(warns.join("\n")).toMatch(/conflict: bridge\.whisper\.modelPath/);
+    writeFileSync(cfg, "{nope");
+    const bad: string[] = [];
+    expect(resolveWhisperModel(env({ WHISPER_MODEL: "/legacy.bin" }), "/w", (m) => bad.push(m))).toBe("/legacy.bin");
+    expect(bad.join("\n")).toMatch(/not valid JSON/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the WHISPER_MODEL wizard text matches the reader: process environment only, no .env read", () => {

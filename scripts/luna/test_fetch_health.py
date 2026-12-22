@@ -947,5 +947,61 @@ class InstagramGuardTests(unittest.TestCase):
         self.assertEqual(self.calls, 2)
 
 
+class UnifiedFirecrawlBaseUrlTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="fh-unified."))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.cfg = self.tmp / "config.json"
+
+    def env(self, **extra):
+        return {"HIMMEL_LUNA_CONFIG_PATH": str(self.cfg), **extra}
+
+    def test_absent_everywhere_is_empty(self):
+        self.assertEqual(fetch_health.firecrawl_base_url(self.env()), "")
+
+    def test_unified_key_is_read(self):
+        self.cfg.write_text('{"egress":{"firecrawl_base_url":"https://fc.example"}}')
+        self.assertEqual(fetch_health.firecrawl_base_url(self.env()), "https://fc.example")
+
+    def test_legacy_env_is_the_fallback_when_the_unified_key_is_absent(self):
+        self.cfg.write_text('{"version":1}')
+        self.assertEqual(fetch_health.firecrawl_base_url(self.env(FIRECRAWL_BASE_URL="https://legacy.example")), "https://legacy.example")
+
+    def test_conflict_is_loud_and_the_unified_key_wins(self):
+        self.cfg.write_text('{"egress":{"firecrawl_base_url":"https://fc.example"}}')
+        err = io.StringIO()
+        with redirect_stderr(err):
+            got = fetch_health.firecrawl_base_url(self.env(FIRECRAWL_BASE_URL="https://legacy.example"))
+        self.assertEqual(got, "https://fc.example")
+        self.assertIn("conflict: egress.firecrawl_base_url", err.getvalue())
+
+    def test_malformed_config_is_loud_and_falls_back_to_the_env(self):
+        self.cfg.write_text("{nope")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            got = fetch_health.firecrawl_base_url(self.env(FIRECRAWL_BASE_URL="https://legacy.example"))
+        self.assertEqual(got, "https://legacy.example")
+        self.assertIn("not valid JSON", err.getvalue())
+
+    def test_undecodable_config_is_loud_and_falls_back_to_the_env(self):
+        self.cfg.write_bytes(b"\xff\xfe{")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            got = fetch_health.firecrawl_base_url(self.env(FIRECRAWL_BASE_URL="https://legacy.example"))
+        self.assertEqual(got, "https://legacy.example")
+        self.assertIn("cannot be read", err.getvalue())
+
+    def test_probe_uses_the_unified_base_url(self):
+        self.cfg.write_text('{"egress":{"firecrawl_base_url":"https://fc.example"}}')
+        seen = {}
+
+        def http(url, **kwargs):
+            seen["url"] = url
+            return fetch_health.HttpResult(200, b'{"success":true,"data":{"remainingCredits":5}}')
+
+        fetch_health.probe_firecrawl(self.env(FIRECRAWL_API_KEY="k", HIMMEL_FIRECRAWL_LEDGER=str(self.tmp / "l.jsonl")), http)
+        self.assertEqual(seen.get("url"), "https://fc.example/v2/team/credit-usage")
+
+
 if __name__ == "__main__":
     unittest.main()

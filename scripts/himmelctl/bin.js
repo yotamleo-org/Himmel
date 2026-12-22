@@ -182,6 +182,9 @@ commands:
                             config get <path>
                             config set <path> <value> [--json] [--dry-run]
                             config reset <path> [--yes] [--dry-run]
+                            config migrate [--apply]   moves lanes.local.json, critics.local.json,
+                              FIRECRAWL_BASE_URL and WHISPER_MODEL into config.json; a dry run
+                              unless --apply; refuses when both sides differ
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal.
@@ -5922,6 +5925,40 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
+function cmdConfigMigrate(args) {
+  const inspected = inspectConfig();
+  if (!inspected) return 1;
+  const planned = require('./lib/overlay-migrate.js').plan({ env: process.env, root: repoRoot(), raw: inspected.raw });
+  for (const message of [...planned.errors, ...planned.conflicts]) console.error(`himmelctl: config migrate: ${message}`);
+  if (planned.errors.length > 0 || planned.conflicts.length > 0) {
+    console.error('himmelctl: config migrate: nothing written');
+    return 2;
+  }
+  for (const item of planned.items) console.log(`${item.action === 'set' ? 'migrate' : 'already migrated'}: ${item.from} -> ${item.dotted}`);
+  const todo = planned.items.filter((item) => item.action === 'set');
+  if (todo.length === 0) {
+    console.log('config migrate: nothing to migrate');
+    return 0;
+  }
+  const gated = (todo.find((item) => lunaConfigLib.isProtectedPath(item.dotted)) || todo[0]).dotted;
+  const migrateLib = require('./lib/overlay-migrate.js');
+  const mutator = (doc) => {
+    for (const item of planned.items) {
+      const state = migrateLib.classify(migrateLib.dig(doc, item.keys), item.value);
+      if (state === 'conflict') {
+        throw Object.assign(new Error(`${item.dotted} changed while migrating; keep one, then re-run`), { code: 'EINVALID_CONFIG' });
+      }
+      if (state === 'set' && item.action === 'set') setLeaf(doc, item.keys, item.value);
+    }
+  };
+  if (!args.apply) {
+    const code = writeConfigDoc('migrate', gated, mutator, { dryRun: true }, `migrate ${todo.map((item) => item.dotted).join(', ')}`);
+    if (code === 0) console.log('config migrate: dry run only; pass --apply to write (the legacy sources are left in place for one release)');
+    return code;
+  }
+  return writeConfigDoc('migrate', gated, mutator, { dryRun: false }, `migrated ${todo.map((item) => item.dotted).join(', ')}`);
+}
+
 function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
@@ -5936,7 +5973,7 @@ function cmdConfigHandoff() {
 async function cmdConfig(argv) {
   const args = { dryRun: false, json: false, yes: false };
   const positional = [];
-  const flags = { list: ['--json'], set: ['--json'], reset: ['--yes'] };
+  const flags = { list: ['--json'], set: ['--json'], reset: ['--yes'], migrate: ['--apply'] };
   const seen = [];
   for (const a of argv) {
     if (a === '--dry-run') { args.dryRun = true; continue; }
@@ -5951,7 +5988,15 @@ async function cmdConfig(argv) {
   }
   args.json = seen.includes('--json');
   args.yes = seen.includes('--yes');
+  args.apply = seen.includes('--apply');
   if (positional.length === 0) return cmdConfigHandoff();
+  if (action === 'migrate') {
+    if (positional.length !== 1 || (args.apply && args.dryRun)) {
+      console.error('himmelctl: config migrate takes no <path>, and --apply excludes --dry-run');
+      return 2;
+    }
+    return cmdConfigMigrate(args);
+  }
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');
@@ -5980,7 +6025,7 @@ async function cmdConfig(argv) {
     }
     return cmdConfigReset(configKeys(positional[1]), args);
   }
-  console.error(`himmelctl: config: unknown action '${action}' (expected 'list', 'get', 'set' or 'reset')`);
+  console.error(`himmelctl: config: unknown action '${action}' (expected 'list', 'get', 'set', 'reset' or 'migrate')`);
   return 2;
 }
 
