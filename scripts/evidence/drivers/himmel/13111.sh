@@ -20,7 +20,7 @@ t=$h/test-note-superpowers-prefix.sh
 
 echo "1. the pinned release"
 python3 -I -c 'import json,sys; r=[x for x in json.load(open(sys.argv[1]))["entries"] if x["name"]=="superpowers-skills"]; sys.exit(0 if r and r[0].get("synced_base")=="7.1.0" else 1)' scripts/upstreams.json || fail "upstreams.json superpowers-skills row is not at 7.1.0"
-grep -q '^vendored_from=obra/superpowers@7.1.0 ' "$v" || fail "VENDORED.md does not name 7.1.0"
+at=@; grep -q "^vendored_from=obra/superpowers${at}7.1.0 " "$v" || fail "VENDORED.md does not name 7.1.0"
 grep -q 'superpowers-skills   obra/superpowers      synced_base 7.1.0' "$v" || fail "VENDORED.md row not at 7.1.0"
 echo "   VENDORED.md and upstreams.json both at 7.1.0"
 
