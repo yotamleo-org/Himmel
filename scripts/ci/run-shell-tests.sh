@@ -1759,6 +1759,25 @@ ${_sel_list}
       ;;
   esac
   printf '%s\n' "$manifest_hdr" | sed -n '1,2s/^/selection: /p'
+  case "$manifest_hdr" in
+    *"
+tier pr"*)
+      if [ "$SUITE_TIER_MODE" = "impacted" ]; then
+        SUITE_TIER_MODE="pr"
+        if [ ! -r "${SUITE_TIERS_TSV:-}" ] \
+           || ! tiers_local_nl=$(awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$SUITE_TIERS_TSV"); then
+          echo "run-shell-tests.sh: tier pr: cannot read the tier list — running every tier" >&2; impacted_active=0; impacted_range=""; impacted_nl=""; _sel_list=""; SUITE_TIER_MODE="all"
+          manifest_hdr="mode full
+reason tier-list-unreadable"
+        else
+          printf 'selection: tier pr\n'
+          tiers_local_nl="
+${tiers_local_nl}
+"
+        fi
+      fi
+      ;;
+  esac
 fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then
