@@ -137,8 +137,9 @@ model.
 `egress.openrouter_salus_blocked` in `~/.himmel/config.json` lists the models
 that never see salus content through OpenRouter. It is empty by default. An entry
 is a vendor (`deepseek`, matching the part before the `/`) or a full model name
-(`qwen/qwen3-max`); case does not matter. To block the auto router, which can pick
-any vendor, list `openrouter`.
+(`qwen/qwen3-max`, which also covers its variants such as `qwen/qwen3-max:nitro`);
+case does not matter. To block the auto router, which can pick any vendor, list
+`openrouter`.
 
 ```sh
 himmelctl config set egress.openrouter_salus_blocked --json '["deepseek", "qwen/qwen3-max"]'

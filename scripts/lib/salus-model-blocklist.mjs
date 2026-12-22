@@ -34,8 +34,9 @@ export function loadBlocklist(file = require("./policy-home.cjs").policyConfigPa
 
 export function blockedBy(list, model) {
   const withoutAliasMark = String(model).toLowerCase().replace(/^~/, "");
+  const withoutVariant = withoutAliasMark.split(":")[0];
   const vendor = withoutAliasMark.split("/")[0];
-  return list.find((e) => e === withoutAliasMark || e === vendor) ?? null;
+  return list.find((e) => e === withoutAliasMark || e === withoutVariant || e === vendor) ?? null;
 }
 
 export function salusModelRefusals(models) {

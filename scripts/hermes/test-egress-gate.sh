@@ -349,7 +349,7 @@ check "snapshot: no hermes-snapshot file survives success, refusal or hermes fai
 mkdir -p "$HOME/.himmel"
 salus_gate() { err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$GATE" --prompt-file "$TMP/salusproj/p.md" --provider openrouter "$@" 2>&1)"; rc=$?; }
 printf '{"egress":{"openrouter_salus_blocked":["deepseek","qwen/q-1"]}}' > "$HOME/.himmel/config.json"
-for m in deepseek/ds-1 Qwen/Q-1; do
+for m in deepseek/ds-1 Qwen/Q-1 qwen/q-1:nitro; do
     salus_gate --model "$m"
     check "salus x openrouter: blocked model $m is refused rc 4" 4 "$rc"
     check_contains "salus x openrouter: ...by the blocklist ($m)" "is blocked for salus" "$err"
