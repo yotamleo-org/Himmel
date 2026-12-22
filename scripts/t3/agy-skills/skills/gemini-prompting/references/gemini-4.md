@@ -80,8 +80,8 @@ These are vendor figures, so keep open-ended autonomous `build` work on Neon or 
 - **Sampling parameters:** Do not set `temperature`, `top_p`, or `top_k`; omit them so the model's
   reasoning defaults stay intact. Do not pass `minimal` thinking level to Carbon or Neon (rejected).
 - **Output budget:** thinking and the answer share one output budget. Never set a small output
-  cap; to cut cost, lower `thought_level` (`thinking_level` in the Gemini API). Google says to raise
-  any cap under 32K to at least 32,768.
+  cap; to cut cost, lower `thought_level` (`thinking_level` in the Python SDK, `thinkingLevel` in
+  REST JSON). Google says to raise any cap under 32K to at least 32,768.
 - **Tool calls:** declare tools natively. Structured outputs constrain only the JSON of a normal
   response; they do not make it a tool call. A system prompt
   that asks for raw-text JSON tool calls can return `MALFORMED_FUNCTION_CALL`.

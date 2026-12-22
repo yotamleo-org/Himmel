@@ -30,6 +30,7 @@ check no-slash-pr-check no "$(has "$agents" "${tick}/pr-check${tick}")"
 check local-tests-preapproved yes "$(has "$agents" "tests and read-only checks needs no approval")"
 
 echo "== 2. gpt-prompting"
+check result-first yes "$(has "$gpt" "report the result first with its proof")"
 check no-short-output no "$(has "$gpt" "short structured output")"
 check stop-condition yes "$(has "$gpt" "${tick}Done when: ...${tick}")"
 check standalone-answer yes "$(has "$gpt" "stands on")"
@@ -44,20 +45,19 @@ check malformed-call yes "$(has "$g4" "MALFORMED_FUNCTION_CALL")"
 check no-cot-ask yes "$(has "$gskill" "Do not ask for step-by-step reasoning")"
 
 echo "== 4. wording-sites rows for the Gemini claims"
-for id in gemini4-prompt-design-output-budget gemini4-prompt-design-malformed-call \
-    gemini4-prompt-design-helium-vendor gemini4-prompt-design-helium-minimal gemini-skill-already-thinks; do
-    n="$(jq --arg id "$id" '[.sites[] | select(.id == $id) | select([.file, .anchor] | all(type == "string" and length > 0))] | length' "$sites" 2>/dev/null)"
-    check "row-$id" 1 "${n:-0}"
-done
-miss=0
-while IFS="$(printf '\t')" read -r file anchor; do
-    [ -n "$file" ] || continue
-    [ -n "$anchor" ] || { miss=$((miss + 1)); continue; }
-    grep -q -F -e "$anchor" "$file" 2>/dev/null || miss=$((miss + 1))
-done <<EOF
-$(jq -r '.sites[] | select((.file // "") | test("gemini-prompting/")) | [.file, .anchor // ""] | @tsv' "$sites" 2>/dev/null)
-EOF
-check gemini-anchors-missing 0 "$miss"
+row() {
+    local n file anchor
+    n="$(jq --arg id "$1" '[.sites[] | select(.id == $id)] | length' "$sites")" || n=unreadable
+    file="$(jq -r --arg id "$1" '.sites[] | select(.id == $id) | .file | strings' "$sites")" || file=unreadable
+    anchor="$(jq -r --arg id "$1" '.sites[] | select(.id == $id) | .anchor | strings' "$sites")" || anchor=""
+    check "row-$1" "1 $2" "$n $file"
+    check "anchor-$1" yes "$([ -n "$anchor" ] && has "$2" "$anchor")"
+}
+row gemini4-prompt-design-output-budget "$g4"
+row gemini4-prompt-design-malformed-call "$g4"
+row gemini4-prompt-design-helium-vendor "$g4"
+row gemini4-prompt-design-helium-minimal "$g4"
+row gemini-skill-already-thinks "$gskill"
 
 echo "== 5. model ids the Gemini guide names are current"
 stale=""
