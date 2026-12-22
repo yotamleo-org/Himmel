@@ -1527,7 +1527,11 @@ record_given_project() {
 
 claude_critic_row() {
   local route model effort
-  route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
+  if command -v node >/dev/null 2>&1; then
+    route=$(node "${ADOPT_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind judge --no-lanes 2>/dev/null) || return 1
+  else
+    route=$(jq -c '.claude_floor // empty' "$HIMMEL_ROOT/scripts/cr/critics.json" 2>/dev/null) || return 1
+  fi
   model=$(printf '%s' "$route" | jq -r '.model // empty' 2>/dev/null) || return 1
   effort=$(printf '%s' "$route" | jq -r '.effort // empty' 2>/dev/null) || return 1
   [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$effort" =~ ^[a-z]+$ ]] || return 1
