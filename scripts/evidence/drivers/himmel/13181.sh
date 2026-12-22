@@ -107,13 +107,15 @@ for n in 1 2; do
     echo '{"v":"old"}' > "$w/o$n/sc.json"
     echo '{"v":"new"}' > "$w/o$n/sc-next.json"
     {
-        printf '%s\n' 'W="$1"; cp() { sleep 0.5; command cp "$@"; }'
+        printf '%s\n' 'W="$1"; late() { [ ! -s "$W/out" ] || echo late > "$W/late"; }' \
+            'cp() { late; command cp "$@"; }; mv() { late; command mv "$@"; }'
         cat "$w/stub$n"
-        printf '%s\n' 'jq -nr "1 # .extra_usage.utilization" | { IFS= read -r _; command jq -r .v "$W/sc.json"; }'
+        printf '%s\n' 'jq -nr "1 # .extra_usage.utilization" > "$W/out"'
     } > "$w/o$n/run.sh"
-    seen="$("$BASH" "$w/o$n/run.sh" "$w/o$n" 2>&1)"
-    echo "   stub $n: cache read once jq has answered: $seen"
-    [ "$seen" = new ] || bad="$bad order-$n"
+    "$BASH" "$w/o$n/run.sh" "$w/o$n"
+    got="answer $(cat "$w/o$n/out"), cache $(jq -r .v "$w/o$n/sc.json"), swap $([ -e "$w/o$n/late" ] && echo after || echo before) the answer"
+    echo "   stub $n: $got"
+    [ "$got" = "answer 1, cache new, swap before the answer" ] || bad="$bad order-$n"
 done
 
 echo
