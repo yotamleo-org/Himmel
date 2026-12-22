@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import atexit
+import base64
 import importlib.util
 import io
 import json
@@ -783,7 +784,8 @@ class KeyringReaderTests(RedactedCase):
         loaded = fetch_health.load_repo_env({}, self.root)
         self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-bb-s0")
         log = Path(_KSTUB_LOG).read_text()
-        self.assertRegex(log, "secret-tool lookup|security find-generic-password")
+        kernel = subprocess.run(["uname", "-s"], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertIn("security find-generic-password" if kernel == "Darwin" else "secret-tool lookup", log)
         self.assertNotIn("dummy-bb-s0", log)
 
     def test_s0_r2_keyring_wins_over_dotenv(self):
@@ -1074,6 +1076,7 @@ class StationIsolationTests(RedactedCase):
         env = {"HOME": str(self.tmp), "PATH": "", "HIMMEL_FIRECRAWL_LEDGER": str(ledger),
                "FIRECRAWL_API_KEY": self.SENTINEL, "BITBUCKET_EMAIL": "a@example.invalid",
                "BITBUCKET_API_TOKEN": self.SENTINEL}
+        basic_auth = base64.b64encode(f"a@example.invalid:{self.SENTINEL}".encode()).decode()
         for label, open_ in openers.items():
             opener = type("Opener", (), {"open": staticmethod(open_)})
             for argv in ([], ["--json"], ["--probe", "firecrawl"], ["--probe", "bitbucket"]):
@@ -1083,7 +1086,7 @@ class StationIsolationTests(RedactedCase):
                         redirect_stdout(out), redirect_stderr(out):
                     self.assertEqual(fetch_health.main([*argv, "--state", str(state)]), 1)
                     written = out.getvalue() + state.read_text() + ledger.read_text()
-                    self.assertFalse(self.SENTINEL in written, "the probe wrote the key")
+                    self.assertFalse(self.SENTINEL in written or basic_auth in written, "the probe wrote the key")
 
 
 if __name__ == "__main__":

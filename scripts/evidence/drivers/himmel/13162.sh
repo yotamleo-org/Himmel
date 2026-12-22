@@ -18,8 +18,8 @@ station() {
     : >"$chains/login.keychain-db"
     : >"$w/$name/calls"
     printf '#!/bin/sh\necho call >>"%s"\necho "%s"\n' "$w/$name/calls" "$fx" >"$w/$name/bin/security"
-    [ "$name" = linux ] || printf '#!/bin/sh\necho Darwin\n' >"$w/$name/bin/uname"
-    chmod +x "$w/$name/bin/"*
+    [ "$name" = native ] || printf '#!/bin/sh\necho Darwin\n' >"$w/$name/bin/uname"
+    chmod +x "$w/$name/bin/"* || exit 2
     env HOME="$w/$name/station" PATH="$w/$name/bin:$PATH" FIRECRAWL_API_KEY="$fx" \
         python3 -B scripts/luna/test_fetch_health.py >"$out" 2>&1
     rc=$?
@@ -31,7 +31,7 @@ station() {
     if [ "$rc" != 0 ] || [ "$leaks" != 0 ] || [ "$calls" != 0 ]; then bad=1; fi
 }
 
-station linux
+station native
 station macos
 if [ "$bad" = 0 ]; then
     echo 'EVIDENCE-CLAIM holds'
