@@ -81,4 +81,4 @@ grep -m1 -o -E 'zzdemo@himmel: no pluginPortability row' "$w/pm.out"
 if grep -qF 'scripts/lanes/tests/profile-matrix.test.mjs' scripts/ci/tree-invariant-suites.txt; then echo "the push job runs this suite: it is a row of tree-invariant-suites.txt"; else bad="$bad not-in-list"; echo "the suite is not in the list"; fi
 
 echo
-if [ -z "$bad" ]; then echo "RESULT: all checks held"; else echo "RESULT: failed:$bad"; exit 1; fi
+if [ -z "$bad" ]; then echo 'EVIDENCE-CLAIM holds'; else echo "EVIDENCE-CLAIM fails: a shifted line, a gone text or the two-merge case did not behave as claimed:$bad"; exit 1; fi
