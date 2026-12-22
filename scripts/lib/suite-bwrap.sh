@@ -436,3 +436,6 @@ suite_bwrap_exec() {
   rm -rf "$_tmp"
   return "$_rc"
 }
+
+# shellcheck disable=SC2034
+_SUITE_BWRAP_LOADED=1

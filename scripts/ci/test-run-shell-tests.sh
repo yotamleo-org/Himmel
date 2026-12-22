@@ -2470,6 +2470,43 @@ if [ -n "$sb37" ]; then
   rm -rf "$sb37"
 fi
 
+echo "== Case 37c: a half-loaded sandbox library refuses the run =="
+sb37c=$(tmpdir) || fail "37c: mktemp failed"
+if [ -n "$sb37c" ]; then
+  mkdir -p "$sb37c/tree/scripts" "$sb37c/suites" "$sb37c/home"
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$sb37c/tree/scripts/"
+  printf '#!/usr/bin/env bash\necho suite-ran\nexit 0\n' > "$sb37c/suites/test-a.sh"
+  run37c() {
+    (cd "$sb37c/tree" && env -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME -u SUITE_SANDBOX \
+      HOME="$sb37c/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_RUNTIME_PREFLIGHT=0 "$@" \
+      bash scripts/ci/run-shell-tests.sh "$sb37c/suites" 2>&1)
+  }
+  out37c=$(run37c); rc37c=$?
+  if [ "$rc37c" -eq 0 ] && grepq "$out37c" -F '[PASS]'; then
+    pass "37c: control: the intact library loads and the suite runs"
+  else
+    fail "37c: control rc=$rc37c out: $out37c"
+  fi
+  lib37c="$sb37c/tree/scripts/lib/suite-bwrap.sh"
+  sed 's/^suite_bwrap_argv() {$/suite_bwrap_argv() { )/' "$RST_FIXTURE_DIR/../lib/suite-bwrap.sh" > "$lib37c"
+  # shellcheck disable=SC2016
+  defs37c=$(bash -c '. "$1" 2>/dev/null; type suite_bwrap_decide >/dev/null 2>&1 && echo decide; type suite_bwrap_exec >/dev/null 2>&1 && echo exec' _ "$lib37c")
+  if [ "$defs37c" = decide ]; then
+    pass "37c: the broken copy stops after suite_bwrap_decide and before suite_bwrap_exec"
+  else
+    fail "37c: the broken copy defines [$defs37c]"
+  fi
+  for env37c in _UNRELATED=1 _SUITE_BWRAP_LOADED=1; do
+    out37c=$(run37c "$env37c"); rc37c=$?
+    if [ "$rc37c" -eq 2 ] && grepq "$out37c" -F 'did not load completely' && ! grepq "$out37c" -F '[PASS]'; then
+      pass "37c: a late syntax error in the library -> rc 2, no suite runs ($env37c exported)"
+    else
+      fail "37c: late syntax error with $env37c exported: rc=$rc37c out: $out37c"
+    fi
+  done
+  rm -rf "$sb37c"
+fi
+
 echo "== Cases 40-46: the host-wide run-alone lock =="
 hl_flock=""
 for hl_f in /usr/bin/flock /bin/flock; do
