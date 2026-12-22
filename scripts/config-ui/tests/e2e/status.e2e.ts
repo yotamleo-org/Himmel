@@ -227,7 +227,7 @@ test("two active queue documents: sibling wave sections, one bell count per pull
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     const key = listed(page, "PROJ-8").getByRole("link", { name: "PROJ-8" });
-    expect(await key.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; })).toBe(1);
+    await expect.poll(() => key.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; })).toBe(1);
   }
   await expect(listed(page, "PROJ-9")).toHaveCount(0);
   await addTicket("jira");
@@ -326,8 +326,8 @@ test("a refresh does not move the page", async ({ page }) => {
   await find.focus();
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
-  const rowTop = () => listed(page, "PROJ-8").evaluate((e) => Math.round(e.getBoundingClientRect().top)), seen = await rowTop();
-  expect(await find.evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThan(0);
+  const rowTop = () => page.evaluate(() => Math.round(document.querySelector('.w21-cols[data-ticket="PROJ-8"]')!.getBoundingClientRect().top)), seen = await rowTop();
+  await expect(find).not.toBeInViewport();
   await status(page).evaluate((e) => { (e as HTMLElement & { kept?: number }).kept = 1; });
   releaseFeed();
   await expect.poll(() => status(page).evaluate((e) => (e as HTMLElement & { kept?: number }).kept)).toBeUndefined();

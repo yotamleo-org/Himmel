@@ -1,6 +1,6 @@
 // Promise: Live, Waves and Workflow draw one model as the design does, in a real browser and under the console's own policy.
 // It opens the real Status page. With W21_HOST=1 a bare host page mounts the views instead, so the three files can be checked alone.
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
@@ -66,6 +66,11 @@ async function open(page: Page, view: "Live" | "Waves" | "Workflow") {
   await page.goto(HOST ? `${origin}/w21-host` : `${h.url}&page=status`);
   await page.getByRole("button", { name: view, exact: true }).click();
 }
+async function box(of: Locator) {
+  let seen: Awaited<ReturnType<Locator["boundingBox"]>> = null;
+  await expect.poll(async () => (seen = await of.boundingBox())).not.toBeNull();
+  return seen!;
+}
 const texts = (page: Page, selector: string) => page.locator(selector).allTextContents();
 
 test("Live fills three bands in order and names who is working", async ({ page }) => {
@@ -77,7 +82,7 @@ test("Live fills three bands in order and names who is working", async ({ page }
   ]);
   for (const [key, kind] of [["PROJ-8", "building"], ["PROJ-9", "reviewing"], ["PROJ-2", "designing"]]) await expect(page.locator(`.w21-rowg[data-ticket="${key}"] .w21-on`)).toContainText(kind);
   await expect(page.locator(".w21-elsewhere")).toHaveText("3 pull requests and 2 sessions on other versions or on none.");
-  const pill = async (key: string) => (await page.locator(`.w21-rowg[data-ticket="${key}"] .w21-pill`).boundingBox())!, head = (await page.locator(".w21-sh").filter({ hasText: "In review" }).boundingBox())!;
+  const pill = (key: string) => box(page.locator(`.w21-rowg[data-ticket="${key}"] .w21-pill`)), head = await box(page.locator(".w21-sh").filter({ hasText: "In review" }));
   const at = await pill("PROJ-9");
   expect(at.x).toBeGreaterThanOrEqual(head.x - 1);
   expect(at.x + at.width).toBeLessThanOrEqual(head.x + head.width + 1);
@@ -86,7 +91,7 @@ test("Live fills three bands in order and names who is working", async ({ page }
   await expect(page.locator(".w21-zh")).toHaveText(["1CI running", "1CI failing"]);
   await page.locator('.w21-zh[data-col="checks/running"]').press("ArrowRight");
   await expect(page.locator(".w21-zh")).toHaveText(["1CI failing", "1CI running"]);
-  const [from, to] = [(await page.locator(".w21-zh").nth(1).boundingBox())!, (await page.locator(".w21-zh").nth(0).boundingBox())!];
+  const [from, to] = [await box(page.locator(".w21-zh").nth(1)), await box(page.locator(".w21-zh").nth(0))];
   await page.mouse.move(from.x + 20, from.y + 10);
   await page.mouse.down();
   await page.mouse.move(to.x + 20, to.y + 10, { steps: 5 });
@@ -104,19 +109,19 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
   await open(page, "Waves");
   await expect(page.locator(".w21-wb")).toHaveCount(4);
   expect(await texts(page, ".w21-wb > span")).toEqual(["8", "2", "1", "1"]);
-  const card = (key: string) => page.locator(`.w21-nd[data-ticket="${key}"]`), left = async (key: string) => (await card(key).boundingBox())!.x;
+  const card = (key: string) => page.locator(`.w21-nd[data-ticket="${key}"]`), left = async (key: string) => (await box(card(key))).x;
   const row = await Promise.all(["PROJ-12", "PROJ-8", "PROJ-9", "PROJ-5"].map(left));
   expect([row[1] - row[0], row[2] - row[1], row[3] - row[2]].map(Math.round)).toEqual([296, 296, 296]);
-  const { width, height } = (await card("PROJ-8").boundingBox())!;
+  const { width, height } = await box(card("PROJ-8"));
   expect([width, height]).toEqual([224, 86]);
   await expect(card("PROJ-101")).toContainText("Other version · v0.9.2");
-  expect(await card("PROJ-101").evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("dashed");
+  await expect(card("PROJ-101")).toHaveCSS("border-top-style", "dashed");
   await expect(card("PROJ-7")).toHaveCount(0);
   await expect(page.locator(".w21-cap")).toContainText("1 loop");
   await expect(page.locator(".w21-edge.w21-loop")).toHaveCount(1);
   await card("PROJ-9").hover();
   await expect(page.locator(".w21-nd.w21-hot")).toHaveCount(3);
-  expect(await page.locator(".w21-edge").first().evaluate((e) => getComputedStyle(e).fill)).toBe("none");
+  await expect(page.locator(".w21-edge").first()).toHaveCSS("fill", "none");
   expect(problems).toEqual([]);
 });
 
@@ -133,10 +138,10 @@ test("Workflow draws 55 steps in four looks and opens a step", async ({ page }) 
   const bar = page.locator(".w21-wfsum");
   for (const name of ["Who does it", "Where it runs"]) {
     const select = bar.getByRole("combobox", { name });
-    expect(await select.evaluate((e) => getComputedStyle(e).appearance), name).toBe("none");
-    expect((await select.boundingBox())!.width, name).toBeLessThanOrEqual(180);
-    expect((await bar.locator("label").filter({ hasText: name }).boundingBox())!.width, `${name} takes only the room it needs`).toBeLessThan(300);
-    expect(await bar.locator("label").filter({ hasText: name }).evaluate((e) => getComputedStyle(e, "::before").content), `${name} has no amber dot`).toBe("none");
+    await expect(select, name).toHaveCSS("appearance", "none");
+    expect((await box(select)).width, name).toBeLessThanOrEqual(180);
+    expect((await box(bar.locator("label").filter({ hasText: name }))).width, `${name} takes only the room it needs`).toBeLessThan(300);
+    await expect.poll(() => bar.locator("label").filter({ hasText: name }).evaluate((e) => getComputedStyle(e, "::before").content), `${name} has no amber dot`).toBe("none");
   }
   await building.click();
   await expect(page.locator(".w21-spop")).toBeVisible();

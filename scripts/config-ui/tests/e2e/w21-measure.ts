@@ -32,7 +32,7 @@ export async function measure(page: Page) {
       return { card: [across, height], mono: { size: parseFloat(mono.fontSize), sample: pen.measureText("Himmel Status 0123456789").width } };
     });
     await view("Workflow", ".wfs .st .sw, .w21-wfs .w21-st .w21-sw");
-    const steps = await page.locator(".wfs .st .sw, .w21-wfs .w21-st .w21-sw").evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor));
+    const steps = await page.evaluate(() => [...document.querySelectorAll(".wfs .st .sw, .w21-wfs .w21-st .w21-sw")].map((e) => getComputedStyle(e).backgroundColor));
     out[width] = { ...live, ...waves, steps };
   }
   return out;

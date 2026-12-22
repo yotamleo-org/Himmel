@@ -37,10 +37,10 @@ test("the page keeps the mock-up's sizes, fonts and step colours", async ({ page
   await open(page);
   expect(off(JSON.parse(readFileSync(METRICS, "utf8")), await measure(page))).toEqual([]);
   await button(page, "Breakdown").click();
-  for (const head of await page.locator(".w21-sh").all()) {
-    const [mark, bar] = await head.evaluate((e) => [".w21-sw", ".w21-shb > i"].map((s) => { const x = e.querySelector(s); return x && getComputedStyle(x).backgroundColor; }));
-    if (bar) expect(bar, "a step's bar has the colour of its mark").toBe(mark);
-  }
+  await page.locator(".w21-shb > i").first().waitFor({ state: "attached" });
+  const steps = await page.evaluate(() => [...document.querySelectorAll(".w21-shb > i")].map((bar) => [getComputedStyle(bar).backgroundColor, getComputedStyle(bar.closest(".w21-sh")!.querySelector(".w21-sw")!).backgroundColor]));
+  expect(steps.length).toBeGreaterThan(0);
+  for (const [bar, mark] of steps) expect(bar, "a step's bar has the colour of its mark").toBe(mark);
 });
 
 test("no sideways scroll at 1440 and 390 px in any view", async ({ page }) => {
