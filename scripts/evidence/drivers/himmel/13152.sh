@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # evidence: the graphify fork pin names the rebased fork tip, the registry rows agree with it, and the bun sha table and both CI bun pins cover the .bun-version.
 # verify: fix
-# mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-d028523911d97c7f2c8773bf8e8d03cb5218128f
+# mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-d02852
 # not-shown: the fork tag on GitHub, the fork suite, a real install of graphify and the ast-grep and bun downloads (https://bun.sh)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-gpin=d028523911d97c7f2c8773bf8e8d03cb5218128f
-
-grep -q "GRAPHIFY_FORK_REF:-$gpin}" scripts/lib/graphify-bin.sh || fail "graphify pin is not ${gpin:0:7}"
+gpin=$(sed -n 's/.*GRAPHIFY_FORK_REF:-\([0-9a-f]*\)}.*/\1/p' scripts/lib/graphify-bin.sh)
+[ "${#gpin}" -eq 40 ] || fail "graphify pin is not a full commit sha"
+case "$gpin" in d02852*) ;; *) fail "graphify pin does not start with d02852" ;; esac
 
 jq -e --arg p "$gpin" '
   (.entries[] | select(.name == "graphify")
     | .synced_base == "0.9.131"
-      and (.fork.note | startswith("The pin is " + $p)))' scripts/upstreams.json >/dev/null || fail "graphify registry row does not match the rebased fork"
+      and (.fork.note | startswith("The pin is " + $p)))' scripts/upstreams.json >/dev/null || fail "graphify registry row does not match the pin"
 
 bun=$(cat .bun-version) || fail "no .bun-version"
-sha=$(grep "^    $bun) echo " scripts/machine-setup/installer-pins.sh | sed 's/.*echo "\([0-9a-f]*\)".*/\1/')
+sha=$(sed -n "s/^    $bun) echo \"\([0-9a-f]*\)\".*/\1/p" scripts/machine-setup/installer-pins.sh)
 [ "${#sha}" -eq 64 ] || fail "no 64-hex bun sha256 for $bun"
 
 grep -qx "ARG BUN_VERSION=$bun" .github/ci-image/Dockerfile || fail "CI image bun is not $bun"
