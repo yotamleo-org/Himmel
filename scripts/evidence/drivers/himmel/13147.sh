@@ -39,7 +39,7 @@ chmod +x "$fx/bin/gh"
 
 grant() {
     out="$(cd "$kit" && env -i PATH=/usr/bin:/bin HOME="$fx/hm" HANDOVER_DIR="$fx/hroot" USER_SLUG=tuser \
-        CLAUDE_CODE_SESSION_ID=chief-1 GRANT_DELTA_GH="$fx/bin/gh" GRANT_DELTA_PRIMARY="$repo" \
+        GRANT_DELTA_GH="$fx/bin/gh" GRANT_DELTA_PRIMARY="$repo" \
         LIVE="$1" bash "$kit/scripts/handover/chief-kit/grant-delta.sh" 7 "$2" "$3" --reason "one more round" </dev/null 2>&1)"
     rc=$?
     echo "live=${1:0:7} from=${2:0:7} to=${3:0:7} -> rc $rc: ${out//"$fx"/<fx>}"
