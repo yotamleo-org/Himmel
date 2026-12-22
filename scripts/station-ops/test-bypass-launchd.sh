@@ -1032,7 +1032,7 @@ g -C "$R" checkout -q -- "$TIER_REL"
 sr_exit
 assert_eq "RED 10860: once the checkout is clean it exits 75" 75 "$SR_RC"
 sr_start
-{ head -n 1 "$DAEMON"; echo ": > '$D/ran-uncommitted'"; tail -n +2 "$DAEMON"; } > "$D/edited" && mv "$D/edited" "$DAEMON" # read-sink-ok: the suite's own copy of the daemon in its scratch repo
+{ head -n 1 "$DAEMON"; echo "[ \"\${1:-}\" = --watch ] || : > '$D/ran-uncommitted'"; tail -n +2 "$DAEMON"; } > "$D/edited" && mv "$D/edited" "$DAEMON" # read-sink-ok: the suite's own copy of the daemon in its scratch repo
 sr_touch "$TIER_REL"
 assert_eq "RED 10860: an uncommitted edit of the daemon blocks the restart" yes \
     "$(wait_for "$Q/daemon.log" "SELF-RESTART blocked: $DAEMON_REL has uncommitted changes" && echo yes || echo no)"
