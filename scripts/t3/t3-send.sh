@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
 #
-# Usage: t3-send.sh [--idempotency-key <key>] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
+# Usage: t3-send.sh [--idempotency-key <key>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
 # The title must match one thread exactly (after trimming). Sends with
 # `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
 # rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
 # rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
 # rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
-# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 96 seam guard.
+# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 6 ask, rc 7 fail_closed or no answer, nothing sent.
 # One send per thread runs at a time (a per-thread lock held across check, send and verify).
 # Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
 # same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
@@ -70,16 +70,21 @@ say() { printf '%s\n' "$(redact_high "$1")"; }
 warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
 die() { warn "t3-send: $2"; exit "$1"; }
 
-IDEM=""
+IDEM=""; FB_STATE=""; FB_CALLER=""; FB_HARNESS=""; FB_TOUCHES=""
 ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --idempotency-key) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--idempotency-key needs a non-empty value"; IDEM="$2"; shift 2 ;;
+        --mcp-fallback) case "${2:-}" in none|unknown) FB_STATE="$2"; shift 2 ;; *) die 2 "--mcp-fallback needs none or unknown" ;; esac ;;
+        --caller) [ $# -ge 2 ] || die 2 "--caller needs a value"; FB_CALLER="$2"; shift 2 ;;
+        --harness) [ $# -ge 2 ] || die 2 "--harness needs a value"; FB_HARNESS="$2"; shift 2 ;;
+        --touches) [ $# -ge 2 ] || die 2 "--touches needs a value"; FB_TOUCHES="$2"; shift 2 ;;
         *) ARGS+=("$1"); shift ;;
     esac
 done
 set -- ${ARGS[@]+"${ARGS[@]}"}
-[ $# -eq 2 ] || die 2 "usage: t3-send.sh [--idempotency-key <key>] <title|threadId> <msg-file|->"
+[ $# -eq 2 ] || die 2 "usage: t3-send.sh [--idempotency-key <key>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file|->"
+[ -n "$FB_STATE" ] || [ -z "$FB_CALLER$FB_HARNESS$FB_TOUCHES" ] || die 2 "--caller, --harness and --touches need --mcp-fallback"
 KEY="$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 MSG="$2"
 [ -n "$KEY" ] || die 2 "empty thread title"
@@ -224,6 +229,20 @@ write_state() {
     return 1
 }
 
+fallback_allowed() {
+    local rc verdict
+    jq -n --arg id "$ID" --arg title "$TITLE" --arg caller "$FB_CALLER" --arg harness "$FB_HARNESS" --arg ws "$FB_STATE" --arg touches "$FB_TOUCHES" \
+        '{threadId: $id, ticket: ([$title | match("[A-Z][A-Z0-9]*-[0-9]+").string] | first), caller: $caller, harness: $harness,
+          trigger: "mcp-fallback", from: "mcp", to: "t3-send.sh", writeState: $ws, touches: ($touches | split(",") | map(select(. != "")))}' \
+        > "$TMP/escalation.json" || die 7 "cannot build the escalation request; nothing sent"
+    node "$HERE/../lanes/escalation-policy.mjs" "$TMP/escalation.json" > "$TMP/verdict.json"
+    rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    verdict="$(jq -r '"\(.action) \(.ruleId): \(.reason)"' "$TMP/verdict.json" 2>/dev/null)"
+    [ "$rc" -ne 3 ] || die 6 "escalation policy: ${verdict:-ask}; nothing sent"
+    die 7 "escalation policy: ${verdict:-could not run (rc $rc)}; nothing sent"
+}
+
 locked_send() {
     local rc
     read_run || die 1 "thread list failed"
@@ -239,6 +258,7 @@ locked_send() {
         say "ALREADY_SENT $ID ($TITLE)"
         return 0
     fi
+    [ -z "$FB_STATE" ] || fallback_allowed
     warn_if_retired
     capped "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
     rc=$?
