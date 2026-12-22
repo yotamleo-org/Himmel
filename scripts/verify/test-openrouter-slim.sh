@@ -341,6 +341,16 @@ run env OPENROUTER_TEST_API_KEY="" node "$PROXY" --matrix "$REAL_MATRIX" --port-
 check "the proxy refuses to start without the test key" rc_is 2
 run env OPENROUTER_TEST_API_KEY="$FAKE" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/badds.json" --pin a/b=C --dataset "$DATA" --max-tokens 32 --upstream "http://127.0.0.1:$PORT"
 check "the proxy validates the dataset it loads" rc_is 4
+for pin in anthropic/claude-sonnet-5.6 anthropic/claude-opus-5.6 anthropic/claude-opus-5.6.1 anthropic/claude-opus-6; do
+  : > "$WORK/requests.log"
+  sleep 3 &
+  P56_PARENT=$!
+  run env OPENROUTER_TEST_API_KEY="$FAKE" node "$PROXY" --matrix "$REAL_MATRIX" --port-file "$WORK/p56.json" --pin "$pin=Anthropic" --dataset "$DATA" --upstream "http://127.0.0.1:$PORT" --parent-pid "$P56_PARENT"
+  kill "$P56_PARENT" 2>/dev/null; wait "$P56_PARENT" 2>/dev/null
+  check "the proxy refuses a $pin pin, which rejects the slim request shape" rc_is 2
+  check "the $pin refusal names the rejected request fields" grep -q "temperature" "$WORK/err"
+  check "the $pin refusal sends nothing" no_requests
+done
 
 echo "== VM guest holds a run token, never the key =="
 start_stub

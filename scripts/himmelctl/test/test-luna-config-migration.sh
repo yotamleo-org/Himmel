@@ -227,6 +227,7 @@ check "policy.specSignerPolicy: neither value is in inspect().unknown" "$(inspec
 
 scratch="$work/scratch/scripts/himmelctl/lib"
 mkdir -p "$scratch"
+export LUNA_CONFIG_ROUTE_MJS="$repo/scripts/lanes/route.mjs"
 cp "$repo/scripts/himmelctl/lib/luna-config.js" "$repo/scripts/himmelctl/lib/provenance.js" \
     "$repo/scripts/himmelctl/lib/config-keys.json" "$scratch/"
 protected_js='const l = require(process.argv[1]); console.log(process.argv.slice(2).filter((p) => !l.isProtectedPath(p)).join(" "))'

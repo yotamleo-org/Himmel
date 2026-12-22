@@ -1052,6 +1052,7 @@ test('a longer, more specific model id wins over its shorter prefix', () => {
   assert.deepEqual(rateOf('claude-fable-5-2'), [8, 40, 0.20]);
   assert.deepEqual(rateOf('claude-fable-5'), [10, 50, 1]);
   assert.deepEqual(rateOf('claude-opus-5-5'), [4, 20, 0.20]);
+  assert.deepEqual(rateOf('claude-opus-5-6'), [4, 20, 0.20]);
   assert.deepEqual(rateOf('claude-sonnet-5-5'), [2, 10, 0.10]);
   assert.deepEqual(rateOf('grok-4.7-build-fast'), [6, 18, 1.50]);
   assert.deepEqual(rateOf('grok-4.7'), [4, 12, 1]);

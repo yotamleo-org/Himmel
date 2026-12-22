@@ -295,7 +295,7 @@ print(stalled)
 fi
 if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
     if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
-        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e --arg today "$(date -u +%F)" '[.[] | select(.kind == "proof" and (.due | type == "string") and .due < $today)] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
+        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
         overdue_summary='?'
     fi
 fi
@@ -303,14 +303,14 @@ fi
 BLK3
     cat > "$SCR/tk8-blk4" <<'BLK4'
 close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither is in chief-wait's action key
-(wake-rules.tsv), so a count moving, or overdue-proofs rolling over at UTC midnight, wakes no one. Compact line only;
+(wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
 no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
-overdue-proofs counts open owe-ledger rows of kind proof whose due date is before today (UTC), from owe.sh list;
+overdue-proofs is the compatibility name for all open proofs (plain proof or proof-owned step) from owe.sh list;
 it too is a lower bound on the overdue-proof total next-dispatchable.sh prints, which also reads PR-body proofs.
 Absent: close-tracks with no Jira mirror (overdue-proofs with no console document). 0 is a real zero, always
 printed. ? means the source could not be read (unread PR list, unreadable main ref, a cited mirror ticket or the
@@ -324,6 +324,12 @@ BLK4
     same 'TK8 exact deviation additions' "$(cat "$SCR"/tk8-dev-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1)" \
         1ee23a7be6e3f5d3649af8d1a53a1918d3287ad9f230b25a99ee3e0061af3331
     same 'TK8 exact armed-refused additions' "$(tk8_armref_sum "$SUT" "$SCR/tk8-armref")" "$TK8_ARMREF_PIN"
+    sed -n '/^hold-released=<released>/,/^$/p' "$SUT" > "$SCR/tk8-hr-help"
+    sed -n '/^holdrel_tail=""$/,/^$/p' "$SUT" > "$SCR/tk8-hr-scan"
+    sed -n '/^    \[ -z "\$holdrel_tail" \]/p' "$SUT" > "$SCR/tk8-hr-verbose"
+    sed -n '/^    parked_tail="\$parked_tail\$holdrel_tail"$/p' "$SUT" > "$SCR/tk8-hr-parked"
+    same 'TK8 exact hold-release additions' "$(cat "$SCR"/tk8-hr-{help,scan,verbose,parked} | sha256sum | cut -d' ' -f1)" \
+        265b6dd7c826c9c21bdd170384a2338a15de3ca471856d10557293bc35c8bbee
     tk8_pool_blocks
 }
 tk8_pool_blocks() {
@@ -383,7 +389,7 @@ tk8_diff() {
             if (h == "") return
             body = h; sub(/^[^\n]*\n/, "", body)
             bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
-            for (k = 5; k <= 10; k++) if (rem == blk[k]) { h = ""; return }
+            for (k = 5; k <= 14; k++) if (rem == blk[k]) { h = ""; return }
             for (k = 1; k <= 4; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
             n = split(rem, a, "\n"); left = 0
             for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
@@ -399,6 +405,7 @@ tk8_diff() {
             load(b1, 1); load(b2, 2); load(b3, 3); load(b4, 4)
             load(dir "/tk8-dev-scan", 5); load(dir "/tk8-dev-verbose", 6); load(dir "/tk8-dev-compact", 7)
             load(dir "/tk8-armref-help", 8); load(dir "/tk8-armref-scan", 9); load(dir "/tk8-armref-verbose", 10)
+            load(dir "/tk8-hr-help", 11); load(dir "/tk8-hr-scan", 12); load(dir "/tk8-hr-verbose", 13); load(dir "/tk8-hr-parked", 14)
         }
         /^@@/ { flush(); h = $0; next }
         h != "" { h = h ORS $0 }
@@ -500,8 +507,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/himmel/8524\.sh$' -e '^scripts/evidence/drivers/himmel/12728\.sh$' -e '^scripts/evidence/drivers/himmel/12940\.sh$' -e '^scripts/evidence/drivers/himmel/13031\.sh$' -e '^scripts/evidence/drivers/himmel/13101\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the 8524, 12728, 12940, 13031 and 13101 drivers, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite and the state-ledger timer aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi
@@ -979,7 +986,8 @@ if want_row TK11; then
     ok 'TK11 the calibration run reached the hook' "$([ -n "$e0" ] && echo 1 || echo 0)"
     sweep() {
         local lbl="$1" ph="$2" d ran_n=0 absent_n=0 left_ok=1 tstart e hook_ms t1_ms
-        for d in 5 6 7 8; do
+        for d in 5 6 7 8 9 10 11 12 13 14; do
+            [ "$d" -le 8 ] || [ "$ran_n" -eq 0 ] || break
             rm -f "$W/tk11-$lbl-$d.mark" "$W/tk11-$lbl-$d.mark.args"
             export TICK_DEADLINE_SEC="$d"
             [ -z "$ph" ] || phase_wait "$ph"

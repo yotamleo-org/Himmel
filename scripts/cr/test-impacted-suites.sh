@@ -1581,6 +1581,9 @@ printf "import '../foo-lib.mjs';\n" > "$CJ/scripts/jira/x.test.ts"
 mkdir -p "$CJ/marketplace/plugins/luna-mcp/src" "$CJ/marketplace/plugins/luna-mcp/tests"
 printf '// lm\n' > "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
 printf "run('lm.ts');\nimport '../../../../scripts/foo-lib.mjs';\n" > "$CJ/marketplace/plugins/luna-mcp/tests/e.test.ts"
+mkdir -p "$CJ/scripts/lib/tests"
+printf '// sl\n' > "$CJ/scripts/sl-store.mjs"
+printf "import '../../sl-store.mjs';\n" > "$CJ/scripts/lib/tests/s.test.mjs"
 git -C "$CJ" add -A
 git -C "$CJ" commit -q -m "chore: suites"
 j_root="$(git -C "$CJ" rev-parse HEAD)"
@@ -1605,6 +1608,10 @@ printf '// changed\n' >> "$CJ/scripts/jira/jl.ts"
 printf '// changed\n' >> "$CJ/scripts/api-lane/w.test.mjs"
 git -C "$CJ" commit -q -am "fix: the jira lib and one api-lane suite"
 j_on="$(git -C "$CJ" rev-parse HEAD)"
+git -C "$CJ" checkout -q -b sl "$j_base"
+printf '// changed\n' >> "$CJ/scripts/sl-store.mjs"
+git -C "$CJ" commit -q -am "fix: the lib a scripts/lib/tests suite imports"
+j_rng_sl="${j_base}..$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b lon "$j_base"
 printf '// changed\n' >> "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
 git -C "$CJ" commit -q -am "fix: the luna-mcp lib"
@@ -1635,6 +1642,12 @@ out="$( cd "$CJ" && printf '%s\n' 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1'; then pass "J6 HIMMEL_SUITES_LOCAL=1 refuses a JS/TS = CI"; else fail "J6 local flag: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" "$JW" 'SUITE scripts/jira/live/jira-live.test.ts = CI' 'SUITE scripts/jira/live/teardown.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/live/jira-live.test.ts (CI skips it' && ! grepq "$out" -F 'NOT ACCEPTED scripts/jira/live/teardown.test.ts' && grepq "$out" -F '5 impacted, 1 without a verdict, 1 to CI'; then pass "J7 a CI-skips suite is refused and its directory neighbour accepted"; else fail "J7 CI skips: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = CI')"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7b a scripts/lib/tests suite given = CI is refused: CI writes no line for it"; else fail "J7b lib tests = CI: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = PASS')"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J7c a scripts/lib/tests suite given = PASS is accepted"; else fail "J7c lib tests = PASS: rc=$rc out=$out"; fi
+out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
@@ -2273,7 +2286,7 @@ out=$(fn_plan HIMMEL_SUITES_LOCAL=1)
 fl_expect 'FN7 HIMMEL_SUITES_LOCAL=1 plans the untouched suite LOCAL' '^LOCAL scripts/test-fn-other\.sh \(HIMMEL_SUITES_LOCAL=1'
 
 echo "== fast-local static floor =="
-ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" {on=1; next} on && $0 == "\"" {exit} on' "$IS")
+ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" || $0 == "FAST_LOCAL_ALWAYS=\"" {on=1; next} on && $0 == "\"" {on=0} on' "$IS")
 ff_max=$(sed -n 's/^FAST_LOCAL_MAX_SECS=//p' "$IS")
 ff_bad=""
 ff_n=0
@@ -2342,6 +2355,23 @@ if [ "$rc" -eq 0 ] && grepq "$out" '^verdict ok'; then pass 'FF4c green floor re
 ff_change plain/data.txt more
 ff_is --plan "$ff_base..HEAD"
 if [ "$rc" -eq 0 ] && ! grepq "$out" 'test-ws5-invariants'; then pass 'FF5 impacted selection does not run the floor'; else fail "FF5 floor leaked into an impacted selection: rc=$rc out=$out"; fi
+git -C "$FFL" reset -q --hard "$ff_base" || exit 1
+mkdir -p "$FFL/scripts/docs"
+printf '#!/usr/bin/env bash\n! grep -q DRIFT plain/data.txt\n' > "$FFL/scripts/docs/test-workflow-page-drift.sh"
+printf 'scripts/docs/test-workflow-page-drift.sh\t1\n' >> "$FFL/scripts/ci/suite-durations.tsv"
+printf 'ok\n' > "$FFL/plain/other.txt"
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: always-list fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change plain/data.txt DRIFT
+ff_is --plan "$ff_base..HEAD"
+fl_expect 'FA1 an impacted selection plans a selected FAST_LOCAL_ALWAYS suite LOCAL-FAST' '^LOCAL-FAST scripts/docs/test-workflow-page-drift\.sh '
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=0 fail=1 '; then pass 'FA2 the planted drift is red in --fast-local, before push'; else fail "FA2 planted drift rc=$rc out=$out"; fi
+ff_change plain/other.txt more
+ff_is --plan "$ff_base..HEAD"
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/docs/test-workflow-page-drift\.sh'; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="

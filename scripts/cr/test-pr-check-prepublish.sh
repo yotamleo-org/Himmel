@@ -8,7 +8,7 @@ tmp=$(mktemp -d -t publish.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$tmp/log" TRACKER=jira JIRA_PROJECT_KEY=HIMMEL
 mkdir -p "$HOME" "$tmp/bin"
-unset HIMMEL_CONFIG_DIR PREPUBLISH_SHELLCHECK_SCOPE SHELLCHECK_RESULT_CACHE SHELLCHECK_RANGE_JOBS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE PREPUBLISH_NONSHELL_JOBS FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL
+unset HIMMEL_CONFIG_DIR PREPUBLISH_SHELLCHECK_SCOPE SHELLCHECK_RESULT_CACHE SHELLCHECK_RANGE_JOBS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER SUITE_LOCK_WAIT UNIT UNIT_RED SKIPPED RED REMOTE PREPUBLISH_NONSHELL_JOBS FAST FAST_RC MAPPED HIMMEL_SUITES_LOCAL RANGE_RED
 export HIMMEL_REPO="$tmp/anchor"
 tool="$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh"
 export PAR_REAL="$root/scripts/cr/impacted-suites.sh"
@@ -193,6 +193,7 @@ case "$1" in
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
     *) list=${PAR:-}
+        [ -z "${RANGE_RED:-}" ] || [ "${1%..*}" = "$(git merge-base origin/main HEAD)" ] || exit 1
         if [ -n "${PAR_RANGE_FULL:-}" ]; then
             list=$PAR_RANGE_DELTA
             [ "${1%..*}" != "$(git merge-base origin/main HEAD)" ] || list=$PAR_RANGE_FULL
@@ -279,6 +280,38 @@ echo change > unrelated
 commit unrelated
 check 0
 if grep -q '^ran ' "$LOG"; then fail reuse; fi
+for suite in extra mapped; do has "[REUSED] scripts/sample/test-$suite.sh (passed at "; done
+git reset -q --soft HEAD~2
+git commit -qm 'squashed'
+: > "$LOG"
+check 0
+if grep -q '^ran ' "$LOG"; then fail "a rewritten branch with the same tree reran a passed suite: $(cat "$LOG")"; fi
+has '[REUSED] scripts/sample/test-mapped.sh (passed at '
+echo rework >> scripts/sample/code
+git commit -qam 'squashed, with a code change' --amend
+: > "$LOG"
+check 0
+grep -q '^ran scripts/sample/test-mapped.sh' "$LOG" || fail "a rewritten branch that changes a suite input reused its pass"
+if grep -q '^ran scripts/sample/test-extra.sh' "$LOG"; then fail "a rewritten branch reran a suite with no changed input"; fi
+if [[ "$out" == *'[REUSED] scripts/sample/test-mapped.sh'* ]]; then fail "a rerun suite was reported as reused: $out"; fi
+git commit -q --amend -m 'reworded'
+: > "$LOG"
+check 0
+grep -q '^ran scripts/sample/test-extra.sh' "$LOG" || fail "a pass from a second rewritten head was reused"
+if grep -q '^ran scripts/sample/test-mapped.sh' "$LOG"; then fail "the newest rewritten head with the same tree reran its suite"; fi
+git commit -q --amend -m 'reworded again'
+: > "$LOG"
+RANGE_RED=1 check 0
+for suite in extra mapped; do grep -q "^ran scripts/sample/test-$suite.sh" "$LOG" || fail "$suite was reused though its changed inputs could not be listed"; done
+if [[ "$out" == *'[REUSED]'* ]]; then fail "a suite was reported as reused without its changed inputs: $out"; fi
+sed "s|^[0-9a-f]* scripts/sample/test-extra.sh 0\$|$(printf '%040d' 7) scripts/sample/test-extra.sh 0|" "$cert.suites" > "$tmp/suites.lost"
+grep -q "^$(printf '%040d' 7) " "$tmp/suites.lost" || fail "no receipt to detach"
+cp "$tmp/suites.lost" "$cert.suites"
+echo touch >> unrelated
+commit 'after a lost receipt'
+: > "$LOG"
+check 0
+grep -q '^ran scripts/sample/test-extra.sh' "$LOG" || fail "a receipt whose commit is gone was reused"
 echo exit >> scripts/sample/test-extra.sh
 commit edit
 check 0
@@ -351,6 +384,7 @@ commit driver
 DECIDE=required check 1
 has 'FAIL evidence: touched fix driver has no # mutate:'
 if grep -q '^record ' "$LOG"; then fail "a policy failure still ran a side: $(grep '^record ' "$LOG")"; fi
+if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a bad driver header still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
 DECIDE=required check 2 --mutate scripts/sample/code:1
 has '--mutate is retired'
 printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n# mutate: scripts/sample/code:1\n: x\n' > scripts/evidence/drivers/himmel/1.sh
@@ -387,9 +421,11 @@ DECIDE=required BEFORE_REFUSE=no-sandbox-available check 1
 has 'FAIL evidence: unread no-sandbox-available'
 [ ! -e "$cert" ] || fail "E3 certified"
 rm -rf .git/evidence
+: > "$LOG"
 DECIDE=required MUTANT=1 check 1
 has 'FAIL evidence: claim-mismatch'
 for side in before after mutant; do grep -q "^record .*--side $side " "$LOG"; done
+if grep -Eq '^(runner|ran|cgroup|review) ' "$LOG"; then fail "a surviving mutant still ran suites, ShellCheck or review: $(cat "$LOG")"; fi
 rm -rf .git/evidence
 DECIDE=required BEFORE_REFUSE=timeout check 1
 has 'FAIL evidence: unread timeout'

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: balance-machines.mjs rejects a malformed machine registry, picks the idle secondary machine over a busier primary, and refuses when every machine is full.
+# evidence: balance-machines.mjs rejects a malformed machine registry, picks the idle secondary machine over a busier primary, refuses when every machine is full, and route.mjs machine turns a T3 thread listing into occupancy and refuses a malformed one with exit 2 and empty stdout.
 # verify: feature
-# mutate: scripts/lanes/balance-machines.mjs:94
-# not-shown: a live T3 fleet and real station occupancy (https://nodejs.org/api/child_process.html), which S2 wires into fleet-fill
+# mutate: scripts/lanes/balance-machines.mjs:109
+# not-shown: a live T3 thread listing from a running fleet (https://github.com/yotamleo-org/Himmel), which a caller pipes into --threads-file
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -27,4 +27,14 @@ got="$(bm pick --config "$d/m.json" --capability node --occupancy-json "$d/o.jso
 [ "$got" = mac ] || fail "picked-$got"
 bm pick --config "$d/m.json" --capability node --occupancy-json "$d/full.json" >/dev/null 2>&1
 [ $? = 3 ] || fail full-fleet-not-refused
+
+echo '[{"environmentId":"e1","status":"running"},{"environmentId":"e1","status":"starting"},{"environmentId":"e1","status":"idle"}]' >"$d/t.json"
+echo '[{"environmentId":"e1"}]' >"$d/badt.json"
+rm_() { node scripts/lanes/route.mjs machine "$@"; }
+got="$(rm_ pick --config "$d/m.json" --capability node --threads-file "$d/t.json" 2>/dev/null)"
+[ "$got" = mac ] || fail "live-picked-$got"
+out="$(rm_ pick --config "$d/m.json" --capability node --threads-file "$d/badt.json" 2>/dev/null)"
+rc=$?
+[ "$rc" = 2 ] || fail "malformed-snapshot-exit-$rc"
+[ -z "$out" ] || fail malformed-snapshot-stdout
 echo "EVIDENCE-CLAIM holds"

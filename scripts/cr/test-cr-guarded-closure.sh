@@ -118,7 +118,8 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
-scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1"
+scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
+scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js

@@ -157,6 +157,13 @@ export function archivePreCompactZst(ledgerPath, opts = {}) {
 }
 
 /**
+ * Size bound for the live ledger. A compacted ledger of 21,720 rows is about 3 MB, so
+ * 16 MiB leaves five times that before the next collector pass compacts it, and a
+ * compaction at that size is still a sub-second step of a pass.
+ */
+export const LEDGER_BOUND_BYTES = 16 * 1024 * 1024;
+
+/**
  * Rewrite the ledger without its dead records, under the writers' lock. Refuses
  * (leaving the ledger untouched) on a malformed ledger, or if the result would not
  * fold to the same state, key order included. The original stays beside it as
@@ -169,7 +176,7 @@ export function archivePreCompactZst(ledgerPath, opts = {}) {
  * @returns {{ kept: number, dropped: number }}
  */
 export function compactLedger(ledgerPath, opts = {}) {
-  const lock = acquireLock(ledgerPath, opts);
+  const lock = opts.held ? null : acquireLock(ledgerPath, opts);
   const tmp = ledgerPath + '.compact.tmp';
   try {
     const records = readRecords(ledgerPath);
@@ -191,6 +198,6 @@ export function compactLedger(ledgerPath, opts = {}) {
     return { kept: kept.length, dropped };
   } finally {
     try { unlinkSync(tmp); } catch { }
-    lock.release();
+    lock?.release();
   }
 }

@@ -125,6 +125,11 @@ if [ "${GH_STUB_READFAIL:-}" = auth ] && [ "$_tok" = read ]; then
     echo "gh: HTTP 401: Bad credentials" >&2
     exit 1
 fi
+if [ "${1:-}" = api ] && [ "${2:-}" = rate_limit ] && [ -n "${GH_STUB_RL_BUDGET:-}" ]; then echo "$GH_STUB_RL_BUDGET"; exit 0; fi
+if [ "${1:-}" = api ] && [ "${2:-}" = -i ] && [ "${3:-}" = graphql ] && [ -n "${GH_STUB_GQL_REMAINING:-}" ]; then
+    printf 'HTTP/2 200\nx-ratelimit-limit: 5000\nx-ratelimit-remaining: %s\nx-ratelimit-reset: %s\n' "$GH_STUB_GQL_REMAINING" "${GH_STUB_GQL_RESET:-0}"
+    exit 0
+fi
 if [ "${1:-}" = api ] && [ "${2:-}" = rate_limit ]; then echo "${GH_STUB_RL_REMAINING:-5000}"; exit 0; fi
 if [ "${1:-}" = api ] && [ "${2:-}" = -i ] && [ "${3:-}" = user ]; then
     case "${GH_STUB_CORE:-}" in
@@ -970,6 +975,11 @@ cat > "$STUBDIR/arg-sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "$1" >> "$(dirname "$0")/sleepargs"
 EOF
+cat > "$STUBDIR/slow-sleep" <<'EOF'
+#!/usr/bin/env bash
+echo x >> "$(dirname "$0")/slowcount"; [ "$(wc -l < "$(dirname "$0")/slowcount")" -gt 1 ] && exec sleep 4; exit 0
+EOF
+chmod +x "$STUBDIR/slow-sleep" || { echo "FATAL: chmod on slow-sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/arg-sleep" || { echo "FATAL: chmod on arg-sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/counting-sleep" || { echo "FATAL: chmod on counting-sleep stub failed"; exit 1; }
 
@@ -3391,7 +3401,94 @@ la_in "$DR_REPO" "$DR_HOME" amend --head "$DR_P" --branch feat/x --id "$OD_SUG_I
 crp_prior "$DR_REPO" "$OD_BQ_BODY"
 assert_rc 0 "CRT12e an honest escalation (raised sug, signed amend to imp, then fixed) is a disposition"
 
+cat > "$STUBDIR/sleep" <<'EOF'
+#!/usr/bin/env bash
+echo "PATH-sleep $*" >> "$(dirname "$0")/sleepcount"
+exit 0
+EOF
+chmod +x "$STUBDIR/sleep" || { echo "FATAL: chmod on sleep trap failed"; exit 1; }
+nw_sleeps() { wc -l < "$STUBDIR/sleepcount" | tr -d ' '; }
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE=$'pass:unit-tests\npending:shard-1'
+run except-ctx --no-wait
+assert_rc 7 "NW-a pending checks under --no-wait return exit 7 at once"
+assert_out_has "no-wait state=pending" "NW-a the structured pending state is printed"
+assert_err_has "PENDING (--no-wait)" "NW-a the pending line names the one-shot read and shard-1"
+check_eq "NW-a zero sleeps on pending CI (CHECK_CI_SLEEP_CMD and PATH sleep both trapped)" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; RULES_OVERRIDE="req:unit-tests,shard-1"; CHECKS_OVERRIDE="pass:unit-tests"
+run except-ctx --no-wait
+assert_rc 7 "NW-b a required check not yet reported is pending (7), never MERGE-BLOCKED (5)"
+check_eq "NW-b zero sleeps while a required check is missing" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE="pass:unit-tests"
+run except-ctx --no-wait
+assert_rc 0 "NW-c green CI under --no-wait exits 0"
+assert_out_has "no-wait state=green" "NW-c the structured green state is printed"
+check_eq "NW-c zero sleeps on green CI" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE=$'fail:unit-tests\npending:shard-1'
+run except-ctx --no-wait
+assert_rc 1 "NW-d a red check under --no-wait is exit 1 even while another check is pending"
+assert_out_has "no-wait state=red" "NW-d the structured red state is printed"
+check_eq "NW-d zero sleeps on red CI" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; HEAD_OVERRIDE=moving; CHECKS_OVERRIDE="pass:unit-tests"
+run except-ctx --no-wait
+assert_rc 2 "NW-e a PR head that moves during the one-shot run still refuses (exit 2)"
+check_eq "NW-e zero sleeps on the moved-head refusal" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE="pass:unit-tests"; MERGE_STATE_OVERRIDE=BLOCKED
+run except-ctx --no-wait
+assert_rc 6 "NW-f a blocked merge state is still exit 6 under --no-wait"
+check_eq "NW-f zero sleeps on the blocked merge state" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"
+run no-pr --no-wait
+assert_rc 2 "NW-g an unresolvable PR is still exit 2 under --no-wait"
+check_eq "NW-g zero sleeps on the unresolvable PR" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"
+run never-register --no-wait
+assert_rc 7 "NW-h checks not yet registered under --no-wait are pending (7), not a grace wait"
+check_eq "NW-h zero sleeps while no check is registered" 0 "$(nw_sleeps)"
+
+rm -f "$STUBDIR/sleep"
+SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; RULES_OVERRIDE="req:codeowner-review-gate,unit-tests"
+CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 8 --max-wait 2
+assert_rc 7 "GB-a --max-wait spent inside the required-check --grace window is DEADLINE-PENDING (7), not 5"
+assert_err_has "DEADLINE-PENDING" "GB-a the verdict names the deadline"
+assert_err_lacks "GB-a no BLOCKED verdict, no operator DM" "BLOCKED present" -F "BLOCKED"
+check_eq "GB-a the deadline sends no operator DM" 0 "$(alert_count)"
+
+SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; RULES_OVERRIDE="req:codeowner-review-gate,unit-tests"
+run cr-completed --grace 8 --max-wait 2
+assert_rc 2 "GB-b without CHECK_CI_DISTINCT_DEADLINE the same deadline stays exit 2, never 5"
+
+SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; MERGE_STATE_OVERRIDE=BLOCKED
+CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 8 --max-wait 2
+assert_rc 7 "GB-c --max-wait spent inside the merge-state --grace window is DEADLINE-PENDING (7), not 6"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/slow-sleep"; POLL_OVERRIDE=1; MERGE_STATE_OVERRIDE=BLOCKED
+CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 3 --max-wait 3
+assert_rc 7 "GB-d a poll that crosses both the --grace and --max-wait cutoffs is DEADLINE-PENDING (7), not 6"
+assert_err_has "merge state" "GB-d the deadline came from the merge-state window"
+check_eq "GB-d the merge-state poll reached the delayed sleeper" 1 "$([ "$(wc -l < "$STUBDIR/slowcount")" -ge 2 ] && echo 1 || echo 0)"
+
+NW_RESET=$(( $(date +%s) + 300 ))
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE=$'pass:unit-tests\npending:shard-1'; RULES_OVERRIDE="none"
+CHECK_CI_CACHE=1 CHECK_CI_CACHE_DIR="$STUBDIR/nw-cache" GH_STUB_RL_BUDGET="100 $NW_RESET 250 $NW_RESET" GH_STUB_GQL_REMAINING=250 GH_STUB_GQL_RESET="$NW_RESET" \
+    run except-ctx --no-wait
+assert_rc 7 "NW-i --no-wait with the cache on and the API budget low is pending (7)"
+check_eq "NW-i zero sleeps while the API budget is low (the reset wait is never taken)" 0 "$(nw_sleeps)"
+
+SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE="fail:unit-tests"; RULES_OVERRIDE="req:unit-tests"
+run except-ctx --no-wait
+assert_rc 1 "NW-j a failed required check under --no-wait is exit 1"
+assert_out_has "no-wait state=red" "NW-j the structured red state is printed for a failed required check"
+check_eq "NW-j zero sleeps on a failed required check" 0 "$(nw_sleeps)"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 346 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 346"; exit 1; fi
+if [ "$COUNT" -ne 360 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 360"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
