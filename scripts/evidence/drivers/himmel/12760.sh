@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: core-check reads a ticket labelled spec-required as core, even when no changed path is on the core list (https://bun.sh/docs/cli/run)
 # verify: feature
-# mutate: scripts/jira/src/release/core.ts:170
+# mutate: scripts/jira/src/release/core.ts::return hit === undefined ? `CORE
 # tools: bun
 # not-shown: the built jira CLI and a real mirror (the ref's core.ts runs from source), the create --size label and MINERVA-SUGGEST line (the vitest suite covers those, https://vitest.dev/guide/) and macOS
 set -uo pipefail
