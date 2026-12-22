@@ -7,7 +7,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 read -r -d '' FENCE_JS <<'EOF' || true
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), path = require("path"), cp = require("child_process");
 const SEP = path.sep;
 function deny(why) {
   process.stderr.write("openrouter-read-fence: DENIED - " + why + " (the OpenRouter lane never reads PHI, private vault or egress-denylisted paths)\n");
@@ -43,7 +43,7 @@ function main() {
       let st;
       try { st = fs.lstatSync(n); } catch (_) { cur = n; continue; }
       if (st.isSymbolicLink()) {
-        if (++hops > 40) deny("symlink loop at " + n);
+        if (++hops > 40) deny("symlink loop");
         const t = fs.readlinkSync(n);
         const tp = path.isAbsolute(t) ? t : cur + SEP + t;
         cur = path.parse(tp).root;
@@ -108,24 +108,67 @@ function main() {
     for (const r of vaults.concat(phi, denyList)) if (strictlyUnder(r, c)) return true;
     return false;
   }
-  function check(rawPath, base, what, listing, globbing) {
-    let p = expand(rawPath);
-    if (/[$`]/.test(p)) deny(what + ": path " + JSON.stringify(rawPath) + " uses a shell expansion the fence cannot resolve");
-    const meta = globbing ? /[*?[{]/.exec(p) : null;
-    let dirTarget = listing;
-    if (meta) {
-      if (/(^|\/)\.\.(\/|$)/.test(p.slice(meta.index))) deny(what + ": traversal after a wildcard in " + JSON.stringify(rawPath));
-      p = p.slice(0, meta.index);
-      p = p.slice(0, p.lastIndexOf("/") + 1) || ".";
-      dirTarget = true;
+  const SCAN_ENTRIES = 100000, SCAN_MS = 6000;
+  function trackedFixture(d) {
+    const safe = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.hooksPath=/dev/null", "--no-pager", "--no-optional-locks"];
+    const git = (a) => cp.execFileSync("git", ["-C", d, ...safe, ...a], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH || "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+    try {
+      git(["ls-files", "--error-unmatch", "-z", "--", ".obsidian"]);
+      if (!/^templates\/[^/]+\/$|(^|\/)(fixtures?|vault-fixture)\/$/.test(git(["rev-parse", "--show-prefix"]).trim())) return false;
+      if (/^160000 /m.test(git(["ls-files", "-s", "--", "."]))) return false;
+      return git(["ls-files", "-z", "--others", "--", "."]) === "";
+    } catch (_) { return false; }
+  }
+  function reach(dir, what, rawPath) {
+    const t0 = Date.now(), seen = new Set([dir]), queue = [dir];
+    let n = 0;
+    const hit = (found) => deny(what + ": a recursive search of " + JSON.stringify(rawPath) + " would reach " + found);
+    while (queue.length) {
+      const d = queue.pop();
+      let ents;
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+      for (const e of ents) {
+        if (++n > SCAN_ENTRIES || Date.now() - t0 > SCAN_MS) deny(what + ": " + JSON.stringify(rawPath) + " is too large to verify free of PHI or private-vault content; search a narrower path");
+        const full = d + SEP + e.name;
+        if (lc(e.name) === ".salus") hit("a .salus marked workspace");
+        let isDir = e.isDirectory();
+        let real = full;
+        if (e.isSymbolicLink()) {
+          real = canon(full);
+          try { isDir = fs.statSync(real).isDirectory(); } catch (_) { isDir = false; }
+          if (reason(real) || (isDir && containsDenied(real))) hit("a protected path through a symlink");
+        }
+        if (!isDir) continue;
+        if (e.name === ".obsidian" && !trackedFixture(d)) hit("a vault known by its .obsidian marker");
+        if (e.name === ".git" || e.name === "node_modules") continue;
+        if (!seen.has(real)) { seen.add(real); queue.push(real); }
+      }
     }
-    const c = abs(p, base);
-    const why = reason(c);
-    if (why) deny(what + ": " + why + " - " + JSON.stringify(rawPath));
-    if (dirTarget) {
-      let isDir = !!meta;
-      try { isDir = isDir || fs.statSync(c).isDirectory(); } catch (_) {}
-      if (isDir && containsDenied(c)) deny(what + ": directory " + JSON.stringify(rawPath) + " contains a PHI, private-vault or denylisted root");
+  }
+  const noHome = (p) => p.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/g, "");
+  const tilde = (q) => (q === "~" || q.startsWith("~/")) ? home + q.slice(1) : q;
+  function check(rawPath, base, what, listing, globbing, literal, deep) {
+    const variants = literal ? [tilde(rawPath), expand(rawPath)] : [expand(rawPath)];
+    for (const v of new Set(variants)) {
+      let p = v;
+      if (/[$`]/.test(literal ? noHome(p) : p)) deny(what + ": path " + JSON.stringify(rawPath) + " uses a shell expansion the fence cannot resolve");
+      const meta = globbing ? /[*?[{]/.exec(p) : null;
+      let dirTarget = listing;
+      if (meta) {
+        if (/(^|\/)\.\.(\/|$)/.test(p.slice(meta.index))) deny(what + ": traversal after a wildcard in " + JSON.stringify(rawPath));
+        p = p.slice(0, meta.index);
+        p = p.slice(0, p.lastIndexOf("/") + 1) || ".";
+        dirTarget = true;
+      }
+      const c = abs(p, base);
+      const why = reason(c);
+      if (why) deny(what + ": " + why + " - " + JSON.stringify(rawPath));
+      if (dirTarget) {
+        let isDir = !!meta;
+        try { isDir = isDir || fs.statSync(c).isDirectory(); } catch (_) {}
+        if (isDir && containsDenied(c)) deny(what + ": directory " + JSON.stringify(rawPath) + " contains a PHI, private-vault or denylisted root");
+        if (isDir && deep) reach(c, what, rawPath);
+      }
     }
   }
 
@@ -136,24 +179,26 @@ function main() {
   if (cwdWhy) deny("session cwd " + JSON.stringify(cwdRaw) + ": " + cwdWhy);
 
   const tool = P.tool_name;
-  const listing = tool === "Grep" || tool === "Glob" || tool === "Bash";
+  const deep = tool === "Grep" || tool === "Glob";
+  const listing = deep || tool === "Bash";
   for (const k of ["file_path", "notebook_path", "path"]) {
     if (input[k] === undefined) continue;
     if (typeof input[k] !== "string") deny("malformed tool_input." + k);
-    check(input[k], cwd, tool, listing, false);
+    check(input[k], cwd, tool, listing, false, true, deep);
   }
   if ((tool === "Grep" || tool === "Glob") && typeof input.path !== "string" && containsDenied(cwd)) {
     deny(tool + ": a search from the cwd would reach a PHI, private-vault or denylisted root");
   }
+  if (deep && typeof input.path !== "string" && !(tool === "Glob" && typeof input.pattern === "string")) reach(cwd, tool, cwdRaw);
   if (tool === "Glob" && typeof input.pattern === "string") {
     const base = typeof input.path === "string" ? abs(expand(input.path), cwd) : cwd;
-    check(input.pattern, base, tool, true, true);
+    check(input.pattern, base, tool, true, true, false, deep);
   }
   if (tool === "Grep" && typeof input.glob === "string" && /(^|\/)\.\.(\/|$)/.test(input.glob)) deny("Grep: traversal in the glob filter");
   if (tool === "Bash" && input.command !== undefined) {
     if (typeof input.command !== "string") deny("malformed tool_input.command");
     const toks = input.command.replace(/["']/g, "").split(/[\s;|&<>()`=:]+/).filter(Boolean);
-    for (const t of toks) check(t, cwd, "Bash", true, true);
+    for (const t of toks) check(t, cwd, "Bash", true, true, false, false);
   }
   process.exit(0);
 }
