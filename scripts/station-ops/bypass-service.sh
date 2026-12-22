@@ -190,11 +190,11 @@ cmd_restart_if_changed() {
     have=$(cat "$bucket/bypass-queue/.loaded" 2>/dev/null)
     if [ "$have" = "$want" ]; then echo "current"; return 0; fi
     if [ -n "$check" ]; then echo "would restart"; return 0; fi
+    out=$(env -u BYPASSD_SERVICE bash "$repo/$OPS/bypass-launchd.sh" --check --bucket "$bucket" 2>&1) || {
+        echo "failed: the new code fails its start check, so the running daemon was left alone: $(printf '%s\n' "$out" | tail -n 1)"; return 1; } # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     if grep -qs -D skip '^granted_at=' "$bucket"/bypass-queue/*.req.pending; then
         echo "deferred: a request you approved is still running; the bypass daemon restarts itself when it is done"; return 0 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     fi
-    out=$(env -u BYPASSD_SERVICE bash "$repo/$OPS/bypass-launchd.sh" --check --bucket "$bucket" 2>&1) || {
-        echo "failed: the new code fails its start check, so the running daemon was left alone: $(printf '%s\n' "$out" | tail -n 1)"; return 1; } # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     if darwin; then launchctl kickstart -k "gui/$UID_N/$LABEL" >/dev/null 2>&1 || { echo "failed: launchctl kickstart did not run"; return 1; }
     else sctl try-restart "$UNIT" >/dev/null 2>&1 || { echo "failed: systemctl --user try-restart $UNIT did not run"; return 1; }; fi
     if confirm_up "$repo" "$bucket"; then echo "restarted"; return 0; fi
