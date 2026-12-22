@@ -575,6 +575,25 @@ fi
 if vm_guest_scan "$NP/clean" loop >/dev/null 2>&1 && ! vm_guest_scan "$NP/tok" loop >/dev/null 2>&1; then
   pass "T8c loop profile: a clean .npmrc scans clean, a token one fails the scan"
 else fail_case "T8c loop scan verdicts"; fi
+NU="$WORK/loop-npmrc-url"; mkdir -p "$NU/url" "$NU/bare" "$NU/user" "$NU/port" "$NU/sp" "$NU/em"
+printf 'registry=https://bvl:hunter2@example.invalid/\n' > "$NU/url/.npmrc"
+printf '//bvl:hunter2@example.invalid/:always-auth=true\n' > "$NU/bare/.npmrc"
+printf 'registry=https://bvl@example.invalid/\n' > "$NU/user/.npmrc"
+printf 'registry=https://example.invalid:8443/a@b\n' > "$NU/port/.npmrc"
+printf 'registry=https://bvl:hunter 2@example.invalid/\n' > "$NU/sp/.npmrc"
+printf 'registry=https://build@example.invalid:secret@registry.example/\n' > "$NU/em/.npmrc"
+mkdir -p "$NU/emport"; printf 'registry=https://build@example.invalid:8443/\n' > "$NU/emport/.npmrc"
+mkdir -p "$NU/cmt"; printf 'registry=https://build@example.invalid:8443 # contact ops@example.org\nregistry=https://example.invalid:8443 ; ops@example.org\n' > "$NU/cmt/.npmrc"
+nu_scan=$(vm_guest_scan "$NU" loop 2>&1)
+nu_host=""
+for d in url bare user port sp em emport cmt; do vm_guest_loop_npmrc_credential "$NU/$d/.npmrc" && nu_host="$nu_host $d"; done
+if [ "$nu_host" = " url bare sp em" ] && grep -q '/url/.npmrc' <<< "$nu_scan" && grep -q '/bare/.npmrc' <<< "$nu_scan" \
+   && grep -q '/sp/.npmrc' <<< "$nu_scan" && grep -q '/em/.npmrc' <<< "$nu_scan" \
+   && ! grep -q '/user/\|/port/\|/emport/\|/cmt/' <<< "$nu_scan"; then
+  pass "T8f loop profile: a password inside a registry URL in .npmrc is found (host and guest agree)"
+else
+  fail_case "T8f .npmrc URL password host=[$nu_host] scan: $nu_scan"
+fi
 out=$(vm_guest_scan_cmd /srv/x bogus 2>&1); rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'full|env|loop' <<< "$out"; then pass "T8d an unknown profile names loop among the three"
 else fail_case "T8d rc=$rc: $out"; fi
