@@ -43,16 +43,12 @@ case "$*" in
             sa-always) echo "$sa_err" >&2; exit 1 ;;
             quota) echo "ERROR: (gcloud.compute.instances.create) Quota 'CPUS' exceeded." >&2; exit 1 ;;
             conflict) echo "ERROR: (gcloud.compute.instances.create) HTTPError 409: The resource already exists" >&2; exit 1 ;;
-            conflict) echo "ERROR: (gcloud.compute.instances.create) HTTPError 409: The resource already exists" >&2; exit 1 ;;
         esac ;;
     *"add-iam-policy-binding"*)
         sa_err="ERROR: (gcloud.secrets.add-iam-policy-binding) INVALID_ARGUMENT: Service account hw-x@p.iam.gserviceaccount.com does not exist."
         case "${STUB_BIND:-}" in
             sa-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "$sa_err" >&2; exit 1; } ;;
             denied) echo "ERROR: PERMISSION_DENIED: setIamPolicy" >&2; exit 1 ;;
-            conflict-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1; } ;;
-            aborted-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) ABORTED: There were concurrent policy changes. Please retry the whole read-modify-write with exponential backoff." >&2; exit 1; } ;;
-            conflict-always) echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1 ;;
             conflict-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1; } ;;
             aborted-once) [ "$(grep -c '^GCLOUD secrets add-iam-policy-binding' "$STUB_LOG")" -gt 1 ] || { echo "ERROR: (gcloud.secrets.add-iam-policy-binding) ABORTED: There were concurrent policy changes. Please retry the whole read-modify-write with exponential backoff." >&2; exit 1; } ;;
             conflict-always) echo "ERROR: (gcloud.secrets.add-iam-policy-binding) HTTPError 409: There were concurrent policy changes." >&2; exit 1 ;;
