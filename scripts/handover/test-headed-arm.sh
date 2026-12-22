@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in scripts/test-context-fill.sh
+# suite-sandbox: git-overlay
 # scripts/handover/test-headed-arm.sh - suite for headed-arm.sh.
-#
 # headed-arm.sh launches a headed successor session (a konsole window with a
 # real TTY). The point is that the launch line clears
 # CLAUDE_CODE_CHILD_SESSION and CLAUDE_PID and forces
