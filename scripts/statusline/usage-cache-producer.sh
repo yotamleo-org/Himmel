@@ -149,7 +149,8 @@ t3_majority_reading() {
     | sort_by(-.at) as $entries
     | ($entries[($entries | length) / 2 | floor].at // 0) as $majority_at
     | select(($entries | length) >= 2 and $majority_at > $prev_at)
-    | [$entries[] | select(.at >= $majority_at) | .windows[]] | group_by(.id) | map(max_by(.usedPercent)) as $worst
+    | [$entries[] | .at as $at | select($at > 0) | .windows[]
+        | select($at >= $majority_at or ((.resetsAt // "" | epoch) // 0) > $now)] | group_by(.id) | map(max_by(.usedPercent)) as $worst
     | ($worst | map({key: .id, value: reading}) | from_entries) as $by_id
     | ($prev.five_hour? // {}) as $held
     | (($held.resets_at // "" | epoch) // ($prev_at + 18000)) as $held_until
@@ -360,7 +361,7 @@ if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/
   fi
   fetched=$(printf '%s' "$t3" | jq -c .limits)
   primaries_at=$(printf '%s' "$t3" | jq -r .at)
-  oauth_checked_at=$(printf '%s' "$prev" | jq -c '.oauth_checked_at? // null')
+  oauth_checked_at=null
   echo "WARN usage-cache-producer: $failure; using the T3 Code reading of $(( now_epoch - primaries_at ))s ago" >&2
 else
   write_keys_out "$fetched"
@@ -396,7 +397,7 @@ new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$n
     seven_day:   ((if ($carry.seven_day | type) == "object" then $carry.seven_day else {} end) + ($sd // {})),
     extra_usage: ($ff.extra_usage // $carry.extra_usage // {}),
     model_scoped: ($ff.model_scoped // $carry.model_scoped // []),
-    oauth_checked_at: $oauth_checked_at,
+    oauth_checked_at: ($oauth_checked_at // $carry.oauth_checked_at // null),
     account: (if $acct == "" then null else $acct end),
     derived_at: $ts,
     produced_by: $pby

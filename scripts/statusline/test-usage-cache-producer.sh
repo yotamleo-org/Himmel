@@ -1075,6 +1075,21 @@ run_test "(30b) an exhausted T3 Code reading is carried as exhausted, and the wo
   cache_is "[.five_hour.utilization,.seven_day.utilization]" "[100,100]" || exit 1;
 '
 
+run_test "(30g) an older entry still counts for a window that has not reset" '
+  t3_station && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-20)) "$(t3_windows 10 60)"; t3_entry _a $((now-20)) "$(t3_windows 10 60)"; t3_entry _b $((now-7200)) "$(t3_windows 10 100)";
+  produce && cache_is .seven_day.utilization 100 || exit 1;
+  prev_cache "{\"utilization\":5}" 6 $((now-7200));
+  t3_entry _b $((now-7200)) "$(t3_windows 10 100 | jq -c "map(.resetsAt = \"2000-01-01T00:00:00.000Z\")")";
+  produce && cache_is .seven_day.utilization 60 || exit 1;
+'
+
+run_test "(30h) the T3 Code fallback does not carry another account OAuth check time" '
+  t3_station && acct=0000 && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-20)) "$(t3_windows 10 60)"; t3_entry _a $((now-20)) "$(t3_windows 10 60)";
+  produce && cache_is .seven_day.utilization 60 && cache_is .oauth_checked_at null || exit 1;
+'
+
 run_test "(30c) an entry that a streamed tick re-dated does not make an old reading fresh" '
   t3_station && prev_cache "{\"utilization\":5}" 100 $((now-3600)) || exit 1;
   t3_entry "" $((now-5)) "$(t3_windows 10 60)"; t3_entry _a $((now-7200)) "$(t3_windows 9 60)"; t3_entry _b $((now-7200)) "$(t3_windows 9 60)";
