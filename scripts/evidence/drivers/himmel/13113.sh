@@ -2,7 +2,7 @@
 # verify: feature
 # mutate: scripts/config-ui/status-model.ts::if (!isOpen(bucket)) return bucket
 # tools: bun
-# evidence: GET /api/status of the config UI server (served by Bun, https://bun.com/docs/api/http) shows a ticket as done exactly when the Jira copy says so, also where himmel-state.db says the opposite, still takes the work step of an open ticket from the database, and leaves the database file byte-identical
+# evidence: GET /api/status of the config UI server (served by Bun, https://bun.com/docs/api/http) shows a ticket as done exactly when the Jira copy says so, also where himmel-state.db says the opposite, still takes the work step of an open ticket from the database, and leaves every byte of the database file unchanged
 # not-shown: the Status page drawn in a browser (the Playwright suite, https://playwright.dev, proves that on the station and in CI), the live station sources, and macOS
 set -u
 
