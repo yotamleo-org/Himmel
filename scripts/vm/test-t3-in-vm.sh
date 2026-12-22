@@ -169,6 +169,12 @@ FAKE_T3_NO_TOOL=1 run run --vm vm-a --userdata-dir "$UD"; rc=$?
 check "a stale marker file cannot pass the run" rc_is 1
 
 reset_logs
+mkdir -p "$WORK/linked/probe" && : >"$WORK/linked/probe/theirs" && ln -s "$WORK/linked" "$UD"
+run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a symlinked userdata dir keeps the target's own probe dir" test -f "$WORK/linked/probe/theirs"
+rm -rf "$WORK/linked" "$UD"
+
+reset_logs
 FAKE_T3_THREAD_RC=5 run run --vm vm-a --userdata-dir "$UD"; rc=$?
 check "a failed thread start exits 1" rc_is 1
 check "the thread start failure is reported" out_has "thread start failed"

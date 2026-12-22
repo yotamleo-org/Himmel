@@ -98,10 +98,10 @@ stop_all() {
     echo "PROBE-STOP ok"
 }
 thread_worker() {
-    local r="$T3_VM_USERDATA_DIR/probe"
-    rm -rf "$r" && mkdir -p "$r/proj" && git -C "$r/proj" init -q &&
+    local r="$T3_VM_USERDATA_DIR/probe.$$"
+    mkdir "$r" "$r/proj" && git -C "$r/proj" init -q &&
         git -C "$r/proj" -c user.name=probe -c user.email=probe@example.invalid commit -q --allow-empty -m init ||
-        { echo "cannot create the probe project in $r"; return 1; }
+        { echo "cannot create the probe project in $T3_VM_USERDATA_DIR"; return 1; }
     printf '%s\n' 'echo "HIMMEL_CONSOLE_LEG=${HIMMEL_CONSOLE_LEG:-} HIMMEL_WORKER=${HIMMEL_WORKER:-}" | tee "${0%/*}/markers.txt"' >"$r/env-tool.sh"
     "$T3_VM_T3_BIN" project add "$r/proj" --title probe --base-dir "$T3_VM_USERDATA_DIR" >"$r/project.log" 2>&1 ||
         { echo "project add failed: $(tail -n 3 "$r/project.log")"; return 1; }
