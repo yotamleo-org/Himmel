@@ -495,7 +495,7 @@ function afterCreateSteps(
       for (const line of lines) console.error(line);
     }]);
   }
-  if (!o.arrival.versions.length && (options.backlog || rules?.placement.target === null)) {
+  if (!o.arrival.versions.length && (options.backlog || (rules?.placement.target === null && rules.placement.propose === undefined))) {
     steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   return steps;

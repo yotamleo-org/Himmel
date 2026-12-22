@@ -1368,6 +1368,20 @@ describe('create — unplaced follow-up', () => {
       expect(queued()[0]!.evidence).toMatchObject({ rule: 'rules:proposed:v1.1.3' });
     });
 
+    it.each([
+      ['a follow-up of a frozen-version parent', ['--follow-up-of', 'ACME-5']],
+      ['a proposal for the frozen current version', ['--proposed-version', 'v1.1.3']],
+    ] as const)('13091: %s stays in To Do with its proposal, never moved to Backlog', async (_n, extra) => {
+      const { placeBacklog } = await import('../backlog.js');
+      vi.mocked(placeBacklog).mockClear();
+      await freezeBase();
+      parentIs({ frozen: true });
+      await file(...extra);
+      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining([expect.stringMatching(/^proposed-/)]));
+      expect(queued()).toHaveLength(1);
+      expect(placeBacklog).not.toHaveBeenCalled();
+    });
+
     it('12974 ii: a frozen proposal no release can queue is refused naming --chief-override and --gate must:<ref>', async () => {
       vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
       parentIs({ frozen: true });
