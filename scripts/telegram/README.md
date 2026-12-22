@@ -42,7 +42,9 @@ upgrade; delta grants stay default-off, with an independent Opus judge before me
   workers at the station; a Telegram line never authorizes a hook-bypass launch.
 - `/cr-grant-delta <pr> <full-reviewed-head-sha>` grants the operator's
   **post-cap fix delta**, not fresh full review rounds. The SHA must be a prior
-  ancestor of the live PR head, with a successful critic review and a fixed
+  ancestor of the live PR head, or the live PR head itself when the branch's
+  unpushed local tip descends from it (review runs before a push); any other
+  SHA exits 15. It also needs a successful critic review and a fixed
   (not deferred/disproved) finding on that PR's branch in the CR ledger.
   The PR must be in this repository (not a fork), and its branch must already
   have `.round` and `.head` state. An unspent/pending `.delta` refuses.
