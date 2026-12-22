@@ -2375,7 +2375,7 @@ if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/d
 ff_contract="scripts/ci/test-check-manifest-coverage.sh scripts/ci/test-ci-main-cron.sh scripts/models/test-prompt-targets.sh"
 mkdir -p "$FFL/scripts/models"
 for s in $ff_contract; do
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$FFL/$s"
+    printf '#!/usr/bin/env bash\n! grep -q CONTRACT-BREAK fixture-trust/rule.txt\n' > "$FFL/$s"
     awk -F '\t' -v s="$s" '$1 == s' "$REPO_ROOT/scripts/ci/suite-durations.tsv" >> "$FFL/scripts/ci/suite-durations.tsv"
 done
 git -C "$FFL" add -A
@@ -2388,6 +2388,9 @@ for s in $ff_contract; do
     fl_expect "FA4 full selection plans $s LOCAL-FAST on its committed ledger row" "^LOCAL-FAST ${s//./\\.} "
 done
 if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST scripts/test-ff-plain\.sh'; then pass 'FA4b an unlisted fast suite stays out'; else fail "FA4b unlisted suite joined the class: rc=$rc out=$out"; fi
+ff_change fixture-trust/rule.txt CONTRACT-BREAK
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=2 fail=3 '; then pass 'FA5 a break the added contract suites check is red in --fast-local, before push'; else fail "FA5 planted contract break rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="
