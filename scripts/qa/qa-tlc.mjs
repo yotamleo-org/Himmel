@@ -1,8 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { cleanEnv, fail, runBounded, sha256 } from './lib.mjs';
-import { resolveInput } from './registry.mjs';
+import { cleanEnv, fail, runBounded, sha256 } from './qa-lib.mjs';
+import { resolveInput } from './qa-registry.mjs';
 
 const WITNESS_EXIT = new Set([11, 12, 13]);
 const infra = (kind, detail) => ({ status: 'infra', infra: kind, detail });

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bundle, put, repoWith, scratch } from './fixtures.mjs';
-import { HERE } from './lib.mjs';
+import { bundle, put, repoWith, scratch } from './qa-fixtures.mjs';
+import { HERE } from './qa-lib.mjs';
 import { select } from './qa-select.mjs';
 import { INFRA, productCredit, validateBundle } from './qa-verdict.mjs';
 

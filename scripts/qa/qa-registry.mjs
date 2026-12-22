@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HERE, REPO, SHA256, fail, isObject, readJson } from './lib.mjs';
+import { HERE, REPO, SHA256, fail, isObject, readJson } from './qa-lib.mjs';
 
 export const REGISTRY = join(HERE, 'model-registry.json');
 const MODEL_KEYS = ['id', 'spec', 'config', 'sha256', 'expect', 'violates', 'controls', 'synced', 'replay', 'flags', 'report_target'];

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { HERE, SHA40, fail, isObject, readJson } from './lib.mjs';
+import { HERE, SHA40, fail, isObject, readJson } from './qa-lib.mjs';
 import { CLASSES, LEVELS } from './qa-verdict.mjs';
 
 export const MANIFEST = join(HERE, 'benchmark-manifest.json');

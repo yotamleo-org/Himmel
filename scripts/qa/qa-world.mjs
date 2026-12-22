@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { openReader } from '../state/db.mjs';
-import { fail, isObject } from './lib.mjs';
+import { fail, isObject } from './qa-lib.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

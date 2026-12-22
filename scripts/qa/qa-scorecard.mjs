@@ -2,8 +2,8 @@
 /*
 # standalone-cli: chief — score the blackbox checks from their ledger and the frozen benchmark
 usage: qa-scorecard.mjs --ledger <file> [--manifest <file>] [--since <utc time>] [--json]; exit 0 scored, 1 circuit breaker tripped, 2 error */
-import { cli, fail, parseFlags } from './lib.mjs';
-import { MANIFEST, incumbentOf, loadBenchmark } from './benchmark.mjs';
+import { cli, fail, parseFlags } from './qa-lib.mjs';
+import { MANIFEST, incumbentOf, loadBenchmark } from './qa-benchmark.mjs';
 import { readLedger } from './qa-ledger.mjs';
 
 export const BREAKER = { window_prs: 20, false_alerts: 2 };

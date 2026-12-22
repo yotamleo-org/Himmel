@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { sha256 } from './lib.mjs';
-import { saveRegistry } from './registry.mjs';
+import { sha256 } from './qa-lib.mjs';
+import { saveRegistry } from './qa-registry.mjs';
 
 export function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'qa-test-'));

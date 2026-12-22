@@ -4,8 +4,8 @@
 usage: qa-select.mjs (--base <rev> --head <rev> | --files <path>...) [--repo <dir>] [--json]; exit 0 printed, 2 unreadable input */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { HERE, REPO, cleanEnv, cli, diffPaths, fail, parseFlags, readJson } from './lib.mjs';
-import { loadRegistry, modelsFor } from './registry.mjs';
+import { HERE, REPO, cleanEnv, cli, diffPaths, fail, parseFlags, readJson } from './qa-lib.mjs';
+import { loadRegistry, modelsFor } from './qa-registry.mjs';
 
 const ORDER = ['Q0', 'Q1', 'Q2', 'Q3'];
 

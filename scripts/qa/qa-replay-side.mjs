@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { REPO, blobOf, cleanEnv, git, runBounded } from './lib.mjs';
+import { REPO, blobOf, cleanEnv, git, runBounded } from './qa-lib.mjs';
 
 const SLOT = '. "$1" || exit 70; shift; trap suite_sem_release EXIT; suite_sem_acquire suite "qa replay" || exit 75; "$@"';
 

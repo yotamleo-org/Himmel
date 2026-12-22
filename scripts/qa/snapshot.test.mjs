@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { openReader, openWriter } from '../state/db.mjs';
 import { writeSnapshot } from './build-sanitized-snapshot.mjs';
-import { put, scratch } from './fixtures.mjs';
-import { scanTexts, scanTree, stationIdentity } from './leak-scan.mjs';
-import { HERE } from './lib.mjs';
-import { sanitize, synthesize, truthOf } from './world.mjs';
+import { put, scratch } from './qa-fixtures.mjs';
+import { scanTexts, scanTree, stationIdentity } from './qa-leak-scan.mjs';
+import { HERE } from './qa-lib.mjs';
+import { sanitize, synthesize, truthOf } from './qa-world.mjs';
 
 const NOW = new Date('2026-12-23T10:00:00Z');
 const EMAIL = ['some.person', 'example.org'].join('@');

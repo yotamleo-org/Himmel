@@ -52,7 +52,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 const [repo, out] = process.argv.slice(2);
 const { writeSnapshot } = await import(join(repo, 'scripts/qa/build-sanitized-snapshot.mjs'));
-const { synthesize } = await import(join(repo, 'scripts/qa/world.mjs'));
+const { synthesize } = await import(join(repo, 'scripts/qa/qa-world.mjs'));
 let bad = 0;
 for (const [name, value] of [['home path', ['', 'home', 'someone', 'x'].join('/')], ['email', ['someone', 'example.org'].join('@')]]) {
   const world = synthesize({ now: new Date(), issues: 60 });
@@ -72,8 +72,8 @@ cat >"$w/replay.mjs" <<'JS'
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 const [repo, w] = process.argv.slice(2);
-const { repoWith, station } = await import(join(repo, 'scripts/qa/fixtures.mjs'));
-const { blobOf } = await import(join(repo, 'scripts/qa/lib.mjs'));
+const { repoWith, station } = await import(join(repo, 'scripts/qa/qa-fixtures.mjs'));
+const { blobOf } = await import(join(repo, 'scripts/qa/qa-lib.mjs'));
 const good = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
 let bad = 0;
 const cases = [['a harmless edit', 'echo good # same\n', {}, 0, 'CLEAR-BOUNDED'], ['a broken edit', 'echo bad\n', {}, 1, 'CONFIRMED'],

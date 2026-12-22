@@ -3,7 +3,7 @@ import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { homedir, hostname, tmpdir, userInfo } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { openReader } from '../state/db.mjs';
-import { REPO, cleanEnv, fail } from './lib.mjs';
+import { REPO, cleanEnv, fail } from './qa-lib.mjs';
 
 const RULES = [
   ['home-path', /(?:^|[^A-Za-z0-9])\/(?:home|Users)\/[A-Za-z0-9._-]+/],

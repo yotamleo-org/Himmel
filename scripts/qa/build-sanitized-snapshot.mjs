@@ -6,9 +6,9 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import os from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { acquireLease, migrate, openWriter, releaseLease, transact } from '../state/db.mjs';
-import { QaError, cli, fail, parseFlags, sha256 } from './lib.mjs';
-import { scanTree, stationIdentity } from './leak-scan.mjs';
-import { REPO_NAME, sanitize, synthesize, truthOf } from './world.mjs';
+import { QaError, cli, fail, parseFlags, sha256 } from './qa-lib.mjs';
+import { scanTree, stationIdentity } from './qa-leak-scan.mjs';
+import { REPO_NAME, sanitize, synthesize, truthOf } from './qa-world.mjs';
 
 const HOST = 'sandbox-host';
 export const ENV = { HOME: 'home', HIMMEL_TMP_ROOT: '.', HIMMEL_STATE_DB_DIR: 'db', TICKET_STATUS_STATE_DIR: 'home/.himmel/state', HANDOVER_DIR: 'handover', JIRA_PROJECT_KEY: '=QA' };

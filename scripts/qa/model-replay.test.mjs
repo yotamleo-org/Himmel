@@ -3,13 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { put, repoWith, scratch, station } from './fixtures.mjs';
-import { HERE, blobOf } from './lib.mjs';
+import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
+import { HERE, blobOf } from './qa-lib.mjs';
 import { decide, overall } from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
-import { auditBucket, loadRegistry, modelsFor, sourcesOf } from './registry.mjs';
-import { classifyReplay } from './replay.mjs';
-import { classifyTlc } from './tlc.mjs';
+import { auditBucket, loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
+import { classifyReplay } from './qa-replay-side.mjs';
+import { classifyTlc } from './qa-tlc.mjs';
 
 const GOOD = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
 const BAD = { 'thing.sh': 'echo bad\n' };

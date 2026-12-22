@@ -5,8 +5,8 @@ usage: qa-ledger.mjs run --ledger <f> --bundle <bundle.json> --by <checker> | ru
 import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname } from 'node:path';
-import { cli, fail, isObject, parseFlags, readJson } from './lib.mjs';
-import { scanTexts, stationIdentity } from './leak-scan.mjs';
+import { cli, fail, isObject, parseFlags, readJson } from './qa-lib.mjs';
+import { scanTexts, stationIdentity } from './qa-leak-scan.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;

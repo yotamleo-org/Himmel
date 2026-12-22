@@ -4,7 +4,7 @@
 usage: qa-verdict.mjs <bundle.json> [--json]; artifact paths are read beside the bundle; exit 0 valid, 1 refused, 2 unreadable */
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
-import { SHA256, SHA40, cli, isObject, parseFlags, readJson, sha256 } from './lib.mjs';
+import { SHA256, SHA40, cli, isObject, parseFlags, readJson, sha256 } from './qa-lib.mjs';
 
 export const VERDICTS = ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'MODEL-ONLY', 'INCONCLUSIVE', 'OUT'];
 export const LEVELS = ['Q0', 'Q1', 'Q2', 'Q3'];

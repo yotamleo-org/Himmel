@@ -6,12 +6,12 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { REPO, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounded, sha256 } from './lib.mjs';
+import { REPO, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounded, sha256 } from './qa-lib.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { selectInput } from './qa-select.mjs';
-import { REGISTRY, auditBucket, loadRegistry, modelsFor, resolveInput, saveRegistry, sourcesOf } from './registry.mjs';
-import { replayer } from './replay.mjs';
-import { checkModel, toolchain } from './tlc.mjs';
+import { REGISTRY, auditBucket, loadRegistry, modelsFor, resolveInput, saveRegistry, sourcesOf } from './qa-registry.mjs';
+import { replayer } from './qa-replay-side.mjs';
+import { checkModel, toolchain } from './qa-tlc.mjs';
 
 export const EXIT = { 'CLEAR-BOUNDED': 0, OUT: 0, CONFIRMED: 1, PREEXISTING: 2, 'MODEL-ONLY': 2, INCONCLUSIVE: 2 };
 const VERSUS = { pass: 'CONFIRMED', breach: 'PREEXISTING' };
