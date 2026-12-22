@@ -315,7 +315,7 @@ unset BREAK_GLASS_WORKER_CMD
 cat > "$TMP/bin/closer" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CLOSE_LOG"
-case "$3" in *N7*) exit 0 ;; *) echo "refusing: last marker is LIVE" >&2; exit 3 ;; esac
+case "${3##*/}" in ACME-1-N7-*) exit 0 ;; *) echo "refusing: last marker is LIVE" >&2; exit 3 ;; esac
 EOF
 chmod +x "$TMP/bin/closer"
 export BREAK_GLASS_CLOSE_CMD="$TMP/bin/closer" CLOSE_LOG="$TMP/close.log"

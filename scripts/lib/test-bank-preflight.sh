@@ -1208,8 +1208,9 @@ STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
   export W
   # shellcheck disable=SC2329
   jq() {
-    command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    local out rc; out="$(command jq "$@")"; rc=$?
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json.swap" && mv -f "$W/sc.json.swap" "$W/sc.json" ;; esac
+    [ -z "$out" ] || printf '%s\n' "$out"
     return "$rc"
   }
   export -f jq
@@ -1225,8 +1226,9 @@ raced="$(
   export W
   # shellcheck disable=SC2329
   jq() {
-    command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    local out rc; out="$(command jq "$@")"; rc=$?
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json.swap" && mv -f "$W/sc.json.swap" "$W/sc.json" ;; esac
+    [ -z "$out" ] || printf '%s\n' "$out"
     return "$rc"
   }
   export -f jq
@@ -1241,7 +1243,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.json" ;; esac
+    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.json.swap" && mv -f "$W/sc.json.swap" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq
