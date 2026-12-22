@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "updated": "2026-12-20",
+  "updated": "2026-12-21",
   "family_defaults": {
     "haiku": "claude-haiku-5-5",
     "sonnet": "claude-sonnet-5-5",
-    "opus": "claude-opus-5-5",
+    "opus": "claude-opus-5-6",
     "fable": "claude-fable-5-2",
     "gpt": "gpt-6.3-astra",
     "gemini": "gemini-4-neon",
@@ -67,11 +67,20 @@
       "context_window": 1000000
     },
     {
+      "id": "claude-opus-5-6",
+      "family": "opus",
+      "line": "claude:opus",
+      "version": "5.6",
+      "status": "current",
+      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.6" },
+      "context_window": 1000000
+    },
+    {
       "id": "claude-opus-5-5",
       "family": "opus",
       "line": "claude:opus",
       "version": "5.5",
-      "status": "current",
+      "status": "selectable",
       "provider_slugs": { "openrouter": "anthropic/claude-opus-5.5" },
       "context_window": 1000000
     },

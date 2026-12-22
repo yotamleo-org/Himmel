@@ -8,12 +8,12 @@ set -u
 # exposes a NATIVE Anthropic-compatible endpoint at https://openrouter.ai/api
 OPENROUTER_ANTHROPIC_BASE_URL="${OPENROUTER_ANTHROPIC_BASE_URL:-https://openrouter.ai/api}"
 # https://openrouter.ai/api/v1/models — 20 Anthropic models report
-OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.5}"
+OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.6}"
 case "$OPENROUTER_MODEL" in
   anthropic/claude-*)
     or_default_haiku=anthropic/claude-haiku-5.5
     or_default_sonnet=anthropic/claude-sonnet-5.5
-    or_default_opus=anthropic/claude-opus-5.5 ;;
+    or_default_opus=anthropic/claude-opus-5.6 ;;
   *)
     or_default_haiku="$OPENROUTER_MODEL"
     or_default_sonnet="$OPENROUTER_MODEL"
@@ -71,7 +71,7 @@ const fs=require("fs");
 const [catalogP,lanesP,cfgP,ctxEnv,...pairs]=process.argv.slice(1);
 const die=(m)=>{ console.error("claude-openrouter: "+m+" Refusing to launch."); process.exit(2); };
 const load=(p,what)=>{ if(!fs.existsSync(p)) return null; try { return JSON.parse(fs.readFileSync(p,"utf8")); } catch(e) { return die(what+" "+p+" is unreadable ("+(e.message||e)+")."); } };
-const legacy=["sonnet-5.5","opus-5.5","haiku-5.5","fable-5.1","opus-5","sonnet-5","fable-5","opus-4.8","opus-4.7","sonnet-4.6","opus-4.6","opus-4.5","haiku-4.5","sonnet-4.5","opus-4.1","sonnet-4"].map((s)=>"anthropic/claude-"+s);
+const legacy=["sonnet-5.5","opus-5.6","opus-5.5","haiku-5.5","fable-5.1","opus-5","sonnet-5","fable-5","opus-4.8","opus-4.7","sonnet-4.6","opus-4.6","opus-4.5","haiku-4.5","sonnet-4.5","opus-4.1","sonnet-4"].map((s)=>"anthropic/claude-"+s);
 const allowed=new Map();
 for (const s of legacy) allowed.set(s,null);
 const catalog=load(catalogP,"model catalog");

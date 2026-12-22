@@ -8,7 +8,7 @@ You work with one Claude session in your project. When you hand himmel a list of
 <summary>The chief</summary>
 
 - **Its job:** “The operator's chief of staff: a persistent, operator-facing session that owns the shift.”
-- **Model tier:** Claude Opus 5.5
+- **Model tier:** Claude Opus 5.6
 - **What it may do:** “It holds the queue lock on its own document, the GO authority and the token (nonce) mint.” “It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself.”
 - **What it never does:** “`orchestrator-inline-guard`: a top-tier parent must not implement inline”
 - **Where it runs:** “you ship from and always run in the himmel clone”

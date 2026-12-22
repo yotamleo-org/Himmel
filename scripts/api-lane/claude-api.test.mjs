@@ -1439,8 +1439,8 @@ test('model and job id with JSON-unsafe characters refuse before any spawn', () 
 test('a retired or unlisted model exits 2 naming the current one, with no spawn, no reservation and no subscription fallback', () => {
   const f = fixture();
   const args = (model) => ['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
-  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-5'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
-    ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-5']]) {
+  for (const [model, family, current] of [['claude-opus-4-6', 'opus', 'claude-opus-5-6'], ['claude-sonnet-4-5', 'sonnet', 'claude-sonnet-5-5'],
+    ['claude-haiku-3-5', 'haiku', 'claude-haiku-5-5'], ['claude-opus-9-9', 'opus', 'claude-opus-5-6']]) {
     const r = f.run(args(model), { HIMMEL_API_FALLBACK: 'on' });
     assert.equal(r.status, 2, `${model}: ${r.stderr}`);
     assert.match(r.stderr, new RegExp(`refused: refusing --model ${model}: .* The current ${family} model is ${current}`), model);
@@ -1454,7 +1454,7 @@ test('a retired or unlisted model exits 2 naming the current one, with no spawn,
 });
 
 test('a current model id and the opus alias pass the model gate and reach the call', () => {
-  for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', 'opus']) {
+  for (const model of ['claude-opus-5-6', 'claude-haiku-5-5', 'opus']) {
     const f = fixture();
     const r = f.run(['-p', 'x', '--model', model, '--permission-mode', 'plan', '--max-budget-usd', '0.10']);
     assert.equal(r.status, 0, `${model}: ${r.stderr}`);
