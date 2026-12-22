@@ -3827,7 +3827,7 @@ assert_contains "2192 --model flows into the at payload" '--model opus' "$out"
 out=$(posix_env "$SCHED_STUB_T17" bash "$ARM" --time "$(future_time)" --handover "$HO_2192" --force --dry-run 2>&1)
 rc=$?
 assert_rc "2192 no-flag dry-run exits 0" 0 "$rc"
-assert_contains "2192 no --model given takes the routed model of a build resume" '--model claude-sonnet-5-5' "$out"
+assert_contains "2192 no --model given takes the routed model of a build resume" '--model claude-sonnet-5-6' "$out"
 assert_contains "2192 no --model given states the route in the reason" "no --model given; route W2 for kind build" "$out"
 assert_not_contains "2192 the default reason cites no ruling number" "ruling 30" "$out"
 
