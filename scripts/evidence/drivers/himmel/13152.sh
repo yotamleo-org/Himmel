@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
-# evidence: the graphify fork pin names the rebased fork tip, the registry rows agree with it, and the bun sha table covers the CI bun version.
+# evidence: the graphify fork pin names the rebased fork tip, the registry rows agree with it, and the bun sha table and both CI bun pins cover the .bun-version.
 # verify: fix
-# mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-d02852
+# mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-d028523911d97c7f2c8773bf8e8d03cb5218128f
 # not-shown: the fork tag on GitHub, the fork suite, a real install of graphify and the ast-grep and bun downloads (https://bun.sh)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-gpin=d02852
+gpin=d028523911d97c7f2c8773bf8e8d03cb5218128f
 
-grep -q "GRAPHIFY_FORK_REF:-$gpin" scripts/lib/graphify-bin.sh || fail "graphify pin is not $gpin"
+grep -q "GRAPHIFY_FORK_REF:-$gpin}" scripts/lib/graphify-bin.sh || fail "graphify pin is not $gpin"
+
+jq -e --arg p "$gpin" '
+  (.entries[] | select(.name == "graphify")
+    | .synced_base == "0.9.131"
+      and (.fork.note | startswith("The pin is " + $p)))' scripts/upstreams.json >/dev/null || fail "graphify registry row does not match the rebased fork"
 
 bun=$(cat .bun-version) || fail "no .bun-version"
-grep -q "^    $bun) echo " scripts/machine-setup/installer-pins.sh || fail "no bun sha256 for $bun"
+sha=$(grep "^    $bun) echo " scripts/machine-setup/installer-pins.sh | sed 's/.*echo "\([0-9a-f]*\)".*/\1/')
+[ "${#sha}" -eq 64 ] || fail "no 64-hex bun sha256 for $bun"
 
-jq -e '
-  (.entries[] | select(.name == "graphify") | .synced_base) == "0.9.131"' scripts/upstreams.json >/dev/null || fail "graphify synced_base does not match the rebased fork"
+grep -qx "ARG BUN_VERSION=$bun" .github/ci-image/Dockerfile || fail "CI image bun is not $bun"
+grep -qx "ARG BUN_SHA256=$sha" .github/ci-image/Dockerfile || fail "CI image bun sha256 differs from the installer pin"
+grep -qx "BUN_VERSION=$bun" scripts/ci/gcp-runner-startup.sh || fail "runner startup bun is not $bun"
+grep -qx "BUN_SHA256=$sha" scripts/ci/gcp-runner-startup.sh || fail "runner startup bun sha256 differs from the installer pin"
 
-echo "graphify $gpin, bun $bun pinned and registered"
+echo "graphify ${gpin:0:7}, bun $bun pinned and registered"
 echo "EVIDENCE-CLAIM holds"
