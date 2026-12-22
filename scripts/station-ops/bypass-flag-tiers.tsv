@@ -120,6 +120,7 @@ EMPTY_OK	none	scripts/t3/provider-instances.sh:304	an internal variable or optio
 FABLE_OK	none	scripts/handover/arm-resume.sh:454	an internal variable or option flag, not an env switch
 FORGE_OK	none	scripts/unlanded-work.sh:186	an internal variable or option flag, not an env switch
 FORWARD_OK	none	scripts/verify/cgroup-rehearse.sh:334	an internal variable or option flag, not an env switch
+GH_DEFAULT_OK	none	scripts/evidence/drivers/himmel/13123.sh:42	a fixture variable that driver sets for its own stub gh, not an env switch
 GH_OK	none	scripts/handover/chief-kit/go-batch.sh:80	an internal variable or option flag, not an env switch
 GH_READ_OFF	floor	scripts/handover/chief-kit/tick.sh:303	an env off-switch or override read at its source; not registered, so no go code grants it
 HANDOVER_WORKER_SPLIT_OK	floor	scripts/handover/auto-commit.sh:364	an env off-switch or override read at its source; not registered, so no go code grants it
@@ -168,6 +169,7 @@ SKIP_RAW	none	marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh:182
 SKIP_SETTINGS	none	scripts/uninstall.sh:130	an internal variable or option flag, not an env switch
 SKIP_TASKS	none	scripts/uninstall.sh:128	an internal variable or option flag, not an env switch
 SNAP_OK	none	scripts/handover/chief-kit/status-sweep.sh:153	an internal variable or option flag, not an env switch
+STATE_OK	none	scripts/vm/boat/boat-pool.sh:83	an internal variable or option flag, not an env switch
 ST_OK	none	scripts/hooks/block-edit-live-settings.sh:133	an internal variable or option flag, not an env switch
 T3_PI_EMPTY_OK	none	scripts/himmel-update.sh:1406	a name the updater unsets for the child it runs; not a switch of its own
 T3_STEER_BYPASS	floor	marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh:6	an env off-switch or override read at its source; not registered, so no go code grants it

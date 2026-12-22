@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/station-ops/bypass-flag-tiers.tsv:185
+# mutate: scripts/station-ops/bypass-flag-tiers.tsv:187
 # evidence: The bypass-flag tier scan finds an unrowed switch read as $NAME, ${NAME}, ${NAME:=x}, ${NAME:+x}, ${NAME:?x}, [ -v NAME ], [[ -v NAME ]] or ${!name}, and finds names with BYPASS in them, names ending in _OK, _DISABLE, _NO_FETCH or _OFF and names starting SKIP_, while it reports no rowed name, comment, awk -v, longer name or bare word, and every switch the tree reads has a tier row.
 # not-shown: a read in a language other than shell, and an indirect read whose name is built at run time, which the scan cannot see (https://github.com/yotamleo-org/Himmel)
 set -u
