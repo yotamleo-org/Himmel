@@ -53,6 +53,22 @@ let pass = 0;
 const test = (name, fn) => { fn(); pass++; console.log(`ok - ${name}`); };
 
 try {
+  test("a dry run writes nothing", () => {
+    const { text, out } = run("dry", { apply: false });
+    assert.strictEqual(text, clipText(""));
+    assert.match(out, /^thread flags to clear: 1$/m);
+  });
+  const down = { code: 500 };
+  for (const [name, opts] of [
+    ["a failed fetch", { answer: down, scrapling: { status: "error" } }],
+    ["a Scrapling-only page", { answer: down, scrapling: { status: "ok", posts: [post("81", "solo", "only post")] } }],
+    ["an answer without the clipped post", { answer: { code: 200, thread: [post("82", "bob", "other")] } }],
+  ]) {
+    test(`${name} keeps needs_thread`, () => {
+      const { text } = run(name.replace(/\W+/g, "-"), opts);
+      assert.strictEqual(text, clipText(""));
+    });
+  }
   test("a single post clears needs_thread and leaves the body alone", () => {
     const { text, out } = run("single", {});
     assert.ok(!/^needs_thread:/m.test(text), text);
@@ -70,27 +86,11 @@ try {
     const { text } = run("stranger", { answer });
     assert.ok(text.includes(LINK) && !/^needs_thread:/m.test(text), text);
   });
-  test("a dry run writes nothing", () => {
-    const { text, out } = run("dry", { apply: false });
-    assert.strictEqual(text, clipText(""));
-    assert.match(out, /^thread flags to clear: 1$/m);
-  });
   test("a clip holding a fuller thread than the answer is cleared too", () => {
     const held = renderThreadSection([{ id: "81", handle: "solo", mine: true, text: "only post" }, { id: "83", handle: "solo", mine: true, text: "the continuation" }]);
     const { text } = run("fuller", { answer: { code: 200, thread: [...alone.thread, post("82", "bob", `code: ${LINK}`)] }, held });
     assert.ok(!/^needs_thread:/m.test(text) && text.includes("the continuation") && !text.includes(LINK), text);
   });
-  const down = { code: 500 };
-  for (const [name, opts] of [
-    ["a failed fetch", { answer: down, scrapling: { status: "error" } }],
-    ["a Scrapling-only page", { answer: down, scrapling: { status: "ok", posts: [post("81", "solo", "only post")] } }],
-    ["an answer without the clipped post", { answer: { code: 200, thread: [post("82", "bob", "other")] } }],
-  ]) {
-    test(`${name} keeps needs_thread`, () => {
-      const { text } = run(name.replace(/\W+/g, "-"), opts);
-      assert.strictEqual(text, clipText(""));
-    });
-  }
   console.log(`test-x-thread-backfill: ${pass} pass`);
 } finally {
   rmSync(root, { recursive: true, force: true });
