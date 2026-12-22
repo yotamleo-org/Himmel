@@ -38,7 +38,9 @@ EOF
 printf '#!/usr/bin/env bash\necho held >>"%s/hold.calls"\nexit "${STUB_HOLD_RC:-0}"\n' "$TMP" >"$STUB/hold"
 printf 'console.log("alert stub");\n' >"$STUB/alert.ts"
 chmod +x "$STUB"/*
-export STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
+mkdir -p "$TMP/root/scripts/state" && : >"$TMP/root/scripts/state/state-feed-cadence.sh"
+unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC
+export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 
@@ -69,7 +71,7 @@ bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
 check "a named doc is passed to observe" 'grep -q -- "--doc /x/doc.md" "$TMP/observe.args"'
 
 STUB_GH_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run1.out" 2>&1; rc=$?
-check "a failed PR read feeds read-ok 0 and does not fail the run" '[ "$rc" = 0 ] && grep -q -- "--read-ok 0" "$TMP/observe.args"'
+check "a failed PR read feeds read-ok 0 and fails the run" '[ "$rc" = 1 ] && grep -q -- "--read-ok 0" "$TMP/observe.args"'
 STUB_OBSERVE_RC=3 bash "$CAD" run --repo "$TMP" >"$TMP/run2.out" 2>&1; rc=$?
 check "a failing feed exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "the state database feed failed" "$CADENCE_ALERT_FILE"'
 : >"$TMP/hold.calls"
@@ -83,6 +85,14 @@ check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'
 
+bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
+check "disarm with a mistyped flag exits 1 and keeps the entry" '[ "$rc" = 1 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
+cp "$TMP/tab" "$TMP/tab.live"; sed 's/^/#/' "$TMP/tab.live" >"$TMP/tab"
+bash "$CAD" status >"$TMP/st3.out" 2>&1
+check "a commented-out entry reads not armed" 'grep -q "^not armed  HIMMEL-StateFeed" "$TMP/st3.out"'
+cp "$TMP/tab.live" "$TMP/tab"
+STATE_FEED_ROOT="$TMP/empty" bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
+check "arm from a root without the script exits 2 and leaves the entry alone" '[ "$rc" = 2 ] && [ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ]'
 bash "$CAD" disarm --dry-run >/dev/null 2>&1
 check "disarm --dry-run keeps the entry" 'grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?

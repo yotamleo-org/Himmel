@@ -43,7 +43,7 @@ cmd_run() {
     prs="$(cd "$repo" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 60 "$GH_READ" pr list --limit 200 \
         --json number,headRefName,isDraft,author,isCrossRepository,updatedAt,statusCheckRollup,headRefOid,createdAt,labels,mergeable \
         --jq "$PR_JQ")" || prc=$?
-    [ "$prc" -eq 0 ] || { prs=""; echo "WARN state-feed: the PR list read failed (rc=$prc); feeding read-ok=0"; }
+    [ "$prc" -eq 0 ] || { prs=""; rc=1; echo "ERR state-feed: the PR list read failed (rc=$prc); feeding read-ok=0"; }
     step=(--repo-dir "$repo" --read-ok "$((prc == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$prs" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
@@ -69,7 +69,7 @@ cron_read() {
         *) echo "ERR state-feed: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" | grep -v '^[[:space:]]*#' || true; }
 
 ARM_FORCE=0
 ARM_ENTRY=""
@@ -80,7 +80,7 @@ arm_edit() {
 disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
 
 cmd_arm() {
-    local every=5 force=0 dry=0 doc="" root runner bash_bin entry guard_rc=0 rc was_armed=0
+    local every=5 force=0 dry=0 doc="" root runner bash_bin entry guard_rc=0 rc
     while [ $# -gt 0 ]; do
         case "$1" in
             --every-min|--doc) [ $# -ge 2 ] || { echo "ERR state-feed: $1 needs a value" >&2; return 1; }
@@ -96,12 +96,9 @@ cmd_arm() {
     root="$(resolve_primary)" || { echo "ERR state-feed: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"
     cron_read || return 4
-    if [ -n "$(cron_entry)" ]; then
-        was_armed=1
-        if [ "$force" -eq 0 ]; then
-            echo "ERR state-feed: already armed: $TASK_NAME (use --force to replace)" >&2
-            return 3
-        fi
+    if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
+        echo "ERR state-feed: already armed: $TASK_NAME (use --force to replace)" >&2
+        return 3
     fi
     runner="$RUNNER_DIR/state-feed-cadence.sh"
     entry="*/$every * * * * \"${runner//%/\\%}\" # $TASK_NAME"
@@ -127,16 +124,17 @@ cmd_arm() {
         printf 'rc=$?\necho "[exit rc=$rc]" >> "$log"\nexit "$rc"\n'
     } > "$runner.new" || { rm -f "$runner.new"; echo "ERR state-feed: cannot write the runner $runner.new" >&2; return 4; }
     chmod +x "$runner.new" || { rm -f "$runner.new"; echo "ERR state-feed: cannot chmod the runner $runner.new" >&2; return 4; }
-    mv -f "$runner.new" "$runner" || { rm -f "$runner.new"; echo "ERR state-feed: cannot install the runner $runner" >&2; return 4; }
+    [ -f "$root/scripts/state/state-feed-cadence.sh" ] || { rm -f "$runner.new"; echo "ERR state-feed: $root has no scripts/state/state-feed-cadence.sh yet; arm from a checkout that has it" >&2; return 2; }
     crontab_locked_rmw "$CRONTAB_BIN" arm_edit || {
         rc=$?
-        [ "$was_armed" -eq 1 ] || [ "$rc" -eq 3 ] || rm -f "$runner"
+        rm -f "$runner.new"
         case "$rc" in
             3) echo "ERR state-feed: already armed: $TASK_NAME (use --force to replace)" >&2 ;;
             *) echo "ERR state-feed: crontab install failed" >&2; rc=4 ;;
         esac
         return "$rc"
     }
+    mv -f "$runner.new" "$runner" || { rm -f "$runner.new"; echo "ERR state-feed: cannot install the runner $runner" >&2; return 4; }
     echo "state-feed ARMED: every $every min — $runner"
 }
 
@@ -153,7 +151,11 @@ cmd_status() {
 
 cmd_disarm() {
     local dry=0 guard_rc=0
-    [ "${1:-}" = "--dry-run" ] && dry=1
+    case "${1:-}" in
+        '') ;;
+        --dry-run) dry=1 ;;
+        *) echo "ERR state-feed: unknown arg: $1" >&2; return 1 ;;
+    esac
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "state-feed: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY state-feed: would remove the $TASK_NAME crontab entry"; return 0; fi
