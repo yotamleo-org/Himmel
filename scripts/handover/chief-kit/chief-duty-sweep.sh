@@ -591,17 +591,14 @@ if [ -n "$sc_handoff" ]; then
     fi
 fi
 
-shard_rows=$(python3 -I "$HERE/shard_state.py" rows --doc "$doc" 2>/dev/null) || shard_rows=""  # swallow-ok: an unreadable doc was already named unread above
-shard_ids=$(cut -f1 <<<"$shard_rows")
-if [ -n "$shard_rows" ]; then
-    shard_reg=$(python3 -I -B -c 'import importlib.util, sys
+shard_reg=$(python3 -I -B -c 'import importlib.util, sys
 spec = importlib.util.spec_from_file_location("fill_plan", sys.argv[1])
 fp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fp)
 for m in map(fp.SUBCHIEF_RE.match, fp.live_state_lines(fp.read_text(sys.argv[2]))):
     if m: print(m.group(1))' "$HERE/fill_plan.py" "$doc" 2>/dev/null) || { shard_reg=""; unread "shard-registry"; }
-    shard_ids="$shard_ids"$'\n'"$shard_reg"
-fi
+shard_rows=$(python3 -I "$HERE/shard_state.py" rows --doc "$doc" 2>/dev/null) || shard_rows=""  # swallow-ok: an unreadable doc was already named unread above
+shard_ids=$(cut -f1 <<<"$shard_rows")$'\n'"$shard_reg"
 while IFS=$'\t' read -r sh_id sh_ret sh_att sh_hand sh_pend; do
     [ -n "$sh_id" ] || continue
     if [ "$sh_ret" = 1 ]; then
