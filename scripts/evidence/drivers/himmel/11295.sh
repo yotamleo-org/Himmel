@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the judge-go check takes a signed GO from a store of 120 unrelated verdict records after reading under 20 of them, and a NO-GO whose head a CR byte splits still refuses the GO
+# evidence: the judge-go check takes a signed GO from a store of 120 unrelated verdict records after taking a whole-file snapshot of under 20 of them (the cheap selector still scans the folders for the head), and a NO-GO whose head a CR byte splits still refuses the GO
 # verify: fix
 # mutate: scripts/cr/review-round.sh::review-round: verdict selection failed (rc $vs_rc) - the judge GO is refused::+3
 set -u
