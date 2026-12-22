@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: boat-run.sh refuses `run --plan trial --guard-proof` upfront with an error that names --plan paid20, before it reads the run config, takes a lock, writes any state or sends any request, while `--plan paid20 --guard-proof` is not refused at that step.
 # verify: fix
-# mutate: scripts/vm/boat/boat-run.sh:992
+# mutate: scripts/vm/boat/boat-run.sh::--guard-proof requires --plan paid20
 # not-shown: a live boat.dev account, real sandboxes and the paid20 T0b run, which the run log records (https://github.com/yotamleo-org/Himmel)
 set -u
 

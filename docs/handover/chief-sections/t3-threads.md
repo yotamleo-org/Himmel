@@ -157,6 +157,19 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   `WAKE t3-relay <kind> <threadId|list|stem>`: `ask-thread-pr` (an ask thread now has a
   linked PR), `bind-gave-up`, `bind-refused`, `owner-taken`, and `list-failed` (three
   `t3 thread list` failures in a row).
+- **A READY wake does not depend on the relay.** A T3 worker opens its PR with
+  `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file> --notify-ready [--chief-thread <id>]`.
+  A delegated child (`T3_DELEGATED_CHILD=1` or `T3_PARENT_THREAD_ID` set) wakes its parent
+  through T3 completion. Any other worker sends the chief `READY pr= url= head=` to the thread
+  named by `--chief-thread` or `HIMMEL_CHIEF_THREAD_ID`. With neither,
+  `scripts/t3/ready-wake.sh` refuses (rc 2, `READY-WAKE REFUSED`) before the PR is
+  published. A send that fails after the PR is open exits 1 and names the thread and rc.
+- **An offline GitHub stop is named.** When `review-round.sh start --base-sha` cannot reach
+  GitHub it still exits 8 and, after its refusal text, prints one more stderr line:
+  `review-round: OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8 recovery='...'`.
+  Classify a round stop on that `OFFLINE-STOP` token, not on the exit code alone: restore the
+  network or `gh` auth and re-run the same start command. A diverged base is a real refusal
+  and prints no such line; a base GitHub does not have yet reads like an outage.
 - **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
   on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
   nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A

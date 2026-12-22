@@ -525,6 +525,77 @@ for script in scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.s
   done
 done
 
+LP="$WORK/loop-profile"; mkdir -p "$LP"
+loop_names=0; loop_missed=""
+set -f
+for g in $VM_GUEST_LOOP_NAMES; do
+  f="${g//\*/x}"
+  : > "$LP/$f"; loop_names=$((loop_names + 1))
+  vm_guest_loop_refused_name "$f" || loop_missed="$loop_missed name:$f"
+done
+for g in $VM_GUEST_LOOP_PATHS; do
+  f="${g//\*/x}"; mkdir -p "$LP/${f%/*}"; : > "$LP/$f"; loop_names=$((loop_names + 1))
+  vm_guest_loop_refused_name "$f" || loop_missed="$loop_missed path:$f"
+done
+set +f
+echo x > "$LP/.env.example"; echo x > "$LP/keep.txt"
+scan_out=$(vm_guest_scan "$LP" loop 2>&1)
+scan_missed=""
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  vm_guest_loop_refused_name "${f#"$LP"/}" || continue
+  grep -qxF "$f" <<< "$scan_out" || scan_missed="$scan_missed ${f#"$LP"/}"
+done < <(find "$LP" -type f)
+refused_by_scan=""
+while IFS= read -r f; do
+  vm_guest_loop_refused_name "${f#"$LP"/}" || refused_by_scan="$refused_by_scan ${f#"$LP"/}"
+done <<< "$scan_out"
+if [ "$loop_names" -ge 10 ] && [ -z "$loop_missed" ] && [ -z "$scan_missed" ] && [ -z "$refused_by_scan" ] \
+   && ! grep -q 'keep.txt\|\.env\.example' <<< "$scan_out"; then
+  pass "T8a loop profile: every name refused is also found by the scan ($loop_names names)"
+else
+  fail_case "T8a loop profile: name-test misses [$loop_missed] scan misses [$scan_missed] scan-only [$refused_by_scan]: $scan_out"
+fi
+
+NP="$WORK/loop-npmrc"; mkdir -p "$NP/clean" "$NP/tok" "$NP/auth" "$NP/pw" "$NP/cmt"
+printf 'registry=https://example.invalid/\n' > "$NP/clean/.npmrc"
+printf '//example.invalid/:_authToken=abc\n' > "$NP/tok/.npmrc"
+printf '_auth=abc\n' > "$NP/auth/.npmrc"
+printf '//example.invalid/:_password=abc\n' > "$NP/pw/.npmrc"
+printf '# _authToken=abc\nregistry=x\n' > "$NP/cmt/.npmrc"
+np_scan=$(vm_guest_scan "$NP" loop 2>&1)
+np_host=""
+for d in clean tok auth pw cmt; do vm_guest_loop_npmrc_credential "$NP/$d/.npmrc" && np_host="$np_host $d"; done
+if [ "$np_host" = " tok auth pw" ] && grep -q '/tok/.npmrc' <<< "$np_scan" && grep -q '/auth/.npmrc' <<< "$np_scan" \
+   && grep -q '/pw/.npmrc' <<< "$np_scan" && ! grep -q '/clean/\|/cmt/' <<< "$np_scan"; then
+  pass "T8b loop profile: .npmrc is found only with a credential (host and guest agree)"
+else
+  fail_case "T8b .npmrc host=[$np_host] scan: $np_scan"
+fi
+if vm_guest_scan "$NP/clean" loop >/dev/null 2>&1 && ! vm_guest_scan "$NP/tok" loop >/dev/null 2>&1; then
+  pass "T8c loop profile: a clean .npmrc scans clean, a token one fails the scan"
+else fail_case "T8c loop scan verdicts"; fi
+out=$(vm_guest_scan_cmd /srv/x bogus 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'full|env|loop' <<< "$out"; then pass "T8d an unknown profile names loop among the three"
+else fail_case "T8d rc=$rc: $out"; fi
+
+base_full="3585120558 2630"; base_env="918878200 1977"; base_full_sp="3851069134 2631"; base_env_sp="752350753 1978"
+base_tar="791652474 55"; base_rsync="1078754068 78"; base_globs="1932557013 24"
+got_full=$(vm_guest_scan_cmd /srv/x full | cksum); got_env=$(vm_guest_scan_cmd /srv/x env | cksum)
+# shellcheck disable=SC2088  # the guest root is a literal ~/ path
+got_full_sp=$(vm_guest_scan_cmd '~/a b' full | cksum)
+# shellcheck disable=SC2088  # the guest root is a literal ~/ path
+got_env_sp=$(vm_guest_scan_cmd '~/a b' env | cksum)
+got_tar=$(vm_guest_tar_excludes | cksum); got_rsync=$(vm_guest_rsync_excludes | cksum)
+got_globs=$(printf %s "$VM_GUEST_SECRET_GLOBS" | cksum)
+if [ "$got_full" = "$base_full" ] && [ "$got_env" = "$base_env" ] && [ "$got_full_sp" = "$base_full_sp" ] \
+   && [ "$got_env_sp" = "$base_env_sp" ] && [ "$got_tar" = "$base_tar" ] && [ "$got_rsync" = "$base_rsync" ] \
+   && [ "$got_globs" = "$base_globs" ]; then
+  pass "T8e full and env profiles unchanged (scan commands, tar and rsync excludes and the shared glob list match the base)"
+else
+  fail_case "T8e base drift: full=$got_full env=$got_env fullsp=$got_full_sp envsp=$got_env_sp tar=$got_tar rsync=$got_rsync globs=$got_globs"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "RESULT: all passed"; exit 0; fi
 echo "RESULT: $FAILED failure(s)"; exit 1
