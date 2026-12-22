@@ -45,7 +45,7 @@ drive() {
 }
 mkdir -p "$w/guest"
 
-out="$(drive)" || fail "a worker with both markers did not pass: $out"
+out="$(drive)" || fail "a worker with both markers did not pass"
 grep -q "PROBE-MARKERS ok" <<<"$out" || fail "the passing run never reported the markers"
 [ ! -e "$w/guest/t3vm-ev" ] || fail "the passing run left the isolated dir"
 echo "both markers: pass"
