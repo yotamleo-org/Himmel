@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: Where setsid is missing (macOS) the not-ready test's slow-escape seam still starts its child in a new session, so the escape row exercises a real process-group escape instead of dying on a missing binary.
-# not-shown: The full test-not-ready.sh suite on macOS (run on the Mac mini), the Keychain backend (still a follow-up) and the other skipped rows.
 # verify: fix
+# mutate: scripts/handover/chief-kit/test-not-ready.sh::    os.setsid()
+# not-shown: The full test-not-ready.sh suite on macOS (run on the Mac mini) and the other changed and skipped suite rows (https://docs.python.org/3/library/os.html#os.setsid)
 # billed-exempt: Check 25 evidence driver runs a local python fork, no call leaves the machine
 set -uo pipefail
 

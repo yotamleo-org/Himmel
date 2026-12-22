@@ -15,7 +15,8 @@ if [ ! -f "$SCRIPT" ]; then
     exit 1
 fi
 
-TMP="$(cd "$(mktemp -d)" && pwd -P)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update.XXXXXX")" || exit 1
+TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
