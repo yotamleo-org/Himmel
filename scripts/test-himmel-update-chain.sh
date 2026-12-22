@@ -427,6 +427,10 @@ assert_eq "bypass_daemon off: the update exits 0" "0" "$rc_10"
 assert_contains "bypass_daemon off: the row is skipped" "bypass_daemon  *skipped" "$out_10"
 assert_contains "bypass_daemon off: names the one command" "himmelctl bypass on" "$out_10"
 
+run_10 "deferred: a request you approved is still running" 0 --only bypass_daemon
+assert_eq "RED 10860 bypass_daemon deferred: the update exits 0" "0" "$rc_10"
+assert_contains "RED 10860 bypass_daemon deferred: the row is skipped with the reason" "bypass_daemon  *skipped  *a request you approved is still running" "$out_10"
+
 run_10 "current" 0 --only bypass_daemon
 assert_eq "bypass_daemon current: the update exits 0" "0" "$rc_10"
 assert_not_contains "bypass_daemon current: no row" "bypass_daemon  " "$out_10"
