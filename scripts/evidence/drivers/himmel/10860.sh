@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: When a commit changes any of the nine files the bypass daemon holds in memory, a daemon run as the service unit exits 75 by itself, so the service manager starts the new code; a request waiting for the operator's answer is settled first. The update check sees a change to any of the nine, not only three.
+# evidence: When a commit changes any of the nine files the bypass launcher holds in memory, a launcher run as the service unit exits 75 by itself, so the service manager starts the new code; a request waiting for the operator's answer is settled first. The update check sees a change to any of the nine, not only three.
 # verify: fix
 # mutate: scripts/station-ops/bypass-launchd.sh::then self_restart || tell_held;
 # not-shown: a real service manager acting on exit 75 (https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Restart=), a real Telegram message, a worker launch, and the 150 s wait between restarts, which this driver sets to 0
@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "setup: $1"; exit 2; }
 src="$PWD"
 for t in git jq python3; do command -v "$t" >/dev/null 2>&1 || setup "$t is missing"; done
-[ -f "$src/scripts/station-ops/bypass-launchd.sh" ] || setup "the daemon is absent"
+[ -f "$src/scripts/station-ops/bypass-launchd.sh" ] || setup "the launcher is absent"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-10860.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 w="$(cd "$w" && pwd -P)"
@@ -62,7 +62,7 @@ start() {
         bash -c 'echo $$ > "$EV_DIR/pid"; exec /bin/bash -p "$@"' _ "$R/$OPS/bypass-launchd.sh" --bucket "$B" --until forever > "$w/out" 2>&1 &
     DPID=$!
     for _ in $(seq 150); do [ -s "$Q/.loaded" ] && return 0; sleep 0.1; done
-    cat "$w/out"; setup "the daemon did not start"
+    cat "$w/out"; setup "the launcher did not start"
 }
 change() { printf '\n' >> "$R/$1"; g commit -q -am "change $1" || setup "cannot commit"; }
 wait_exit() {
@@ -78,17 +78,17 @@ service() {
 update_check() { service restart-if-changed --check; }
 service on --bucket "$B" > "$w/on.out" || { cat "$w/on.out"; setup "the service did not turn on"; }
 
-echo "1. an idle daemon, one commit to each file it holds in memory"
+echo "1. an idle launcher, one commit to each file it holds in memory"
 for f in $FILES; do
     start
     before="$(update_check)"
     change "$f"
     seen="$(update_check)"
     wait_exit; ok=$?
-    printf '   %-24s update check: %s -> %s; daemon exit: %s\n' "${f##*/}" "$before" "$seen" "$RC"
-    [ "$before" = current ] || fail "the update check does not call an unchanged daemon current"
+    printf '   %-24s update check: %s -> %s; launcher exit: %s\n' "${f##*/}" "$before" "$seen" "$RC"
+    [ "$before" = current ] || fail "the update check does not call an unchanged launcher current"
     [ "$seen" = "would restart" ] || fail "the update check misses a change to ${f##*/}"
-    [ "$ok" -eq 0 ] || fail "the daemon did not restart itself after ${f##*/} changed"
+    [ "$ok" -eq 0 ] || fail "the launcher did not restart itself after ${f##*/} changed"
 done
 
 echo "2. the same change while a request waits for the operator's answer"
@@ -99,10 +99,10 @@ code="$(sed -n 's/^go \([A-Z2-9]*\) .*grant route step.*/\1/p' "$w/sent" | tail 
 [ -n "$code" ] || fail "the request was not asked"
 change "$OPS/bypass-flag-tiers.tsv"
 sleep 2
-kill -0 "$DPID" 2>/dev/null || fail "the daemon stopped in the middle of a request"
-echo "   2 s after the change: the daemon still runs and the request is still open"
+kill -0 "$DPID" 2>/dev/null || fail "the launcher stopped in the middle of a request"
+echo "   2 s after the change: the launcher still runs and the request is still open"
 printf '{"from": 4242, "chat_id": 4242, "text": "no %s", "forwarded": false}\n' "$code" >> "$w/bridge/inbound.jsonl"
-wait_exit || fail "the daemon did not restart after the request was answered (exit: $RC)"
+wait_exit || fail "the launcher did not restart after the request was answered (exit: $RC)"
 [ -f "$Q/step.req.no" ] || fail "the answer to the request was lost"
-echo "   after the answer: the request is recorded as answered; daemon exit: $RC"
+echo "   after the answer: the request is recorded as answered; launcher exit: $RC"
 echo "EVIDENCE-CLAIM holds"
