@@ -205,11 +205,11 @@ t "model pin is a Claude 1M tier" 0
 grep -qE "ANTHROPIC_MODEL=anthropic/claude" "$WORK/child-env.txt" || { echo "FAIL: model is not a Claude slug"; FAILS=$((FAILS+1)); }
 grep -qF "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" "$WORK/child-env.txt" || { echo "FAIL: context window is not the 1M tier"; FAILS=$((FAILS+1)); }
 
-grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' "$WORK/child-env.txt" || { echo "FAIL: child lacks the default thinking EXTRA_BODY"; FAILS=$((FAILS+1)); }
-setup; KEY="or-test-123"; export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}'
+grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' "$WORK/child-env.txt" || { echo "FAIL: child lacks the default thinking EXTRA_BODY"; FAILS=$((FAILS+1)); }
+setup; KEY="or-test-123"; export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}'
 write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
 t "caller EXTRA_BODY launches" 0
-grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}' "$WORK/child-env.txt" || { echo "FAIL: caller-set EXTRA_BODY was overwritten"; FAILS=$((FAILS+1)); }
+grep -qF 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}' "$WORK/child-env.txt" || { echo "FAIL: caller-set EXTRA_BODY was overwritten"; FAILS=$((FAILS+1)); }
 unset CLAUDE_CODE_EXTRA_BODY
 
 setup; KEY="or-test-123"; export OPENROUTER_MODEL="anthropic/claude-sonnet-5"
@@ -486,7 +486,7 @@ for line in \
   "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.6 (OpenRouter)" \
-  'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}' \
+  'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CODE_AUTO_MODE_SERVER=0"; do
   check "print-env prints $line" grep -qxF "$line" "$WORK/stdout.txt"
@@ -530,7 +530,10 @@ write_catalog() {
     { "id": "gemini-y", "provider_slugs": { "openrouter": "google/gemini-y" }, "status": "current", "context_window": 200000 },
     { "id": "nowindow", "provider_slugs": { "openrouter": "openai/no-window" }, "status": "current" },
     { "id": "gone", "provider_slugs": { "openrouter": "openai/gone" }, "status": "retired", "context_window": 100000 },
-    { "id": "claude-sonnet-5-5", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }, "status": "current" }
+    { "id": "claude-sonnet-5-5", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }, "status": "current" },
+    { "id": "claude-sonnet-5-6", "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.6" }, "status": "current" },
+    { "id": "claude-opus-5-6", "provider_slugs": { "openrouter": "anthropic/claude-opus-5.6" }, "status": "current" },
+    { "id": "claude-opus-6", "provider_slugs": { "openrouter": "anthropic/claude-opus-6" }, "status": "current" }
   ] }
 JSON
 }
@@ -569,9 +572,43 @@ check "caller neutral extra-body passes through" has_env 'CLAUDE_CODE_EXTRA_BODY
 unset CLAUDE_CODE_EXTRA_BODY
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 t "Anthropic main keeps the thinking extra-body" 0
-check "Anthropic thinking extra-body default is set" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
+check "Anthropic thinking extra-body default is set" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
 check "Anthropic window stays the 1M lane window" has_env "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000"
 check "Anthropic subagent tiers keep their own defaults" has_env "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5"
+
+ADAPTIVE='CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}'
+for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6 anthropic/claude-opus-6; do
+  OPENROUTER_MODEL=$slug OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "$slug main launches" 0
+  check "$slug gets adaptive thinking, the only type it accepts" has_env "$ADAPTIVE"
+done
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.6 t "a 5.6 Opus tier beside 5.5 tiers launches" 0
+check "one 5.6 tier moves the whole tier set to adaptive thinking" has_env "$ADAPTIVE"
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "an all-5.5 tier set launches" 0
+check "an all-5.5 tier set keeps the budget thinking body" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
+
+refuses_body() {
+  rm -f "$WORK/child-env.txt"
+  t "$1" 2
+  check "$1: the refusal names the body" grep -q "CLAUDE_CODE_EXTRA_BODY sets" "$WORK/out.txt"
+  check "$1: claude did not start" test ! -e "$WORK/child-env.txt"
+}
+for body in '{"thinking":{"type":"disabled"}}' '{"thinking":{"type":"enabled","budget_tokens":4096}}' \
+  '{"thinking":{"type":"between_tools"}}' '{"thinking":{"type":"adaptive","budget_tokens":2048}}' '{"temperature":0}' '{"top_p":0.9}' '{"top_k":5}' '{"tool_choice":{"type":"any"}}'; do
+  for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6; do
+    CLAUDE_CODE_EXTRA_BODY=$body OPENROUTER_MODEL=$slug OPENROUTER_OPUS=anthropic/claude-opus-5.5 refuses_body "caller $body with $slug refuses"
+  done
+done
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses when only a tier is 5.6"
+CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a sampling body refuses for a 5.6 tier beside an openai main"
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 refuses_body "a disabled-thinking body refuses, not drops, for a 5.6 tier beside an openai main"
+CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x t "a sampling body still launches for an all-openai tier set" 0
+check "the sampling body reaches an all-openai tier set" has_env 'CLAUDE_CODE_EXTRA_BODY={"temperature":0}'
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}' OPENROUTER_MODEL=anthropic/claude-opus-5.6 t "caller adaptive body with a 5.6 model launches" 0
+check "caller adaptive body passes through unchanged" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}'
+CLAUDE_CODE_EXTRA_BODY='{"metadata":{"user_id":"x"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 t "caller neutral body with a 5.6 model launches" 0
+check "caller neutral body passes through with a 5.6 model" has_env 'CLAUDE_CODE_EXTRA_BODY={"metadata":{"user_id":"x"}}'
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "caller disabled body with a 5.5 tier set still launches" 0
+check "caller disabled body passes through for 5.5" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}'
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_HAIKU=openai/gpt-x t "an openai tier under an Anthropic main launches" 0
 check "an openai tier switches the thinking extra-body off" no_env CLAUDE_CODE_EXTRA_BODY
