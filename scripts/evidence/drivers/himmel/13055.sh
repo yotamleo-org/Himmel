@@ -34,6 +34,7 @@ enroll() {
     boat_enroll "$ledger" >/dev/null || fail "setup-enroll-$1"
 }
 bound() { jq -r .ledger.inode "$(boat_account_record)"; }
+shown() { sed 's/:[0-9]*$/:<inode>/'; }
 ledger_ok() { boat_ledger_ok "$ledger" "$(bound)"; }
 claims=""
 expect() {
@@ -47,7 +48,7 @@ expect() {
 
 DEV=57 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=00000000000000f1
 enroll fresh
-echo "enrolled on btrfs at st_dev 57: bound $(bound)"
+echo "enrolled on btrfs at st_dev 57: bound $(bound | shown)"
 DEV=54
 expect claim-1 0 "same file after a reboot moved st_dev to 54" ledger_ok
 cp "$ledger" "$ledger.new" && command mv "$ledger.new" "$ledger"
@@ -56,7 +57,7 @@ expect claim-1 2 "another inode at the ledger path" ledger_ok
 DEV=57 FSTYPE=ext4 UUID="" FSID=0
 enroll legacy
 was="$(bound)"
-echo "a record from before the fix: bound $was"
+echo "a record from before the fix: bound $(shown <<<"$was")"
 DEV=54 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=00000000000000f1
 row="$(jq -cn '{vm: "sbx_000001", usd: 0.004}')"
 boat_append run "$(jq -cn --arg r "$row" '{run_id: "run1", entries: [{state: "settled", row: $r}]}')" || fail setup-run
@@ -64,7 +65,7 @@ expect claim-2 2 "that record after the reboot, not yet rebound" ledger_ok
 expect claim-2 2 "rebind with the booked row missing from the ledger" boat_ledger_rebind
 printf '%s\n' "$row" >"$ledger"
 expect claim-2 0 "rebind with the same inode and every booked row" boat_ledger_rebind
-echo "rebound from $was to $(bound)"
+echo "rebound from $(shown <<<"$was") to $(bound | shown)"
 expect claim-2 0 "the rebound ledger" ledger_ok
 DEV=61
 expect claim-2 0 "the rebound ledger after another reboot" ledger_ok
