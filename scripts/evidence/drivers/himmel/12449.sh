@@ -2,7 +2,7 @@
 # evidence: the two path lints accept the literal guard's payload lines and its two shell-name lines, and still refuse any other line, a scratch write in the suite included
 # verify: fix
 # mutate: scripts/lint/no-tmp-literal-allow.tsv::the suite never runs them
-# not-shown: the guard rewrite these rows are for, which lands in its own PR as after https://github.com/yotamleo-org/Himmel/pull/7750
+# not-shown: the guard rewrite these rows are for, which lands in its own PR (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
