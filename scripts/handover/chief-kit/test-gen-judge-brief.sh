@@ -43,6 +43,7 @@ mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
 cat > "$WORK/stub-gh/gh" <<'GHEOF'
 #!/usr/bin/env bash
 [ "$4 $5" = "--json body" ] && { [ -f "$GH_STUB_DIR/$3.body" ] && { cat "$GH_STUB_DIR/$3.body"; exit 0; }; exit 1; }
+[ "$1 $2 $6 $7" = "pr view --jq .headRefOid" ] && [ -f "$GH_STUB_DIR/$3" ] && { cut -d' ' -f1 "$GH_STUB_DIR/$3"; exit 0; }
 [ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/$3" ] && { cat "$GH_STUB_DIR/$3"; exit 0; }
 exit 1
 GHEOF
@@ -862,6 +863,63 @@ mutate b8 'del d["pr"]'
 dj b8
 if [ "$dj_rc" = 1 ] && grep -q 'pr and head go together' "$WORK/dj.err"; then pass "branch: a head with neither pr nor branch is still refused"
 else fail "head only rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+
+BREM="$WORK/bremote.git"
+git init -q --bare "$BREM" && git -C "$DREPO" branch -qf bry "$NDOC" && git -C "$DREPO" branch -qf brz "$NDOC" \
+    && git -C "$DREPO" branch -qf brw "$NDOC" && git -C "$DREPO" push -q "$BREM" "$DJ:refs/heads/bry" "$NCI:refs/heads/brw" \
+    || fail "13148: cannot make the unpublished branch fixtures"
+urun() { dj_out="$(cd "$DREPO" && denv GEN_JUDGE_BRIEF_REMOTE="$BREM" python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?; }
+bspec u1 bry "$NDOC" ju1; urun u1
+if [ "$dj_rc" = 0 ] && grep -q 'unpublished' "$WORK/dj.err"; then pass "13148 branch: the local tip on top of the pushed tip dispatches, marked unpublished"
+else fail "13148 branch u1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+has "13148 branch: the brief names the unpublished head and the pushed tip" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
+lacks "13148 branch: an unpublished brief asks for no ls-remote check" "$(jf prompt)" "git ls-remote origin"
+lacks "13148 branch: an unpublished brief asks for no fetch" "$(jf prompt)" "git fetch origin"
+bspec u2 brz "$NDOC" ju2; urun u2
+[ "$dj_rc" = 0 ] || fail "13148 branch u2 rc=$dj_rc err: $(cat "$WORK/dj.err")"
+has "13148 branch: a branch the remote lacks dispatches at its local tip" "$(jf prompt)" "with no published tip"
+bspec u3 brw "$NDOC" ju3; urun u3
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'is not the live tip of branch brw' "$WORK/dj.err"; then pass "13148 branch: a local tip that does not descend from the pushed tip is refused"
+else fail "13148 branch u3 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+bspec u4 bry "$NSRC" ju4; urun u4
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ]; then pass "13148 branch: a descendant of the pushed tip that is not the local tip is refused"
+else fail "13148 branch u4 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+bspec u5 brz "$NSRC" ju5; urun u5
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'branch brz is not on' "$WORK/dj.err"; then pass "13148 branch: an unpushed branch at another head than its local tip is refused"
+else fail "13148 branch u5 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+
+prun() { dj_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?; }
+printf '%s bry false\n' "$DJ" > "$GH_STUB_DIR/420"
+lspec p1 420 "$NDOC" jp420a; prun p1
+if [ "$dj_rc" = 0 ] && grep -q "unpublished: head $NDOC is the local tip of bry" "$WORK/dj.err"; then pass "13148 PR: the local tip on top of the PR's live head dispatches, marked unpublished"
+else fail "13148 PR p1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+has "13148 PR: the brief names the unpublished head and the live head" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
+lacks "13148 PR: an unpublished brief asks for no live-head check" "$(jf prompt)" "headRefOid\` equals the head"
+lacks "13148 PR: an unpublished brief asks for no fetch" "$(jf prompt)" "git fetch origin"
+has "13148 PR: an unpublished brief checks the branch still points at the head" "$(jf prompt)" "(check \`git rev-parse refs/heads/bry\` prints the head, or stop: the branch moved on and this head is superseded; then"
+lspec p2 420 "$NSRC" jp420b; prun p2
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 420' "$WORK/dj.err"; then pass "13148 PR: a descendant of the live head that is not the local tip is refused"
+else fail "13148 PR p2 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s bry false\n' "$NCI" > "$GH_STUB_DIR/421"
+lspec p3 421 "$NDOC" jp421a; prun p3
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 421' "$WORK/dj.err"; then pass "13148 PR: a local tip that does not descend from the live head is refused"
+else fail "13148 PR p3 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s\n' "$DJ" > "$GH_STUB_DIR/422"
+lspec p4 422 "$NDOC" jp422a; prun p4
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ]; then pass "13148 PR: a PR whose branch gh does not name is refused off its live head"
+else fail "13148 PR p4 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+git -C "$DREPO" branch -qf "ev\$(id)" "$NDOC" || fail "13148: cannot make the shell-syntax branch fixture"
+printf '%s %s false\n' "$DJ" "ev\$(id)" > "$GH_STUB_DIR/423"
+lspec p6 423 "$NDOC" jp423a; prun p6
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 423' "$WORK/dj.err"; then pass "13148 PR: a branch name carrying shell syntax is never accepted as the local tip"
+else fail "13148 PR p6 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s bry true\n' "$DJ" > "$GH_STUB_DIR/424"
+lspec p7 424 "$NDOC" jp424a; prun p7
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 424' "$WORK/dj.err"; then pass "13148 PR: a fork PR's branch name never selects a local tip"
+else fail "13148 PR p7 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+lspec p5 420 "$NDOC" jp420c; srun p5
+if [ "$s_rc" = 1 ] && [ -z "$s_out" ]; then pass "13148 PR: a checkout without the branch refuses the unpushed head"
+else fail "13148 PR p5 rc=$s_rc err: $(cat "$WORK/s.err")"; fi
 rm -rf "$GPEND"; printf '%s\n' "$HEAD40" > "$WORK/gh-live/2599"; dj spec
 bp="$(jf prompt)"
 [ "$dj_rc" = 0 ] && has "branch control: a pr spec still writes --pr" "$bp" "write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 " || fail "branch control rc=$dj_rc: $(cat "$WORK/dj.err")"

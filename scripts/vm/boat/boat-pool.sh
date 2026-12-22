@@ -335,8 +335,8 @@ secret_path() {
     esac
     case "${1##*/}" in
         .env.example) return 1 ;;
-        .env | .env.* | .envrc | .npmrc | .netrc | .pypirc | .git-credentials | *.local.json | credentials.json | id_rsa | id_ed25519 | *.pem | *.key) return 0 ;;
-        credentials | credentials.* | .pgpass | id_dsa | id_ecdsa | *.p12 | *.pfx) return 0 ;;
+        *.env | .env.* | .envrc | .npmrc | .netrc | .pypirc | .git-credentials | *.local.json | id_rsa | id_ed25519 | *.pem | *.key) return 0 ;;
+        credentials* | secrets.* | .pgpass | id_dsa | id_ecdsa | *.p12 | *.pfx) return 0 ;;
     esac
     return 1
 }
@@ -402,8 +402,8 @@ sync_tree() {
         boat_cli push "$id" "$w.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
         rm -rf "$w.stage"
     fi
-    [ ! -s "$w.plusx" ] || remote_paths "$id" "$w.plusx" chmod 755 -- || return 1
-    [ ! -s "$w.minusx" ] || remote_paths "$id" "$w.minusx" chmod 644 -- || return 1
+    [ ! -s "$w.plusx" ] || remote_paths "$id" "$w.plusx" chmod -- 755 || return 1
+    [ ! -s "$w.minusx" ] || remote_paths "$id" "$w.minusx" chmod -- 644 || return 1
     boat_cli exec "$id" --cwd "$DEST" --timeout 300 -- sh -c '{ test -d .git || git init -q .; } && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync && git update-ref refs/pool/sync HEAD' \
         </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $id"; return 1; }
     mv -f "$w.new" "$old" || return 1

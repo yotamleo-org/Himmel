@@ -25,7 +25,7 @@ NOW="$(python3 -I -c 'from datetime import datetime, timezone; print(int(datetim
 SINCE=2026-11-28T00:00:00+00:00
 cat > "$WORK/gh-stub.sh" <<'STUB'
 #!/usr/bin/env bash
-[ "$1 $2 $4 $5" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
+[ "$1 $2 $4 ${5%%,*}" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
 exit 1
 STUB
 chmod +x "$WORK/gh-stub.sh"
