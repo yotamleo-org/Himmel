@@ -109,13 +109,14 @@ holder_self() {
 }
 
 lock_reclaim() {
-    local f="$1" seen="$2" tmp="$3" rc=1
+    local lk="$1" seen="$2" tmp="$3" rc=1
     command -v python3 >/dev/null 2>&1 || return 1
-    exec 8>> "$f.reclaim" || return 1
+    case "$lk" in "$SLOTS"/*/verb.lock) ;; *) return 1 ;; esac
+    exec 8>> "$lk.reclaim" || return 1
     if python3 -I -c 'import fcntl, signal; signal.alarm(10); fcntl.flock(8, fcntl.LOCK_EX)' 2>/dev/null \
-        && [ "$(cat "$f" 2>/dev/null)" = "$seen" ]; then
-        rm -f "$f"
-        if ln "$tmp" "$f" 2>/dev/null; then rc=0; fi
+        && [ "$(cat "$lk" 2>/dev/null)" = "$seen" ]; then
+        rm -f "$lk"
+        if ln "$tmp" "$lk" 2>/dev/null; then rc=0; fi
     fi
     exec 8>&-
     return "$rc"
