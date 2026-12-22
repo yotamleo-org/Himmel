@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a full-selection range plans the manifest-coverage, main-cron and prompt-targets contract checks LOCAL-FAST on their committed duration rows, while an unlisted fast suite stays with CI.
+# evidence: a full-selection range plans the manifest-coverage, main-cron and prompt-targets contract checks LOCAL-FAST on their committed duration rows, while an unlisted fast suite stays out of that class.
 # verify: fix
 # mutate: scripts/cr/impacted-suites.sh::scripts/models/test-prompt-targets.sh
 # not-shown: a run of the three real suites in this fixture, which holds stubs of them, and the CI timings behind the rows (https://github.com/yotamleo-org/Himmel)
