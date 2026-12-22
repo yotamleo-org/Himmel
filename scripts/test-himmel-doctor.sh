@@ -2732,6 +2732,11 @@ if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie
 c146_show loaded no no invisible
 c146_out="$(c146_run)"; c146_rc=$?
 if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with ProtectProc=invisible' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only ProtectProc=invisible -> WARN, exit 0, with the same drop-in command"; else fail "C146 protectproc (rc=$c146_rc) -> $c146_out"; fi
+for c146_pproc in noaccess ptraceable; do
+    c146_show loaded no no "$c146_pproc"
+    c146_out="$(c146_run)"; c146_rc=$?
+    if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F "WARN C146-cronie-compat: cronie.service runs with ProtectProc=$c146_pproc" && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=$c146_pproc -> WARN, not OK"; else fail "C146 $c146_pproc (rc=$c146_rc) -> $c146_out"; fi
+done
 c146_show loaded yes yes default
 c146_out="$(c146_run)"; c146_rc=$?
 if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=default alone does not lift MemoryDenyWriteExecute=yes -> FAIL"; else fail "C146 protectproc-only drop-in (rc=$c146_rc) -> $c146_out"; fi

@@ -5521,11 +5521,11 @@ check_c146_cronie_compat() {
     fix="as root, add the drop-in and restart cronie (the doctor never does): sudo mkdir -p $dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
     case "$mdwe:$ptmp:$pproc" in
         yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown}, ProtectProc=${pproc:-unknown})" "$fix" ;;
-        no:yes:* | no:*:invisible)
+        no:no:default) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default)" ;;
+        no:yes:* | no:no:?*)
             [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get a private temporary folder and share no file there with your sessions"
-            [ "$pproc" = invisible ] && why="${why:+$why; and with }ProtectProc=invisible, so cron jobs cannot see other users' processes and himmel's process-ancestry check refuses them"
+            [ -n "$pproc" ] && [ "$pproc" != default ] && why="${why:+$why; and with }ProtectProc=$pproc, so cron jobs cannot see or read other users' processes and himmel's process-ancestry check refuses them"
             emit WARN C146-cronie-compat "cronie.service runs with $why" "$fix" ;;
-        no:no:?*) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=$pproc)" ;;
         *) emit INFO C146-cronie-compat "the sandbox settings of cronie.service could not be read, so they were not judged" "systemctl show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc" ;;
     esac
 }
