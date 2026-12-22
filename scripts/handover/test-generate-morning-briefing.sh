@@ -742,7 +742,7 @@ assert_absent "13211: an archived version in the mirror is left out" "v1.1.4" "$
 JIRA_PROJECT_KEY=ACME BRIEFING_BUN=/bin/false HIMMEL_JIRA_MIRROR="$MIRROR" FAKE_JIRA_VERSIONS=$'v1.1.3\tfalse\t\tfalse' FAKE_JIRA_JQL_OUT=$'ACME-1\tTask\tDone\ta\nACME-3\tTask\tTo Do\tc' \
     run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 assert_contains "13211: an unread mirror falls back to the Jira query" "Release progress: v1.1.3 **1**/2 done" "$(lead_of "$(cat "$OUT_REL")")"
-rm "$MIRROR.versions.tsv"
+rm "$MIRROR.versions.tsv" "$OUT_REL"
 JIRA_PROJECT_KEY=ACME HIMMEL_JIRA_MIRROR="$MIRROR" FAKE_JIRA_VERSIONS=$'v1.1.3\tfalse\t\tfalse' FAKE_JIRA_JQL_OUT=$'ACME-1\tTask\tDone\ta\nACME-3\tTask\tTo Do\tc' \
     run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 assert_contains "13211: a mirror with no version list falls back to the Jira query" "Release progress: v1.1.3 **1**/2 done" "$(lead_of "$(cat "$OUT_REL")")"
