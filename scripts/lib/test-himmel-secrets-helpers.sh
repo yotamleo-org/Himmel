@@ -283,6 +283,9 @@ printf '# tampered\n' >>"$HP"
 rm -f "$OUT"
 got=$(sha256sum() { echo "$good_sha  -"; }; shasum() { sha256sum; }; unset() { :; }; builtin() { :; }; export good_sha; export -f sha256sum shasum unset builtin; rc agent run-helper h1 -- "$OUT")
 assert_eq "H18 an exported hash function cannot vouch for a changed script" "rc=nonzero absent" "$got $(ran)"
+rm -f "$TMP/set.log"
+(set() { echo ran >>"$TMP_SET_LOG"; }; export TMP_SET_LOG="$TMP/set.log"; export -f set; agent run-helper h1 -- "$OUT") >/dev/null 2>&1
+assert_eq "H18 an exported set function never runs" "absent" "$([ -e "$TMP/set.log" ] && echo ran || echo absent)"
 
 fresh
 printf '#!/bin/sh\ncat >"$1"\nexit 7\n' >"$HP"
