@@ -311,7 +311,10 @@ test('test-occupant-to-bad: when the link fails the occupant is not moved', (t) 
   const dir = scratch(t);
   const pointer = join(dir, 'pointer');
   writeFileSync(pointer, 'keep');
-  assert.throws(() => switchPointer(pointer, '', join(dir, 'cache')), { code: 'ENOENT' });
+  t.mock.method(fs, 'symlinkSync', () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  assert.throws(() => switchPointer(pointer, join(dir, 'target'), join(dir, 'cache')), { code: 'ENOENT' });
   assert.equal(readFileSync(pointer, 'utf8'), 'keep');
   assert.deepEqual(readdirSync(dir), ['pointer']);
 });
