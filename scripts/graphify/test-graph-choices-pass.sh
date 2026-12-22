@@ -86,7 +86,7 @@ cfg() {
 queue() { : >"$FX/queue"; local l; for l in "$@"; do printf '%s\n' "$l" >>"$FX/queue"; done; }
 
 run_pass() {
-  OUT="$(env -i PATH="$FX/bin:$BASE_PATH" HOME="$H" HIMMEL_CONFIG_DIR="$H/.himmel" XDG_DATA_HOME="$FX/xdg" \
+  OUT="$(env -i PATH="$FX/bin:$BASE_PATH" HOME="$H" TMPDIR="$TD" HIMMEL_CONFIG_DIR="$H/.himmel" XDG_DATA_HOME="$FX/xdg" \
     GRAPHMAP_BAT_DIR="$FX/bat" HIMMEL_CONFIG_AUDIT_DIR="$FX/audit" CADENCE_ALERT_FILE="$FX/alerts.log" \
     CADENCE_ALERT_DEDUPE_DIR="$FX/dedupe" CADENCE_ALERT_SEND_CMD="$FX/send.sh" FX="$FX" \
     GRAPH_CHOICES_AST_UPDATE="$FX/ast.sh" GRAPH_CHOICES_SEMANTIC_UPDATE="$FX/sem.sh" HIMMEL_TEST_FIXTURE=1 \
