@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/station-ops/bypass-launchd.sh, the go-code launch route for allowlisted HIMMEL_*_OK flags.
 # Usage: bash scripts/station-ops/test-bypass-launchd.sh
+# selector: tree-scan
 # shellcheck disable=SC2119,SC2120 # t3_start and t3l_body take optional arguments
 set -uo pipefail
 unset HIMMEL_WORKER_SESSION_TABS
@@ -118,6 +119,51 @@ launch_env_after_go() {
     code=$(ask_code r "$@"); reply "$OPERATOR" "$OPERATOR" "go $code"
     wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
 }
+TIER_SWITCH_RE='([A-Z][A-Z0-9_]*_)?BYPASS(_[A-Z0-9_]+)?|[A-Z][A-Z0-9_]*(_OK|_DISABLE|_NO_FETCH|_OFF)|SKIP_[A-Z0-9_]+'
+tier_unrowed() {
+    local root=$1 tiers=$2 files="" d s out
+    for d in scripts marketplace; do
+        [ -d "$root/$d" ] || continue
+        out=$(cd "$root" && find "$d" -type f \( -name '*.sh' -o -name '*.bash' -o \( -path '*/hooks/*' -not -name '*.*' \) \) \
+            -not -name 'test-*' -not -name '*-test.sh' -not -name '*.test.*' \
+            -not -path '*/test/*' -not -path '*/tests/*' -not -path '*/fixtures/*' -not -path '*/node_modules/*') || { printf 'find-failed\t%s\n' "$d"; return 0; }
+        files+=$out$'\n'
+    done
+    [ -n "${files//$'\n'/}" ] || return 0
+    # shellcheck disable=SC2016 # the awk program is literal text
+    printf '%s' "$files" | grep -v '^$' | LC_ALL=C sort | tr '\n' '\0' | (cd "$root" && xargs -0 awk -v re="$TIER_SWITCH_RE" '
+        function ident(c) { return c ~ /[A-Za-z0-9_]/ }
+        function note(p, ch, i) { if (!ident(ch) && !(p in first)) first[p] = rel ":" i }
+        function flush(   i, s, p, ch) {
+            for (i = 1; i <= n; i++) {
+                s = line[i]
+                if (s ~ /^[ \t]*#/) continue
+                while (match(s, "[$][{]?!?(" re ")")) {
+                    p = substr(s, RSTART, RLENGTH); ch = substr(s, RSTART + RLENGTH, 1)
+                    s = substr(s, RSTART + RLENGTH); sub(/^.*[^A-Za-z0-9_]/, "", p); note(p, ch, i)
+                }
+                s = line[i]
+                while (match(s, "((^|[^A-Za-z0-9_])(\\[\\[?|test|!|\\(|-a|-o)|&&|\\|\\|)[ \t]+-v[ \t]+[\"\047]?(" re ")")) {
+                    p = substr(s, RSTART, RLENGTH); ch = substr(s, RSTART + RLENGTH, 1)
+                    s = substr(s, RSTART + RLENGTH); sub(/^.*[^A-Za-z0-9_]/, "", p); note(p, ch, i)
+                }
+                if (!indirect) continue
+                s = line[i]
+                while (match(s, "(^|[^A-Za-z0-9_])(" re ")")) {
+                    p = substr(s, RSTART, RLENGTH); ch = substr(s, RSTART + RLENGTH, 1)
+                    s = substr(s, RSTART + RLENGTH)
+                    if (p !~ /^[A-Z]/) p = substr(p, 2)
+                    note(p, ch, i)
+                }
+            }
+        }
+        FNR == 1 { flush(); n = 0; indirect = 0; rel = FILENAME }
+        { line[++n] = $0; if ($0 !~ /^[ \t]*#/ && $0 ~ /[$][{]![A-Za-z_]/) indirect = 1 }
+        END { flush(); for (p in first) printf "%s\t%s\n", p, first[p] }') \
+        | LC_ALL=C sort -s -u -t$'\t' -k1,1 | while IFS=$'\t' read -r d s; do
+            grep -qxF -- "$d" < <(grep -v '^#' "$tiers" | cut -f1) || printf '%s\t%s\n' "$d" "$s"
+        done
+}
 tier_problems() {
     local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra seams out=""
     [ -f "$tiers" ] || { echo "no tier file"; return; }
@@ -144,6 +190,7 @@ tier_problems() {
         t=$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' "$tiers")
         case "$t" in grant|decision) out+=" $n: a seam of usage-preflight.sh is $t, not floor or none" ;; esac
     done < <(printf '%s\n' "$seams" | grep -xF -f <(printf '%s\n' "$reg"))
+    out+=$(tier_unrowed "$REPO_ROOT" "$tiers" | sed 's/^\([^	]*\)	\(.*\)$/ \1: read at \2 with no tier row/')
     printf '%s' "$out"
 }
 
@@ -426,6 +473,57 @@ assert_absent "a refused start writes no log" "start pid" "$(cat "$Q/daemon.log"
 
 echo "== 9973 R8: every flag name has exactly one tier row =="
 assert_eq "R8 the tier file covers the registry and both override-env lists, and every row is well formed" "" "$(tier_problems)"
+
+echo "== 13074: an unrowed switch read in any shell form or non-OK shape fails the tier scan =="
+scan_fix() {
+    local d="$tmp/scan-$1"; shift
+    rm -rf "$d"; mkdir -p "$d/scripts/lib" "$d/marketplace/plugins/p/hooks"
+    printf '# flag\ttier\tsource\twhy\nROWED_OK\tnone\tscripts/lib/a.sh:1\tan internal variable\n' > "$d/tiers.tsv"
+    printf '%s\n' "$@" > "$d/scripts/lib/a.sh"
+    printf '%s' "$d"
+}
+scan_names() { tier_unrowed "$1" "$1/tiers.tsv" | cut -f1 | tr '\n' ' ' | sed 's/ $//'; }
+# shellcheck disable=SC2016 # each fixture line is literal shell text
+{
+    assert_eq "RED 13074: \$NAME_OK is found" "NEW_OK" "$(scan_names "$(scan_fix f1 'if [ "$NEW_OK" = 1 ]; then :; fi')")"
+    assert_eq "RED 13074: \${NAME_OK} is found" "NEW_OK" "$(scan_names "$(scan_fix f2 'echo "${NEW_OK}"')")"
+    assert_eq "RED 13074: \${NAME_OK:=x} is found" "NEW_OK" "$(scan_names "$(scan_fix f3 ': "${NEW_OK:=0}"')")"
+    assert_eq "RED 13074: \${NAME_OK:+x} is found" "NEW_OK" "$(scan_names "$(scan_fix f4 'echo "${NEW_OK:+skip}"')")"
+    assert_eq "RED 13074: \${NAME_OK:?x} is found" "NEW_OK" "$(scan_names "$(scan_fix f5 ': "${NEW_OK:?set it}"')")"
+    assert_eq "RED 13074: [ -v NAME_OK ] is found" "NEW_OK" "$(scan_names "$(scan_fix f6 'if [ -v NEW_OK ]; then :; fi')")"
+    assert_eq "RED 13074: [[ -v NAME_OK ]] is found" "NEW_OK" "$(scan_names "$(scan_fix f7 'if [[ -v NEW_OK ]]; then :; fi')")"
+    assert_eq "RED 13074: \${!name} in a file that names a switch is found" "NEW_OFF" \
+        "$(scan_names "$(scan_fix f8 'for v in NEW_OFF; do [ -n "${!v:-}" ] && echo on; done')")"
+    assert_eq "RED 13074: a BYPASS name is found" "QUIET_NEW_BYPASS" "$(scan_names "$(scan_fix f9 'echo "${QUIET_NEW_BYPASS:-}"')")"
+    assert_eq "RED 13074: a BYPASS_ prefixed name is found" "BYPASS_NEW_GUARD" "$(scan_names "$(scan_fix f21 'echo "${BYPASS_NEW_GUARD:-}"')")"
+    assert_eq "RED 13074: a _BYPASS_ middle name is found" "NEW_BYPASS_GATE" "$(scan_names "$(scan_fix f22 'echo "${NEW_BYPASS_GATE:-}"')")"
+    assert_eq "RED 13074: a bare BYPASS name is found" "BYPASS" "$(scan_names "$(scan_fix f23 'echo "${BYPASS:-}"')")"
+    assert_eq "RED 13074: a SKIP_ name is found" "SKIP_NEW_GATE" "$(scan_names "$(scan_fix f10 '[ -z "$SKIP_NEW_GATE" ] || exit 0')")"
+    assert_eq "RED 13074: a _DISABLE name is found" "NEW_GUARD_DISABLE" "$(scan_names "$(scan_fix f11 'echo "${NEW_GUARD_DISABLE:-}"')")"
+    assert_eq "RED 13074: a _NO_FETCH name is found" "NEW_NO_FETCH" "$(scan_names "$(scan_fix f12 'echo "${NEW_NO_FETCH:-}"')")"
+    assert_eq "RED 13074: an _OFF name is found" "NEW_FEATURE_OFF" "$(scan_names "$(scan_fix f13 'echo "${NEW_FEATURE_OFF:-}"')")"
+    d=$(scan_fix g1 'echo "${ROWED_OK:-}"')
+    assert_eq "RED 13074: a rowed name is not reported" "" "$(scan_names "$d")"
+    d=$(scan_fix g2 '# a comment about $NEW_OK and ${NEW_OFF}' 'awk -v NEW_OK=1 "BEGIN{}"' 'echo "${NEW_OK_FILE:-}" "${MY_OKAY:-}" "${SKIPPED:-}"' 'grep -v NEW_OFF x')
+    assert_eq "RED 13074: a comment, an awk -v, a longer name and a bare word are not reported" "" "$(scan_names "$d")"
+    d=$(scan_fix g3 'echo "${NEW_OK:-}"'); mv "$d/scripts/lib/a.sh" "$d/scripts/lib/test-a.sh"
+    assert_eq "RED 13074: a test script's read is not reported" "" "$(scan_names "$d")"
+    d=$(scan_fix g4 'echo hi'); printf '%s\n' 'echo "${HOOK_NEW_OK:-}"' > "$d/marketplace/plugins/p/hooks/guard"
+    assert_eq "RED 13074: an extensionless plugin hook is scanned" "HOOK_NEW_OK" "$(scan_names "$d")"
+    assert_eq "RED 13074: the first read's path and line are reported" "NEW_OK	scripts/lib/a.sh:2" \
+        "$(tier_unrowed "$(scan_fix f14 'echo hi' 'echo "${NEW_OK:-}"')" "$tmp/scan-f14/tiers.tsv")"
+    assert_eq "RED 13074: a -v test inside a compound [[ ]] is found" "NEW_OFF" "$(scan_names "$(scan_fix f15 '[[ -n "$t" && -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a second -v test after a longer-named first is found" "NEW_OFF" "$(scan_names "$(scan_fix f17 '[[ -v NEW_OFF && -v CACHE_OK_FILE ]] && echo on')")"
+    assert_eq "RED 13074: a -v test after a longer-named first one is found" "NEW_OFF" "$(scan_names "$(scan_fix f19 '[[ -v CACHE_OK_FILE && -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a -v test right after && is found" "NEW_OFF" "$(scan_names "$(scan_fix f20 '[[ $ready&& -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a -v test after an array subscript is found" "NEW_OFF" "$(scan_names "$(scan_fix f18 '[[ -n ${config[mode]} && -v NEW_OFF ]] && echo on')")"
+    assert_eq "RED 13074: a grep -v pattern inside a test is not reported" "" "$(scan_names "$(scan_fix g5 '[[ -n "$(grep -v SKIP_LEGACY "$settings")" ]] && echo on')")"
+    assert_eq "RED 13074: a quoted -v name is found" "NEW_OFF" "$(scan_names "$(scan_fix f16 '[ -v "NEW_OFF" ] && echo on')")"
+    assert_eq "RED 13074: a checkout path with a space is scanned" "NEW_OK" "$(scan_names "$(scan_fix 'sp ace' 'echo "${NEW_OK:-}"')")"
+    assert_eq "RED 13074: a checkout under a tests directory is scanned" "NEW_OK" "$(scan_names "$(scan_fix x/tests/h2 'echo "${NEW_OK:-}"')")"
+}
+echo "== 13074: the real tree has no unrowed switch read =="
+assert_eq "RED 13074: every switch the tree reads has a tier row" "" "$(tier_problems)"
 
 echo "== 9973 R1: a registered guard flag launches with it set =="
 setup_repo r1
