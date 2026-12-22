@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: gcp-worker.sh up rides out a new service account that has not propagated yet, retrying both the secret binding and the VM create, while any other error still fails on the first try.
 # verify: fix
-# mutate: scripts/station-ops/gcp-worker.sh:404
+# mutate: scripts/station-ops/gcp-worker.sh::local i o max="${GCP_WORKER_SA_RETRIES:-12}"
 # not-shown: live GCP and its real propagation delay or error wording; gcloud is a stub that rejects each call once (https://cloud.google.com/iam/docs/access-change-propagation)
 set -uo pipefail
 

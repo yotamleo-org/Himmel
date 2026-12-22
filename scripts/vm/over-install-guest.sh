@@ -173,7 +173,7 @@ else
 fi
 
 snap() { ( cd "$WORK" && find proj/.claude proj/scripts hm/.env "$HOME/.claude.json" "$HOME/.claude/settings.json" "$HOME/.himmel/himmel.conf" \
-    -type f ! -name 'settings*.json' -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    -type f ! -path 'proj/.claude/settings*.json' ! -path "$HOME/.claude/settings.json" -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
     for f in proj/.claude/settings*.json "$HOME/.claude/settings.json"; do
       [ ! -f "$f" ] || printf '%s  %s\n' "$(sorted_keys_sha256 "$f")" "$f"
     done

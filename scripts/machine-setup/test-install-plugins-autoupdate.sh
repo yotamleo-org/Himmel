@@ -108,7 +108,8 @@ rm -f "$SF"
 cat > "$SF" <<'JSON'
 {
   "extraKnownMarketplaces": {
-    "flagged": { "source": { "source": "github", "repo": "a/flagged" }, "autoUpdate": false }
+    "flagged": { "source": { "source": "github", "repo": "a/flagged" }, "autoUpdate": false },
+    "unflagged": { "source": { "source": "github", "repo": "a/unflagged" }, "autoUpdate": true }
   }
 }
 JSON
@@ -117,8 +118,8 @@ PRE_OP="$(jq -c '.extraKnownMarketplaces.flagged' "$SF")"
   >/dev/null 2>&1 || fail "operator-entry run exited non-zero"
 [ "$(jq -c '.extraKnownMarketplaces.flagged' "$SF")" = "$PRE_OP" ] \
   || fail "the operator's pre-existing flagged entry was changed"
-[ "$(jq -r '.extraKnownMarketplaces.unflagged.source.repo' "$SF")" = "a/unflagged" ] \
-  || fail "the run did not register unflagged beside the operator entry"
+[ "$(jq -c '.extraKnownMarketplaces.unflagged | [.source.repo, .autoUpdate]' "$SF")" = '["a/unflagged",true]' ] \
+  || fail "the operator's value on an entry the template does not flag was lost"
 [ "$FAILED" -eq 0 ] && echo "ok: an operator's pre-existing entry is left as it was"
 
 cat > "$SF" <<'JSON'

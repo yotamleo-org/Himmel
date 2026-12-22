@@ -157,7 +157,7 @@ has "$out" "himmel-worker-guard.timer" && ok "guard timer installed" || bad "no 
 has "$out" "systemctl restart himmel-proofing-worker.service" && ok "the worker restarts so a stale worker.env is never kept" || bad "worker not restarted after the env rewrite"
 has "$out" "install.sh | sh" && ok "bootstrap installs tailscale" || bad "bootstrap lacks tailscale install"
 . "$ROOT/scripts/machine-setup/installer-pins.sh"
-[ "${NODE_VERSION%%.*}" = "$(tr -d '[:space:]v' < "$ROOT/.nvmrc")" ] && has "$out" "node-v$NODE_VERSION-linux-x64.tar.xz" && has "$out" "echo \"$NODE_TARBALL_SHA256 " && ! grep -Eq '^apt-get install .* (nodejs|npm)( |$)' <<< "$out" \
+[ "${NODE_VERSION%%.*}" = "$(tr -d '[:space:]v' < "$ROOT/.nvmrc")" ] && has "$out" "node-v$NODE_VERSION-linux-x64.tar.xz" && has "$out" "echo \"$NODE_TARBALL_SHA256 " && has "$out" "!= v$NODE_VERSION ] || ! /usr/local/bin/npm --version" && ! grep -Eq '^apt-get install .* (nodejs|npm)( |$)' <<< "$out" \
     && ok "the bootstrap installs the repo's pinned Node major, checked, not the distro one" || bad "bootstrap Node is not the pinned .nvmrc major"
 has "$out" "claude-code-releases/$CLAUDE_VERSION/linux-x64/claude" && has "$out" "echo \"$CLAUDE_LINUX_X64_SHA256 " && ok "the bootstrap installs the pinned claude CLI, checked" || bad "bootstrap lacks the pinned claude CLI"
 grep -Eq '^apt-get install .* bubblewrap gh ' <<< "$out" && has "$(part "$out" /etc/apparmor.d/bwrap)" "userns," && has "$out" "apparmor_parser -r /etc/apparmor.d/bwrap" \

@@ -27,7 +27,7 @@ cat >"$case_dir/bin/claude" <<'FAKE'
 #!/usr/bin/env bash
 [ "${1:-} ${2:-} ${3:-}" = "plugin marketplace add" ] || exit 0
 f="$PWD/.claude/settings.local.json" n="${4##*/}"
-case "$n" in kept|off|plain) ;; *) exit 0 ;; esac
+case "$n" in kept|off|plain|mine) ;; *) exit 0 ;; esac
 jq --arg n "$n" --arg r "$4" '.extraKnownMarketplaces[$n] = {source: {source: "github", repo: $r}}' "$f" >"$f.fake" && mv "$f.fake" "$f"
 FAKE
 chmod +x "$case_dir/bin/gcloud" "$case_dir/bin/claude" || fail setup-fakes
@@ -69,21 +69,22 @@ cat >"$case_dir/template.json" <<'JSON'
   "extraKnownMarketplaces": {
     "kept": { "source": { "source": "github", "repo": "a/kept" }, "autoUpdate": true },
     "off": { "source": { "source": "github", "repo": "a/off" }, "autoUpdate": true },
-    "plain": { "source": { "source": "github", "repo": "a/plain" } }
+    "plain": { "source": { "source": "github", "repo": "a/plain" } },
+    "mine": { "source": { "source": "github", "repo": "a/mine" } }
   }
 }
 JSON
-echo '{"extraKnownMarketplaces": {"off": {"source": {"source": "github", "repo": "a/off"}, "autoUpdate": false}}}' >"$settings"
+echo '{"extraKnownMarketplaces": {"off": {"source": {"source": "github", "repo": "a/off"}, "autoUpdate": false}, "mine": {"source": {"source": "github", "repo": "a/mine"}, "autoUpdate": true}}}' >"$settings"
 template="$case_dir/template.json"
 installer="$PWD/scripts/machine-setup/install-plugins.sh"
-values() { jq -r '.extraKnownMarketplaces | [.kept, .off, .plain] | map(.autoUpdate | tostring) | join(" ")' "$settings"; }
+values() { jq -r '.extraKnownMarketplaces | [.kept, .off, .plain, .mine] | map(.autoUpdate | tostring) | join(" ")' "$settings"; }
 for run in 1 2; do
     (cd "$case_dir/proj" && env -i PATH="$case_dir/bin:$PATH" HOME="$case_dir/home" TMPDIR="$case_dir" HIMMEL_PROVENANCE_DIR="$case_dir/provenance" \
         bash "$installer" --scope local --template "$template") >"$case_dir/out" 2>&1
     rc=$?
-    echo "3. install $run: exit $rc, autoUpdate of kept, off, plain: $(values);"
+    echo "3. install $run: exit $rc, autoUpdate of kept, off, plain, mine: $(values);"
     [ "$rc" = 0 ] || fail "install-$run-exit-$rc"
-    [ "$(values)" = "true false null" ] || fail "install-$run-changed-autoupdate"
+    [ "$(values)" = "true false null true" ] || fail "install-$run-changed-autoupdate"
 done
 
 echo "EVIDENCE-CLAIM holds"
