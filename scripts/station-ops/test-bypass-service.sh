@@ -25,7 +25,8 @@ mk() {
         [ -f "$REPO_ROOT/$OPS/$f" ] && cp "$REPO_ROOT/$OPS/$f" "$R/$OPS/$f"
     done
     cp "$REPO_ROOT/scripts/himmelctl/lib/bypass-flags.json" "$R/scripts/himmelctl/lib/bypass-flags.json"
-    mkdir -p "$R/scripts/lib" && cp "$REPO_ROOT/scripts/lib/handover-path.sh" "$R/scripts/lib/handover-path.sh"
+    mkdir -p "$R/scripts/lib" "$R/scripts/hooks" && cp "$REPO_ROOT/scripts/lib/handover-path.sh" "$R/scripts/lib/handover-path.sh"
+    cp "$REPO_ROOT/scripts/hooks/t3-maintainer-lib.sh" "$R/scripts/hooks/t3-maintainer-lib.sh"
     g -C "$R" init -q && g -C "$R" add -A && g -C "$R" commit -q -m seed
     cat > "$BIN/systemctl" <<'STUB'
 #!/usr/bin/env bash
@@ -78,10 +79,13 @@ svc_cc() {
         BYPASSD_CONFIRM_SECS=1 STUB_LOADED="${STUB_LOADED:-}" bash "$R/$OPS/bypass-service.sh" "$@" 2>&1
 }
 cur_ids() {
-    local s t r
-    s=$(g -C "$R" rev-parse HEAD:$OPS/bypass-launchd.sh); t=$(g -C "$R" rev-parse HEAD:$OPS/bypass-flag-tiers.tsv)
-    r=$(g -C "$R" rev-parse HEAD:scripts/himmelctl/lib/bypass-flags.json)
-    printf '%s/%s/%s' "$s" "$t" "$r"
+    local f id out=""
+    for f in $OPS/bypass-launchd.sh $OPS/bypass-flag-tiers.tsv scripts/himmelctl/lib/bypass-flags.json scripts/hooks/t3-maintainer-lib.sh \
+        scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh; do
+        id=$(g -C "$R" rev-parse --verify -q "HEAD:$f") || id=-
+        out+="${out:+/}$id"
+    done
+    printf '%s' "$out"
 }
 calls() { cat "$D/calls" 2>/dev/null; }
 UNIT=himmel-bypass-launchd.service
@@ -321,6 +325,12 @@ printf 'aaaaaaaaaaaa/bbbbbbbbbbbb/cccccccccccc\n' > "$Q/.loaded"; : > "$D/calls"
 out=$(svc_cc restart-if-changed --check)
 assert_contains "--check says it would restart" "would restart" "$out"
 assert_absent "--check restarts nothing" "restart" "$(calls)"
+printf 'granted_at=x\n' > "$Q/r.req.pending"
+out=$(svc_cc restart-if-changed); rc=$?
+assert_eq "RED 10860: while a request you approved is running, exit 0" 0 "$rc"
+assert_contains "RED 10860: and it says deferred" "deferred: " "$out"
+assert_absent "RED 10860: and restarts nothing" "restart" "$(calls)"
+rm -f "$Q/r.req.pending"
 out=$(svc_cc restart-if-changed); rc=$?
 assert_eq "a restart that does not load the new code exits 1" 1 "$rc"
 assert_contains "and says so" "did not" "$out"
@@ -334,8 +344,16 @@ assert_eq "an enabled but stopped unit: exit 0" 0 "$rc"
 assert_contains "an enabled but stopped unit: says inactive and names the operator's command" "himmelctl bypass restart" "$out"
 assert_absent "an enabled but stopped unit is never started by the update" "restart" "$(calls)"
 assert_eq "and stays stopped" no "$([ -e "$D/active" ] && echo yes || echo no)"
-touch "$D/active"
-rm -f "$D/enabled"; : > "$D/calls"
+touch "$Q/.restarting"; printf '%s\n' "$(cur_ids)" > "$Q/.loaded"
+(sleep 2; touch "$D/active") &
+out=$(svc_cc restart-if-changed)
+assert_contains "RED 10860: a daemon that is restarting itself is waited for, not called inactive" "current" "$out"
+wait
+g -C "$R" commit -q --allow-empty -m unrelated
+assert_contains "10860: a commit that changes no watched file is current" "current" "$(svc_cc restart-if-changed --check)"
+printf '# later\n' >> "$R/scripts/hooks/t3-maintainer-lib.sh"; g -C "$R" commit -q -am "lib only"
+assert_contains "RED 10860: a commit that changes only t3-maintainer-lib.sh is seen as changed" "would restart" "$(svc_cc restart-if-changed --check)"
+rm -f "$D/enabled" "$Q/.restarting"; : > "$D/calls"
 out=$(svc_cc restart-if-changed); rc=$?
 assert_eq "a disabled unit: exit 0" 0 "$rc"
 assert_contains "a disabled unit: names the one command" "himmelctl bypass on" "$out"

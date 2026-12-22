@@ -73,6 +73,7 @@ start() {
     DPID=$!
 }
 stop() { touch "$Q/stop"; wait "$DPID" 2>/dev/null; DPID=""; }
+wait_path() { local _; for _ in $(seq 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
 wait_for() { local _; for _ in $(seq 100); do grep -qF -- "$2" "$1" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
 ask_code() {
     local n=$1; shift
@@ -920,6 +921,125 @@ gen_line=$(grep -F 'code=$(' "$REPO_ROOT/scripts/station-ops/bypass-launchd.sh" 
 gen_out=$(PATH="$gen_dir:$PATH" GEN_LINE="$gen_line" timeout 8 /bin/bash -c "trap '' PIPE; eval \"\$GEN_LINE\"; printf '%s' \"\$code\"" 2>/dev/null) # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
 assert_eq "URAND1: go-code generation under ignored SIGPIPE finishes with 6 chars of [A-Z2-9]" ok "$(grep -qE '^[A-Z2-9]{6}$' <<<"$gen_out" && echo ok || echo "got '$gen_out'")"
 
+echo "== 10860: under the unit the daemon restarts itself onto changed code, between requests only =="
+mkdir -p "$tmp/srbin"
+cat > "$tmp/srbin/mainpid" <<'STUB'
+#!/usr/bin/env bash
+found=0; p=$PPID
+while [ "${p:-0}" -gt 1 ]; do
+    case "$(ps -p "$p" -o args= 2>/dev/null)" in *"$BYPASSD_TEST_DAEMON"*) found=$p ;; esac
+    p=$(ps -p "$p" -o ppid= 2>/dev/null | tr -d ' ')
+done
+echo "$found"
+STUB
+cat > "$tmp/srbin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *MainPID*) "$(dirname "$0")/mainpid" ;; esac
+STUB
+cat > "$tmp/srbin/launchctl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in print*) echo "	pid = $("$(dirname "$0")/mainpid")" ;; esac
+STUB
+cat > "$tmp/srbin/dscl" <<'STUB'
+#!/usr/bin/env bash
+echo "NFSHomeDirectory: $STUB_HOME"
+STUB
+cat > "$tmp/srbin/getent" <<'STUB'
+#!/usr/bin/env bash
+echo "t:x:1:1::$STUB_HOME:/bin/bash"
+STUB
+chmod +x "$tmp/srbin/"*
+SR_FILES=("$DAEMON_REL" "$TIER_REL" "$REG_REL" scripts/hooks/t3-maintainer-lib.sh scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets
+    scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh)
+sr_repo() {
+    local f
+    setup_repo "$1"; mkdir -p "$D/home" "$R/scripts/hooks"; touch "$D/sent" "$D/kinds"
+    for f in "${SR_FILES[@]}"; do cp "$REPO_ROOT/$f" "$R/$f"; done
+    g -C "$R" add -A; g -C "$R" commit -q -m watched
+}
+sr_start() {
+    rm -f "$Q/.loaded"
+    env -u CLAUDECODE -u NOTIFY_SOCKET -u INVOCATION_ID -u XPC_SERVICE_NAME BYPASSD_SERVICE=1 BYPASSD_CHILD_PASS=BYPASSD_TEST_DIR BYPASSD_TEST_DIR="$D" \
+        BYPASSD_TEST_DAEMON="$DAEMON" STUB_HOME="$D/home" BYPASSD_SEND="$tmp/send" BYPASSD_POLL=0.1 BYPASSD_RESTART_WAIT=0 \
+        HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" \
+        XDG_RUNTIME_DIR="$D/run" PATH="$tmp/srbin:$PATH" "$@" /bin/bash -p "$DAEMON" --bucket "$B" --until forever > "$D/daemon.out" 2>&1 &
+    DPID=$!
+    wait_path "$Q/.loaded"
+}
+sr_exit() {
+    local _
+    for _ in $(seq 150); do kill -0 "$DPID" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$DPID" 2>/dev/null; then SR_RC=running; kill "$DPID"; wait "$DPID" 2>/dev/null; else wait "$DPID"; SR_RC=$?; fi
+    DPID=""
+}
+sr_touch() { printf '\n' >> "$R/$1"; g -C "$R" commit -q -m "change $1" -- "$1"; }
+sr_alive() { kill -0 "$DPID" 2>/dev/null && echo yes || echo no; }
+sr_request() { printf '%s\n' kind=route-step ticket=ACME-10860 leg=N1 rule=W5 rung=top:medium "reason=a restart test" "chief=$CH" > "$Q/step.req"; }
+sr_code() {
+    local _
+    for _ in $(seq 100); do [ "$(n_lines ' → grant route step · no ' "$D/sent")" -ge "$1" ] && break; sleep 0.1; done
+    CODE=$(sed -n 's/^go \([A-Z2-9]\{6\}\) → grant route step · no .*$/\1/p' "$D/sent" | tail -n 1)
+}
+
+sr_repo sr-each
+for f in "${SR_FILES[@]}"; do
+    : > "$Q/daemon.log"
+    sr_start
+    sr_touch "$f"
+    sr_exit
+    assert_eq "RED 10860: an idle daemon exits 75 when ${f##*/} changes at HEAD" 75 "$SR_RC"
+    assert_contains "RED 10860: and its log names ${f##*/}" "SELF-RESTART between requests, exit 75 (${f##*/} changed)" "$(cat "$Q/daemon.log")"
+done
+assert_eq "10860: a restart onto good code sends the operator nothing" "" "$(cat "$D/sent")"
+sr_start
+assert_eq "RED 10860: the restarted daemon records the ids --code-ids prints for the checkout" "$(CLAUDECODE=1 bash "$DAEMON" --code-ids 2>/dev/null)" "$(cat "$Q/.loaded")"
+assert_eq "RED 10860: one id for each watched file" "${#SR_FILES[@]}" "$(tr '/' '\n' < "$Q/.loaded" | grep -cE '^[0-9a-f]{40}$')"
+sleep 1
+assert_eq "10860: with nothing changed it keeps running" yes "$(sr_alive)"
+stop
+
+sr_repo sr-mid
+sr_request
+sr_start
+sr_code 1
+sr_touch "$TIER_REL"
+sleep 2
+assert_eq "10860: a change while a request waits for your go does not stop the daemon" "yes step.req.pending" "$(sr_alive) $(cd "$Q" && ls step.req* 2>/dev/null)"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+sr_exit
+assert_eq "RED 10860: it exits 75 once that request is settled" 75 "$SR_RC"
+assert_eq "10860: the request is still queued, and no grant was made on the old code" "step.req no" "$(cd "$Q" && ls step.req* 2>/dev/null) $([ -s "$D/route-grants.log" ] && echo yes || echo no)"
+sr_start
+sr_code 2
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_path "$Q/step.req.done"
+assert_eq "10860: the new daemon asks it again and the go is used" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+stop
+
+sr_repo sr-dirty
+sr_start
+printf '# half an edit\n' >> "$R/$TIER_REL"
+sr_touch "$DAEMON_REL"
+wait_for "$Q/daemon.log" "SELF-RESTART blocked"
+sleep 1
+assert_eq "RED 10860: a checkout the new code would refuse to start from keeps the daemon up, with one card" "yes 1" \
+    "$(sr_alive) $(n_lines 'the new code fails its start check: bypass-launchd: '"$TIER_REL"' has uncommitted changes' "$D/kinds")"
+g -C "$R" checkout -q -- "$TIER_REL"
+sr_exit
+assert_eq "RED 10860: once the checkout is clean it exits 75" 75 "$SR_RC"
+
+sr_repo sr-wait
+sr_start BYPASSD_RESTART_WAIT=600
+sr_touch "$TIER_REL"
+wait_for "$Q/daemon.log" "STALE hold"
+sleep 0.5
+assert_eq "RED 10860: a daemon younger than the start-limit wait holds without a card" "yes 0" "$(sr_alive) $(n_lines '' "$D/kinds")"
+touch "$Q/stop"; sr_exit; rm -f "$Q/stop"
+assert_eq "10860: the stop file still ends a daemon that waits to restart, exit 0" 0 "$SR_RC"
+g init -q "$D/unborn"; mkdir -p "$D/unborn/scripts/station-ops"; cp "$DAEMON" "$D/unborn/$DAEMON_REL"; g -C "$D/unborn" add -A
+out=$(bash "$D/unborn/$DAEMON_REL" --code-ids 2>&1); rc=$?
+assert_eq "RED 10860: --code-ids with no readable HEAD fails, it never reads the index" "2 bypass-launchd: cannot read HEAD of $D/unborn" "$rc $out"
+
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"
     echo
@@ -1319,7 +1439,6 @@ assert_eq "RED 10912: the launch fields are the asked ones with symlinks planted
 stop
 
 echo "== 10912: a held request swapped for a FIFO or a symlink is refused, never read =="
-wait_path() { local _; for _ in $(seq 100); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
 wait_slow() { local _; for _ in $(seq 300); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
 swap_pending() {
     local kind=$1 gap=$2 stage="$Q/.swap-stage"
@@ -1512,7 +1631,7 @@ assert_eq "11031: and is still running" yes "$(kill -0 "$DPID" 2>/dev/null && ec
 for _ in $(seq 50); do [ -e "$Q/.heartbeat" ] && break; sleep 0.1; done
 assert_eq "RED 11031: it keeps a heartbeat file in the queue" yes "$([ -e "$Q/.heartbeat" ] && echo yes || echo no)"
 s=$(g -C "$R" rev-parse "HEAD:$DAEMON_REL"); t=$(g -C "$R" rev-parse "HEAD:$TIER_REL"); r=$(g -C "$R" rev-parse "HEAD:$REG_REL")
-assert_eq "RED 11031 m2: .loaded holds the full 40-hex ids (self/tiers/registry)" "$s/$t/$r" "$(cat "$Q/.loaded" 2>/dev/null)"
+assert_eq "RED 11031 m2: .loaded starts with the full 40-hex ids (self/tiers/registry)" "$s/$t/$r" "$(cut -d/ -f1-3 "$Q/.loaded" 2>/dev/null)"
 assert_contains "RED 11031: the daemon sends READY" "--ready" "$(cat "$D/notify.log" 2>/dev/null)"
 code=$(ask_code r)
 t0=$(date +%s)
@@ -2518,7 +2637,7 @@ stop
 t3_fix t3-b16
 t3_start
 touch "$D/start.hang"
-t3_ask b16 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/t3.pendingok"
+t3_ask b16 t3l_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/gc.pid"
 kill -9 "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; DPID=""
 rm -f "$Q/.lock.pid"; rm -f "$D/start.hang"; : > "$D/sent"
 t3_start; wait_path "$Q/b16.req.failed"
@@ -2615,7 +2734,7 @@ t3_start
 t3_ask s8 t3s_body
 reply 999 999 "go $CODE"; reply "$OPERATOR" "$OPERATOR" "go $CODE" true; sleep 1
 assert_eq "BS8: a non-operator and a forwarded go send nothing" 0 "$(t3_calls send)"
-touch "$D/send.hang"; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/t3.pendingok"
+touch "$D/send.hang"; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_path "$D/gc.pid"
 kill -9 "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; DPID=""
 kill -KILL -- "-$(cat "$D/stub.pid")" 2>/dev/null
 rm -f "$Q/.lock.pid" "$D/send.hang"

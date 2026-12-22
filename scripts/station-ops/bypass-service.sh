@@ -7,7 +7,7 @@
 #   bypass-service.sh restart                 clear a failed state and restart the unit now
 #   bypass-service.sh status                  read only: enabled, active, pid, linger, unit and code freshness, heartbeat
 #   bypass-service.sh restart-if-changed [--check]
-#                                             himmel-update's hook: try-restart an enabled, running unit whose script changed
+#                                             himmel-update's hook: try-restart a running unit whose loaded files changed
 #   bypass-service.sh render [--bucket <dir>] print the unit (or plist) with its placeholders filled
 #
 # on, off and restart refuse inside a Claude session (CLAUDECODE). status and restart-if-changed do not.
@@ -26,6 +26,7 @@ PENDING="$STATE/restart-pending"
 UNIT_DIR="${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}"
 AGENT_DIR="$HOME/Library/LaunchAgents"
 CONFIRM="${BYPASSD_CONFIRM_SECS:-5}"
+RESTART_GRACE="${BYPASSD_RESTART_GRACE:-30}"
 UID_N="$(id -u)"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
@@ -72,13 +73,7 @@ m_active() {
     if darwin; then [ -n "$(m_pid)" ]; else sctl is-active --quiet "$UNIT" 2>/dev/null; fi
 }
 
-checkout_ids() {
-    local repo=$1 s t r
-    s=$(git -C "$repo" rev-parse --verify -q "HEAD:$OPS/bypass-launchd.sh" 2>/dev/null) \
-        && t=$(git -C "$repo" rev-parse --verify -q "HEAD:$OPS/bypass-flag-tiers.tsv" 2>/dev/null) \
-        && r=$(git -C "$repo" rev-parse --verify -q "HEAD:scripts/himmelctl/lib/bypass-flags.json" 2>/dev/null) || return 1
-    printf '%s/%s/%s' "$s" "$t" "$r"
-}
+checkout_ids() { env -u BYPASSD_SERVICE bash "$1/$OPS/bypass-launchd.sh" --code-ids 2>/dev/null; }
 
 bucket_arg() {
     local b=""
@@ -177,7 +172,7 @@ cmd_restart() {
 }
 
 cmd_restart_if_changed() {
-    local check="" bucket repo want have
+    local check="" bucket repo want have n=0
     case ${1:-} in --check) check=1 ;; "") ;; *) die "unknown argument $1" ;; esac
     bucket=$(conf_get bucket); repo=$(conf_get repo); [ -n "$repo" ] || repo=$REPO
     if [ -z "$bucket" ]; then
@@ -187,6 +182,7 @@ cmd_restart_if_changed() {
     if ! m_enabled; then
         echo "not-enabled: bypass daemon is off, turn it on from your shell: himmelctl bypass on"; return 0 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     fi
+    while [ "$n" -lt "$RESTART_GRACE" ] && [ -e "$bucket/bypass-queue/.restarting" ] && ! m_active; do sleep 1; n=$((n + 1)); done
     if ! m_active; then
         echo "inactive: the unit is enabled but not running; start it from your shell: himmelctl bypass restart"; return 0
     fi
@@ -194,6 +190,9 @@ cmd_restart_if_changed() {
     have=$(cat "$bucket/bypass-queue/.loaded" 2>/dev/null)
     if [ "$have" = "$want" ]; then echo "current"; return 0; fi
     if [ -n "$check" ]; then echo "would restart"; return 0; fi
+    if grep -qs '^granted_at=' "$bucket"/bypass-queue/*.req.pending; then
+        echo "deferred: a request you approved is still running; the bypass daemon restarts itself when it is done"; return 0 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    fi
     if darwin; then launchctl kickstart -k "gui/$UID_N/$LABEL" >/dev/null 2>&1 || { echo "failed: launchctl kickstart did not run"; return 1; }
     else sctl try-restart "$UNIT" >/dev/null 2>&1 || { echo "failed: systemctl --user try-restart $UNIT did not run"; return 1; }; fi
     if confirm_up "$repo" "$bucket"; then echo "restarted"; return 0; fi
