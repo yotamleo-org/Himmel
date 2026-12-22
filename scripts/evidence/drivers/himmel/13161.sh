@@ -37,7 +37,7 @@ grep -q -- "--read-ok 1" "$w/observe.args" || fail "observe was not told the PR 
 grep -q -- "--doc" "$w/observe.args" && fail "a chief document was fed without being named"
 grep -q "^7	feat/x	" "$w/observe.stdin" || fail "the PR rows did not reach observe"
 [ "$(wc -l < "$w/hold.calls")" = 1 ] || fail "expired holds were not released"
-echo "1. clean pass: observe $(cat "$w/observe.args")"
+echo "1. clean pass: observe got --ingest-now, --read-ok 1, the PR rows and no --doc"
 
 STUB_OBSERVE_RC=3 bash "$cad" run --repo "$w" >"$w/run1.out" 2>&1 && fail "a failed feed exited 0"
 [ "$(wc -l < "$w/hold.calls")" = 2 ] || fail "a failed feed stopped the hold release"
