@@ -49,6 +49,8 @@ open(p, 'w').write(json.dumps(d, separators=(',', ':')) + '\n')" "$1" "$2" "$3"
 hp() { python3 -I "$SUT" "$@"; }
 RC=0 OUT="" ERR=""
 run() { OUT=$("$@" 2>"$W/err"); RC=$?; ERR=$(<"$W/err"); }
+trowf() { local wt=$1; shift; printf '%s%%T%s' "$(rowf "$@")" "$(printf '%s' "$wt" | git -C / hash-object --stdin | cut -c1-12)"; }
+in_tree() { local wt=$1 repo=$2 f; shift 2; for f in "$@"; do mv -f "$(rowf "$f" "$repo")" "$(trowf "$wt" "$f" "$repo")"; done; }
 
 R="$W/repo"
 mkdir -p "$R"
@@ -469,17 +471,19 @@ contains "RF4 ... and round-trips through read" "$OUT" "$(printf 'scripts/a b%%c
 git -C "$R" worktree add -q "$W/wt" -b wt-branch
 run hp claim --key PROJ-9191 --label lab --doc "$(mkdoc PROJ-9191-case.md)" --repo "$W/wt" scripts/w1.sh
 same "repo identity: claim from a linked worktree exits 0" "$RC" 0
-same "repo identity: the row sits in the primary's directory" "$([ -e "$(rowf scripts/w1.sh)" ] && echo row || echo none)" row
+same "tree key: the row sits in the primary's directory under the worktree's name" "$([ -e "$(trowf "$W/wt" scripts/w1.sh)" ] && echo row || echo none)" row
 run hp read --repo "$R" --paths-from <(printf 'scripts/w1.sh\n')
-contains "repo identity: read from the primary shows the worktree's row" "$OUT" PROJ-9191
+contains "repo identity: read from the primary shows the worktree's row" "$OUT" "$(printf 'scripts/w1.sh\tPROJ-9191')"
 run hp claim --key PROJ-9192 --label lab --doc "$DB" --repo "$R" scripts/w1.sh
-same "repo identity: the primary sees the same claim" "$RC" 1
+same "tree key: another worktree may hold the same file" "$RC" 0
+run hp claim --key PROJ-9193 --label lab --doc "$DB" --repo "$W/wt" scripts/w1.sh
+same "tree key: a second key in the same tree is refused" "$RC" 1
 
 run hp claim --key PROJ-9210 --label lab --doc "$(mkdoc PROJ-9210-case.md)" --repo "$W/wt" "$W/wt/scripts/a1.sh"
 same "abs path in a worktree: the claim exits 0" "$RC" 0
-same "abs path in a worktree: the row sits under the repo-relative name" "$([ -e "$(rowf scripts/a1.sh)" ] && echo row || echo none)" row
-run hp claim --key PROJ-9211 --label lab --doc "$DB" --repo "$R" scripts/a1.sh
-same "abs path in a worktree: the repo-relative claim by another key is refused" "$RC" 1
+same "abs path in a worktree: the row sits under the repo-relative name" "$([ -e "$(trowf "$W/wt" scripts/a1.sh)" ] && echo row || echo none)" row
+run hp claim --key PROJ-9211 --label lab --doc "$DB" --repo "$W/wt" scripts/a1.sh
+same "abs path in a worktree: the repo-relative claim by another key in that tree is refused" "$RC" 1
 
 run hp claim --key PROJ-9215 --label lab --doc "$(mkdoc PROJ-9215-case.md)" --repo "$R/scripts" "$R/scripts/sub1.sh"
 same "repo subdirectory: the claim exits 0" "$RC" 0
@@ -857,9 +861,10 @@ DHA="$(mkdoc "$K1-hold-a.md")"
 lock_hold "$DHA"
 put_row scripts/tdup.sh "$K1" alpha "$DHA"
 printf '5065\tfeat/no-key\tno key in the title\tscripts/tdup.sh\n' > "$W/pr-files-dup.tsv"
-dup_denies() { grep -c "	deny	scripts/tdup.sh	PR-5065	$1\$" "$EVENTS" || true; }
+dup_denies() { grep -c "	overlap	scripts/tdup.sh	PR-5065	$1\$" "$EVENTS" || true; }
 run env HOLDS_GH="$W/bin/gh-open" python3 -I "$SUT" sync-prs --repo "$R" --files-from "$W/pr-files-dup.tsv"
-same "sync-prs over a file a live row holds logs the deny" "$(dup_denies "$K1")" 1
+same "sync-prs over a file a live row holds logs the overlap" "$(dup_denies "$K1")" 1
+same "sync-prs logs no deny for an overlap, so no grant ask" "$(grep -c "	deny	scripts/tdup.sh	PR-5065" "$EVENTS" || true)" 0
 run env HOLDS_GH="$W/bin/gh-open" python3 -I "$SUT" sync-prs --repo "$R" --files-from "$W/pr-files-dup.tsv"
 same "a second sync-prs over the same held file and the same holder logs no second deny" "$(dup_denies "$K1")" 1
 DHB="$(mkdoc "$K2-hold-b.md")"
@@ -1345,7 +1350,7 @@ gcdoc_b="$(mkdoc "$K2-gc.md")"; lock_hold "$gcdoc_b"
 GCQ=(python3 -I "$SUT" git-check)
 
 GW="$(gcwt sed)"
-put_row a1.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"
+put_row a1.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; in_tree "$GW" "$GC" a1.txt
 ( cd "$GW" && sed -i.bak 's/^/x/' a1.txt && rm -f a1.txt.bak && git add a1.txt )
 run asw "$GW" "$K2" "$gcdoc_b" beta git commit -q -m sed-change
 same "T5 an in-place shell rewrite then a commit by B on a file A holds is refused" "$((RC != 0))" 1
@@ -1357,10 +1362,25 @@ GW="$(gcwt claim)"
 ( cd "$GW" && echo b >> c1.txt && git add c1.txt )
 run asw "$GW" "$K2" "$gcdoc_b" beta git commit -q -m claim-it
 same "T5 an unheld commit passes" "$RC" 0
-same "T5 the commit claims a row with doc and label" "$(cut -f1-4 "$(rowf c1.txt "$GC")" 2>/dev/null | tr '\t' ' ')" "$K2 beta $gcdoc_b claim"
+same "T5 the commit claims a row with doc and label" "$(cut -f1-4 "$(trowf "$GW" c1.txt "$GC")" 2>/dev/null | tr '\t' ' ')" "$K2 beta $gcdoc_b claim"
 
-touch_ago 7200 "$(rowf c1.txt "$GC")"
-GW="$(gcwt rival)"
+touch_ago 7200 "$(trowf "$GW" c1.txt "$GC")"
+GW2="$(gcwt other)"
+( cd "$GW2" && echo o >> c1.txt && git add c1.txt )
+run asw "$GW2" "$K1" "$gcdoc_a" alpha git commit -q -m other-tree
+same "T5 tree key: a second worktree commits the same file" "$RC" 0
+put_row c2.txt "$K1" alpha "$gcdoc_a" claim "" "$GC"
+( cd "$GW2" && echo o >> c2.txt && git add c2.txt )
+run asw "$GW2" "$K2" "$gcdoc_b" beta git commit -q -m untagged-claim
+same "T5 a live untagged claim, whose tree is unknown, refuses a commit in any worktree" "$((RC != 0))" 1
+contains "T5 ... naming its holder" "$ERR" "c2.txt is held by $K1"
+put_row c3.txt "$K1" alpha "$gcdoc_a" claim "" "$GC"
+( cd "$GW2" && git reset -q && echo o >> c3.txt && git add c3.txt )
+run asw "$GW2" "$K2" "$gcdoc_b" beta env HOLDS_QUEUE_LOCK="$W/bin/no-such-ql" git commit -q -m unknown-holder
+same "T5 an untagged claim of unproven liveness passes the commit" "$RC" 0
+same "T5 ... and takes no row, so the next write judges the holder again" "$([ -e "$(trowf "$GW2" c3.txt "$GC")" ] && echo row || echo none)" none
+git -C "$GW2" reset -q; rm -f "$GW2/c2.txt" "$(rowf c2.txt "$GC")" "$(rowf c3.txt "$GC")"
+rm -f "$(trowf "$GW2" c1.txt "$GC")"
 ( cd "$GW" && echo r >> c1.txt && git add c1.txt )
 run asw "$GW" "$K1" "$gcdoc_a" alpha git commit -q -m rival
 same "T5 I12 an aged own row with the holder's lock held refuses a rival" "$((RC != 0))" 1
@@ -1388,9 +1408,9 @@ GW="$(gcwt mvrm)"
 ( cd "$GW" && git mv f1.txt f2.txt && git rm -q g1.txt )
 run asw "$GW" "$K2" "$gcdoc_b" beta git commit -q -m mvrm
 same "T5 git mv and git rm commit" "$RC" 0
-same "T5 git mv claims the old name" "$(cut -f1 "$(rowf f1.txt "$GC")" 2>/dev/null)" "$K2"
-same "T5 git mv claims the new name" "$(cut -f1 "$(rowf f2.txt "$GC")" 2>/dev/null)" "$K2"
-same "T5 git rm claims the removed name" "$(cut -f1 "$(rowf g1.txt "$GC")" 2>/dev/null)" "$K2"
+same "T5 git mv claims the old name" "$(cut -f1 "$(trowf "$GW" f1.txt "$GC")" 2>/dev/null)" "$K2"
+same "T5 git mv claims the new name" "$(cut -f1 "$(trowf "$GW" f2.txt "$GC")" 2>/dev/null)" "$K2"
+same "T5 git rm claims the removed name" "$(cut -f1 "$(trowf "$GW" g1.txt "$GC")" 2>/dev/null)" "$K2"
 
 GW="$(gcwt merge "$BASE0")"
 ( cd "$GW" && echo mine > m1.txt && git add m1.txt && git commit -q -m mine )
@@ -1402,7 +1422,7 @@ same "T5 a conflicted merge-forward commit passes (a rival holds a file of main'
 same "T5 a conflicted merge-forward claims nothing of main's delta" "$([ -e "$(rowf y1.txt "$GC")" ] && echo row || echo none)" none
 
 GW="$(gcwt rebase)"
-put_row h1.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"
+put_row h1.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; in_tree "$GW" "$GC" h1.txt
 ( cd "$GW" && echo z >> h1.txt && git add h1.txt && mkdir "$(git rev-parse --git-path rebase-merge)" )
 run asw "$GW" "$K2" "$gcdoc_b" beta "${GCQ[@]}" --staged
 same "T5 a rebase in progress is skipped" "$RC" 0
@@ -1417,42 +1437,44 @@ same "T5 a push after a rebase lists only the worker's files" "$RC" 0
 
 GW="$(gcwt prrow)"
 ( cd "$GW" && echo q >> q1.txt && git add q1.txt && WRITE_HOLD_OK=1 git commit -q -m q1 )
-put_row q1.txt "$K1" branch:feat/other "" pr 55 "$GC"; touch "$(rowf q1.txt "$GC")"
+put_row q1.txt "$K1" branch:feat/other "" pr 55 "$GC"; in_tree "$GW" "$GC" q1.txt; touch "$(trowf "$GW" q1.txt "$GC")"
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" "${GCQ[@]}" --push
 same "T5 a push over a file a fresh pr row holds is refused" "$RC" 1
 contains "T5 the push refusal names the holder" "$ERR" "$K1"
-touch_ago 1860 "$(rowf q1.txt "$GC")"
+touch_ago 1860 "$(trowf "$GW" q1.txt "$GC")"
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" "${GCQ[@]}" --push
 same "T5 a pr row over 30 minutes old passes" "$RC" 0
-put_row q1.txt "$K1" branch:feat/prrow "" pr 55 "$GC"; touch "$(rowf q1.txt "$GC")"
+put_row q1.txt "$K1" branch:feat/prrow "" pr 55 "$GC"; in_tree "$GW" "$GC" q1.txt; touch "$(trowf "$GW" q1.txt "$GC")"
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" "${GCQ[@]}" --push
 same "T5 a pr row of the own branch passes" "$RC" 0
 
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin/gh-down"; chmod +x "$W/bin/gh-down"
-put_row q1.txt "$K1" branch:feat/other "" pr 55 "$GC"
+put_row q1.txt "$K1" branch:feat/other "" pr 55 "$GC"; in_tree "$GW" "$GC" q1.txt
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --push
 same "T5 F1 control: a doc-less pr row aged 2 h passes --push" "$RC" 0
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" python3 -I "$SUT" narrow --check --key "$K2" --repo "$GC" --doc "$gcdoc_b" --base main --label beta
 same "T5 F1 control: a doc-less pr row aged 2 h passes narrow --check" "$RC" 0
-put_row q1.txt "$K1" alpha "$gcdoc_a" pr 55 "$GC"
+put_row q1.txt "$K1" alpha "$gcdoc_a" pr 55 "$GC"; in_tree "$GW" "$GC" q1.txt
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --push
 same "T5 F1 a narrowed pr row aged 2 h, its holder's lock held, refuses --push" "$RC" 1
 contains "T5 F1 the --push refusal names the holder" "$ERR" "$K1"
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" python3 -I "$SUT" narrow --check --key "$K2" --repo "$GC" --doc "$gcdoc_b" --base main --label beta
-same "T5 F1 a narrowed pr row aged 2 h refuses narrow --check" "$RC" 1
+same "T5 F1 a narrowed pr row aged 2 h does not refuse narrow --check" "$RC" 0
+contains "T5 F1 narrow --check warns on the rival row" "$ERR" "WARN holds: q1.txt is also held by $K1"
 contains "T5 F1 narrow --check names the holder" "$ERR" "$K1"
 contains "T5 F2 a doc with no Writes line still runs the rival check, the line is unavailable" "$OUT" "outside-writes: unavailable (no Writes line)"
 GW="$(gcwt narrowed)"
+put_row q1.txt "$K1" alpha "$gcdoc_a" pr 55 "$GC"; in_tree "$GW" "$GC" q1.txt
 ( cd "$GW" && echo q >> q1.txt && git add q1.txt )
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --staged
 same "T5 F1 a narrowed pr row aged 2 h refuses --staged" "$RC" 1
-put_row q1.txt "$K1" branch:feat/other "" pr 55 "$GC"
+put_row q1.txt "$K1" branch:feat/other "" pr 55 "$GC"; in_tree "$GW" "$GC" q1.txt
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --staged
 same "T5 F1 control: a doc-less pr row aged 2 h passes --staged" "$RC" 0
 git -C "$GW" reset -q; git -C "$GW" checkout -q -- q1.txt
 
 GW="$(gcwt tmpidx)"
-put_row j1.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; put_row j2.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"
+put_row j1.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; put_row j2.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; in_tree "$GW" "$GC" j1.txt j2.txt
 ( cd "$GW" && echo 1 >> j1.txt )
 run asw "$GW" "$K2" "$gcdoc_b" beta git commit -q -a -m all
 same "T5 git commit -a on a file a rival holds is refused" "$((RC != 0))" 1
@@ -1466,14 +1488,14 @@ contains "T5 git commit <path> names the holder" "$ERR" "$K1"
 ( cd "$GC" && git checkout -q -b feat/parent origin/main && echo p > p1.txt && git add p1.txt && git commit -q -m parent && git push -q origin feat/parent && git checkout -q main )
 GW="$(gcwt child origin/feat/parent)"
 ( cd "$GW" && echo c > c9.txt && git add c9.txt && git commit -q -m child )
-put_row p1.txt "$K1" branch:feat/parent "" pr 77 "$GC"; touch "$(rowf p1.txt "$GC")"
+put_row p1.txt "$K1" branch:feat/parent "" pr 77 "$GC"; in_tree "$GW" "$GC" p1.txt; touch "$(trowf "$GW" p1.txt "$GC")"
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" GH_BASE=feat/parent "${GCQ[@]}" --push
 same "T5 a stacked child with a live parent PR passes its push" "$RC" 0
 run asw "$GW" "$K2" "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" GH_BASE=main "${GCQ[@]}" --push
 same "T5 control: the same push against origin/main lists the parent's file and is refused" "$RC" 1
 
 GW="$(gcwt bypass)"
-put_row hs.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; put_row hs2.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"
+put_row hs.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; put_row hs2.txt "$K1" alpha "$gcdoc_a" brief "" "$GC"; in_tree "$GW" "$GC" hs.txt hs2.txt
 ( cd "$GW" && echo 1 >> hs.txt && git add hs.txt && WRITE_HOLD_OK=1 git commit -q -m hs && echo 2 >> hs2.txt && git add hs2.txt )
 run asw "$GW" "$K2" "$gcdoc_b" beta "${GCQ[@]}" --staged
 same "T5 control: --staged refuses a held file" "$RC" 1
@@ -1965,6 +1987,36 @@ put_row scripts/kl2.sh PROJ-9842 lab "" pr 7100 "$RL2"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RL2"
 same "10373 gc: ... and goes when no writer holds either directory" "$RC/$(gone_or_row "$(rowf scripts/kl2.sh "$RL2").grant.PROJ-9841")" "0/none"
 
+RP5="$W/repo-p5" RP5O="$W/repo-p5-origin.git" RP5W="$W/repo-p5-wt"
+git init -q --bare "$RP5O"
+git init -q -b main "$RP5"
+git -C "$RP5" remote add origin "$RP5O"
+mkdir -p "$RP5/scripts/lib"
+: > "$RP5/scripts/lib/rename-aliases.tsv"
+echo base > "$RP5/scripts/fresh.sh"
+git -C "$RP5" add -A
+git -C "$RP5" commit -q -m base
+git -C "$RP5" push -q origin main
+git -C "$RP5" worktree add -q "$RP5W" -b feat/p5-park origin/main
+cat > "$W/bin/gh-p5" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    *"--json number"*) echo 441 ;;
+    *"--json baseRefName"*) echo main ;;
+    *) echo OPEN ;;
+esac
+STUB
+chmod +x "$W/bin/gh-p5"
+DP5="$(mkdoc PROJ-9951-N1-fresh.md '> **Writes:** scripts/fresh.sh')"
+lock_hold "$DP5" "sess-p5-9951-$$"
+echo edit1 >> "$RP5W/scripts/fresh.sh"
+git -C "$RP5W" add -A
+git -C "$RP5W" commit -q -m c1
+P5BASE=$(git -C "$RP5W" rev-parse origin/main)
+P5HEAD=$(git -C "$RP5W" rev-parse HEAD)
+run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow --pr-park --key PROJ-9951 --label N1 --doc "$3" --repo "$4" --base main --pr 441 --expected-base "$5" --expected-head "$6"' _ "$RP5" "$W/bin/gh-p5" "$SUT" "$DP5" "$RP5W" "$P5BASE" "$P5HEAD"
+same "P5: park from a linked worktree with no register directory registers the PR" "$RC/$OUT" "0/PR-PARK-REGISTERED 441"
+
 RP4="$W/repo-p4" RP4O="$W/repo-p4-origin.git" RP4W="$W/repo-p4-wt" RP4R="$W/repo-p4-rival"
 git init -q --bare "$RP4O"
 git init -q -b main "$RP4"
@@ -2038,7 +2090,7 @@ def retag(*args):
         later_registered = True
     return result
 def read(path):
-    if later_registered and path.endswith(h.escape('scripts/broad1.sh')):
+    if later_registered and h.escape('scripts/broad1.sh') in path:
         return 'err', OSError('fixture read fault')
     return orig_read(path)
 h.retag_row, h.read_row = retag, read
@@ -2061,7 +2113,7 @@ contains "P4: refusal names the parked PR holder" "$ERR" "PROJ-9901"
 echo rival >> "$RP4R/scripts/touched.sh"
 git -C "$RP4R" add scripts/touched.sh
 run asw "$RP4R" PROJ-9902 "$DP4B" N2 env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" git-check --staged
-same "P4: concurrent git-check --staged on touched PR file is refused after parked worker exited" "$RC" 1
+same "P4: a separate worktree may commit the parked PR's file" "$RC" 0
 git -C "$RP4R" reset -q; git -C "$RP4R" checkout -q -- scripts/touched.sh
 run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" gc --repo "$RP4"
 same "P4: gc retains touched PR rows while PR is open after worker slot release" \
@@ -2070,7 +2122,7 @@ run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" claim --key PR
 same "P4: once PR merges, concurrent worker immediately claims the touched file" "$RC:$(cut -f1 "$(rowf scripts/touched.sh "$RP4")")" "0:PROJ-9902"
 run env HOLDS_GH="$W/bin/gh-p4" P4_STATE=MERGED python3 -I "$SUT" gc --repo "$RP4"
 same "P4: once PR merges, gc removes the remaining merged-PR row" "$(gone_or_row "$(rowf scripts/synced.sh "$RP4")")" "none"
-rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")" "$(rowf scripts/reverted.sh "$RP4")" "$(rowf scripts/otherpr.sh "$RP4")"
+rm -f "$(rowf scripts/touched.sh "$RP4")"* "$(rowf scripts/broad1.sh "$RP4")"* "$(rowf scripts/broad2.sh "$RP4")"* "$(rowf scripts/reverted.sh "$RP4")"* "$(rowf scripts/otherpr.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")%T"*
 
 DP4S1="$(mkdoc PROJ-9910-N1-slice1.md '> **Writes:** scripts/touched.sh scripts/reverted.sh')"
 DP4S2="$(mkdoc PROJ-9910-N2-slice2.md '> **Writes:** scripts/broad2.sh')"
@@ -2085,7 +2137,7 @@ put_row scripts/reverted.sh PROJ-9910 N1 "$DP4S1" pr 441 "$RP4"
 run env HOLDS_GH="$W/bin/gh-p4" python3 -I "$SUT" narrow --apply --key PROJ-9910 --label N1 --doc "$DP4S1" --repo "$RP4W" --base main --pr 441
 same "P4: ordinary apply retains sibling and prior numbered rows" \
     "$RC/$(cut -f1,2 "$(rowf scripts/broad2.sh "$RP4")" | tr '\t' ' ')/$(cut -f1,5 "$(rowf scripts/reverted.sh "$RP4")" 2>/dev/null | tr '\t' ' ')" "0/PROJ-9910 N2/PROJ-9910 441"
-rm -f "$(rowf scripts/touched.sh "$RP4")" "$(rowf scripts/synced.sh "$RP4")" "$(rowf scripts/broad1.sh "$RP4")" "$(rowf scripts/broad2.sh "$RP4")" "$(rowf scripts/reverted.sh "$RP4")"
+rm -f "$(rowf scripts/touched.sh "$RP4")"* "$(rowf scripts/synced.sh "$RP4")"* "$(rowf scripts/broad1.sh "$RP4")"* "$(rowf scripts/broad2.sh "$RP4")"* "$(rowf scripts/reverted.sh "$RP4")"*
 
 RP4U="$W/repo-p4-unrel" RP4UO="$W/repo-p4-unrel-origin.git"
 git init -q --bare "$RP4UO"

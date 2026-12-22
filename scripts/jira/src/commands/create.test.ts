@@ -2342,7 +2342,7 @@ describe('create — core label from the Agent detail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     out = [];
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { out.push(String(s)); });
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { out.push(String(s)); });
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
@@ -2376,6 +2376,43 @@ describe('create — core label from the Agent detail', () => {
     await file('Moves scripts/jira/src/release/engine.ts.', '--change-class', 'rename');
     expect(labels()).not.toContain('core');
     expect(out).toContain('core-review: scripts/jira/src/release/engine.ts');
+  });
+
+  it('--size M..L adds spec-required', async () => {
+    await file('Edits docs/a.md.', '--size', 'M..L');
+    expect(labels()).toContain('spec-required');
+    expect(out).toContain('spec-required: --size M..L');
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST'))).toBe(false);
+  });
+
+  it('--size S..M prints MINERVA-SUGGEST and adds no label', async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { logs.push(String(s)); });
+    await file('Edits docs/a.md.', '--size', 'S..M');
+    expect(labels()).not.toContain('spec-required');
+    const at = logs.findIndex((l) => l.startsWith('Created '));
+    expect(logs[at + 1]).toMatch(/^MINERVA-SUGGEST /);
+  });
+
+  it('--size XS..S and no --size change nothing', async () => {
+    await file('Edits docs/a.md.', '--size', 'XS..S');
+    expect(labels()).not.toContain('spec-required');
+    mockRequest.mockClear();
+    await file('Edits docs/a.md.');
+    expect(labels()).not.toContain('spec-required');
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST') || l.startsWith('spec-required'))).toBe(false);
+  });
+
+  it('--size L..M and --size XXL are refused', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    for (const bad of ['L..M', 'XXL']) {
+      mockRequest.mockClear();
+      out.length = 0;
+      await expect(file('Edits docs/a.md.', '--size', bad)).rejects.toThrow();
+      expect(out.some((l) => l.includes('nothing was filed: --size is XS, S, M, L or XL'))).toBe(true);
+      expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue')).toBe(false);
+    }
+    exit.mockRestore();
   });
 
   it('reads an Agent detail past a fenced heading, and prints the verdict on stderr', async () => {

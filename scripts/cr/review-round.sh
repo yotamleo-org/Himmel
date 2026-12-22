@@ -3421,7 +3421,7 @@ const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // deferred means the issue is REAL and tracked, never fixed, so a deferred
 // reappearance must not let an older agreed occurrence of the SAME issue be
 // promoted to fixed — that would be a false claim the code changed.
-const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred"]);
+const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred", "pushback"]);
 const fpAtHead = new Map();
 for (const o of atHead) {
   if (!o.fingerprint) continue;
@@ -3456,10 +3456,12 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   const idKey = [row.head, row.finding_id, row.artifact || "diff", row.perspective || "off"].join(SEP);
   const effective = effectiveFinding(row);
   const verdict = String(effective.verdict || "").trim();
+  const isBlocking = [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim()));
   let action;
   if (verdict === "fixed" || verdict === "disproved" || verdict === "deferred") action = "skip-terminal";
   else if (verdict === "conflict" || verdict === "unaddressed") action = "warn-unadjudicated";
   else if (verdict === "") action = "still-open-unadjudicated";
+  else if (verdict === "pushback") action = isBlocking ? "still-open-pushback" : "skip-terminal";
   else if (verdict !== "agreed") continue;
   else if ((row.artifact === "spec" || row.artifact === "plan") && effective.head && !/^[0-9a-f]{7,64}$/i.test(String(effective.head))) {
     // A design-skill finding (artifact exactly spec or plan, head not a commit
@@ -3492,7 +3494,7 @@ for (let ri = 0; ri < findingRows.length; ri++) {
     artifact: row.artifact || "diff", perspective: row.perspective || "off", verdict,
     earlierPolish: action === "still-open-unadjudicated" &&
       !resolvesToHead(row.head) && !earlierPolishRefusal(row, effective),
-    blocking: [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim())),
+    blocking: isBlocking,
   }));
 }
 fs.writeFileSync(e.DECISIONS_FILE, outLines.length ? outLines.join("\n") + "\n" : "");
@@ -3509,7 +3511,7 @@ if (e.CHECK_ONLY !== "1") {
     else if (o.status === "unavailable" && reason === "certify-refused") certifyRefused = true;
   }
   const criticOk = !certifyRefused && criticModels.size > 0;
-  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed"]);
+  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "pushback"]);
   for (const row of findingRows) {
     const eff = effectiveFinding(row);
     if (resolveCommit(eff.head) !== e.REVIEW_HEAD) continue;
@@ -3547,7 +3549,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
     fi
     if [ "$refuse_kind" = "blockers" ]; then
         rm -f "$decisions_tmp"
-        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each, then re-run. Nothing was promoted." >&2
+        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each (a pushback needs a judge ruling), then re-run. Nothing was promoted." >&2
         exit 4
     fi
     if ! blank_refused="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).blank||"")))')"; then
@@ -3621,6 +3623,10 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
             still-open-unadjudicated)
                 row_polish=$F_row_polish
                 echo "still-open ${id}@${row_head8} (unadjudicated)$row_polish"
+                still_open=$((still_open + 1))
+                ;;
+            still-open-pushback)
+                echo "still-open ${id}@${row_head8} (pushback awaits a judge ruling)"
                 still_open=$((still_open + 1))
                 ;;
             skip-terminal)

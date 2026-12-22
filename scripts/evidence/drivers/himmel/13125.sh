@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a cmd: command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing
+# evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a cmd: command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing, and promote never passes over a Critical or Important the author disputed on an earlier head
 # verify: feature
-# mutate: scripts/cr/ledger-append.sh:489
-# not-shown: a live panel, a real pull request (https://docs.github.com/en/pull-requests) and the judge's ruling; the clear gate's judge routing is covered by test-clear-cr-marker.sh
+# mutate: scripts/cr/review-round.sh::else if (verdict === "pushback") action
+# not-shown: a live panel, a real pull request (https://docs.github.com/en/pull-requests) and the judge's ruling; the clear gate's judge routing is covered by test-clear-cr-marker.sh and the merge gate's pushback ruling by test-cr-disposition.sh
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -53,6 +53,30 @@ echo "   rc: $okrc $badrc"
 grep -q 'x-1\] = pushback' "$w/work/.git/cr-aggregate-verdicts/feat/x" 2>/dev/null || bad="$bad verdict-writer-did-not-record-evidenced-pushback"
 [ "$badrc" -ne 0 ] || bad="$bad verdict-writer-accepted-handwave"
 [ ! -e "$w/work/.git/cr-aggregate-verdicts/feat/y" ] || bad="$bad verdict-writer-wrote-refused-pushback"
+
+echo "4. promote does not pass over a Critical the author disputed on an earlier head"
+RR="$ROOT/scripts/cr/review-round.sh"
+[ -f "$RR" ] || fail "no review-round.sh"
+git init -q -b main "$w/rr" || fail "fixture repo"
+git -C "$w/rr" config user.email t
+git -C "$w/rr" config user.name t
+printf 'a\n' > "$w/rr/f"
+git -C "$w/rr" add f
+git -C "$w/rr" commit -q -m a || fail "fixture commit"
+printf 'b\n' >> "$w/rr/f"
+git -C "$w/rr" commit -q -a -m b || fail "fixture commit"
+ha=$(git -C "$w/rr" rev-parse HEAD~1)
+hb=$(git -C "$w/rr" rev-parse HEAD)
+git -C "$w/rr" checkout -q -b feat/p
+L2="$w/rr/.git/cr-critic-scores.jsonl"
+: > "$L2"
+CR_LEDGER="$L2" bash "$LA" avail --branch feat/p --head "$hb" --model stub --status ok >/dev/null 2>&1 || fail "fixture avail row"
+CR_LEDGER="$L2" bash "$LA" finding --branch feat/p --head "$ha" --model stub --id pb-9 --severity crit --file f --line 1 --verdict pushback --reason-code wrong --reason "scripts/cr/x.sh:42 guards it" >/dev/null 2>&1 || fail "fixture pushback row"
+out4=$(cd "$w/rr" && bash "$RR" promote --branch feat/p --head "$hb" 2>&1)
+rc4=$?
+echo "   rc: $rc4"
+[ "$rc4" -eq 3 ] || bad="$bad promote-passed-a-disputed-critical"
+case "$out4" in *"still-open pb-9@"*) ;; *) bad="$bad disputed-critical-not-named-still-open" ;; esac
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

@@ -19,6 +19,14 @@ KP = 'HIMMEL'
 
 CEILING = 60
 
+
+def load_scale():
+    """How many times slower than an idle runner this one is: the one-minute load average per core, from 1 to 8."""
+    try:
+        return min(8.0, max(1.0, os.getloadavg()[0] / (os.cpu_count() or 1)))
+    except OSError:
+        return 1.0
+
 SCHEDULE_DRIVER = '''
 import importlib.util, os, sys, time
 from pathlib import Path
@@ -235,7 +243,7 @@ class StreamFixture(unittest.TestCase):
         return p, output
 
     def until(self, predicate, seconds=CEILING):
-        end = time.monotonic() + seconds
+        end = time.monotonic() + seconds * load_scale()
         while time.monotonic() < end:
             if predicate():
                 return
@@ -429,12 +437,20 @@ case "$line" in N1\ *)
 case "$line" in N3\ *) sleep .2;; esac
 echo 'HANDLED close-wrapped'
 ''')
+        import shutil
+        shim = self.root / 'shim'
+        shim.mkdir()
+        (shim / 'sleep').write_text(f'#!/bin/sh\n[ "$1" = .2 ] || echo "$1" >> "$TEST_ROOT/polls"\nexec {shutil.which("sleep")} "$@"\n')
+        (shim / 'sleep').chmod(0o755)
+        self.env['PATH'] = f'{shim}:{self.env["PATH"]}'
         started = time.monotonic()
         p, _ = self.start()
         self.until(lambda: self.path('r0').exists() and
-                   len(self.path('r0').read_text().splitlines()) == 50, seconds=30)
-        self.assertLess(time.monotonic() - started, 30)
-        print(f'50 mixed pending events drained in {time.monotonic() - started:.2f}s at the default stream poll', flush=True)
+                   len(self.path('r0').read_text().splitlines()) == 50, seconds=4 * CEILING)
+        polls = (self.root / 'polls').read_text().split() if (self.root / 'polls').exists() else []
+        self.assertEqual(set(polls[:40]), {'0.2'}, 'a pass with an event pending sleeps the stream poll, never the idle poll')
+        self.assertGreaterEqual(len(polls), 40, 'the events were served one per pass')
+        print(f'50 mixed pending events drained in {time.monotonic() - started:.2f}s over {len(polls)} passes at the default stream poll', flush=True)
         events = (self.root / 'events').read_text().splitlines()
         self.assertEqual(events[0].split()[0], 'N1')
         self.assertEqual(events[1].split()[0], 'N2')
@@ -505,15 +521,17 @@ echo 'HANDLED close-wrapped'
         self.assertIn('reason=rate', flood.read_text())
 
     def test_busy_handoff_adoption_preserves_identity_and_safe_clock(self):
-        self.script('tick', 'sleep 3\necho "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL"\n')
+        entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1')
         p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=5), 0)
+        self.assertEqual(p.wait(timeout=5 * load_scale()), 0)
         self.assertIn('child=busy', out.read_text())
+        self.until(entered.exists)
+        self.until(lambda: self.state().get('child', '0') != '0')
         before = self.state()
         self.inbox.write_text('during handoff\n')
         again, adopted = self.start()
-        self.until(lambda: self.state().get('sup') == str(again.pid))
+        self.until(lambda: self.state().get('sup') == str(again.pid) and self.state().get('child', '0') != '0')
         after = self.state()
         self.assertEqual(after['child'], before['child'])
         self.assertEqual(after['safe'], before['safe'])
@@ -2195,14 +2213,15 @@ class IdlePoll(StreamFixture):
         self.post_ready(1)
         self.until(lambda: (self.root / 'events').exists())
         at = float((self.root / 'events').read_text().split()[0])
-        self.until(lambda: self.sleeps(at).count('0.5') >= 1, seconds=10)
-        began = float(next(line.split()[0] for line in (self.root / 'sleeps').read_text().splitlines()
-                           if float(line.split()[0]) > at and line.split()[1] == '0.5'))
+        self.until(lambda: self.sleeps(at).count('0.5') >= 1)
         self.post_ready(2)
+        posted = self.doc1.stat().st_mtime
         self.until(lambda: len((self.root / 'events').read_text().splitlines()) >= 2)
         self.stop(p)
-        served = float((self.root / 'events').read_text().splitlines()[1].split()[0]) - began
-        self.assertLess(served, 0.5 + 0.4, 'one idle interval, plus the pass')
+        served = float((self.root / 'events').read_text().splitlines()[1].split()[0])
+        waited = [row.split()[1] for row in (self.root / 'sleeps').read_text().splitlines()
+                  if posted < float(row.split()[0]) < served and row.split()[1] == '0.5']
+        self.assertLessEqual(len(waited), 1, 'one idle interval, plus the pass: ' + repr(waited))
 
     def test_the_idle_poll_is_never_shorter_than_the_poll(self):
         self.env['CHIEF_WAIT_IDLE_POLL_SEC'] = '0.01'
@@ -2238,7 +2257,13 @@ class IdlePoll(StreamFixture):
         self.assertLess(len(seen), 40, 'a rejected sleep would spin the loop')
 
     def test_a_due_tick_puts_the_poll_back(self):
-        self.env['CHIEF_WAIT_INTERVAL'] = '3'
+        interval, due, ticks = 3600, self.root / 'tick-due', self.root / 'ticks'
+        self.env.update(CHIEF_WAIT_INTERVAL=str(interval), CHIEF_WAIT_STREAM_SOFT_SEC='1500',
+                        CHIEF_WAIT_STREAM_HARD_SEC='1600')
+        real, clock = shutil.which('date'), self.root / 'shim/date'
+        clock.write_text(f'#!/bin/sh\nif [ "$*" = +%s ] && [ -e "{due}" ]; then\n'
+                         f'    echo "$(($({real} +%s) + {interval}))"\nelse\n    exec {real} "$@"\nfi\n')
+        clock.chmod(0o755)
         p, _ = self.start()
 
         def runs():
@@ -2249,8 +2274,12 @@ class IdlePoll(StreamFixture):
                 else:
                     out.append([arg, 1])
             return out
-        self.until(lambda: len(runs()) >= 4, seconds=15)
+        self.until(self.slow(1))
+        self.assertEqual(len(ticks.read_text().splitlines()), 1, 'a tick fell due before the clock moved')
+        due.touch()
+        self.until(lambda: len(runs()) >= 4)
         self.stop(p)
+        self.assertEqual(len(ticks.read_text().splitlines()), 2, 'the clock moved past one deadline only')
         seen = runs()
         self.assertEqual(seen[0], ['0.05', 5])
         self.assertEqual(seen[1][0], '0.5')
