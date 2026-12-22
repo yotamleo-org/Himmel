@@ -145,7 +145,7 @@ const place = (src, dst) => {
 const same = (a, b) => a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
 const dropBackup = () => {
   const b = lstat(bak, { bigint: true });
-  return b === null || (same(b, lstat(rot, { bigint: true })) &&quietly(() => fs.unlinkSync(bak)));
+  return b === null || (same(b, lstat(rot, { bigint: true })) && quietly(() => fs.unlinkSync(bak)));
 };
 
 stillLocked();
