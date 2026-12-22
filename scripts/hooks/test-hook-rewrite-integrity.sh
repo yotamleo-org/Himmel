@@ -978,7 +978,7 @@ H4S="$(fx_commit S s1)"
 git -C "$FX_PROJ" checkout -q "$FX_BR"
 git -C "$FX_PROJ" merge -q --no-ff -s ours side -m 'merge side' >/dev/null 2>&1
 fx_publish HEAD
-if [ -n "$H4S" ] && git -C "$FX_PROJ" merge-base --is-ancestor "$H4S" "$FX_REF"; then
+if [ "$H4S" != "$H4A" ] && git -C "$FX_PROJ" merge-base --is-ancestor "$H4S" "$FX_REF"; then
   ok "R13149-4: control — the side commit is merged into the anchor"
 else
   bad "R13149-4: control — the side commit is not in the anchor's history"
