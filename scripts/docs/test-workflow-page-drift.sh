@@ -276,12 +276,9 @@ if target and mode == "unmark":
 elif target and mode in ("reword", "shift"):
     src = target["source"]
     path = os.path.join(dest, src["file"])
-    lines = open(path, encoding="utf-8").read().split("\n")
-    if mode == "reword":
-        lines[src["line"] - 1] = lines[src["line"] - 1].replace(src["text"], "REWORDED")
-    else:
-        lines.insert(0, "")
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    body = open(path, encoding="utf-8").read()
+    body = body.replace(src["text"], "REWORDED") if mode == "reword" else "\n" + body
+    open(path, "w", encoding="utf-8").write(body)
 json.dump(model, open(os.path.join(dest, rel), "w", encoding="utf-8"))
 if target:
     print(target["id"])
