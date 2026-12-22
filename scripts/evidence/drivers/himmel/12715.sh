@@ -20,7 +20,7 @@ s = os.stat(sys.argv[2])
 print(s.st_size, s.st_mtime_ns if "%Fm" in sys.argv[1] else s.st_mtime_ns // 10**9, s.st_ino, sep=":")' "$2" "$3" ;;
     esac
 }
-ts_merge_rows() { cat "$1"; }
+ts_merge_rows() { cat -- "$log"; }
 
 base="$(mktemp -d "${TMPDIR:-$HOME}/ev12715.XXXXXX")" || setup_error tmpdir # prim-ok: private fixture dir
 trap 'rm -rf -- "$base"' EXIT
