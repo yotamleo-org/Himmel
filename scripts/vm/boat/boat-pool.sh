@@ -152,6 +152,7 @@ admit_start() {
 
 cli_reason() {
     local text
+    # read-sink-ok: $1 is always this script's own stderr capture ($SCRATCH/new.err or the sync work file $w.err)
     text="$(head -c 400 "$1" 2>/dev/null | tr -cd 'A-Za-z0-9 _.,:=/-' | cut -c1-160)"
     if [ -z "$text" ] || boat_key_shaped "$text"; then text="no readable reason"; fi
     printf '%s' "$text"
