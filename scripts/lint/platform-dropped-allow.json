@@ -543,7 +543,9 @@
   "scripts/hooks/guard-pr-check-literal.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
-      "                case \"${x%.exe}\" in"
+      "                case \"${x%.exe}\" in",
+      "| (\"(?:^|[\\\\s;&|(\\\"'=])(?:[^\\\\s;&|(\\\"'=]*/)?(?:(?:\" + ($SHELLS | join(\"|\")) + \")(?:\\\\.exe)?|source|\\\\.|exec|eval)\\\\s+(?:-\\\\S+\\\\s+)*\\\\S*(?:\" + $names_re + \")\\\\.sh\") as $RUNGATE",
+      "  def pname: bname | sub(\"\\\\A=+\"; \"\") as $b | ($b | ascii_downcase | sub(\"\\\\.exe\\\\z\"; \"\")) as $c | if $c | isin($SHELLS) then $c else $b end;"
     ]
   },
   "scripts/hooks/infra-destroy-verbs.json": {
