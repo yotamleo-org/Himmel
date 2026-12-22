@@ -309,7 +309,10 @@ test("Waits on you counts the owed items when no worker doc was read, and only a
   expect(tile(live([], waits("- **4** item(s) need you")), "Waits on you")).toEqual(["4", "4 need you"]);
   expect(tile(live([], waits("- at least **4** item(s) need you (not read: x)")), "Waits on you")![0]).toBe("4+");
   expect(tile(live([], waits("- Items that need you: not available (x)")), "Waits on you")![0]).toBe("?");
-  expect(tile(live([], waits("- **0** item(s) need you", "- **1** worker(s) awaiting your GO", "- **0** worker question(s)")), "Waits on you")).toEqual(["1", "0 need you · 1 GO · 0 question"]);
+  const none = ["- **0** worker(s) awaiting your GO", "- **0** worker question(s)"];
+  expect(tile(live([], waits("- Items that need you: not available (x)", ...none)), "Waits on you")![0]).toBe("?");
+  expect(tile(live([], waits("- **2** item(s) need you", "- **1** worker(s) awaiting your GO", "- **0** worker question(s)")), "Waits on you")![0]).toBe("2+");
+  expect(tile(live([], waits("- **0** item(s) need you","- **1** worker(s) awaiting your GO", "- **0** worker question(s)")), "Waits on you")).toEqual(["1", "0 need you · 1 GO · 0 question"]);
 });
 
 test("a chief of a closed shift ends at the shift's close, and the backlog pointer leads to Status, in old reports too", () => {

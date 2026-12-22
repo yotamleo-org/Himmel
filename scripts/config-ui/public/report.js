@@ -74,7 +74,8 @@ function tiles(sections, view, soFar) {
   const gos = num(/\*\*(\d+)\*\* worker\(s\) awaiting/, wi.join("\n")), qs = num(/\*\*(\d+)\*\* worker question/, wi.join("\n"));
   const owed = /(at least )?\*\*(\d+)\*\* item\(s\) need you/.exec(wi.join("\n"));
   const noWorkers = gos === null && qs === null, asks = Number(gos || 0) + Number(qs || 0);
-  const waitN = noWorkers && !owed ? "?" : `${Math.max(asks, owed ? Number(owed[2]) : 0)}${owed && owed[1] ? "+" : ""}`;
+  const unread = wi.some((i) => /^Items that need you: not available/.test(i)), mine = owed ? Number(owed[2]) : 0;
+  const waitN = (noWorkers && !owed) || (unread && !asks) ? "?" : `${Math.max(asks, mine)}${unread || (owed && owed[1]) || (asks && mine) ? "+" : ""}`;
   const waitText = [owed && `${owed[1] || ""}${owed[2]} need you`, !(noWorkers && owed) && `${gos || 0} GO · ${qs || 0} question`].filter(Boolean).join(" · ");
   const t = (g, ic, label, n, val) => `<div class="tile ${g}${n === "0" ? " zero" : ""}"><span class="ic" aria-hidden="true">${ic}</span><span class="tname">${esc(label)}</span><span class="num">${esc(n)}</span><span class="tval">${esc(val)}</span></div>`;
   const [shipN, shipText] = shippedTile(sections, view, soFar), [spentN, spentText] = spentTile(spent), written = writtenText(view);

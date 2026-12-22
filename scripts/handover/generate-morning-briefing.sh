@@ -509,8 +509,8 @@ const dir = jiraMirrorDir(process.env), key = process.env.JIRA_PROJECT_KEY || "H
 const r = readRoadmap({ mirrorDir: dir, projects: [{ key, dir }], workers: { state: "absent" } });
 let names = ""; try { names = readFileSync(dir + ".versions.tsv", "utf8"); } catch {}
 const archived = new Set(names.split(/\r?\n/).map((l) => l.split("\t")).filter((f) => f[3] === "true").map((f) => f[0]));
-const rows = r.versions.map((v) => ({ v, total: Object.values(v.counts).reduce((a, b) => a + b, 0) }))
-  .filter(({ v, total }) => !v.rel && !archived.has(v.n) && total > 0 && !(r.releaseUnknown && v.counts.done + v.counts.wont === total)).slice(0, 3);
+const rows = (r.releaseUnknown ? [] : r.versions).map((v) => ({ v, total: Object.values(v.counts).reduce((a, b) => a + b, 0) }))
+  .filter(({ v, total }) => !v.rel && !archived.has(v.n) && total > 0).slice(0, 3);
 if (rows.length) console.log(rows.map(({ v, total }) => `${v.n} **${v.counts.done}**/${total} done`).join(" · ") + ` (Jira mirror${r.mirror.newest ? `, newest change ${r.mirror.newest.slice(0, 10)}` : ""})`);' 2>/dev/null) || release_parts=""
 fi
 # swallow-ok: a failed versions read leaves release_parts empty, so the line reads not available
