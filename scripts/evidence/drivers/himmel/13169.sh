@@ -43,6 +43,6 @@ check "lanes on 4 CPUs with SUITE_JOBS=3" 3 "$(lanes 4 3)"
 if [ "$bad" = 0 ]; then
   echo "EVIDENCE-CLAIM holds"
 else
-  echo "EVIDENCE-CLAIM fails: the runner still starts more than two suites at once on a GitHub runner"
+  echo "EVIDENCE-CLAIM fails: the runner's lane count on a GitHub runner is not the expected one (two, or SUITE_JOBS when set)"
   exit 1
 fi
