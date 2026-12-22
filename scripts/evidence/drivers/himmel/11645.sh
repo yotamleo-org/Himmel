@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: worktree.sh prune removes a merged T3 thread worktree and a stale-locked worktree whose merged PR head is its exact tip, and keeps a stale-locked worktree whose PR head differs.
-# mutate: scripts/worktree.sh:2084
+# mutate: scripts/worktree.sh:696
 set -u
 # not-shown: the live GitHub PR list and the real ~/.t3/worktrees, replaced by a scratch repo and a stub gh (https://cli.github.com/manual/gh_api)
 
@@ -54,8 +54,8 @@ moved="$w/wt-lock-moved"
 mk "$t3" feat/t3-merged
 mk "$exact" feat/lock-exact
 mk "$moved" feat/lock-moved
-git -C "$repo" worktree lock "$exact"
-git -C "$repo" worktree lock "$moved"
+git -C "$repo" worktree lock "$exact" || fail "lock $exact"
+git -C "$repo" worktree lock "$moved" || fail "lock $moved"
 
 echo "1. worktree.sh prune over a scratch repo: one merged T3 tree, two stale-locked trees"
 (cd "$repo" && PATH="$w/bin:$PATH" bash "$ROOT/scripts/worktree.sh" prune </dev/null >/dev/null 2>&1)

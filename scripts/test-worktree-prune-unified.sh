@@ -78,7 +78,7 @@ commit_in() { git -C "$1" add -A && git -C "$1" commit -q -m "$2"; }
 
 run_prune() {
     (
-        export PATH="$STUB_DIR:$PATH" STATES_FILE="$STATES" HANDOVER_DIR="$TMP_ROOT/handover" WORKTREE_ORPHAN_HOURS="${PRUNE_IDLE_HOURS:-6}"
+        export PATH="$STUB_DIR:$PATH" STATES_FILE="$STATES" FORGE=github HANDOVER_DIR="$TMP_ROOT/handover" WORKTREE_ORPHAN_HOURS="${PRUNE_IDLE_HOURS:-6}"
         cd "${PRUNE_CWD:-$REPO}" || exit 1
         set +e
         out=$(bash "$WORKTREE_SH" prune "$@" 2>&1)
@@ -277,6 +277,66 @@ out=$(run_prune --only "$W_SW_CL" --only-allow-unmerged)
 expect "8: a closed-PR T3 tree is kept" "$out" is_dir "$W_SW_CL"
 out=$(run_prune --only "$W_SW_OK" --only-allow-unmerged)
 expect "8: a T3 tree merged at the exact head is pruned" "$out" is_gone "$W_SW_OK"
+
+echo "CASE 9: Tier B counts each line on main once"
+W_REP="$TMP_ROOT/wt-rep"; mk_wt "$W_REP" feat/rep
+for _ in $(seq 1 40); do echo 'repeated line'; done > "$W_REP/rep.txt"; commit_in "$W_REP" "forty copies of one line"
+W_SECOND="$TMP_ROOT/wt-second"; mk_wt "$W_SECOND" feat/second
+printf 'base\nbase\n' > "$W_SECOND/README"; commit_in "$W_SECOND" "a second copy of a line main already had"
+W_BOTH="$TMP_ROOT/wt-both"; mk_wt "$W_BOTH" feat/both
+printf '/ign.local\n/ign.local\n' > "$W_BOTH/.gitignore"; commit_in "$W_BOTH" "a second copy that main also gets"
+printf 'repeated line\n' > "$REPO/rep.txt"
+printf '/ign.local\n/ign.local\n' > "$REPO/.gitignore"
+commit_in "$REPO" "main gets one repeated line and the second ignore copy"
+git -C "$REPO" update-ref refs/remotes/origin/main main
+out=$(PRUNE_IDLE_HOURS=0 run_prune --apply --include-landed)
+expect "9: 40 added copies against 1 on main are not landed" "$out" is_dir "$W_REP"
+expect "9: a second copy of a line the base already held is not landed" "$out" is_dir "$W_SECOND"
+expect "9: a second copy that main also has is landed" "$out" is_gone "$W_BOTH"
+
+echo "CASE 10: another process acts between the last check and the removal"
+RACE_BIN="$TMP_ROOT/race-bin"; mkdir -p "$RACE_BIN"
+REAL_GIT=$(command -v git) || bad "git"
+export REAL_GIT REPO
+cat > "$RACE_BIN/git" <<'SHIM'
+#!/usr/bin/env bash
+relock() { "$REAL_GIT" -C "$REPO" worktree unlock "$RACE_WT" 2>/dev/null; "$REAL_GIT" -C "$REPO" worktree lock --reason "live holder" "$RACE_WT"; }
+case "$RACE:$*" in
+    commit:*"worktree remove"*"$RACE_WT")
+        echo late > "$RACE_WT/late.txt"
+        "$REAL_GIT" -C "$RACE_WT" add late.txt && "$REAL_GIT" -C "$RACE_WT" commit -q -m late ;;
+    swap:*"worktree unlock $RACE_WT"|swap:"-C $RACE_WT rev-parse --absolute-git-dir") relock ;;
+    relock:*"worktree remove"*"$RACE_WT") relock ;;
+esac
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$RACE_BIN/git"
+run_race() { ( export RACE="$1" RACE_WT="$2"; shift 2; STUB_DIR="$RACE_BIN:$STUB_DIR" run_prune --apply "$@" ); }
+lock_reason() { git -C "$REPO" worktree list --porcelain | awk -v p="$1" '$0 == "worktree " p { f = 1; next } /^$/ { f = 0 } f && /^locked/ { print }'; }
+
+W_LATE="$TMP_ROOT/wt-late"; mk_wt "$W_LATE" feat/late
+seq 1 20 | sed 's/^/late line /' > "$W_LATE/late-app.txt"; commit_in "$W_LATE" "landed lines"
+seq 1 20 | sed 's/^/late line /' > "$REPO/late-app.txt"; commit_in "$REPO" "main gets the late-app lines"
+git -C "$REPO" update-ref refs/remotes/origin/main main
+out=$(PRUNE_IDLE_HOURS=0 run_race commit "$W_LATE" --include-landed)
+expect "10: the race ran (Tier B backup written)" "$out" has "$out" "backed up feat/late"
+expect "10: a commit made after the Tier B backup keeps its branch" "$out" test "$(git -C "$REPO" log -1 --format=%s feat/late 2>/dev/null)" = late
+
+W_LATE_A="$TMP_ROOT/wt-late-a"; mk_wt "$W_LATE_A" feat/late-a
+printf 'x\n' > "$W_LATE_A/work.txt"; commit_in "$W_LATE_A" "work"
+printf 'feat/late-a merged\n' >> "$STATES"
+out=$(run_race commit "$W_LATE_A")
+expect "10: a late commit on a merged branch keeps its branch" "$out" test "$(git -C "$REPO" log -1 --format=%s feat/late-a 2>/dev/null)" = late
+
+for kind in swap relock; do
+    w="$TMP_ROOT/wt-$kind"; mk_wt "$w" "feat/$kind"
+    printf 'x\n' > "$w/work.txt"; commit_in "$w" "work"
+    printf 'feat/%s merged\n' "$kind" >> "$STATES"
+    git -C "$REPO" worktree lock "$w"
+    out=$(run_race "$kind" "$w")
+    expect "10: $kind: a tree whose stale lock became a live one is kept" "$out" is_dir "$w"
+    expect "10: $kind: the live lock is still held" "$out" test "$(lock_reason "$w")" = "locked live holder"
+done
 
 echo
 echo "worktree-prune-unified: $PASS passed, $FAIL failed"

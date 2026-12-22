@@ -658,8 +658,11 @@ landed_enough() {
     case "$out" in "-"$'\t'*|*$'\n'"-"$'\t'*) return 1 ;; esac
     while IFS= read -r -d '' f; do
         out=$(
-            { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
-            | awk 'BEGIN { seen = 0 } /^\037$/ { seen = 1; next } !seen { m[$0] = 1; next } /^\+\+\+ (b\/|\/dev\/null)/ { next } /^\+/ { if ($0 !~ /^\+[[:space:][:punct:]]*$/) { t++; if (substr($0, 2) in m) h++ } } END { print t + 0, h + 0 }') || return 1
+            { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" show "$tip:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
+            | awk '/^\037$/ { part++; next } part < 1 { free[$0]++; next } part < 2 { free[$0]--; next }
+                /^\+\+\+ (b\/|\/dev\/null)/ { next }
+                /^\+/ && !/^\+[[:space:][:punct:]]*$/ { t++; add[substr($0, 2)]++ }
+                END { for (l in add) { n = free[l] + add[l]; if (n > add[l]) n = add[l]; if (n > 0) h += n } print t + 0, h + 0 }') || return 1
         total=$((total + ${out% *})); hit=$((hit + ${out#* }))
     done < <(git -C "$PRIMARY_WORKTREE" diff --name-only -z "$base" "$tip" 2>/dev/null)
     [ "$total" -gt 0 ] || return 1
@@ -674,6 +677,31 @@ write_prune_backup() {
     echo "SAVED clean-garden: backed up $br -> $ref; recover with: git branch <name> $ref"
 }
 PRUNE_TS=$(date -u +%Y%m%dT%H%M%SZ)
+
+delete_branch_at() {
+    local br="$1" tip="$2" list
+    list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null) || return 1
+    ! grep -qxF "branch refs/heads/$br" <<<"$list" || return 1
+    git -C "$PRIMARY_WORKTREE" update-ref --no-deref -d "refs/heads/$br" "$tip" 2>/dev/null || return 1
+    git -C "$PRIMARY_WORKTREE" config --local --remove-section "branch.$br" 2>/dev/null || true
+}
+
+LOCK_FILE=""
+LOCK_CLAIM=""
+claim_stale_lock() {
+    local wt="$1" seen="$2" gd now
+    gd=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    LOCK_FILE="$gd/locked"
+    LOCK_CLAIM="$gd/locked.prune-$$"
+    mv "$LOCK_FILE" "$LOCK_CLAIM" 2>/dev/null || return 1
+    if now=$(cat "$LOCK_CLAIM" 2>/dev/null) && [ "$now" = "$seen" ] && lock_reason_stale "$now"; then return 0; fi
+    restore_lock || true
+    return 1
+}
+restore_lock() {
+    ln "$LOCK_CLAIM" "$LOCK_FILE" 2>/dev/null || [ -e "$LOCK_FILE" ] || return 1
+    rm -f "$LOCK_CLAIM"
+}
 
 ignorable_artifact() {
     case "$1" in
@@ -2072,24 +2100,20 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
 
         if [ "$unlock_pending" -eq 1 ]; then
-            now_list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain) || now_list=""
-            now_line=$(awk -v p="$wt" '$0 == "worktree " p { f = 1; next } f && /^locked/ { print "L" substr($0, 7); found = 1; exit } f && /^$/ { exit } END { if (!found) print "none" }' <<<"$now_list")
-            now_reason="${now_line#L}"; now_reason="${now_reason# }"
-            if [ "$now_line" = "none" ] || [ "$now_reason" != "${WT_LOCK_REASONS[$i]}" ] || ! lock_reason_stale "$now_reason"; then
+            if ! claim_stale_lock "$wt" "${WT_LOCK_REASONS[$i]}"; then
                 keep_class "$wt" live
                 echo "WARN clean-garden: $br lock changed during the prune — kept ($wt)" >&2
                 note_stuck "$wt" "merged, but its lock changed during the prune"
                 SKIPPED=$((SKIPPED+1)); continue
             fi
-            git -C "$PRIMARY_WORKTREE" worktree unlock "$wt" >/dev/null 2>&1 || { keep_class "$wt" live; note_stuck "$wt" "merged, but its stale lock could not be released"; echo "WARN clean-garden: $br stale lock could not be released — kept ($wt)" >&2; SKIPPED=$((SKIPPED+1)); continue; }
             echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
         fi
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
-            if git -C "$PRIMARY_WORKTREE" branch -D "$br" >/dev/null 2>&1; then
+            if delete_branch_at "$br" "$br_tip"; then
                 echo "OK clean-garden: pruned $br ($wt)"
                 PRUNED=$((PRUNED+1))
             else
-                echo "WARN clean-garden: worktree removed but branch delete failed for $br — counted as partial" >&2
+                echo "WARN clean-garden: worktree removed but branch delete failed for $br (still there if it gained a commit during the prune) — counted as partial" >&2
                 note_stuck "$br" "worktree removed but the branch delete failed"
                 PARTIAL=$((PARTIAL+1))
             fi
@@ -2100,7 +2124,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
         else
             if worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
-                [ "$unlock_pending" -eq 0 ] || git -C "$PRIMARY_WORKTREE" worktree lock ${WT_LOCK_REASONS[$i]:+--reason "${WT_LOCK_REASONS[$i]}"} "$wt" >/dev/null 2>&1 \
+                [ "$unlock_pending" -eq 0 ] || restore_lock \
                     || echo "WARN clean-garden: $br could not be re-locked after a failed removal ($wt); lock it again by hand" >&2
                 note_stuck "$wt" "merged, but git refused the worktree removal"
                 echo "ERR clean-garden: failed to remove worktree $wt (re-dirtied? locked?) — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
