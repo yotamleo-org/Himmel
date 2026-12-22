@@ -6,7 +6,6 @@ set -u
 cd "${EVIDENCE_REPO:-.}" || exit 2
 
 [ -f scripts/docs/test-workflow-page-drift.sh ] || { echo "setup: the page drift suite is absent"; exit 2; }
-[ -f .github/workflows/main-tree-checks.yml ] || { echo "setup: the push-to-main workflow is absent"; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "setup: git is absent"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "setup: node is absent"; exit 2; }
 
