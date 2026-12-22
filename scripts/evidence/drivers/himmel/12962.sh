@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A pull request that edits a trust path which is not a selector path now gets the impacted selection plus the pr-tier line instead of the full sweep, while a selector path edit and a run outside impacted mode stay full.
-# not-shown: the real CI runner, the shard planner and a live pull request; the driver replays the selector on a throwaway fixture repo. See https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md
+# not-shown: the real CI runner, the shard planner and a live pull request; the driver replays the selector on a throwaway fixture repo. See https://github.com/yotamleo-org/Himmel
 # verify: feature
 # mutate: scripts/ci/impacted-selection.sh:120
 set -u
@@ -14,10 +14,12 @@ trap 'rm -rf -- "$w"' EXIT
 
 fx="$w/repo"
 mkdir -p "$fx/scripts/ci" "$fx/scripts/cr" "$fx/scripts/lib" "$fx/scripts/trusted" || setup "fixture directories"
-for f in scripts/ci/impacted-selection.sh scripts/cr/impacted-suites.sh scripts/cr/anchor-handoff.sh; do
-  cp "$ROOT/$f" "$fx/$f" || setup "copy $f"
+for f in ci/impacted-selection.sh cr/impacted-suites.sh cr/anchor-handoff.sh; do
+  cp "$ROOT/scripts/$f" "$fx/scripts/$f" || setup "copy $f"
 done
-[ ! -f "$ROOT/scripts/lib/review-default-base.sh" ] || cp "$ROOT/scripts/lib/review-default-base.sh" "$fx/scripts/lib/" || setup "copy lib"
+for f in "$ROOT"/scripts/lib/review-default-*.sh; do
+  [ ! -f "$f" ] || cp "$f" "$fx/scripts/lib/" || setup "copy lib"
+done
 printf '%s\n' '^scripts/trusted/' '^scripts/ci/' > "$fx/scripts/ci/ci-trust-paths.txt"
 printf '# conf\n' > "$fx/scripts/trusted/conf.sh"
 printf '#!/usr/bin/env bash\n# drives scripts/trusted/conf.sh\nexit 0\n' > "$fx/scripts/test-conf.sh"
