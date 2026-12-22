@@ -15,7 +15,7 @@ import { defaultRoot } from "./bus";
 import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
 
 export type PermissionMode = "bypassPermissions" | "dontAsk";
-export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_MODEL = "claude-opus-5-6";
 function resolveModel(): string {
   return process.env.TELEGRAM_CLAUDE_MODEL?.trim() || DEFAULT_MODEL;
 }

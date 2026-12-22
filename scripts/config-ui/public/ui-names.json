@@ -1,0 +1,121 @@
+{
+  "about": "UI names ruled by the operator on 2026-12-21. Internal names are unchanged. A user will speak in the UI names.",
+  "steps": [
+    {
+      "internal": "Instructions written",
+      "ui": "Waiting for an agent to start"
+    },
+    {
+      "internal": "With the chief",
+      "ui": "Waiting for the chief’s decision"
+    },
+    {
+      "internal": "Independent judge",
+      "ui": "Waiting for the independent reviewer (judge)"
+    },
+    {
+      "internal": "Agent says ready",
+      "ui": "Agent ready to merge"
+    },
+    {
+      "internal": "Cleared to push",
+      "ui": "Ready to open pull request"
+    },
+    {
+      "internal": "Behind another change",
+      "ui": "Waiting for another change to merge"
+    },
+    {
+      "internal": "Review not settled after three rounds",
+      "ui": "Waiting for a review decision (limit reached)"
+    },
+    {
+      "internal": "Launch refused, chief must answer",
+      "ui": "Start blocked, awaiting chief"
+    },
+    {
+      "internal": "Waiting for a test slot",
+      "ui": "Waiting for test capacity"
+    },
+    {
+      "internal": "Closed out",
+      "ui": "Agent finished, workspace cleared"
+    },
+    {
+      "internal": "Trust review",
+      "ui": "Reviewing changes to protected files"
+    }
+  ],
+  "words": [
+    {
+      "internal": "chief",
+      "ui": "chief",
+      "note": "stays"
+    },
+    {
+      "internal": "judge",
+      "ui": "independent reviewer (judge)",
+      "note": "a judge and a critic are both independent reviewers; the name in brackets says which"
+    },
+    {
+      "internal": "critic",
+      "ui": "independent reviewer (critic)",
+      "note": "same"
+    },
+    {
+      "internal": "station",
+      "ui": "local machine",
+      "note": "with the machine id once machines have ids"
+    },
+    {
+      "internal": "held by code",
+      "ui": "enforced automatically",
+      "note": ""
+    },
+    {
+      "internal": "only written",
+      "ui": "instructions only",
+      "note": "it is prose, not enforced"
+    },
+    {
+      "internal": "slice",
+      "ui": "subtask",
+      "note": "slice stays the internal word"
+    },
+    {
+      "internal": "worker, builder",
+      "ui": "assigned agent",
+      "note": "the role name, ruled in round 22; a sentence may say \"the agent\" once the role is clear; profiles make the role dynamic"
+    },
+    {
+      "internal": "brief",
+      "ui": "instructions",
+      "note": ""
+    },
+    {
+      "internal": "ruling",
+      "ui": "decision",
+      "note": ""
+    },
+    {
+      "internal": "green, red",
+      "ui": "passed, failed",
+      "note": ""
+    },
+    {
+      "internal": "refused",
+      "ui": "blocked",
+      "note": "stays red"
+    },
+    {
+      "internal": "A rule breaks here",
+      "ui": "A rule breaks here",
+      "note": "stays; it should never show"
+    },
+    {
+      "internal": "Paused, out of budget",
+      "ui": "Paused, out of budget",
+      "note": "stays"
+    }
+  ]
+}

@@ -3,20 +3,20 @@
   "surfaces": [
     {
       "file": "docs/handover/worker-preface.md",
-      "targets": { "opus": { "tuned_for": "5.5", "checked": "5.5" } },
+      "targets": { "opus": { "tuned_for": "5.5", "checked": "5.6" } },
       "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh", "scripts/eval/retrieval-eval/answer-ab.py"]
     },
     {
       "file": "docs/handover/afk-mode.md",
       "targets": {
         "fable": { "tuned_for": "5.2", "checked": "5.2" },
-        "opus": { "tuned_for": "5.5", "checked": "5.5" }
+        "opus": { "tuned_for": "5.5", "checked": "5.6" }
       },
       "sent_by": ["scripts/handover/arm-resume.sh"]
     },
     {
       "file": "scripts/cr/floor-reviewer.md",
-      "targets": { "opus": { "tuned_for": "5", "checked": "5.5" } },
+      "targets": { "opus": { "tuned_for": "5", "checked": "5.6" } },
       "sent_by": ["scripts/cr/claude-floor-review.sh"]
     },
     {
@@ -82,6 +82,7 @@
     "marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md",
     "marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md",
     "scripts/api-lane/judge-call.sh",
+    "scripts/cr/perspectives/evidence-claim.md",
     "scripts/cr/perspectives/outside-security.md",
     "scripts/cr/perspectives/pair-verifier.md",
     "scripts/cr/perspectives/pragmatist.md",

@@ -575,7 +575,7 @@ sc_handoff=$(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
     /^- / {
         line = $0; sub(/^- ([0-9]+:[0-9][0-9][ \t]+)?/, "", line)
         if (line ~ /^SUBCHIEF-RETIRING handoff=[^ ]+/) { match(line, /handoff=[^ ]+/); h = substr(line, RSTART + 8, RLENGTH - 8); open = 1 }
-        else if (line ~ /^SUBCHIEF-STARTED( |$)/) open = 0
+        else if (line ~ /^SUBCHIEF-STARTED( |$)/ && line !~ / shard=/) open = 0
     }
     END { if (open) print h }')  # swallow-ok: an unreadable doc reads as no retire line
 if [ -n "$sc_handoff" ]; then
@@ -590,6 +590,41 @@ if [ -n "$sc_handoff" ]; then
         esac
     fi
 fi
+
+shard_rows=$(python3 -I "$HERE/shard_state.py" rows --doc "$doc" 2>/dev/null) || shard_rows=""  # swallow-ok: an unreadable doc was already named unread above
+while IFS=$'\t' read -r sh_id sh_ret sh_att sh_hand sh_pend; do
+    [ -n "$sh_id" ] || continue
+    if [ "$sh_ret" = 1 ]; then
+        sh_live=""
+        if [ ! -f "$sh_hand" ]; then
+            sh_live=0
+        elif [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
+            [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "shard-$sh_id-threads"
+        else
+            sh_longer=$(printf '%s\n' "$shard_rows" | awk -F'\t' -v id="$sh_id" 'length($1) > length(id) && index($1, id) { printf "%s\"%s\"", sep, $1; sep = "," }')
+            sh_since=$(stat -c %Y "$sh_hand" 2>/dev/null || stat -f %m "$sh_hand" 2>/dev/null) || sh_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: a missing checkpoint predates no thread, so only a STARTED bullet clears the duty
+            sh_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --arg id "$sh_id" --argjson longer "[$sh_longer]" --argjson since "$sh_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and (.title | test("(^|[^a-z0-9])" + ($id | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i")) and (.title as $t | [$longer[] | . as $l | select($t | test("(^|[^a-z0-9])" + ($l | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i"))] | length == 0) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sh_live=""  # swallow-ok: an unparseable list adds no row
+        fi
+        if [ "$sh_live" = 0 ]; then
+            if [ ! -f "$sh_hand" ] || [ "$sh_att" -ge 3 ]; then
+                sh_next="escalate: the shard cannot continue on its own; bash $(q "$kit")/append-results.sh $(q "$doc") \"BLOCKED shard=$sh_id succession attempts=$sh_att handoff=$sh_hand\""
+            elif [ "$sh_att" -eq 2 ]; then
+                sh_next="replace: launch a replacement sub-chief for the shard from handoff=$sh_hand, then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\"; if the launch fails, run instead: bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-RETIRING shard=$sh_id handoff=$sh_hand\""
+            else
+                sh_next="retry: relaunch the shard's successor from handoff=$sh_hand (docs/handover/t3-lane-chief-brief-template.md), then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\"; if the launch fails, run instead: bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-RETIRING shard=$sh_id handoff=$sh_hand\""
+            fi
+            add "$(printf 'DUTY shard-succession-owed %s :: shard %s retired (attempt %s, handoff=%s) and no running thread titled for it was created since :: next: %s' "$sh_id" "$sh_id" "$sh_att" "$sh_hand" "$sh_next")"
+        fi
+    fi
+    if [ "${sh_pend:-0}" -ge 1 ]; then
+        if [ "$sh_pend" -ge 3 ]; then
+            sh_next="PAUSED at 3: the shard approves nothing new; bash $(q "$kit")/append-results.sh $(q "$doc") \"OPERATOR-ASK untransferred-approvals shard=$sh_id take or transfer the $sh_pend approvals\", then take each with SHARD-APPROVAL-TAKEN shard=$sh_id pr=<n>"
+        else
+            sh_next="take each: bash $(q "$kit")/append-results.sh $(q "$doc") \"SHARD-APPROVAL-TAKEN shard=$sh_id pr=<n>\""
+        fi
+        add "$(printf 'DUTY shard-approvals-owed %s :: %s untransferred approval(s) the main chief has not taken :: next: %s' "$sh_id" "$sh_pend" "$sh_next")"
+    fi
+done <<< "$shard_rows"
 
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
