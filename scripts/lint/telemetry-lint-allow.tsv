@@ -17,6 +17,11 @@ gate-edge	scripts/eval/escapes.py	import cr_ledger_eval	scripts/eval/cr-ledger/c
 gate-edge	scripts/eval/escapes.py	import eval_runs	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
 gate-edge	scripts/eval/escapes.py	import judge_accuracy	scripts/eval/judge-accuracy/judge_accuracy.py	import after a computed sys.path entry
 gate-edge	scripts/eval/cr-ledger/cr_ledger_eval.py	from eval_runs import bootstrap_ci	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
+gate-edge	scripts/lib/suite-bwrap.sh	. "$_SB_LIBDIR/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
+gate-edge	scripts/lib/suite-bwrap.sh	"$_b"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-bwrap.sh	eval "_hv=\${$_nm-}"	-	eval of a fixed assignment template with a variable name
+gate-edge	scripts/lib/suite-bwrap.sh	"$@"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-bwrap.sh	"${SUITE_BWRAP_ARGV[@]}"	-	variable or substitution in command position
 gate-edge	scripts/lib/vmsdk.py	from dotenv import dotenv_values	-	third-party module
 gate-edge	scripts/lib/vmsdk.py	import paramiko	-	third-party module
 consumer	scripts/evidence/drivers/himmel/12553.sh	scratch-only evidence driver that loads the ingesters
@@ -128,8 +133,7 @@ gate-edge	scripts/verify/check26.sh	bash "$record"	-	unresolved word
 gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/verify/check26.sh	python3 -I "$verify"	scripts/evidence/verify.py	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
-gate-edge	scripts/ci/run-shell-tests.sh	${_sbx[@]+"${_sbx[@]}"}	-	variable or substitution in command position
-gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx_head[@]}"	-	variable or substitution in command position
+gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx[@]}"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cov_gg"	scripts/lib/go-gate.sh	unresolved word
@@ -448,6 +452,7 @@ gate-edge	scripts/ci/run-shell-tests.sh	. "$REPO_ROOT/scripts/lib/override-env.s
 gate-edge	scripts/ci/run-shell-tests.sh	. "$REPO_ROOT/scripts/lib/portable-timeout.sh"	scripts/lib/portable-timeout.sh	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$REPO_ROOT/scripts/lib/proc-tree.sh"	scripts/lib/proc-tree.sh	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$REPO_ROOT/scripts/lib/runtime-preflight.sh"	scripts/lib/runtime-preflight.sh	unresolved word
+gate-edge	scripts/ci/run-shell-tests.sh	. "$REPO_ROOT/scripts/lib/suite-bwrap.sh"	scripts/lib/suite-bwrap.sh	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$REPO_ROOT/scripts/lib/suite-semaphore.sh"	scripts/lib/suite-semaphore.sh	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_res"	-	unresolved word
