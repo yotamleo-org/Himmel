@@ -253,6 +253,8 @@ def source_of(disk):
         others = users(medium) - {vm}
         if others:
             return others
+        if not users(medium):
+            break
         parent = re.search(r"^Parent UUID: +(\S+)", medium, re.M)
         if not parent or parent[1] == "base":
             break

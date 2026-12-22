@@ -111,7 +111,8 @@ case "${1:-}" in
             *) echo "VBoxManage: error: Could not find file for the medium '$3'" >&2; exit 1 ;;
         esac
         printf 'UUID:           %s\nParent UUID:    %s\nState:          created\n' "$3" "${up:-base}"
-        printf 'In use by VMs:  %s (UUID: %s-uuid)%s\nChild UUIDs:    child-uuid\n' "$vm" "$vm" "$at" ;;
+        [ "$vm" = "${FAKE_ORPHAN:-}" ] || printf 'In use by VMs:  %s (UUID: %s-uuid)%s\n' "$vm" "$vm" "$at"
+        printf 'Child UUIDs:    child-uuid\n' ;;
     clonevm)
         source="$2"; shift 2; name=""; snap=""
         while [ $# -gt 0 ]; do
@@ -766,6 +767,12 @@ check "start: an unrecorded clone made from ubuntu_new is reused" test "$rc" -eq
 check "start: the reused clone gets its source recorded" grep -qsx 'source=ubuntu_new' "$RECORD"
 default_start
 check "start: the next start of the reused clone reads no disk" test "$rc" -eq 0 -a "$(vbox_count showmediuminfo)" = 0
+rm -f "$RECORD"
+echo altsrc > "$FAKE_VBOX_STATE/himmel-bvl-2.parent"
+echo ubuntu_new > "$FAKE_VBOX_STATE/altsrc.parent"
+FAKE_ORPHAN=altsrc default_start
+check "start: an unrecorded clone over a disk no VM holds is not reused (exit 3)" test "$rc" -eq 3 -a ! -s "$RECORD"
+rm -f "$FAKE_VBOX_STATE/altsrc.parent"
 unregister himmel-bvl-2
 
 : > "$BVL_LOG"
