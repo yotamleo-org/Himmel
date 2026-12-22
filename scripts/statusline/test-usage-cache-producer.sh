@@ -499,8 +499,9 @@ run_test "(18c) a forced refresh after an account swap ignores the session pin a
   printf "%s" "{\"session_id\":\"s1\"}" | bash "$PRODUCER" || exit 1;
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" > "$HOME/.claude.json";
   new=$(current_account_hash);
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{},\"seven_day\":{\"utilization\":4,\"resets_at\":\"R7\"}}" "JSON" > "$stub";
   printf "%s" "{\"session_id\":\"s1\"}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" || exit 1;
-  jq -e --arg a "$new" ".account == \$a and .five_hour == {} and .seven_day.utilization == 0" "$CLAUDE_USAGE_CACHE" || exit 1;
+  jq -e --arg a "$new" ".account == \$a and .five_hour == {} and .seven_day.utilization == 4" "$CLAUDE_USAGE_CACHE" || exit 1;
   printf "%s" "{\"session_id\":\"s1\",\"rate_limits\":{\"seven_day\":{\"utilization\":50}}}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" 2>/dev/null || exit 1;
   [ "$(jq -r .account "$CLAUDE_USAGE_CACHE")" = "$old" ] || exit 1;
   rm -f "$HOME/.claude.json";

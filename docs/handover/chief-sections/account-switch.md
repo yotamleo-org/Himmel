@@ -49,7 +49,8 @@ and run the preflight again.
 
 Pass: `usage-preflight` prints the new account's `five_hour` / `seven_day` and
 `PROCEED` (or `SKIPPED-BANK` if that account is genuinely high). `BANK-UNKNOWN`
-means the cache is still the old account's; refresh again, or check the login.
+means there is no usable reading for this account (the cache is still the old
+account's, or its usage values are malformed); refresh again, or check the login.
 
 **4. Check the weekly budget override.** A standing override follows the new login
 with no step: once the cache from step 3 is the new account's, it holds there as it

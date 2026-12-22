@@ -40,7 +40,7 @@ cat > "$tmp/producer.sh" <<'EOF'
 printf '%s' "${USAGE_FORCE_REFRESH:-}" > "$SEEN"
 exec bash "$REAL_PRODUCER"
 EOF
-printf '%s\n' '#!/usr/bin/env bash' 'echo "{\"five_hour\":{},\"seven_day\":{\"utilization\":0}}"' > "$tmp/fetch.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "{\"five_hour\":{},\"seven_day\":{\"utilization\":3}}"' > "$tmp/fetch.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'true' > "$tmp/ps.sh"
 chmod +x "$tmp/ps.sh" "$tmp/fetch.sh"
 env -u CLAUDE_CONFIG_DIR -u CLAUDE_ACCOUNT_CONFIG -u USAGE_FORCE_REFRESH -u CADENCE_USAGE_SKIP_REFRESH HOME="$tmp/login" SEEN="$tmp/seen" \
@@ -50,9 +50,8 @@ env -u CLAUDE_CONFIG_DIR -u CLAUDE_ACCOUNT_CONFIG -u USAGE_FORCE_REFRESH -u CADE
   bash scripts/lib/usage-preflight.sh >/dev/null 2>&1 </dev/null
 seen="$(cat "$tmp/seen" 2>/dev/null)"
 echo "   forced: ${seen:-no}"
-stamped="$(jq -r .account "$tmp/swap.json" 2>/dev/null)"
 restamped=no
-[ "$stamped" = "$account" ] && restamped=yes
+jq -e --arg a "$account" '.account == $a and .seven_day.utilization == 3' "$tmp/swap.json" >/dev/null 2>&1 && restamped=yes
 echo "   cache restamped: $restamped"
 
 [ "$state" = funded ] || fail "the idle account is not funded"
