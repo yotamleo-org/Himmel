@@ -514,7 +514,7 @@ printf '%s|%s\n' "${MERGE_ON_GREEN_FULL_OUTPUT:-}" "${HIMMEL_CONSOLE_DOC:-}" >> 
 [ ! -f "$STUB/press.hook" ] || bash "$STUB/press.hook" "$1"
 cat "$STUB/press.out" 2>/dev/null
 f="$STUB/press.rc.$1"; [ -f "$f" ] || f="$STUB/press.rc"
-exit "$(cat "$f" 2>/dev/null || echo 0)"
+exit "$(cat "$f" 2>/dev/null || echo 0)" # read-sink-ok: the stub reads the rc file the suite wrote under $STUB
 EOF
 cat > "$STUB/t3-cli.sh" <<'EOF'
 #!/usr/bin/env bash

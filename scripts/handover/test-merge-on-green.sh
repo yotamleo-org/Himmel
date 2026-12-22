@@ -3145,7 +3145,7 @@ MOG_STATION="$lk2_station" MOG_ANCHOR_SETUP=lk2_setup STUB_NWO=yotamleo-org/Himm
     lk_run 0 "lk2: two real presses of one PR: the first merges"
 if [ "$(cat "$LAST_TMP/second.rc" 2>/dev/null)" = 28 ]; then pass; else fail "lk2: the second press did not exit 28 ($(cat "$LAST_TMP/second.rc" 2>/dev/null): $(cat "$LAST_TMP/second.out" 2>/dev/null))"; fi
 lk_merges 1 "lk2: one merge call"
-if [ "$(grep -c 'MERGED repo=' "$LAST_AUDIT")" -eq 1 ]; then pass; else fail "lk2: the post-merge steps did not run exactly once ($(cat "$LAST_AUDIT"))"; fi
+if [ "$(grep -c 'MERGED repo=' "$LAST_AUDIT")" -eq 1 ]; then pass; else fail "lk2: the post-merge steps did not run exactly once ($(cat "$LAST_AUDIT"))"; fi # read-sink-ok: the audit log this suite set up
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$MOG_SUITE_TMP/lk2-station.pid" ] && break; sleep 0.2; done
 lk2_pid=$(cat "$MOG_SUITE_TMP/lk2-station.pid" 2>/dev/null)
 if [ -n "$lk2_pid" ] && kill -0 "$lk2_pid" 2>/dev/null; then pass; else fail "lk2: the background station stub is not running, so the lock check proves nothing"; fi

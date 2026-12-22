@@ -128,7 +128,7 @@ press() {
 }
 
 now_s() {
-    if [ -n "${CHIEF_SILENT_GO_CLOCK:-}" ]; then cat "$CHIEF_SILENT_GO_CLOCK"; else date +%s; fi
+    if [ -n "${CHIEF_SILENT_GO_CLOCK:-}" ]; then cat "$CHIEF_SILENT_GO_CLOCK"; else date +%s; fi # read-sink-ok: fixture clock; go_scan unsets it without HIMMEL_TEST_FIXTURE=1
 }
 say() { printf '%s\n' "$1"; printed=1; }
 row() { [ "$dry" -eq 1 ] || printf '%s %s\n' "$(now_s)" "$*" >> "$state"; }
@@ -258,9 +258,10 @@ gate() {
     [ "$WHY" != idle ] || WHY=""
 }
 merge_press() {
-    local pr="$1" head="$2" class="$3" contract="$4" out rc line leaks=0 retired rest jt=""
-    out="$(mktemp "${TMPDIR:-/tmp}/sgm-press.XXXXXX")" || return
-    row start "$pr" "$head" || { rm -f "$out"; return; }
+    local pr="$1" head="$2" class="$3" contract="$4" dir out rc line leaks=0 retired rest jt=""
+    dir="$(himmel_tmp_mkdir sgm-press)" || return
+    out="$dir/out"
+    row start "$pr" "$head" || { rm -rf -- "$dir"; return; }
     pressed=1
     [ "$contract" != yes ] || jt=--jira-transition
     MERGE_ON_GREEN_FULL_OUTPUT=1 HIMMEL_CONSOLE_DOC="$CHIEF_DOC" \
@@ -289,7 +290,7 @@ merge_press() {
             "MAIN-RED advisory:"*) row owed "$pr" "$head" main-red "$line" ;;
         esac
     done 4< "$out"
-    rm -f "$out"
+    rm -rf -- "$dir"
     send_owed
 }
 scan_pr() {
@@ -342,6 +343,8 @@ go_scan() {
     cd "$REPO" || exit 2
     # shellcheck source=../../lib/flock.sh
     . "$REPO/scripts/lib/flock.sh" || exit 2
+    # shellcheck source=../../lib/himmel-tmp.sh
+    . "$REPO/scripts/lib/himmel-tmp.sh" || exit 2
     GH_BIN="$REPO/scripts/lib/gh-read.sh"
     [ -f "$GH_BIN" ] || GH_BIN=gh
     [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || unset JIRA_CMD CHIEF_SILENT_GO_CLOCK CP_STATE_DIR
