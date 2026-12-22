@@ -14,12 +14,15 @@ launcher="$root/scripts/claude-openrouter"
 w="$(mktemp -d "${TMPDIR:?}/ev-13174.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 stub_pid=""
 trap '[ -z "$stub_pid" ] || kill "$stub_pid" 2>/dev/null; rm -rf "$w"' EXIT
-mkdir -p "$w/home/.himmel" "$w/home/.claude" "$w/bin" "$w/run" "$w/chart" "$w/code"
+export HOME="$w/h" HIMMEL_POLICY_FOLLOWS_HOME=1
+. "$root/scripts/lib/load-dotenv.sh" || { echo "setup: load-dotenv"; exit 2; }
+cfg_dir="$(_himmel_policy_dir)" || { echo "setup: policy dir"; exit 2; }
+case "$cfg_dir" in "$w"/*) ;; *) echo "setup: the policy dir is not in scratch"; exit 2 ;; esac
+mkdir -p "$cfg_dir" "$w/h/.claude" "$w/bin" "$w/run" "$w/chart" "$w/code"
 : > "$w/chart/.salus"
-printf '{}' > "$w/home/.claude/settings.json"
+printf '{}' > "$w/h/.claude/settings.json"
 printf '#!/bin/sh\necho started > "%s/started"\n' "$w" > "$w/bin/claude"
-printf '#!/bin/sh\nexit 1\n' > "$w/bin/secret-tool"
-chmod +x "$w/bin/claude" "$w/bin/secret-tool"
+chmod +x "$w/bin/claude"
 printf '{"providers":{"openrouter":{}},"rules":[{"corpus":"*","provider":"openrouter","purpose":"*","verdict":"allow"}],"default":"deny"}' > "$w/matrix.json"
 
 : > "$w/requests"
@@ -35,15 +38,15 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do [
 port="$(cat "$w/port")"
 
 blocklist() {
-    printf '{"openrouter":{"models":[{"slug":"deepseek/ds-1","context_window":128000}]},"egress":{"openrouter_salus_blocked":%s}}' "$1" > "$w/home/.himmel/config.json"
+    printf '{"openrouter":{"models":[{"slug":"deepseek/ds-1","context_window":128000}]},"egress":{"openrouter_salus_blocked":%s}}' "$1" > "$cfg_dir/config.json"
 }
 bad=""
 launch() {
     local label="$1" want="$2" content="$3" rc seen=refused
     shift 3
     rm -f "$w/started"; : > "$w/requests"
-    ( cd "$w/run" && env -i PATH="$w/bin:$PATH" HOME="$w/home" TMPDIR="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 \
-        OPENROUTER_API_KEY=stub-key OPENROUTER_API_BASE="http://127.0.0.1:$port/api/v1" \
+    ( cd "$w/run" && env -i PATH="$w/bin:$PATH" HOME="$w/h" TMPDIR="$w" HIMMEL_POLICY_FOLLOWS_HOME=1 \
+        OPENROUTER_API_KEY="x" OPENROUTER_API_BASE="http://127.0.0.1:$port/api/v1" \
         CLAUDE_OPENROUTER_EGRESS_MATRIX="$w/matrix.json" CLAUDE_OPENROUTER_CWD="$content" "$@" \
         bash "$launcher" -p hi > "$w/out" 2>&1 )
     rc=$?
@@ -57,19 +60,20 @@ launch() {
     bad="$bad $label"
 }
 
+blocked=deepseek/ds-1
 echo "1. deepseek is blocked for salus: every slot refuses before a request"
 blocklist '["deepseek"]'
 for slot in OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS; do
-    launch "salus-$slot" "is blocked for salus" "$w/chart" "$slot=deepseek/ds-1"
+    launch "salus-$slot" "is blocked for salus" "$w/chart" "$slot=$blocked"
 done
-echo "2. Controls that must reach the stub"
-launch "salus-allowed-vendor" sent "$w/chart" OPENROUTER_MODEL=anthropic/claude-opus-5.6
-launch "other-content-blocked-vendor" sent "$w/code" OPENROUTER_MODEL=deepseek/ds-1
+echo "2. Controls that must reach the stub (the allowed vendor is the default, anthropic)"
+launch "salus-allowed-vendor" sent "$w/chart"
+launch "other-content-blocked-vendor" sent "$w/code" OPENROUTER_MODEL="$blocked"
 echo "3. A malformed list refuses, an empty list blocks nothing"
 blocklist '"deepseek"'
-launch "salus-malformed-list" "blocklist cannot be read" "$w/chart" OPENROUTER_MODEL=anthropic/claude-opus-5.6
+launch "salus-malformed-list" "blocklist cannot be read" "$w/chart"
 blocklist '[]'
-launch "salus-empty-list" sent "$w/chart" OPENROUTER_MODEL=deepseek/ds-1
+launch "salus-empty-list" sent "$w/chart" OPENROUTER_MODEL="$blocked"
 
 [ -z "$bad" ] || fail "wrong result for:$bad"
 echo "EVIDENCE-CLAIM holds"

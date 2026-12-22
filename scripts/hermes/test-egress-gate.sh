@@ -354,10 +354,14 @@ for m in deepseek/ds-1 Qwen/Q-1 qwen/q-1:nitro; do
     check "salus x openrouter: blocked model $m is refused rc 4" 4 "$rc"
     check_contains "salus x openrouter: ...by the blocklist ($m)" "is blocked for salus" "$err"
 done
+refused_by_list() {
+    check_contains "salus x openrouter: $1" "$2" "$err"
+    check_contains "salus x openrouter: $1 (the list refuses, not the matrix)" "blocklist does not clear model" "$err"
+}
 salus_gate --model '~qwen/q-latest'
-check_contains "salus x openrouter: a floating alias of a vendor with a blocked model refuses" "is blocked for salus" "$err"
+refused_by_list "a floating alias of a vendor with a blocked model refuses" "is blocked for salus"
 salus_gate --model openrouter/auto
-check_contains "salus x openrouter: the auto router refuses while a list is set" "names no vendor" "$err"
+refused_by_list "the auto router refuses while a list is set" "names no vendor"
 salus_gate
 check "salus x openrouter: no --model while a list is set is refused rc 4" 4 "$rc"
 check_contains "salus x openrouter: ...because the vendor is unknown" "names no vendor" "$err"
@@ -370,7 +374,7 @@ check_contains "salus x openrouter: a malformed list refuses" "blocklist cannot 
 rm -f "$HOME/.himmel/config.json"
 ln -s "$HOME/.himmel/gone.json" "$HOME/.himmel/config.json"
 salus_gate --model mistral/m-1
-check_contains "salus x openrouter: a config symlink to a missing file refuses" "blocklist cannot be read" "$err"
+refused_by_list "a config symlink to a missing file refuses" "(ENOENT)"
 rm -f "$HOME/.himmel/config.json"
 printf '{"egress":{"openrouter_salus_blocked":["deepseek"]}}' > "$HOME/.himmel/config.json"
 err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$INVOKE" --prompt-file "$TMP/salusproj/p.md" --provider openrouter --model deepseek/ds-1 2>&1)"; rc=$?
@@ -379,6 +383,12 @@ check_contains "invoke.sh hands the model to the gate: ...blocked by name" 'mode
 err="$(HIMMEL_POLICY_FOLLOWS_HOME=1 bash "$GATE" --prompt-file "$TMP/code/diff.txt" --provider openrouter --model deepseek/ds-1 2>&1)"; rc=$?
 check "content that is not salus is not judged by the blocklist" 0 "$rc"
 rm -rf "$HOME/.himmel"
+ln -s "$HOME/gone" "$HOME/.himmel"
+salus_gate --model mistral/m-1
+refused_by_list "a config folder symlink to a missing folder refuses" "(ENOENT)"
+rm -f "$HOME/.himmel"
+salus_gate --model mistral/m-1
+check_contains "salus x openrouter: no config at all blocks nothing by model, the matrix decides" "in the egress matrix" "$err"
 
 if [ "$FAILED" -gt 0 ]; then echo "---"; echo "FAIL $FAILED case(s)"; exit 1; fi
 echo "---"; echo "PASS all cases"; exit 0
