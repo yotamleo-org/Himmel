@@ -56,5 +56,5 @@ echo "   cache restamped: $restamped"
 
 [ "$state" = funded ] || fail "the idle account is not funded"
 [ "$seen" = 1 ] || fail "the refresh was not forced"
-[ "$restamped" = yes ] || fail "the cache still belongs to the old account"
+[ "$restamped" = yes ] || fail "the cache was not rewritten with the new account's usage"
 echo "EVIDENCE-CLAIM holds"
