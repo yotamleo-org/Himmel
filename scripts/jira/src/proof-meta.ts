@@ -64,9 +64,16 @@ function mdLines(md: string): string[] {
   return out;
 }
 
+const bodyLines = (body: unknown): string[] => (typeof body === 'string' ? mdLines(body) : adfLines(body));
+
+/** Whether the body has a proof_target line of its own, as opposed to reading as the sandbox default. */
+export function namesProofTarget(body: unknown): boolean {
+  return bodyLines(body).some((l) => LINE.exec(l)?.[1] === 'proof_target');
+}
+
 /** Read the two lines from ADF or markdown text. A missing proof_target reads as sandbox. */
 export function readProofMeta(body: unknown): ProofMeta {
-  const lines = typeof body === 'string' ? mdLines(body) : adfLines(body);
+  const lines = bodyLines(body);
   const meta: ProofMeta = { needs_model_call: null, proof_target: DEFAULT_PROOF_TARGET, invalid: [] };
   let seenNeeds = false;
   let seenTarget = false;
@@ -123,7 +130,11 @@ export function upsertProofMeta(doc: unknown, m: ProofMetaInput): unknown {
   return { ...src, type: src.type ?? 'doc', content };
 }
 
-/** For create: both lines are written whenever either flag is given. */
+/**
+ * For create: proof_target is written whenever either flag is given, defaulting
+ * to sandbox; needs_model_call only when --needs-model-call names it, since it
+ * has no default.
+ */
 export function applyCreateProofMeta(doc: unknown, m: ProofMetaInput): unknown {
   return upsertProofMeta(doc, { needsModelCall: m.needsModelCall, proofTarget: m.proofTarget ?? DEFAULT_PROOF_TARGET });
 }

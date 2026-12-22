@@ -77,6 +77,18 @@ describe('edit flags', () => {
     mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? {} : { fields: { description: stale, labels: ['standalone'], issuetype: { name: 'Task' } } }));
     await expect(run(registerEdit, 'edit', 'ACME-1', '--needs-model-call', 'no')).rejects.toThrow(/needs_model_call/);
   });
+
+  it('fails --proof-target sandbox when the read-back has no proof_target line', async () => {
+    const stale = markdownToAdf('Body');
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? {} : { fields: { description: stale, labels: ['standalone'], issuetype: { name: 'Task' } } }));
+    await expect(run(registerEdit, 'edit', 'ACME-1', '--proof-target', 'sandbox')).rejects.toThrow(/proof_target was not changed/);
+  });
+
+  it('fails when the read-back carries an invalid proof line', async () => {
+    const bad = markdownToAdf('Body\n\nproof_target: host');
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? {} : { fields: { description: bad, labels: ['standalone'], issuetype: { name: 'Task' } } }));
+    await expect(run(registerEdit, 'edit', 'ACME-1', '--needs-model-call', 'no')).rejects.toThrow(/proof_target: host/);
+  });
 });
 
 describe('get readback', () => {
@@ -109,5 +121,13 @@ describe('get readback', () => {
     mockRequest.mockResolvedValue(issue(markdownToAdf('Body')));
     await run(registerGet, 'get', 'ACME-1');
     expect(vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join('\n')).not.toMatch(/Proof target|Needs model call/);
+  });
+
+  it('text output prints an explicit sandbox target when the body names no model call', async () => {
+    mockRequest.mockResolvedValue(issue(markdownToAdf('Body\n\nproof_target: sandbox')));
+    await run(registerGet, 'get', 'ACME-1');
+    const lines = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain('Proof target: sandbox');
+    expect(lines.join('\n')).not.toMatch(/Needs model call/);
   });
 });

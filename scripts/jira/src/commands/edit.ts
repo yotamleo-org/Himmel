@@ -14,7 +14,7 @@ import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
 import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion } from './versions.js';
 import { PHASES, isPhaseLabel, phaseSwap, type Phase } from '../phase.js';
-import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
+import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, namesProofTarget, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
 import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
 
 export interface EditOptions {
@@ -194,10 +194,13 @@ function verifyReadBack(
   }
   if (proofFlags(o)) {
     const read = readProofMeta(got['description']);
+    if (read.invalid.length > 0) bad('proof metadata', 'valid lines', read.invalid.join('; '));
     if (o.needsModelCall !== undefined && read.needs_model_call !== o.needsModelCall) {
       bad('needs_model_call', o.needsModelCall ? 'yes' : 'no', read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no');
     }
-    if (o.proofTarget !== undefined && read.proof_target !== o.proofTarget) bad('proof_target', o.proofTarget, read.proof_target);
+    if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || !namesProofTarget(got['description']))) {
+      bad('proof_target', o.proofTarget, namesProofTarget(got['description']) ? read.proof_target : undefined);
+    }
   }
   if (o.parent) {
     const actual = (got['parent'] as { key?: string } | null | undefined)?.key;

@@ -1,7 +1,7 @@
 // Promise: a bad needs_model_call or proof_target value is accepted, a ticket with no proof_target line stops reading as sandbox, or an edit rewrites or duplicates the wrong description line.
 import { describe, it, expect } from 'vitest';
 import {
-  applyCreateProofMeta, parseNeedsModelCall, parseProofTarget, readProofMeta, upsertProofMeta,
+  applyCreateProofMeta, namesProofTarget, parseNeedsModelCall, parseProofTarget, readProofMeta, upsertProofMeta,
 } from './proof-meta.js';
 import { markdownToAdf } from './adf.js';
 
@@ -51,6 +51,22 @@ describe('readProofMeta', () => {
   });
   it('flags a repeated line', () => {
     expect(readProofMeta('proof_target: container\nproof_target: microvm\n').invalid).toEqual(['proof_target repeated']);
+  });
+});
+
+describe('namesProofTarget', () => {
+  it('tells an explicit sandbox line from the sandbox default', () => {
+    expect(namesProofTarget(markdownToAdf('Body\n\nproof_target: sandbox'))).toBe(true);
+    expect(namesProofTarget(markdownToAdf('Body\n\nneeds_model_call: no'))).toBe(false);
+    expect(namesProofTarget(null)).toBe(false);
+  });
+});
+
+describe('applyCreateProofMeta', () => {
+  it('writes the sandbox default but no needs_model_call line when only --proof-target is given', () => {
+    expect(readProofMeta(applyCreateProofMeta(markdownToAdf('Body'), { proofTarget: 'container' })))
+      .toEqual({ needs_model_call: null, proof_target: 'container', invalid: [] });
+    expect(namesProofTarget(applyCreateProofMeta(markdownToAdf('Body'), { needsModelCall: false }))).toBe(true);
   });
 });
 

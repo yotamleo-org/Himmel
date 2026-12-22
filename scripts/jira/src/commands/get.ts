@@ -4,7 +4,7 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
-import { DEFAULT_PROOF_TARGET, readProofMeta } from '../proof-meta.js';
+import { namesProofTarget, readProofMeta } from '../proof-meta.js';
 import { fetchAllComments, formatComments, selectComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
 
@@ -50,7 +50,7 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
 function proofMetaLines(issue: IssueWithLabels): string[] {
   const meta = readProofMeta(issue.fields.description);
   const bad = meta.invalid.map((l) => `Proof metadata invalid: ${l}`);
-  if (meta.needs_model_call === null && meta.invalid.length === 0 && meta.proof_target === DEFAULT_PROOF_TARGET) return [];
+  if (meta.needs_model_call === null && meta.invalid.length === 0 && !namesProofTarget(issue.fields.description)) return [];
   return [
     ...(meta.needs_model_call === null ? [] : [`Needs model call: ${meta.needs_model_call ? 'yes' : 'no'}`]),
     `Proof target: ${meta.proof_target}`,
