@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: a collector pass over a where-are-we ledger past the size bound compacts it under the lock, the folded state is unchanged, one previous copy is kept, and the next pass reads the small file
-# not-shown: the live ledger, a live Jira or GitHub, and macOS
-# tools: node
+# verify: fix
+# mutate: scripts/where-are-we/collect.mjs:328
 set -u
+# not-shown: the live ledger, a live Jira from https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/ or GitHub, and macOS
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
