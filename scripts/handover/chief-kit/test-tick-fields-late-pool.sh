@@ -212,7 +212,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     pd_slow_out="$(pd_slow)"; pd_rc=$?
     [ "$pd_rc" -eq 0 ] && pass 'a slow pool snapshot never holds the tick past its budget' || fail "a slow pool snapshot held the tick until the 120 s ceiling (rc $pd_rc)"
     pd_polls="$(grep -c poll "$pool_ev/polls" 2>/dev/null)"
-    if [ "${pd_polls:-0}" -ge 1 ] && [ "$pd_polls" -le 4 ]; then pass 'the tick polls a running snapshot for its 1 s TICK_POOL_WAIT and no longer'; else fail "the tick polled a running snapshot ${pd_polls:-0} times at 0.25 s, want 1 to 4 for TICK_POOL_WAIT=1"; fi
+    if [ "${pd_polls:-0}" -ge 1 ] && [ "$pd_polls" -le 4 ]; then pass 'the tick polls a running snapshot for its 1 s TICK_POOL_WAIT and no longer'; else fail "the tick polled a running snapshot ${pd_polls:-0} times at 0.25 s, want 1 to 4 for a 1 s pool wait"; fi
     contains 'the tick reads pool=? until the slow snapshot lands' "$pd_slow_out" ' pool=? '
     for _ in $(seq 1 1200); do [ ! -e "$pool_ev/started" ] || break; sleep 0.1; done
     same 'the snapshot was started and had written no rows when the tick returned' "$([ -e "$pool_ev/started" ] && echo started) $(find "$W/pd-slow-state" -name 'tick-pool-*.rows' 2>/dev/null | wc -l | tr -d ' ')" 'started 0'
