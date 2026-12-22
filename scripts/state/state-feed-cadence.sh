@@ -93,10 +93,10 @@ cmd_run_hourly() {
     mkdir -p "$STATE_DIR" || return 1
     prs="$STATE_DIR/wt-prs"
     if [ -z "$(find "$prs" -size +0 -mmin -$((ttl / 60)) 2>/dev/null)" ]; then
-        if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp" 2>/dev/null); then
-            mv -f "$prs.tmp" "$prs"
+        if (cd "$repo" && timeout -k 5 900 bash "$WORKTREE" pr-cache >"$prs.tmp.$$" 2>/dev/null) && mv -f "$prs.tmp.$$" "$prs"; then
+            :
         else
-            rm -f "$prs.tmp"; echo "ERR state-feed: worktree pr-cache failed"; rc=1
+            rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
         fi
     fi
     if [ -s "$prs" ]; then

@@ -111,6 +111,9 @@ check "a fresh PR cache is reused and a fresh plan index is left alone" '! grep 
 rm -f "$TMP/state/wt-prs"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed PR cache read exits 1 and skips the prune" '[ "$rc" = 1 ] && ! tail -n 1 "$TMP/worktree.calls" | grep -q "^prune"'
+printf '{}' >"$TMP/state/wt-prs"; touch -d '2 hours ago' "$TMP/state/wt-prs"; : >"$TMP/worktree.calls"
+STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "a stale PR cache after a failed refresh is never handed to prune" '[ "$rc" = 1 ] && ! grep -q "^prune" "$TMP/worktree.calls"'
 STUB_PRUNE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing prune exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "the hourly state chores failed" "$CADENCE_ALERT_FILE"'
 STUB_PLAN_REFRESH_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
