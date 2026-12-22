@@ -39,8 +39,10 @@ git init -q "$repo" || exit 1
 mkdir -p "$repo/scripts" "$repo/suites" || exit 1
 cp -R "$CI_DIR" "$CI_DIR/../lib" "$repo/scripts/" || exit 1
 cp "$RUNNER" "$repo/scripts/ci/run-shell-tests.sh" || exit 1
+[ -z "${SUITE_BWRAP_LIB:-}" ] || cp "$SUITE_BWRAP_LIB" "$repo/scripts/lib/suite-bwrap.sh" || exit 1
 cat > "$repo/suites/test-prune.sh" <<'SHEOF'
 #!/usr/bin/env bash
+# suite-sandbox: git-overlay
 root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -n "${GUARD_WANT_ADD:-}" ]; then
     git -C "$root" worktree add -q --detach "$TMPDIR/added" || exit 1
@@ -72,7 +74,7 @@ run_suite "$repo"
 check "primary checkout: the pruning suite runs" ran_green
 check "primary checkout: the sibling entry survives" test -d "$admin/sibling-wt"
 
-if bwrap --unshare-pid --ro-bind / / --overlay-src "$repo" --tmp-overlay "$repo" true >/dev/null 2>&1; then
+if [ ! -e /run/.himmel-suite-sandbox ] && bwrap --unshare-pid --ro-bind / / --overlay-src "$repo" --tmp-overlay "$repo" true >/dev/null 2>&1; then
     run_suite "$runner_wt" GUARD_WANT_ADD=1
     check "overlay: a suite can still add a worktree" ran_green
     check "overlay: the added worktree leaves no host entry" test ! -e "$admin/added"
@@ -80,12 +82,13 @@ else
     echo "SKIP overlay cases: bwrap has no --tmp-overlay here"
 fi
 
-mkdir -p "$tmp/shim" || exit 1
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != --tmp-overlay ] || exit 1; done\nexec %q "$@"\n' \
-    "$(command -v bwrap)" > "$tmp/shim/bwrap"
-chmod +x "$tmp/shim/bwrap"
-run_suite "$runner_wt" PATH="$tmp/shim:$PATH"
+sblib="$runner_wt/scripts/lib/suite-bwrap.sh"
+cp "$sblib" "$tmp/suite-bwrap.orig" || exit 1
+sed 's/^_sb_overlay_ok() {$/_sb_overlay_ok() { return 1/' "$tmp/suite-bwrap.orig" > "$tmp/suite-bwrap.noov" || exit 1
+check "no overlay support: the probe is really replaced" test -n "$(diff "$tmp/suite-bwrap.orig" "$tmp/suite-bwrap.noov")"
+cp "$tmp/suite-bwrap.noov" "$sblib" || exit 1
+run_suite "$runner_wt"
+cp "$tmp/suite-bwrap.orig" "$sblib" || exit 1
 check "no overlay support: the pruning suite runs" ran_green
 check "no overlay support: the sibling entry survives" test -d "$admin/sibling-wt"
 

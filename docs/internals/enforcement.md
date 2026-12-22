@@ -3356,7 +3356,7 @@ sanctioned-script path (`export "$n=1"`), a program word that hides both its
 
 **Suite concurrency budget.** Test suites share a machine-wide
 semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 6) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
+(default 3) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
 sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
 of this worktree's suite runners; a directory option aimed outside the worktree
 is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once
@@ -5058,7 +5058,7 @@ Reads fill with `scripts/context-fill.sh --percent` on the hook's
 (or `none`) the hook exits 0 with no output for PreToolUse and PreCompact at any
 fill; `headed-arm-worker.sh --context-guard compact|handoff` turns it on, and so does a
 native-lane Sonnet 5.5 launch on a profile with `sonnetContextGuard` (`worker-impl` and
-`worker-eval` compact, at 850000) or a native-lane Opus 5.5 launch on a profile
+`worker-eval` compact, at 850000) or a native-lane Opus 5.6 launch on a profile
 with `opusContextGuard` (every `worker-*` profile compacts, at
 850000 with the deny at 740000 tokens). One
 reference: [`worker-context-guard.md`](worker-context-guard.md).
@@ -6226,7 +6226,8 @@ only the tick's `denials=` field.
 - **Refusal.** `headed-arm-worker.sh` exits **14**, naming `ack-denial.sh`, when the
   session name or the doc's worktree slug has a `SHIP-STEP`/`PAUSE-RISK` page
   newer than its latest ack and with no matching waiter ack. `--ignore-denials` overrides. No record, an acked
-  one, a `REPEAT`, or an unreadable record launches (fail open); the check runs
+  one or a `REPEAT` launches; an existing page record that is unreadable or corrupt
+  refuses with exit 14 and names the file; the check runs
   before `--dry-run`'s exit, so a dry run predicts the refusal.
 - **Known limits.** Timestamps are 1 s granularity (a page in the same second as
   an ack reads as acked). A `<dir>#<sid8>` worker can be paged and acked but a
@@ -7063,6 +7064,85 @@ a new `scripts/harnesses/<id>.json` descriptor, gets no pin from a re-run, and
 the launcher's own check still refuses it. A new descriptor must land on main
 before a session trusts it. Suite: `scripts/hooks/test-record-hook-integrity.sh`
 rows H8 and H9.
+
+**Anchor-line re-pin.** Check 1 above is no longer the only
+way in. When the on-disk bytes are neither the tip's blob nor the update
+channel's release blob, the launcher walks the anchor line once:
+`git log --first-parent --diff-merges=first-parent --no-renames --raw -n 256
+<tip> -- <path>`, newest first, reading each listed commit's post-image blob
+for the path. It accepts when the on-disk blob appears before the pinned blob
+and the pinned blob appears further down. Then checks 2 and 3 run unchanged,
+and the pin and anchor advance as above. The floor is per file (the newest
+row holding that file's pinned blob), not the record's shared `anchor`, so a
+second hook re-pinning at the tip does not empty the window for a hook still
+at an older main-line version. Every other outcome denies, with a reason that
+names what is true:
+- `disk bytes are older than the pinned blob on the anchor line`: the pinned
+  blob appears first and the on-disk blob below it (a downgrade, or bytes
+  below a later return of the pinned bytes);
+- `disk bytes are not on the first-parent anchor line within 256 commits`:
+  uncommitted, tampered, side-branch-only or unmerged bytes, or bytes more than
+  256 path-changing commits below the tip;
+- `pinned blob is not on the first-parent anchor line within 256 commits`:
+  an ahead pin (an unmerged hook change) whose disk was restored.
+
+The walk compares blob identity, not version order. A superseded main-line
+version above the pin's newest occurrence is accepted and runs for the rest of
+the session (the next merge of `origin/<default>` re-pins to the fix). The
+channel rule (`HIMMEL_UPDATE_CHANNEL` or the install profile's `channel`,
+highest release only) runs first and still decides alone for bytes at or
+below the pin's newest occurrence or off the first-parent line; above the pin
+the walk accepts a non-highest release's bytes too. A pin equal to the disk
+spawns no git, as before. Suite: `scripts/hooks/test-hook-rewrite-integrity.sh`
+rows R13149-1 to R13149-9, R13149-27 to R13149-29, R13149-31 and R13149-32, and the rebuilt channel
+rows 65 to 70.
+
+**The literal git repair route.** A drifted pin used to deny every Bash call,
+including the `git merge` that would restore the bytes. Now, when a hook's
+verdict is drift (`isPinDrift`: a pin mismatch, any `sourced-lib:` verdict,
+guard data) and the hook is not in `NEVER_BYPASS_HOOKS`, the launcher skips
+that one hook for one call when all of these hold:
+1. the call is a Claude-lane `PreToolUse` `Bash` call (no `himmel_lane` key);
+2. the command, with outer spaces, tabs and newlines removed, equals one
+   string of `repairLiterals(record)`: `git fetch origin`,
+   `git merge origin/<D>`, `git merge --no-edit origin/<D>` (`<D>` from the
+   record's `anchor_ref`), `git merge --abort`, and `git checkout <S>` when the
+   record's `start_branch` is a plain branch name that still resolves. The
+   match is string equality; any chaining, redirection, substitution, env
+   prefix, `git -c`/`-C`, extra argument or doubled space falls outside it;
+3. the record is v2, `CLAUDE_PROJECT_DIR` is a linked worktree of the record's
+   git dir (never the primary checkout), the payload's `cwd` is inside that
+   worktree, no directory from the `cwd` up to (not including) the worktree
+   root holds a `.git` or `HEAD` entry, and none of `REPAIR_REFUSE_ENV`
+   (`GIT_REDIRECT_VARS` plus `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`,
+   `GIT_EXEC_PATH`) is set in the launcher's environment;
+4. one line `{…, "via": "repair-literal", "command": <literal>}` is appended
+   to `<git_dir>/hook-integrity-bypass.jsonl` first; a failed write denies.
+
+The route covers the project chain (the member is logged as `skip` with reason
+`INTEGRITY-REPAIR`), the project lone hooks, the plugin-delivered lone hooks in
+`hooks.json`, and runner-library drift on both paths. Intact hooks still run
+and can deny; `publish-window`, `missing-record`, `escapes-project` and
+`unwalkable` verdicts are never skipped. The route writes no pin and no
+anchor: after git restores committed bytes, the next call re-pins by the tip
+rule or the walk. The drift deny names the session's literals when the place
+qualifies. The recorder writes `start_branch` only when it creates a v2
+record; a resume never changes it.
+
+Residuals and limits: the Bash tool's own shell (`CLAUDE_ENV_FILE`, the shell
+snapshot) is not visible to the launcher, so a git variable set only there
+steers the literal; a skipped hook's verdict on the literal is not consulted.
+`origin/<D>` is git's short name, so a local branch or tag of that name shadows
+the remote-tracking ref in the merge, as it does when every hook is intact;
+merged hook bytes that differ from their pin are still checked against the full
+anchor ref on the next call.
+The plugin-delivered entries run the plugin cache's launcher, so they carry the
+route only after `himmel-update` installs the bumped `himmel-ops` version and
+the session reloads. A worktree on a branch cut before this change runs its
+own older launcher for the project chain and lone hooks, with no route.
+Suite: `scripts/hooks/test-hook-rewrite-integrity.sh` rows R13149-10 to
+R13149-26 and R13149-30; recorder rows H13149-1 to H13149-4 in
+`scripts/hooks/test-record-hook-integrity.sh`.
 
 **New worker-lane fence — the anchor-tamper class in
 `block-worker-write-fence.sh`.** Re-pinning off `origin/<default>` makes

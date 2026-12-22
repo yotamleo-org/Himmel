@@ -760,6 +760,10 @@ if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && [ "$verb" != repair-11815 ] && { [
     exit 2
 fi
 
+rr_offline_stop() {
+    echo "review-round: OFFLINE-STOP reason=github-unreachable step=$1 exit=8 recovery='restore the network or gh auth, then re-run the same start command; a base commit GitHub does not have reads the same, so then re-run with a base already on the default branch'" >&2
+}
+
 if [ -n "$base_sha" ]; then
     rr_phase verify-base
     # shellcheck source=scripts/lib/timeout-bin.sh
@@ -781,6 +785,7 @@ if [ -n "$base_sha" ]; then
     esac
     if [ -z "$_vb_got" ] || [ -z "$_vb_def" ] || ! git check-ref-format --branch "$_vb_def" >/dev/null 2>&1; then
         echo "review-round: --base-sha '$base_sha' cannot be verified (unresolvable commit or unreadable remote default branch) - refused" >&2
+        [ -z "$_vb_got" ] || rr_offline_stop base-sha-verify
         exit 8
     fi
     _vb_status="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" api "repos/{owner}/{repo}/compare/$_vb_got...$_vb_def" --jq .status 2>/dev/null)" || _vb_status=""
@@ -788,6 +793,7 @@ if [ -n "$base_sha" ]; then
         identical|ahead) base_sha="$_vb_got" ;;
         *)
             echo "review-round: --base-sha $_vb_got is not on the remote $_vb_def history (gh compare says '${_vb_status:-unreadable}') - refused" >&2
+            [ -n "$_vb_status" ] || rr_offline_stop base-sha-verify
             exit 8 ;;
     esac
 fi
@@ -2073,6 +2079,15 @@ ci_red_record() {
     printf '%s %s %s\n' "$delta_from" "$delta_to" "$ci_red_names" > "$cired_tmp" || return 1
 }
 
+rethink_prompt() {
+    {
+        echo "review-round: RETHINK - $branch has used 3 full review rounds; stop patching the same assumption. Answer before any further fix:"
+        echo "review-round: RETHINK 1. What assumption did the last 2+ fixes share?"
+        echo "review-round: RETHINK 2. What concrete evidence would disprove that assumption?"
+        echo "review-round: RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?"
+    } >&2
+}
+
 delta_check() {
     full_note="a 4th full round is refused"
     delta_reuse=0
@@ -2081,6 +2096,7 @@ delta_check() {
     delta_verdict=""
     if [ "$full_arg" -eq 1 ]; then
         echo "review-round: $branch already ran 3 full rounds - a --full round past the cap is refused; a round past the cap reviews the increment" >&2
+        rethink_prompt
         return 8
     fi
     if [ -f "$delta_state" ]; then
@@ -2233,6 +2249,7 @@ delta_refuse() {
     else
         echo "$1" >&2
     fi
+    rethink_prompt
 }
 
 # Legacy judge-go replaces the capped panel's delta review; --cross-family

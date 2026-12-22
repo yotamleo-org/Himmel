@@ -441,9 +441,10 @@ def decision(opt):
             raise ValueError('explicit main/station/candidate ancestry judgement required')
     else:
         nxt = verdict.get('next', {})
-        datetime.date.fromisoformat(nxt.get('due', ''))
+        if nxt.get('actor') != 'proof':
+            datetime.date.fromisoformat(nxt.get('due', ''))
         if nxt.get('actor') not in ('proof', 'worker', 'chief', 'operator') or any(not isinstance(nxt.get(f), str) or not nxt[f].strip() or '\n' in nxt[f] for f in ('text', 'capability', 'wake')):
-            raise ValueError('KEEP needs exact action, capable actor, due and wake')
+            raise ValueError('KEEP needs exact action, capable actor and wake')
         if nxt['actor'] == 'proof' and substantive_fail(evidence) and not fix_commit_after(row['key'], int(row['epoch'])):
             raise ValueError('the proof failed and no commit citing [%s] has landed on main since: KEEP needs actor worker or chief (a code fix, or a reopen), not another proof run' % row['key'])
     if opt.check:
@@ -455,7 +456,9 @@ def decision(opt):
     if not close or current.get('unstamped'):
         nxt = verdict['next'] if not close else dict(actor='chief', capability='version placement',
               text='Reconcile version placement: ' + str(current['unstamped']), due=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), wake='version placement confirmed')
-        metadata = {k: nxt[k] for k in ('actor', 'capability', 'due', 'wake')}
+        metadata = {k: nxt[k] for k in ('actor', 'capability', 'wake')}
+        if nxt['actor'] != 'proof':
+            metadata['due'] = nxt['due']
         metadata['source_id'] = row['id']
         metadata['action'] = 'next-step' if not close else 'version-reconciliation'
         metadata['decision_hash'] = decision_hash
