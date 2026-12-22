@@ -56,6 +56,10 @@ status_red_rows() {
 
 file_mode() { stat -c '%a' "$1"; }  # gnu-ok: the guest is Linux
 
+sorted_keys_sha256() {
+  { jq -S . "$1" 2>/dev/null || cat "$1"; } | sha256sum | cut -d' ' -f1
+}
+
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 set -uo pipefail
@@ -85,7 +89,7 @@ CACHE="$HOME/.claude/himmel"
 SECRET="over-install-throwaway-secret"
 RULE='OVR-[0-9]+'
 
-rm -rf "$WORK" "$HOME/.himmel" "$CACHE"
+rm -rf "$WORK" "$HOME/.himmel" "$CACHE" "$HOME/.local/bin/himmelctl" "$HOME/.local/bin/himmelctl.js"
 mkdir -p "$TREE" "$PROJ"
 tar -xzf "$BASE_TGZ" -C "$TREE" || { echo "over-install-guest: cannot extract the base tree" >&2; exit 2; }
 git -C "$PROJ" init -q -b main
@@ -169,7 +173,10 @@ else
 fi
 
 snap() { ( cd "$WORK" && find proj/.claude proj/scripts hm/.env "$HOME/.claude.json" "$HOME/.claude/settings.json" "$HOME/.himmel/himmel.conf" \
-    -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    -type f ! -name 'settings*.json' -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    for f in proj/.claude/settings*.json "$HOME/.claude/settings.json"; do
+      [ ! -f "$f" ] || printf '%s  %s\n' "$(sorted_keys_sha256 "$f")" "$f"
+    done
     # symlinks: path and target  # gnu-ok: the guest is Linux
     find proj/.claude proj/scripts "$HOME/.claude" -type l -printf '%p -> %l\n' 2>/dev/null | sort ); }
 snap > "$WORK/snap-a.txt"
