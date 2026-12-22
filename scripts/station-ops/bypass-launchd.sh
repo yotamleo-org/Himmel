@@ -101,7 +101,8 @@ code_ids() {
     local out p
     [ -n "$1" ] || return 1
     out=$(for p in "${WATCHED[@]}"; do printf '%s:%s\n' "$1" "$p"; done | gitd cat-file --batch-check='%(objectname)' 2>/dev/null |
-        sed 's/^.* missing$/-/' | paste -sd/ -)
+        sed 's/^.* missing$/-/' | tr '\n' /)
+    out=${out%/}
     [[ "$out" =~ ^([0-9a-f]{40,64}/){3}[0-9a-f/-]+$ ]] || return 1
     printf '%s\n' "$out"
 }
