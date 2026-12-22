@@ -199,7 +199,6 @@ test("the bell and the rail badge count the unowned pull request, the overdue ho
 });
 
 test("failing checks, conflicts and open needs are shown as they are, and a CI that nobody knows is no zero", async ({ page }) => {
-  test.skip(OWN, "needs the route");
   problems = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { jiraCopy: true, seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env; } });
