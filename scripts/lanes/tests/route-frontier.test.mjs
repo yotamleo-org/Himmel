@@ -200,7 +200,7 @@ test('ask keeps the table route and records the shadow pick on the answer and th
   assert.equal(answer.alias, 'sonnet');
   assert.equal(answer.frontier_pick.model, 'gpt-6.3-astra');
   assert.equal(answer.frontier_version, SEED.updated);
-  assert.deepEqual([r.rows[0].event, r.rows[0].model, r.rows[0].frontier_pick, r.rows[0].frontier_version], ['ask', 'claude-sonnet-5-5', answer.frontier_pick, SEED.updated]);
+  assert.deepEqual([r.rows[0].event, r.rows[0].model, r.rows[0].frontier_pick, r.rows[0].frontier_version], ['ask', 'claude-sonnet-5-6', answer.frontier_pick, SEED.updated]);
 });
 
 test('ask with no lane read carries no frontier field, and a lane read with no candidate carries a null pick', () => {

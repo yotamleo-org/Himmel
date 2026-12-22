@@ -446,6 +446,26 @@
       }
     },
     {
+      "kind": "cadence:state-feed",
+      "class": "monitor",
+      "sender": "scripts/state/state-feed-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:state-chores",
+      "class": "monitor",
+      "sender": "scripts/state/state-feed-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:qmd-outage",
       "class": "monitor",
       "sender": "scripts/himmel-doctor.sh",

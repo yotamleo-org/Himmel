@@ -506,7 +506,7 @@ test('a retired or unlisted Anthropic model exits 2 naming the current one, and 
 });
 
 test('a current Anthropic id and the opus and sonnet aliases pass model validation and reach the call', () => {
-  for (const [model, want] of [['claude-opus-5-6', currentId('opus')], ['claude-sonnet-5-5', currentId('sonnet')],
+  for (const [model, want] of [['claude-opus-5-6', currentId('opus')], ['claude-sonnet-5-6', currentId('sonnet')],
     ['opus', currentId('opus')], ['sonnet', currentId('sonnet')]]) {
     const f = fixture();
     const r = f.run(withModel(f, model));

@@ -968,7 +968,7 @@ rc=0; out="$(WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run --consu
 check "41b dry-run --consult --profile design-motion: exit 0" "$rc" "0"
 contains "41b dry-run reports consult=1" "$out" "consult=1"
 contains "41b dry-run uses the consult preface" "$out" "docs/handover/consult-preface.md"
-contains "41b dry-run defaults the model to sonnet" "$out" "claude-sonnet-5-5"
+contains "41b dry-run defaults the model to sonnet" "$out" "claude-sonnet-5-6"
 
 door="$tmp/door"; mkdir -p "$door"; door_log="$tmp/door.log"
 export BRIEF_LINT_TEST_BUCKET="$door" BRIEF_LINT_TEST_LOG="$door_log"
