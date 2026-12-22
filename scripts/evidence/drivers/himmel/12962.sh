@@ -2,7 +2,7 @@
 # evidence: A pull request that edits a trust path which is not a selector path now gets the impacted selection plus the pr-tier line instead of the full sweep, while a selector path edit and a run outside impacted mode stay full.
 # not-shown: the real CI runner, the shard planner and a live pull request; the driver replays the selector on a throwaway fixture repo. See https://github.com/yotamleo-org/Himmel
 # verify: feature
-# mutate: scripts/ci/impacted-selection.sh:120
+# mutate: scripts/ci/impacted-selection.sh::impacted) trust_hit=
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
@@ -57,5 +57,15 @@ out="$(sel all conf)"
 echo "a non-selector trust path under SUITE_TIER_MODE=all:"
 printf '%s\n' "$out" | sed -n '1p'
 printf '%s\n' "$out" | grep -qx 'mode full' || fail "the all mode no longer sweeps in full on a trust path"
+
+cp "$ROOT/scripts/ci/nightly-catch.sh" "$w/nc.sh" || setup "copy nightly-catch"
+printf 'scripts/a/test-loc.sh\tlocal\tx\nscripts/a/test-pr.sh\tpr\tx\n' > "$w/tiers.tsv"
+printf 'scripts/a/test-loc.sh\nscripts/a/test-pr.sh\n' > "$w/red.txt"
+out="$(bash "$w/nc.sh" --red-file "$w/red.txt" --tiers "$w/tiers.tsv" 2>&1)"
+echo "a failing local-tier suite on the nightly sweep:"
+printf '%s\n' "$out" | grep '^nightly_catch_count'
+printf '%s\n' "$out" | grep -qx 'nightly_catch_count 1' || fail "a red local-tier suite is not counted as a nightly catch"
+printf '%s\n' "$out" | grep -qx 'catch scripts/a/test-loc.sh' || fail "the skipped local-tier suite is not named"
+if printf '%s\n' "$out" | grep -qx 'catch scripts/a/test-pr.sh'; then fail "a pr-tier red was counted as a catch"; fi
 
 echo "EVIDENCE-CLAIM holds"
