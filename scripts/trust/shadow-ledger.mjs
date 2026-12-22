@@ -1261,6 +1261,7 @@ function datedUnits(dir) {
   const list = (sub, re, wantDir) => {
     let names = [];
     try {
+      if (fs.lstatSync(path.join(dir, sub)).isSymbolicLink()) return;
       names = fs.readdirSync(path.join(dir, sub));
     } catch {
     }
@@ -1286,7 +1287,9 @@ function noteTrimmed(dir, through, cause) {
   const have = readTrimmed(dir);
   if (have && have.through > through) return true;
   try {
-    fs.writeFileSync(path.join(dir, 'trimmed.json'), JSON.stringify({ through, cause }), 'utf8');
+    const tmp = path.join(dir, `trimmed.json.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify({ through, cause }), 'utf8');
+    fs.renameSync(tmp, path.join(dir, 'trimmed.json'));
     return true;
   } catch {
     return false;
@@ -1710,6 +1713,7 @@ function reportFile(opts) {
 
 function runReport(args) {
   const opts = parseOpts(args);
+  if (opts.file && opts.sessions) throw new Error('--file and --session cannot be combined');
   const summary = opts.file ? reportFile(opts) : buildReport(opts);
   process.stdout.write(opts.json
     ? `${JSON.stringify(summary, null, 2)}\n`

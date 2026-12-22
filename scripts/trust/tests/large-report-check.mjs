@@ -25,6 +25,10 @@ const { chainHash } = await import(pathToFileURL(path.resolve(recorder)).href);
 fs.mkdirSync(dir, { recursive: true });
 const file = path.join(dir, 'ledger.jsonl');
 const hook = path.join(dir, 'rss-hook.mjs');
+if (fs.existsSync(file) || fs.existsSync(hook)) {
+  process.stderr.write(`refusing to overwrite ${dir}: it already holds a ledger.jsonl or rss-hook.mjs\n`);
+  process.exit(2);
+}
 
 let code = 1;
 try {

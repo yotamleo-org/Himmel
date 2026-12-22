@@ -49,12 +49,14 @@ elif [ ! -r "$ledger" ] && [ ! -d "$trust_dir/days" ] && [ ! -d "$trust_dir/lega
     exit 0
 fi
 
-wdir="$(mktemp -t parked-on-prompt.XXXXXX)" || { echo 'parked=?'; exit 0; }
-trap 'rm -f "$wdir" "$wdir.main" "$wdir.legacy1" "$wdir.legacy2"' EXIT
+wmain="$(mktemp -t parked-on-prompt.XXXXXX)" || { echo 'parked=?'; exit 0; }
+wleg1="$(mktemp -t parked-on-prompt.XXXXXX)" || { rm -f "$wmain"; echo 'parked=?'; exit 0; }
+wleg2="$(mktemp -t parked-on-prompt.XXXXXX)" || { rm -f "$wmain" "$wleg1"; echo 'parked=?'; exit 0; }
+trap 'rm -f "$wmain" "$wleg1" "$wleg2"' EXIT
 windows=()
 if [ -r "$ledger" ]; then
-    tail -c "$tail_bytes" "$ledger" > "$wdir.main" 2>/dev/null || { echo 'parked=?'; exit 0; }
-    windows+=("$wdir.main")
+    tail -c "$tail_bytes" "$ledger" > "$wmain" 2>/dev/null || { echo 'parked=?'; exit 0; }
+    windows+=("$wmain")
 fi
 if [ "$single" -eq 0 ]; then
     legacy=()
@@ -65,7 +67,8 @@ if [ "$single" -eq 0 ]; then
     first=$(( ${#legacy[@]} > 2 ? ${#legacy[@]} - 2 : 0 ))
     for f in ${legacy[@]+"${legacy[@]:$first}"}; do
         n=$((n + 1))
-        if tail -c "$tail_bytes" "$f" > "$wdir.legacy$n"; then windows+=("$wdir.legacy$n"); fi
+        if [ "$n" -eq 1 ]; then w="$wleg1"; else w="$wleg2"; fi
+        if tail -c "$tail_bytes" "$f" > "$w"; then windows+=("$w"); fi
     done
 fi
 

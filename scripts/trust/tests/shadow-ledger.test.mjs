@@ -2741,7 +2741,7 @@ describe('trust recorder: review findings', () => {
       fs.rmSync = rmSync;
       fs.writeFileSync = writeFileSync;
     }
-    const note = calls.indexOf('write trimmed.json');
+    const note = calls.findIndex((c) => c.startsWith('write trimmed.json'));
     assert.ok(note >= 0 && note < calls.findIndex((c) => c.startsWith('rm ')), calls.join(' | '));
 
     const blocked = freshDir();
@@ -2763,5 +2763,42 @@ describe('trust recorder: review findings', () => {
     withDir(big, () => prune(new Date().toISOString(), { days: 14, maxBytes: 5000, targetBytes: 2000 }));
     assert.equal(fs.existsSync(path.join(big, 'ledger.jsonl')), true, 'the archive move waits for the note too');
     assert.equal(fs.existsSync(path.join(big, 'archive')), false);
+  });
+
+  test('a failed note write keeps the earlier trimmed.json', () => {
+    const dir = freshDir();
+    for (let back = 4; back >= 0; back--) fill(dir, dayStr(back), 3000);
+    const keep = JSON.stringify({ through: '2000-01-01', cause: 'size' });
+    fs.writeFileSync(path.join(dir, 'trimmed.json'), keep);
+    const { writeFileSync } = fs;
+    fs.writeFileSync = (p, ...a) => {
+      if (String(p).includes('trimmed.json')) throw new Error('disk full');
+      return writeFileSync(p, ...a);
+    };
+    try {
+      withDir(dir, () => prune(new Date().toISOString(), { days: 14, maxBytes: 5000, targetBytes: 2000 }));
+    } finally {
+      fs.writeFileSync = writeFileSync;
+    }
+    assert.equal(fs.readFileSync(path.join(dir, 'trimmed.json'), 'utf8'), keep);
+  });
+
+  test('a days folder that is a symlink is never pruned through', () => {
+    const dir = freshDir();
+    const elsewhere = freshDir();
+    fs.mkdirSync(path.join(elsewhere, dayStr(30)), { recursive: true });
+    fs.symlinkSync(elsewhere, path.join(dir, 'days'));
+    withDir(dir, () => prune(new Date().toISOString(), DEFAULT_LIMITS));
+    assert.equal(fs.existsSync(path.join(elsewhere, dayStr(30))), true);
+  });
+
+  test('report --file with --session is refused', () => {
+    const dir = freshDir();
+    const file = path.join(dir, 'one.jsonl');
+    fs.writeFileSync(file, '');
+    const r = spawnSync(process.execPath, [SCRIPT, 'report', '--file', file, '--session', 'a'], {
+      env: { ...process.env, HIMMEL_TRUST_LEDGER_DIR: dir }, encoding: 'utf8',
+    });
+    assert.equal(r.status, 1);
   });
 });
