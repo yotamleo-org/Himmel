@@ -15,7 +15,7 @@ w="$(cd "$w" && pwd -P)" || setup "no scratch directory"
 
 co="$w/checkout" home="$w/home" root="$w/handovers" st="$w/stub"
 cp="$w/cp"
-mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$cp" "$home/.config/himmel""$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
+mkdir -p "$co/scripts/handover" "$co/scripts/t3" "$cp" "$home/.config/himmel" "$home/.t3/userdata" "$root/.locks/go" "$st/bin" || setup "fixture directories"
 cp -R "$ROOT/scripts/lib" "$co/scripts/lib" || setup "copy lib"
 cp -R "$ROOT/scripts/handover/chief-kit" "$co/scripts/handover/chief-kit" || setup "copy chief kit"
 cp "$ROOT/scripts/t3/thread-list.sh" "$co/scripts/t3/thread-list.sh" || setup "copy thread list"
