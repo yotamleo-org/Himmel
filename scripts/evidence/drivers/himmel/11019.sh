@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a collector pass over a where-are-we ledger past the size bound compacts it under the lock, the folded state is unchanged, one previous copy is kept, and the next pass reads the small file
 # verify: fix
-# mutate: scripts/where-are-we/collect.mjs:328
+# mutate: scripts/where-are-we/collect.mjs::compactLedger(a.ledger, { held: true })
 set -u
 # not-shown: the live ledger, a live Jira from https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/ or GitHub, and macOS
 umask 077
@@ -37,7 +37,7 @@ const first = pass("2026-12-22T12:00:00.000Z");
 const mid = statSync(ledger).size;
 const equal = isDeepStrictEqual(fold(readRecords(join(base, "ledger.jsonl.pre-compact"))), fold(readRecords(ledger)));
 const second = pass("2026-12-22T12:01:00.000Z");
-console.log(`bytes start=${start} after-pass1=${mid} pass1-ms=${first.toFixed(0)} pass2-ms=${second.toFixed(0)}`);
+console.log(`bytes start=${start} after-pass1=${mid}`);
 const names = readdirSync(base).sort();
 console.log(`files ${names.join(",")}`);
 if (mid >= 16 * 1024 * 1024) { console.log("size stayed over the bound"); process.exit(1); }
@@ -48,3 +48,4 @@ JS
 
 out="$(node "$w/check.mjs" "$w" 2>&1)" || { echo "$out"; fail "the ledger stayed over the bound, or its fold changed, or the previous copy was not single"; }
 echo "$out"
+echo "EVIDENCE-CLAIM holds"
