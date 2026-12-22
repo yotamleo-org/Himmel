@@ -312,7 +312,8 @@ case "$verb" in
                 # red, to find a `Fixes-main-red:` declaration. Real jq through
                 # the script's own --jq.
                 [ "${STUB_COMMITS_FAIL:-0}" = "1" ] && { echo "gh: commits failed" >&2; exit 1; }
-                printf '%s' "${STUB_PR_COMMITS_JSON:-{\"commits\":[]\}}" | jq -r "$jqexpr" ;;
+                dflt_commits='{"commits":[]}'
+                printf '%s' "${STUB_PR_COMMITS_JSON:-$dflt_commits}" | jq -r "$jqexpr" ;;
             comments)
                 # After-report pending marker: the wrapper pipes
                 # this raw JSON through a REAL jq --arg pass (gh's own --jq
