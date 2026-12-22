@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}" || fail "no checkout"
 T="$(mktemp -d "${TMPDIR:?}/ev-13156.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+unset CLAUDE_CODE_EXTRA_BODY OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS
 STUB_PID=""
 trap '[ -z "$STUB_PID" ] || kill "$STUB_PID" 2>/dev/null; rm -rf "$T"' EXIT
 

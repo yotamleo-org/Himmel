@@ -156,7 +156,7 @@ if (!opt.matrix || !opt.portFile) die(2, "--matrix and --port-file are required"
 if (opt.pins.size < 1 || !opt.dataset) die(2, "--dataset and at least one --pin model=Provider are required");
 for (const [m, p] of opt.pins) if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._:-]+$/.test(m) || !/^[A-Za-z0-9 ._-]{1,40}$/.test(p)) die(2, "bad pin");
 const adaptiveOnly = (m) => {
-  const v = /^anthropic\/claude-(?:opus|sonnet)-(\d+)(?:\.(\d+))?(?![\d.])/.exec(m);
+  const v = /^anthropic\/claude-(?:opus|sonnet)-(\d+)(?:\.(\d+))?/.exec(m);
   return !!v && (Number(v[1]) > 5 || (Number(v[1]) === 5 && Number(v[2] ?? 0) >= 6));
 };
 for (const m of opt.pins.keys()) {
