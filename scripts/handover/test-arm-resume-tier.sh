@@ -210,10 +210,10 @@ HO_A=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
 rc=$?
 assert_rc "a: unpinned non-chief arm exits 0" 0 "$rc"
-assert_contains "a: guard line reports the routed model, not an opus default" "arm-resume: model=claude-sonnet-5-5 (no --model given; route W2 for kind build" "$out"
+assert_contains "a: guard line reports the routed model, not an opus default" "arm-resume: model=claude-sonnet-5-6 (no --model given; route W2 for kind build" "$out"
 assert_not_contains "a: no opus default" "default to opus" "$out"
 assert_not_contains "a: guard line cites no ruling number" "ruling" "$out"
-assert_model_flag "a: relaunch command carries the routed model" claude-sonnet-5-5 "$out"
+assert_model_flag "a: relaunch command carries the routed model" claude-sonnet-5-6 "$out"
 assert_contains "a: relaunch command carries the routed effort" "--effort medium " "$out"
 assert_not_contains "a: relaunch command carries no fable token" 'fable' "$out"
 
@@ -354,7 +354,7 @@ HO_G2=$(make_handover "" '> **Leg kind:** build')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G2" --ship-only --dry-run 2>&1)
 rc=$?
 assert_rc "g2: a ship-only resume arms" 0 "$rc"
-assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-5 (no --model given; route W6 for kind ship-only-resume" "$out"
+assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-6 (no --model given; route W6 for kind ship-only-resume" "$out"
 assert_contains "g2: at medium effort" "--effort medium " "$out"
 HO_G3=$(make_handover "" '> **Proof leg:** ACME-1')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G3" --dry-run 2>&1)
@@ -367,7 +367,7 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_G5" --model opus --dry-run
 rc=$?
 assert_rc "g5: an explicit --model still arms" 0 "$rc"
 assert_contains "g5: the explicit pin is kept" "arm-resume: model=opus (explicitly pinned" "$out"
-assert_contains "g5: and the reason names the route it differs from" "route W2 for kind build says claude-sonnet-5-5" "$out"
+assert_contains "g5: and the reason names the route it differs from" "route W2 for kind build says claude-sonnet-5-6" "$out"
 HO_G6=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_G6" --dry-run --ship-only=x 2>&1)
 rc=$?

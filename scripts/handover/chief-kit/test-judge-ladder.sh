@@ -87,7 +87,7 @@ out="$(run convene seatAlias mid)"; rc=$?
 run convene seatAlias cheap >/dev/null; [ "$?" = 2 ] && pass "bare cheap without --delta finding is refused (rc 2)" || fail "bare cheap accepted"
 run convene seatAlias cheap --delta finding >/dev/null; [ "$?" = 0 ] && pass "cheap --delta finding convenes" || fail "cheap --delta finding failed"
 
-out="$(run resolve claudeAgent cheap)"; [ "$?" = 0 ] && [ "$out" = "claude-sonnet-5-5 high" ] && pass "resolve claudeAgent cheap" || fail "resolve claudeAgent cheap ($out)"
+out="$(run resolve claudeAgent cheap)"; [ "$?" = 0 ] && [ "$out" = "claude-sonnet-5-6 high" ] && pass "resolve claudeAgent cheap" || fail "resolve claudeAgent cheap ($out)"
 out="$(run resolve claudeAgent_console-judge mid)"; [ "$?" = 0 ] && [ "$out" = "claude-opus-5-6 high" ] && pass "resolve claudeAgent_* mid" || fail "resolve claudeAgent_* mid ($out)"
 out="$(run resolve claudeAgent top)"; [ "$?" = 0 ] && [ "$out" = "claude-fable-5-2 high" ] && pass "resolve claudeAgent top" || fail "resolve claudeAgent top ($out)"
 run resolve codex cheap >/dev/null; [ "$?" = 2 ] && pass "unranked codex cheap refused" || fail "codex cheap not refused"
