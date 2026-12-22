@@ -272,17 +272,17 @@ function parseArgs(argv) {
   return a;
 }
 
-export function main(argv, { readers, strict = false, ...limits } = {}) {
+export function main(argv, { readers, strict = false, ledgerBound = LEDGER_BOUND_BYTES, ...limits } = {}) {
   const a = parseArgs(argv);
   if (!a.ledger) throw new UsageError('--ledger <path> is required');
   const lock = collectionLock(a.ledger, limits.outerDeadlineAt);
   try {
     const budget = createBudget({ ...limits, lockFd: lock.fd });
-    return collectLocked(a, { readers, strict, budget });
+    return collectLocked(a, { readers, strict, budget, ledgerBound });
   } finally { lock.release(); }
 }
 
-function collectLocked(a, { readers, strict, budget }) {
+function collectLocked(a, { readers, strict, budget, ledgerBound }) {
   const now = a.now ?? new Date().toISOString();
   const effectiveReaders = readers ?? liveReaders(budget);
 
@@ -325,7 +325,7 @@ function collectLocked(a, { readers, strict, budget }) {
   }
   if (!r.dropped && Object.values(health).every((h) => !h.error_count)) {
     try {
-      if (statSync(a.ledger).size > LEDGER_BOUND_BYTES) compactLedger(a.ledger, { held: true });
+      if (statSync(a.ledger).size > ledgerBound) compactLedger(a.ledger, { held: true });
     } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {

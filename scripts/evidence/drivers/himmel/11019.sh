@@ -23,16 +23,17 @@ const mod = (p) => import(pathToFileURL(resolve("scripts/where-are-we", p)).href
 const collector = await mod("collect.mjs");
 const { fold } = await mod("lib/fold.mjs");
 const { readRecords } = await mod("lib/ledger.mjs");
+const BOUND = 1024 * 1024;
 const ledger = join(base, "ledger.jsonl");
 const quiet = { readJira: () => [], readPRs: () => [], readWorktrees: () => "" };
 const lines = [];
-for (let i = 0; i < 200000; i++) {
+for (let i = 0; i < 20000; i++) {
   const key = `ACME-${i % 20}`;
   lines.push(JSON.stringify({ ts: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(), source: "jira", kind: "ticket", key, status: "done" }));
 }
 writeFileSync(ledger, lines.join("\n") + "\n");
 const start = statSync(ledger).size;
-const pass = (now) => { const t = process.hrtime.bigint(); collector.main(["--ledger", ledger, "--now", now], { readers: quiet }); return Number(process.hrtime.bigint() - t) / 1e6; };
+const pass = (now) => { const t = process.hrtime.bigint(); collector.main(["--ledger", ledger, "--now", now], { readers: quiet, ledgerBound: BOUND }); return Number(process.hrtime.bigint() - t) / 1e6; };
 const first = pass("2026-12-22T12:00:00.000Z");
 const mid = statSync(ledger).size;
 const equal = isDeepStrictEqual(fold(readRecords(join(base, "ledger.jsonl.pre-compact"))), fold(readRecords(ledger)));
@@ -40,7 +41,7 @@ const second = pass("2026-12-22T12:01:00.000Z");
 console.log(`bytes start=${start} after-pass1=${mid}`);
 const names = readdirSync(base).sort();
 console.log(`files ${names.join(",")}`);
-if (mid >= 16 * 1024 * 1024) { console.log("size stayed over the bound"); process.exit(1); }
+if (mid >= BOUND) { console.log("size stayed over the bound"); process.exit(1); }
 if (names.filter((n) => n.endsWith(".pre-compact")).length !== 1) { console.log("previous copy count wrong"); process.exit(1); }
 if (!equal) { console.log("folded state differs"); process.exit(1); }
 console.log("folded state equal");
