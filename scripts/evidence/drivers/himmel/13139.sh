@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: with shard sc1 retired, a running thread titled for sc1-east, registered on a `subchief:` line but with no shard bullet yet, no longer clears sc1's succession duty in chief-duty-sweep.sh, while the same thread still clears sc1-east's own duty and a thread titled for sc1 still clears sc1
-# verify: feature
+# verify: fix
 # mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::shard_ids="$shard_ids"$
 # not-shown: a live T3 thread list; a stub prints the JSON scripts/t3/thread-list.sh would (https://github.com/pingdotgg/t3code)
 set -u
