@@ -162,7 +162,8 @@ cmd_disarm() {
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" state-feed-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { echo "ERR state-feed: crontab write failed" >&2; return 4; }
-    rm -f "$RUNNER_DIR/state-feed-cadence.sh"
+    cron_read || return 4
+    [ -n "$(cron_entry)" ] || rm -f "$RUNNER_DIR/state-feed-cadence.sh"
     echo "state-feed: disarmed"
 }
 
