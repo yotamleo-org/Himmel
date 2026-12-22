@@ -974,10 +974,15 @@ expect_pin "$FX_OUT/h3.json" "$REL" "$BLOB_H3B" "R13149-3: the pin is unchanged"
 fixture h4
 H4A="$(fx_commit A c1)"; fx_publish "$H4A"; BLOB_H4A="$(fx_blob)"
 git -C "$FX_PROJ" checkout -q -b side
-fx_commit S s1 >/dev/null
+H4S="$(fx_commit S s1)"
 git -C "$FX_PROJ" checkout -q "$FX_BR"
 git -C "$FX_PROJ" merge -q --no-ff -s ours side -m 'merge side' >/dev/null 2>&1
 fx_publish HEAD
+if [ -n "$H4S" ] && git -C "$FX_PROJ" merge-base --is-ancestor "$H4S" "$FX_REF"; then
+  ok "R13149-4: control — the side commit is merged into the anchor"
+else
+  bad "R13149-4: control — the side commit is not in the anchor's history"
+fi
 guard_write "$FX_PROJ/$REL" S
 write_record "$FX_OUT" h4 "$H4A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H4A"
 launch "$FX_PROJ" "$FX_OUT" h4 "$LAUNCHER" --optional "$FX_PROJ/$REL"
