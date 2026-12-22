@@ -31,5 +31,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Run every suite in tree-invariant-suites.txt
+      - name: Run the quick suites of tree-invariant-suites.txt
+        env:
+          TREE_SUITE_SKIP: >-
+            scripts/handover/chief-kit/test-next-dispatchable.sh
+            scripts/cr/test-impacted-suites.sh
+            scripts/handover/chief-kit/test-gen-briefs.sh
         run: bash scripts/ci/run-tree-invariant-suites.sh

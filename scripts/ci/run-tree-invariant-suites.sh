@@ -10,6 +10,11 @@ trap 'rm -rf "$logs"' EXIT
 suites="$logs/suites"
 grep -vE '^[[:space:]]*(#|$)' "$list" | cut -f1 > "$suites"
 [ -s "$suites" ] || { echo "run-tree-invariant-suites: $list names no suite" >&2; exit 2; }
+if [ -n "${TREE_SUITE_SKIP:-}" ]; then
+    printf '%s\n' "$TREE_SUITE_SKIP" | tr -s '[:space:]' '\n' | grep -vxFf - "$suites" > "$suites.kept"
+    mv "$suites.kept" "$suites"
+    [ -s "$suites" ] || { echo "run-tree-invariant-suites: TREE_SUITE_SKIP leaves no suite" >&2; exit 2; }
+fi
 
 run_one() {
     log="$LOGS/$(printf '%s' "$1" | tr / _).log"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: run-tree-invariant-suites.sh exits 0 when every listed suite passes, exits non-zero and prints the failing suite's name and output when one fails, skips comment and blank rows, and refuses a missing or empty list.
+# Promise: run-tree-invariant-suites.sh exits 0 when every listed suite passes, exits non-zero and prints the failing suite's name and output when one fails, skips comment and blank rows, leaves out the suites named in TREE_SUITE_SKIP, and refuses a missing or empty list.
 # Platform guard (posix-bash): bash 3.2+.
 set -uo pipefail
 
@@ -33,6 +33,12 @@ if [ "$rc" -eq 2 ]; then ok "5. a missing list: exit 2"; else bad "5. a missing 
 printf '# only a comment\n\n' > "$W/empty.txt"
 out="$(bash "$RUNNER" "$W/empty.txt" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "6. a list with no suite: exit 2"; else bad "6. a list with no suite: exit 2" "rc=$rc out=$out"; fi
+
+out="$(TREE_SUITE_SKIP="$W/s/test-red.sh" bash "$RUNNER" "$W/one-red.txt" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "7. a skipped suite does not run: red suite skipped, exit 0"; else bad "7. a skipped suite does not run: red suite skipped, exit 0" "rc=$rc out=$out"; fi
+
+out="$(TREE_SUITE_SKIP="$W/s/test-red.sh $W/s/test-green.sh" bash "$RUNNER" "$W/one-red.txt" 2>&1)"; rc=$?
+if [ "$rc" -eq 2 ]; then ok "8. skipping every suite: exit 2"; else bad "8. skipping every suite: exit 2" "rc=$rc out=$out"; fi
 
 echo
 echo "$pass passed, $fail failed"
