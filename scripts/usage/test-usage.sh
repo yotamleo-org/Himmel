@@ -492,6 +492,9 @@ F9="$CD/fx-term"; mkdir -p "$F9"; gen_runs 600000 3 1000 60 > "$F9/runs.json"; e
 jq -nc --argjson real "$REAL" '{"600000": $real, "600001": $real, "600002": $real}' > "$F9/timing.json"
 check "a signal during a timing call stops the run" "130" "$(circ "$F9" "$CD/store-term" write)"
 check "a signal keeps the answered runs, the current one included" "600000 600001" "$(jq -r '.run_id' "$CD/store-term/ci-minutes.jsonl" 2>/dev/null | sort | paste -sd ' ' -)"
+: > "$F9/fail-600001"
+check "a signal that also kills the timing call still exits 130" "130" "$(circ "$F9" "$CD/store-term-fail" write)"
+check "that run keeps the earlier answer" "600000" "$(jq -r '.run_id' "$CD/store-term-fail/ci-minutes.jsonl" 2>/dev/null)"
 F6="$CD/fx-rerun"; mkdir -p "$F6"
 jq -nc '[{id: 8001, name: "CI", run_attempt: 1, created_at: "2026-11-01T10:00:00Z", run_started_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:04:00Z"},
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"

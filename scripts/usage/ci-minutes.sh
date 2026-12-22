@@ -142,6 +142,7 @@ while read -r id again r; do
   elif [[ "$(<"$WORK/gh.err")" =~ HTTP\ (404|410) ]]; then
     timing='{}'
   else
+    [ -z "$stopped" ] || break
     store_batch
     die "gh api runs/$id/timing failed: $(head -c 200 "$WORK/gh.err" | tr '\n' ' ')"
   fi
@@ -152,5 +153,6 @@ while read -r id again r; do
   [ "$pending" -lt 50 ] || store_batch
 done < "$WORK/new.txt"
 store_batch
+trap 'exit 130' INT TERM HUP
 [ -z "$stopped" ] || exit 130
 echo "ci-minutes: appended $added run(s), $(jq -s 'length' "$WORK/runs.jsonl") listed ($FILE)"
