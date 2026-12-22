@@ -144,6 +144,7 @@ while read -r id again r; do
   else
     [ -z "$stopped" ] || break
     store_batch
+    [ -z "$stopped" ] || exit 130
     die "gh api runs/$id/timing failed: $(head -c 200 "$WORK/gh.err" | tr '\n' ' ')"
   fi
   [ "$again" != true ] || refresh=1
