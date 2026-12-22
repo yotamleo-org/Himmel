@@ -362,9 +362,7 @@ while IFS= read -r NAME; do
   AU_WANT=$(jq -r --arg n "$NAME" 'if has($n) then .[$n] else true end' <<<"$AU_PRE_JSON" | tr -d '\r')
   # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
   AU_NOW=$(jq -r --arg n "$NAME" '(.extraKnownMarketplaces // {})[$n].autoUpdate' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_NOW=""
-  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
-  AU_HAD=$(jq -r --arg n "$NAME" 'has($n)' <<<"$AU_PRE_JSON" | tr -d '\r')
-  if [[ "$AU_WANT" == null || "$AU_NOW" == "$AU_WANT" || ( "$AU_HAD" == true && -n "$AU_NOW" && "$AU_NOW" != null ) ]]; then
+  if [[ "$AU_WANT" == null || ( -n "$AU_NOW" && "$AU_NOW" != null ) ]]; then
     echo "  skip: '$NAME' was already declared in $MKT_FILE — left as it is"
     continue
   fi
@@ -390,7 +388,7 @@ while IFS= read -r NAME; do
     echo "  skip: $NAME (cp failed — $MKT_FILE left unchanged)" >&2
     continue
   }
-  if jq --arg n "$NAME" --argjson v "$AU_WANT" '.extraKnownMarketplaces[$n].autoUpdate = $v' \
+  if jq --arg n "$NAME" --argjson v "$AU_WANT" '.extraKnownMarketplaces[$n].autoUpdate |= (if . == null then $v else . end)' \
        "$MKT_FILE" > "$AUTOUPDATE_TMP"; then
     # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
     mv "$AUTOUPDATE_TMP" "$MKT_FILE"

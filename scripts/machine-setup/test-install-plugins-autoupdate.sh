@@ -13,6 +13,7 @@ FAILED=0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
+unset STUB_EDIT_NAME
 
 fail() { echo "FAIL: $1"; FAILED=$((FAILED + 1)); }
 
@@ -130,6 +131,29 @@ PRE_OP="$(jq -c '.extraKnownMarketplaces.flagged' "$SF")"
 [ "$(jq -r '.extraKnownMarketplaces.unflagged.autoUpdate' "$SF")" = "false" ] \
   || fail "a value set while the installer ran was overwritten with the earlier one"
 [ "$FAILED" -eq 0 ] && echo "ok: a value set while the installer runs is kept"
+
+LATE_DIR="$TMP/late-bin"
+mkdir -p "$LATE_DIR"
+cat > "$LATE_DIR/mktemp" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  *.autoupdate.*)
+    f="${1%.autoupdate.*}"
+    if [ ! -e "$LATE_LOG" ]; then
+      jq '.extraKnownMarketplaces.flagged.autoUpdate = true' "$f" >"$f.late" && mv "$f.late" "$f"
+      echo late >"$LATE_LOG"
+    fi ;;
+esac
+exec "$REAL_MKTEMP" "$@"
+STUB
+chmod +x "$LATE_DIR/mktemp"
+jq '.extraKnownMarketplaces.flagged.autoUpdate = false' "$SF" >"$SF.seed" && mv "$SF.seed" "$SF"
+( cd "$WORK" && LATE_LOG="$TMP/late.log" REAL_MKTEMP="$(command -v mktemp)" PATH="$LATE_DIR:$STUB_DIR:$PATH" \
+    bash "$script" --scope local --template "$TEMPLATE" ) >/dev/null 2>&1 || fail "late-edit run exited non-zero"
+[ -s "$TMP/late.log" ] || fail "the late edit never ran, so the case proves nothing"
+[ "$(jq -r '.extraKnownMarketplaces.flagged.autoUpdate' "$SF")" = "true" ] \
+  || fail "a value set between the check and the write was overwritten"
+[ "$FAILED" -eq 0 ] && echo "ok: a value set between the check and the write is kept"
 
 cat > "$SF" <<'JSON'
 {}
