@@ -9,7 +9,7 @@ FAILED=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/hooks-empty-pkg.XXXXXX") || { echo "FAIL fixture: mktemp"; exit 1; }
+SCRATCH=$(. "$HERE/../lib/himmel-tmp.sh" && himmel_tmp_mkdir hooks-empty-pkg-13159) || { echo "FAIL fixture: mktemp"; exit 1; }
 trap 'rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/scripts"
 cp -R "$HERE" "$SCRATCH/scripts/hooks"
