@@ -151,21 +151,22 @@ for m in HIMMEL_WORKER HIMMEL_CONSOLE_LEG; do
     check "default worker: an instance that blanks $m exits 1" rc_is 1
     check "default worker: the lost $m is named" out_has "worker lost $m=1"
     check "default worker: blanked $m still tears down" gone "$UD"
-    check "default worker: blanked $m removes the probe project" gone "$UD.probe"
 done
 
 reset_logs
 run run --vm vm-a --userdata-dir "$UD"; rc=$?
 check "a passing run prints what the thread saw" out_has "PROBE-SAW HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1"
-check "a passing run removes the probe project" gone "$UD.probe"
 
 mkdir -p "$UD.probe" && : >"$UD.probe/theirs"
-run run --vm vm-a --userdata-dir "$UD" --worker-cmd 'echo HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1'; rc=$?
-check "a run that made no probe dir leaves a same-named one alone" test -f "$UD.probe/theirs"
 run run --vm vm-a --userdata-dir "$UD"; rc=$?
-check "the default worker refuses a probe dir it did not make" out_has "already exists"
-check "the refused probe dir is left alone" test -f "$UD.probe/theirs"
+check "a run beside a same-named sibling passes" rc_is 0
+check "a run leaves a sibling of the userdata dir alone" test -f "$UD.probe/theirs"
 rm -f "$UD.probe/theirs" && rmdir "$UD.probe"
+
+reset_logs
+mkdir -p "$UD/probe" && echo 'HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1' >"$UD/probe/markers.txt"
+FAKE_T3_NO_TOOL=1 run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a stale marker file cannot pass the run" rc_is 1
 
 reset_logs
 FAKE_T3_THREAD_RC=5 run run --vm vm-a --userdata-dir "$UD"; rc=$?

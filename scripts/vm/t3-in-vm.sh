@@ -93,18 +93,13 @@ stop_all() {
         sleep 0.5
     done
     [ -z "$(pids)" ] || { echo "PROBE-FAIL: T3 processes survive the stop"; return 1; }
-    if [ -f "$UD/made-probe" ]; then
-        rm -rf "$UD.probe"
-        [ ! -e "$UD.probe" ] || { echo "PROBE-FAIL: probe project survives the stop"; return 1; }
-    fi
     rm -rf "$UD"
     [ ! -e "$UD" ] || { echo "PROBE-FAIL: scratch dir survives the stop"; return 1; }
     echo "PROBE-STOP ok"
 }
 thread_worker() {
-    local r="$T3_VM_USERDATA_DIR.probe"
-    [ ! -e "$r" ] || { echo "$r already exists and is not this run's to remove"; return 1; }
-    : >"$T3_VM_USERDATA_DIR/made-probe" && mkdir -p "$r/proj" && git -C "$r/proj" init -q &&
+    local r="$T3_VM_USERDATA_DIR/probe"
+    rm -rf "$r" && mkdir -p "$r/proj" && git -C "$r/proj" init -q &&
         git -C "$r/proj" -c user.name=probe -c user.email=probe@example.invalid commit -q --allow-empty -m init ||
         { echo "cannot create the probe project in $r"; return 1; }
     printf '%s\n' 'echo "HIMMEL_CONSOLE_LEG=${HIMMEL_CONSOLE_LEG:-} HIMMEL_WORKER=${HIMMEL_WORKER:-}" | tee "${0%/*}/markers.txt"' >"$r/env-tool.sh"
