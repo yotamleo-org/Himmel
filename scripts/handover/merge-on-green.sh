@@ -1905,7 +1905,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     audit "DRYRUN would-merge repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$SOLO_TAG"
     echo "merge-on-green: [dry-run] gates passed — would squash-merge PR #$pr_num @ $sha (repo $nwo). Not merging."
     if declare -F go_stop_file >/dev/null 2>&1 && dry_stop=$(go_stop_file merge "pr-$pr_num"); then
-        echo "merge-on-green: [dry-run] stop file $dry_stop exists — a real run would exit 28." >&2
+        echo "merge-on-green: [dry-run] the stop-file check holds ($dry_stop) — a real run would exit 28." >&2
     fi
     exit 0
 fi

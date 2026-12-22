@@ -350,8 +350,9 @@ go_scan() {
     if [ "$dry" -eq 0 ]; then
         mkdir -p "$(dirname "$state")" && exec 9>>"$state.lock" || exit 2
         himmel_flock -n 9 || exit 1
-        : >> "$state" && [ -r "$state" ] || exit 2
+        : >> "$state" || exit 2
     fi
+    [ ! -e "$state" ] || [ -r "$state" ] || exit 2
     NWO="" DBRANCH=""
     meta="$(timeout -k 5 60 "$GH_BIN" repo view --json nameWithOwner,defaultBranchRef --jq '.nameWithOwner + " " + (.defaultBranchRef.name // "")' </dev/null 2>/dev/null 9>&-)" || meta=""  # swallow-ok: an empty answer fails the pass as repo-name
     read -r NWO DBRANCH <<< "$meta"

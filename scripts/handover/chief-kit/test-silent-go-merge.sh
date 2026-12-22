@@ -874,10 +874,12 @@ check "(gs18) a child the press leaves running does not keep the lock" "1/yes" "
 kill "$(cat "$STUB/child")" 2>/dev/null
 sreset; good 77; printf 'sleep 20 >/dev/null 2>&1 &\necho $! >> "%s/child"\n' "$STUB" > "$STUB/jira.hook"
 srun; touch "$STUB/list-down"; srun
-check "(gs18) a child a hung read leaves running does not keep the lock" "2" "$rc"
+check "(gs18) a child a hung read leaves running does not keep the lock" "2/ran" "$rc/$([ -s "$STUB/child" ] && echo ran)"
 while read -r kid; do kill "$kid" 2>/dev/null; done < "$STUB/child"
 sreset; good 77; : > "$SST"; chmod 200 "$SST"; srun
 check "(gs18) an unreadable state file exits 2 and presses nothing" "2/0" "$rc/$(presses)"
+srun --dry-run
+check "(gs18) and the dry run says so too, with no answer" "2/0" "$rc/$(out WOULD-MERGE)"
 chmod 600 "$SST"
 sreset; good 77; printf '%s start 77 %s\n' "$BASE" "$(H 77)" > "$SST"; srun --dry-run
 heldas "(gs18) the dry run reads a start with no end as retired" 77 retired
