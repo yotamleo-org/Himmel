@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the audited Claude instruction files and skills carry no all-caps emphasis words outside code, every .agents skill description parses as a YAML scalar, and the stale --admin merge, guard-marker, Haiku-leaf and Opus-default text is gone.
+# evidence: the audited Claude instruction files and skills carry no all-caps emphasis words outside code, the handover skill triggers only on tracked work, every .agents skill description parses as a YAML scalar, and the stale --admin merge, guard-marker, Haiku-leaf and Opus-default text is gone.
 # verify: fix
-# mutate: .agents/skills/guard-fp-eval/SKILL.md::description: "Run the weekly guard false-positive eval
+# mutate: scripts/agents-md/skills-manifest.json::{ "name": "handover", "source": "marketplace/plugins/handover/skills/handover/SKILL.md"
 # not-shown: how Opus 5.6, Sonnet 5.6, Fable 5.2 or Haiku 5.5 behave on the reworded text; that needs a live model run (https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6)
 set -uo pipefail
 
@@ -53,7 +53,17 @@ for path in sorted(glob.glob(".agents/skills/*/SKILL.md")):
     if not value.startswith(("'", '"')) and ": " in value:
         fails.append(f"{path}: unquoted description holds ': ' (invalid YAML)")
 
-# 3. The stale lines the audit removed stay removed.
+# 3. The handover skill's generated description scopes it to tracked work.
+import json
+rows = [r for r in json.load(open("scripts/agents-md/skills-manifest.json", encoding="utf-8")).get("rows", [])
+        if isinstance(r, dict) and r.get("name") == "handover"]
+want = rows[0].get("description", "") if rows else ""
+if "tracked work" not in want:
+    fails.append("scripts/agents-md/skills-manifest.json: no handover row scoped to tracked work")
+elif f'description: "{want}"' not in open(".agents/skills/handover/SKILL.md", encoding="utf-8").read():
+    fails.append(".agents/skills/handover/SKILL.md: description differs from its manifest row")
+
+# 4. The stale lines the audit removed stay removed.
 stale = {
     ".claude/commands/check-ci.md": ["--squash --admin --match-head-commit"],
     "docs/internals/claude-md-detail.md": ["`TIER: <reason>`", "Haiku is a leaf and never spawns"],
