@@ -52,7 +52,9 @@ replace_once() {
     [ "$(grep -cF -- "$2" "$1")" = 1 ] || setup "${1##*/} no longer has one line with: $2"
     OLD="$2" NEW="$3" awk '{ i = index($0, ENVIRON["OLD"]); if (i) $0 = substr($0, 1, i - 1) ENVIRON["NEW"] substr($0, i + length(ENVIRON["OLD"])); print }' "$1" > "$1.new" && mv "$1.new" "$1"
 }
-start_late() { LATE="$2" awk '{ print } NR == 1 { print ENVIRON["LATE"] }' "$1" > "$1.new" && mv "$1.new" "$1"; }
+start_late() {
+    { LATE="$2" awk '{ print } NR == 1 { print ENVIRON["LATE"] }' "$1" > "$1.new" && mv "$1.new" "$1"; } || setup "cannot slow ${1##*/}"
+}
 
 run() {
     (cd "$work/$1" && PATH="$work/bin:$PATH" timeout 200 bash "$3") > "$work/$1.$2.out" 2>&1
@@ -105,9 +107,9 @@ for n in late-pool relay-batch nolive api-lane; do
     echo "   $n: exit $(rc broken "$n")"
     reds broken "$n"
 done
-red() { grep -E '^(FAIL|not ok)' "$work/broken.$1.out" | grep -qF -- "$2" || fail "$1 stayed green on: $2"; }
+red() { [ "$(grep -E '^(FAIL|not ok)' "$work/broken.$1.out" | grep -cF -- "$2")" -ge "${3:-1}" ] || fail "$1 stayed green on: $2"; }
 red late-pool 'polled a running snapshot'
 red relay-batch 'all in flight before the 2 s deadline starts'
 red nolive 'waiter did not wake'
-red api-lane 'its reservation is settled in the ledger'
+red api-lane 'its reservation is settled in the ledger' 2
 echo "EVIDENCE-CLAIM holds"
