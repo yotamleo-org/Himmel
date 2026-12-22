@@ -20,7 +20,6 @@ gskill="$gdir/SKILL.md"
 g4="$gdir/references/gemini-4.md"
 img="$gdir/references/antigravity-image-generator.md"
 sites="scripts/models/wording-sites.json"
-models=scripts/models/supported-models.json
 tick='`'
 
 echo "== 1. shared AGENTS.md"
@@ -61,12 +60,12 @@ row gemini4-prompt-design-helium-minimal "$g4"
 row gemini-skill-already-thinks "$gskill"
 
 echo "== 5. model ids the Gemini guide names are current"
+current="$(node scripts/lib/supported-models.cjs list --current)" || current=""
 stale=""
 seen=0
 for id in $(grep -o -E "${tick}gemini-[a-z0-9.-]+${tick}" "$g4" | tr -d "$tick" | sort -u); do
     seen=$((seen + 1))
-    st="$(jq -r --arg id "$id" '[.models[] | select(.id == $id) | .status][0] // "absent"' "$models")"
-    [ "$st" = current ] || stale="$stale $id=$st"
+    grep -q -x -F -e "$id" <<<"$current" || stale="$stale $id"
 done
 [ "$seen" -gt 0 ] || stale=" none-found"
 check gemini-ids-current "" "$stale"
