@@ -2624,5 +2624,42 @@ assert_contains "BS8: a restart after granted_at= ends .failed INTERRUPTED" "INT
 assert_eq "BS8: never re-queued" 1 "$(t3_calls send)"
 stop
 
+echo "== launch readiness =="
+cat > "$tmp/armlauncher" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --dry-run ] || exit 0
+sig="${@: -4:1}" log="${@: -2:1}"
+echo "stub armed: now" >> "$log"
+for _ in $(seq 400); do [ ! -e "$sig" ] || break; sleep 0.1; done
+STUB
+chmod +x "$tmp/armlauncher"
+setup ready
+start BYPASSD_LAUNCHER="$tmp/armlauncher" BYPASSD_SETTLE=40
+CODE=$(ask_code r)
+t12950=$SECONDS
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCHED ACME-1-N1-sweep-pr1"
+assert_contains "12950: an armed launcher is launched" \
+    "LAUNCHED ACME-1-N1-sweep-pr1" "$(cat "$Q/daemon.log" 2>/dev/null)"
+assert_eq "12950: an armed launcher is signalled without waiting out the 40s settle cap" \
+    fast "$([ $((SECONDS - t12950)) -lt 20 ] && echo fast || echo "slow $((SECONDS - t12950))s")"
+stop
+cat > "$tmp/refuselauncher" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --dry-run ] || exit 0
+echo "stub LAUNCH-START" >> "${@: -2:1}"
+sleep 2
+exit 2
+STUB
+chmod +x "$tmp/refuselauncher"
+setup refused
+start BYPASSD_LAUNCHER="$tmp/refuselauncher" BYPASSD_SETTLE=8
+CODE=$(ask_code r)
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCH"
+assert_contains "12950: a launcher that logs, then refuses before arming, is LAUNCH-FAILED" \
+    "LAUNCH-FAILED ACME-1-N1-sweep-pr1 rc=2" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
+
 echo "bypass-launchd: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
