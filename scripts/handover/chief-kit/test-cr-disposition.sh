@@ -776,6 +776,90 @@ check    "15 control: a non-chief --source writes nothing" "$(nrows)" "$n0"
 drift "$DB" "$DP" "$DRD" --source chief --finding "fixed@$DF"
 check    "15 control: a repeat of a recorded drift keeps working -> exit 0" "$rc" "0"
 
+pb_finding() {
+  CR_LEDGER="$LEDGER" bash "$LA" finding --branch t16 --head "$FHEAD" --model gpt-6.1-sol --id "$1" --severity "$2" \
+    --file scripts/cr/x.sh --line 42 --verdict pushback --reason-code wrong \
+    --reason "scripts/cr/x.sh:42 already guards the case" --text "$1 disputed" >/dev/null 2>&1 \
+    || { echo "FAIL - pushback fixture $1 not written"; fails=$((fails+1)); }
+}
+pb_ruling() {
+  printf '%s\n\n## Evidence checked\n\n- read the diff\n' "$2" > "$evd/$1-ev.md"
+  wv "$1" 93 "$evd/$1-ev.md"
+}
+t14_reset
+export READY_STUB_BRANCH=t16
+pb_finding pb-crit crit
+pb_finding pb-imp imp
+pb_finding pb-sug sug
+chk 93 "$SHA" --trust-path yes
+check    "16a: crit and imp pushbacks with no judge ruling -> exit 1" "$rc" "1"
+contains "16a: the Critical awaits a ruling" "$out" "[OPEN] crit pb-crit@$FHEAD: pushback awaits a judge ruling"
+contains "16a: the Important awaits a ruling" "$out" "[OPEN] imp pb-imp@$FHEAD: pushback awaits a judge ruling"
+contains "16a: the Suggestion pushback is not counted" "$out" "(2 of 2 open"
+gos --trust-reviewed JV1 93 "$SHA"
+check    "16b: go.sh refuses a GO over an unruled pushback -> exit 9" "$rc" "9"
+contains "16b: go.sh names the pushback" "$out" "pushback"
+nogo     "16b"
+pb_ruling JVP "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed"
+chk 93 "$SHA" --trust-path yes
+check    "16c: a judge GO ruling upheld and fixed clears both -> exit 0" "$rc" "0"
+contains "16c: the Critical is cleared as upheld" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
+contains "16c: the Important is cleared as fixed" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVP)"
+gos --trust-reviewed JVP 93 "$SHA"
+check    "16c: go.sh writes the GO once the judge ruled -> exit 0" "$rc" "0"
+rm -rf "$VD"/JVP "$HDIR/.locks"
+pb_ruling JVP "pb-crit@$FHEAD pushback-rejected"$'\n'"pb-imp@$FHEAD agreed"
+chk 93 "$SHA" --trust-path yes
+check    "16d: a ruling that is neither upheld nor fixed clears nothing -> exit 1" "$rc" "1"
+contains "16d: the Critical stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
+rm -rf "$VD"/JVP
+pb_ruling JVP "pb-crit@$FHEAD pushback-upheld"
+chk 93 "$SHA" --trust-path yes
+check    "16e: a ruling on one finding leaves the other open -> exit 1" "$rc" "1"
+contains "16e: the ruled Critical is cleared" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
+contains "16e: the unruled Important stays open" "$out" "[OPEN] imp pb-imp@$FHEAD"
+
+rm -rf "$VD"/JVP "$HDIR/.locks"
+rc=0; CR_LEDGER="$LEDGER" bash "$LA" amend --branch t16 --head "$FHEAD" --id pb-crit --set verdict=disproved \
+  --reason "scripts/cr/x.sh:42 already guards the case" >/dev/null 2>&1 || rc=$?
+check    "16f: the amend to disproved is written" "$rc" "0"
+chk 93 "$SHA" --trust-path yes
+check    "16f: disproved after pushback with no ruling stays open -> exit 1" "$rc" "1"
+contains "16f: the Critical is still open" "$out" "[OPEN] crit pb-crit@$FHEAD"
+pb_ruling JVP "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed"
+chk 93 "$SHA" --trust-path yes
+check    "16f: the judge line clears the disproved finding -> exit 0" "$rc" "0"
+contains "16f: it passes as upheld" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
+
+rm -rf "$VD"/JVP "$HDIR/.locks"
+pb_ruling JVN "pb-imp@$FHEAD pushback-fixed"
+verdict "$HDIR" JVN "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld" judge-noop e "" "delta: no-op"
+chk 93 "$SHA" --trust-path yes
+check    "16g: a delta no-op record never rules a pushback, a real GO of the same qid still does -> exit 1" "$rc" "1"
+contains "16g: the Critical in the no-op record stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
+contains "16g: the Important in the real GO passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVN)"
+
+rm -rf "$VD"/JVN "$HDIR/.locks"
+k14
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+chk 93 "$SHA" --trust-path yes
+check    "16h: a GO that supersedes a ci NO-GO rules the pushbacks -> exit 0" "$rc" "0"
+contains "16h: the Critical passes" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVJ)"
+rm -rf "$VD"/JVJ "$HDIR/.locks"
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge e "$T2_14"
+chk 93 "$SHA" --trust-path yes
+check    "16h: a GO that names no supersede stays vetoed by the NO-GO -> exit 1" "$rc" "1"
+contains "16h: the reason names the NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
+rm -rf "$VD"/JVJ "$HDIR/.locks"
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge-old e 2026-11-01T12:00:00Z
+verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-imp@$FHEAD pushback-fixed" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
+chk 93 "$SHA" --trust-path yes
+check    "16i: an older GO of the superseding judge rules nothing under the veto -> exit 1" "$rc" "1"
+contains "16i: the Critical only the older GO ruled stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
+contains "16i: the Important the superseding GO ruled passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVJ)"
+rm -rf "$VD"/JVJ "$VD"/JVK
+export READY_STUB_BRANCH=t14
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-cr-disposition.sh"
