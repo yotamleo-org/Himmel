@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # evidence: A builder loop clone with no source record is checked against the hypervisor before reuse: one made from another image is refused by a default start and the refusal names that image, one made from ubuntu_new is reused, one whose source cannot be read is refused with the delete command, and a source that was read is recorded so the next start reads no disk.
 # mutate: scripts/vm/builder-vm-loop.sh::others = users(medium) - {vm}
 # not-shown: a real VirtualBox linked clone; the hypervisor is a fake VBoxManage that prints the documented showvminfo and showmediuminfo fields (https://www.virtualbox.org/manual/)
