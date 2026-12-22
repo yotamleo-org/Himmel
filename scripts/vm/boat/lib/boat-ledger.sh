@@ -82,24 +82,63 @@ boat_check_state() {
     boat_apply "$BOAT_STATE" "$tail"
 }
 
+boat_ledger_identity() {
+    local path="$1" dev_ino uuid fsid=""
+    dev_ino="$(stat -c '%d:%i' "$path")" || return 2 # gnu-ok: Linux station only
+    uuid="$(findmnt -no UUID -T "$path" 2>/dev/null)"
+    [[ "$uuid" =~ ^[0-9A-Fa-f-]+$ ]] || uuid=""
+    if [ "$(findmnt -no FSTYPE -T "$path" 2>/dev/null)" = btrfs ]; then
+        fsid="$(stat -f -c '%i' "$path")" || return 2 # gnu-ok: Linux station only
+        [[ "$fsid" =~ ^[0-9a-f]+$ ]] && [[ "$fsid" =~ [1-9a-f] ]] || return 2
+    fi
+    if [ -z "$uuid$fsid" ]; then printf '%s\n' "$dev_ino"; return 0; fi
+    printf 'fs:%s:%s:%s\n' "$uuid" "$fsid" "${dev_ino#*:}"
+}
+
 boat_ledger_ok() {
-    local path="$1" dev_ino="$2"
-    [ -f "$path" ] && [ "$(stat -c '%d:%i' "$path")" = "$dev_ino" ] || return 2 # gnu-ok: Linux station only
+    local path="$1" want="$2" have
+    [ -f "$path" ] && [ ! -L "$path" ] || return 2
+    case "$want" in
+        fs:*) have="$(boat_ledger_identity "$path")" || return 2 ;;
+        *) have="$(stat -c '%d:%i' "$path")" || return 2 ;; # gnu-ok: Linux station only
+    esac
+    [ "$have" = "$want" ] || return 2
     [ -w "$path" ] && ( : >>"$path" ) 2>/dev/null || return 2
     [ -s "$path" ] || return 0
-    [ -z "$(tail -c 1 "$path")" ] || return 2 # read-sink-ok: the ledger path bound in the account record, inode checked above
+    [ -z "$(tail -c 1 "$path")" ] || return 2 # read-sink-ok: the ledger path bound in the account record, identity checked above
     jq -R 'fromjson' "$path" >/dev/null 2>&1 || return 2
 }
 
 boat_ledger_bind() {
-    local path="$1" real
+    local path="$1" real id
     if [ ! -e "$path" ]; then
         (umask 077 && mkdir -p "$(dirname "$path")") || return 2
         (set -C; : >"$path") 2>/dev/null || return 2
     fi
     real="$(readlink -f "$path")" || return 2 # prim-ok: the ledger records this exact resolved path # gnu-ok: Linux station only
-    boat_ledger_ok "$real" "$(stat -c '%d:%i' "$real")" || return 2
-    jq -cn --arg p "$real" --arg i "$(stat -c '%d:%i' "$real")" '{path: $p, inode: $i}' # gnu-ok: Linux station only
+    id="$(boat_ledger_identity "$real")" || return 2
+    boat_ledger_ok "$real" "$id" || return 2
+    jq -cn --arg p "$real" --arg i "$id" '{path: $p, inode: $i}'
+}
+
+boat_ledger_rebind() {
+    local rec path want have id owner row
+    rec="$(boat_account_record)"
+    path="$(jq -r '.ledger.path // empty' "$rec")" || path=""
+    want="$(jq -r '.ledger.inode // empty' "$rec")" || want=""
+    [[ "$want" =~ ^[0-9]+:[0-9]+$ ]] || { echo "the record holds no dev:inode binding"; return 2; }
+    [ -f "$path" ] && [ ! -L "$path" ] && [ "$(readlink -f "$path")" = "$path" ] || { echo "no regular file at the recorded path"; return 2; } # prim-ok: compared with the resolved path the record holds # gnu-ok: Linux station only
+    have="$(stat -c '%d:%i' "$path")" || { echo "the ledger is unreadable"; return 2; } # gnu-ok: Linux station only
+    [ "${have#*:}" = "${want#*:}" ] || { echo "another inode is at the recorded path"; return 2; }
+    id="$(boat_ledger_identity "$path")" && [[ "$id" == fs:* ]] || { echo "the filesystem offers no reboot-stable identity"; return 2; }
+    [ "$have" = "$want" ] || [ "$(findmnt -no FSTYPE -T "$path" 2>/dev/null)" = btrfs ] || { echo "the device changed on a filesystem that is not btrfs"; return 2; }
+    owner="$(stat -c '%u:%a' "$path")" || { echo "the ledger is unreadable"; return 2; } # gnu-ok: Linux station only
+    [ "${owner%%:*}" = "$(id -u)" ] && [[ "${owner#*:}" =~ ^[0-7]*[0145][0145]$ ]] || { echo "the ledger is not ours alone to write"; return 2; }
+    boat_ledger_ok "$path" "$id" || { echo "the ledger is not a writable JSONL file"; return 2; }
+    while IFS= read -r row; do
+        [ "$(jq -c --arg id "$(jq -r .vm <<<"$row")" 'select(.vm == $id)' "$path")" = "$row" ] || { echo "the ledger lacks a booked row"; return 2; }
+    done < <(find "$BOAT_STATE/runs" -maxdepth 1 -name '*.json' -exec cat {} + | jq -r '.entries[]? | select(.state | IN("settled", "written-off")) | .row // empty')
+    boat_write_atomic "$rec" "$(jq -c --arg i "$id" --arg w "$want" --argjson t "$BOAT_NOW" '.ledger.inode = $i | .ledger.rebound = {from: $w, at: $t}' "$rec")" || { echo "the account record write failed"; return 2; }
 }
 
 boat_enroll() {

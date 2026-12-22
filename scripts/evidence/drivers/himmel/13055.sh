@@ -1,38 +1,83 @@
 #!/usr/bin/env bash
-# evidence: a trial account that boat.dev reports as trialing is admitted while a past_due one is refused (the first live T0a run was refused), and boat-run.sh still refuses a forbidden station variable and a key-shaped argument before any API call, sends noEnv true and never env on every create and fork, withholds key-shaped output, and deletes every recorded sandbox on exit, all against the fake boat API.
+# evidence: a cost ledger enrolled on btrfs keeps its binding when a reboot moves st_dev (57 to 54 on the same file, inode and filesystem, which refused the live T0b paid20 run as ledger-drift), a dev:inode record from before the fix is rebound only while the inode and every booked row still match, and a replaced inode, a symlink swap and a torn ledger still read as drift.
 # verify: fix
-# mutate: scripts/vm/boat/lib/boat-ledger.sh:172
-# not-shown: a live boat.dev account, real forks, the tunnel and billing (https://docs.boat.dev), which the T0a and T0b run logs record
+# mutate: scripts/vm/boat/lib/boat-ledger.sh::printf 'fs:
+# not-shown: a real btrfs mount and reboot (https://btrfs.readthedocs.io/en/latest/Subvolumes.html), so st_dev, findmnt and the fsid are shell functions over the real boat-ledger.sh, and boat-run.sh preflight and rebind-ledger end to end, which test-boat-run.sh runs on Linux
+# shellcheck disable=SC2329,SC1091
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-[ -x scripts/vm/boat/boat-run.sh ] || fail no-boat-run
-
+[ -f scripts/vm/boat/lib/boat-ledger.sh ] || fail no-boat-ledger
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-13055.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$case_dir" "$case_dir.err"' EXIT
-out="$(timeout 120 bash scripts/vm/boat/fixtures/netns.sh "$case_dir" bash scripts/vm/boat/fixtures/driver-cases.sh "$case_dir" evidence-claims 2>"$case_dir.err")"
-rc=$?
-grep -q '^EVIDENCE-SETUP ok$' <<<"$out" || fail "setup-netns-rc-$rc"
-grep -vE '^(ok|bad) ' <<<"$out"
-claims="$(sed -n 's/^bad evidence-claims: \(claim-[1-5]\):.*/\1/p' <<<"$out" | sort -u | tr '\n' ' ')"
+case_dir="$(cd "$case_dir" && pwd -P)" || fail setup-scratch
+trap 'rm -rf "$case_dir"' EXIT
+. scripts/vm/boat/lib/boat-ledger.sh || fail setup-lib
 
-admit() {
-    (
-        export BOAT_STATE="$case_dir/admit" BOAT_NOW=1797768000
-        mkdir -p "$BOAT_STATE/runs" && : >"$BOAT_STATE/starts.jsonl"
-        . scripts/vm/boat/lib/boat-ledger.sh
-        boat_admission trial "$(jq -cn --arg s "$1" '{canStart: true, billingStatus: $s, nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 2,
-            subscriptionTrialEndsAt: "2026-12-27T00:00:00Z", trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
-            starts: {minute: {limit: 5, used: 0}, hour: {limit: 25, used: 0}, day: {limit: 75, used: 0}}}')" \
-            "$BOAT_NOW" "$(boat_reservation 3600 0.5)" '{}' '{"run_id": "r1", "run": 1, "month": 5}'
-    )
+real_inode() { if command stat --version >/dev/null 2>&1; then command stat -c %i "$1"; else command stat -f %i "$1"; fi; }
+real_owner() { if command stat --version >/dev/null 2>&1; then command stat -c %u:%a "$1"; else command stat -f %u:%Lp "$1"; fi; }
+stat() {
+    if [ "$1" = -f ]; then echo "$FSID"; return; fi
+    case "$2" in
+        %d:%i) printf '%s:%s\n' "$DEV" "$(real_inode "$3")" ;;
+        %u:%a) real_owner "$3" ;;
+        *) return 1 ;;
+    esac
 }
-for status in trialing past_due; do
-    reason="$(admit "$status")"
-    admitted=$?
-    echo "trial admission, billingStatus $status: exit $admitted ${reason:-admitted}"
-    case "$status:$admitted:$reason" in trialing:0: | past_due:4:account-cannot-start) ;; *) claims+="claim-6 " ;; esac
-done
-[ -z "$claims" ] || fail "${claims% }"
-[ "$rc" = 0 ] && [ "$(grep -c '^ok evidence-claims: claim-' <<<"$out")" -ge 5 ] || fail "setup-case-rc-$rc"
+findmnt() { case "$2" in UUID) echo "$UUID" ;; FSTYPE) echo "$FSTYPE" ;; esac; }
+: >"$case_dir/probe"
+command mv -T "$case_dir/probe" "$case_dir/probed" 2>/dev/null || mv() { [ "$1" != -T ] || shift; command mv "$@"; }
+
+BTRFS_UUID=0b6d7f0e-5c1a-4c0e-9d57-2f3b8a1c4e90
+enroll() {
+    export BOAT_STATE="$case_dir/$1/state" BOAT_ACCOUNTS_DIR="$case_dir/$1/accounts" BOAT_ACCOUNT=acct_1 BOAT_NOW=1797768000
+    ledger="$case_dir/$1/ledger/vm-cost.jsonl"
+    boat_enroll "$ledger" >/dev/null || fail "setup-enroll-$1"
+}
+bound() { jq -r .ledger.inode "$(boat_account_record)"; }
+ledger_ok() { boat_ledger_ok "$ledger" "$(bound)"; }
+claims=""
+expect() {
+    local claim="$1" want="$2" label="$3" got
+    shift 3
+    "$@" >/dev/null 2>&1
+    got=$?
+    echo "$label: exit $got"
+    [ "$got" = "$want" ] || claims+="$claim "
+}
+
+DEV=57 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=5fa1c2d3e4b6a798
+enroll fresh
+echo "enrolled on btrfs at st_dev 57: bound $(bound)"
+DEV=54
+expect claim-1 0 "same file after a reboot moved st_dev to 54" ledger_ok
+cp "$ledger" "$ledger.new" && command mv "$ledger.new" "$ledger"
+expect claim-1 2 "another inode at the ledger path" ledger_ok
+
+DEV=57 FSTYPE=ext4 UUID="" FSID=0
+enroll legacy
+was="$(bound)"
+echo "a record from before the fix: bound $was"
+DEV=54 FSTYPE=btrfs UUID="$BTRFS_UUID" FSID=5fa1c2d3e4b6a798
+row="$(jq -cn '{vm: "sbx_000001", usd: 0.004}')"
+boat_append run "$(jq -cn --arg r "$row" '{run_id: "run1", entries: [{state: "settled", row: $r}]}')" || fail setup-run
+expect claim-2 2 "that record after the reboot, not yet rebound" ledger_ok
+expect claim-2 2 "rebind with the booked row missing from the ledger" boat_ledger_rebind
+printf '%s\n' "$row" >"$ledger"
+expect claim-2 0 "rebind with the same inode and every booked row" boat_ledger_rebind
+echo "rebound from $was to $(bound)"
+expect claim-2 0 "the rebound ledger" ledger_ok
+DEV=61
+expect claim-2 0 "the rebound ledger after another reboot" ledger_ok
+
+printf '{"vm":' >>"$ledger"
+expect claim-3 2 "a torn line appended" ledger_ok
+printf '%s\n' "$row" >"$ledger"
+command mv "$ledger" "$ledger.real" && ln -s "$ledger.real" "$ledger"
+expect claim-3 2 "a symlink to the same inode at the ledger path" ledger_ok
+rm "$ledger" && command mv "$ledger.real" "$ledger"
+expect claim-3 0 "the ledger put back" ledger_ok
+UUID=11111111-2222-3333-4444-555555555555
+expect claim-3 2 "the same inode number on another filesystem" ledger_ok
+
+[ -z "$claims" ] || fail "$(printf '%s\n' "$claims" | tr ' ' '\n' | sort -u | xargs)"
 echo "EVIDENCE-CLAIM holds"

@@ -831,6 +831,42 @@ ledger-crash-and-conflict)
     rewind; jq -c '.usd = 9' "$CASE/ledger/vm-cost.jsonl" >"$CASE/l" && cp "$CASE/l" "$CASE/ledger/vm-cost.jsonl"
     boat recover
     ok "another amount: held" test "$rc:$(entry cause)" = 6:ledger-conflict ;;
+ledger-reboot-rebind)
+    real_stat="$(command -v stat)"
+    # shellcheck disable=SC2016
+    printf '#!/bin/bash\nhere="$(dirname "$0")"\nif [ "$1" = -f ]; then cat "$here/fsid"; exit; fi\nif [ "$1:$2" = -c:%%d:%%i ]; then i="$(%s -c %%i "$3")" || exit 1; echo "$(cat "$here/dev"):$i"; exit; fi\nexec %s "$@"\n' "$real_stat" "$real_stat" >"$CASE/stubs/stat"
+    # shellcheck disable=SC2016
+    printf '#!/bin/bash\nhere="$(dirname "$0")"\ncase "$2" in UUID) cat "$here/uuid" ;; FSTYPE) cat "$here/fstype" ;; esac\n' >"$CASE/stubs/findmnt"
+    chmod +x "$CASE/stubs/stat" "$CASE/stubs/findmnt"
+    mounted() { printf '%s\n' "$1" >"$CASE/stubs/dev"; printf '%s\n' "$2" >"$CASE/stubs/fstype"; printf '%s\n' "$3" >"$CASE/stubs/uuid"; printf '%s\n' "$4" >"$CASE/stubs/fsid"; }
+    bound() { jq -r .ledger.inode "$CASE/evidence/accounts/$ACCT.json"; }
+    uuid=0b6d7f0e-5c1a-4c0e-9d57-2f3b8a1c4e90
+    mounted 57 "" "" 0
+    boat enroll
+    was="$(bound)"
+    ok "enrolled on dev:inode" test "$rc:${was%%:*}" = 0:57
+    : >"$CASE/requests.jsonl"
+    boat preflight
+    ok "before the reboot: preflight ok" rc_is 0
+    mounted 54 btrfs "$uuid" 5fa1c2d3e4b6a798
+    boat preflight
+    ok "after the reboot: preflight exits 4" rc_is 4
+    ok "after the reboot: preflight names ledger-drift" said "ledger-drift"
+    boat rebind-ledger
+    ok "rebind: exit 0" test "$rc:$(cat "$CASE/out")" = "0:ledger rebound"
+    ok "rebind: the record names the UUID, the fsid and the inode" test "$(bound)" = "fs:$uuid:5fa1c2d3e4b6a798:${was#*:}"
+    boat preflight
+    ok "rebound: preflight ok" rc_is 0
+    mounted 61 btrfs "$uuid" 5fa1c2d3e4b6a798
+    boat preflight
+    ok "next reboot: preflight ok" rc_is 0
+    boat rebind-ledger
+    ok "a second rebind is refused" test "$rc" = 2 -a "$(bound)" = "fs:$uuid:5fa1c2d3e4b6a798:${was#*:}"
+    ok "a second rebind says why" said "rebind refused: the record holds no dev:inode binding"
+    cp "$CASE/ledger/vm-cost.jsonl" "$CASE/ledger/new" && mv "$CASE/ledger/new" "$CASE/ledger/vm-cost.jsonl"
+    boat preflight
+    ok "replaced inode: preflight exits 4" rc_is 4
+    ok "preflight and rebind send nothing" no_requests ;;
 ledger-torn-line-held)
     seed_live true
     printf '{"vm":' >"$CASE/ledger/vm-cost.jsonl"
