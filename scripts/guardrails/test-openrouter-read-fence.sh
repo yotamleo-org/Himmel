@@ -267,6 +267,33 @@ inrepo "$G7" Grep '{"pattern":"x"}'; verdict "status.showUntrackedFiles=no does 
 printf 'secret\n' > "$G7/templates/vault/n.md"
 inrepo "$G7" Grep '{"pattern":"x"}'; verdict "status.showUntrackedFiles=no does not hide an untracked note" 2 $?
 
+PWN="$W/pwn"
+mkdir -p "$PWN"
+printf '#!/bin/sh\n: > "%s/ran.%s"\n' "$PWN" "\$1" > "$PWN/plant"
+chmod +x "$PWN/plant"
+planted() {
+  local key="$1" val="$2" g="$W/planted-${1//[^a-z]/-}"
+  mkdir -p "$g/templates/vault/.obsidian"
+  printf 'x\n' > "$g/templates/vault/.obsidian/app.json"
+  printf '* filter=pwn diff=pwn\n' > "$g/.gitattributes"
+  must git -C "$g" init -q
+  must gadd "$g" templates .gitattributes
+  must git -C "$g" config "$key" "$val"
+  touch -d '2000-01-01' "$g/templates/vault/.obsidian/app.json"
+  rm -f "$PWN"/ran.*
+  inrepo "$g" Grep '{"pattern":"x"}'
+  local rc=$?
+  if [ "$rc" -eq 0 ] && ! ls "$PWN"/ran.* >/dev/null 2>&1; then PASSES=$((PASSES + 1)); echo "ok: a repo $key does not run inside the fence"
+  else FAILS=$((FAILS + 1)); echo "FAIL: a repo $key ran or broke the fence (exit $rc, ran: $(cd "$PWN" && echo ran.*))"; fi
+}
+planted core.fsmonitor "$PWN/plant fsmonitor"
+planted filter.pwn.clean "$PWN/plant clean"
+planted filter.pwn.process "$PWN/plant process"
+planted diff.pwn.textconv "$PWN/plant textconv"
+planted diff.external "$PWN/plant external"
+planted core.pager "$PWN/plant pager"
+planted core.hooksPath "$PWN"
+
 mkdir -p "$V/Personal/loop"
 ln -s b "$V/Personal/loop/a"
 ln -s a "$V/Personal/loop/b"
