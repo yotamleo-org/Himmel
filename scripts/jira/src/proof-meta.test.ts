@@ -1,3 +1,4 @@
+// Promise: a bad needs_model_call or proof_target value is accepted, a ticket with no proof_target line stops reading as sandbox, or an edit rewrites or duplicates the wrong description line.
 import { describe, it, expect } from 'vitest';
 import {
   applyCreateProofMeta, parseNeedsModelCall, parseProofTarget, readProofMeta, upsertProofMeta,

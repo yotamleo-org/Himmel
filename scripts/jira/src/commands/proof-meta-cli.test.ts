@@ -1,3 +1,4 @@
+// Promise: jira create or edit stops writing the proof lines its flags name, an edit whose read-back lacks the value reports success, or jira get stops printing both fields.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
 
