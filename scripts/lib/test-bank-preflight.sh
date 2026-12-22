@@ -1235,6 +1235,7 @@ raced="$(
   normal
 )"
 check "spare: another login's reading followed by this login's cache is BANK-UNKNOWN" BANK-UNKNOWN "$raced"
+check "spare: ... and this login's cache did replace it" "$ACCT" "$(command jq -r .account "$W/sc.json")"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef spare_cache 11 $((T+72*H)) 0 $((T+72*H)); cp "$W/sc.json" "$W/sc-other.json"
 spare_ledger; spare_cache 40 $((T+72*H)) 0 $((T+72*H))

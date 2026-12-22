@@ -2,7 +2,7 @@
 # evidence: four shell suites keep their verdict on a loaded or unluckily named host: a 1688 ms hook run passes, a 3500 s marker stays fresh in a slow run, a temp path holding N7 closes only worker N7, and a cache swap is never read half-written.
 # verify: fix
 # mutate: scripts/telegram/test-break-glass.sh::case "${3##*/}" in ACME-1-N7-*) exit 0
-# not-shown: the full suite runs, which take minutes and are quoted in the PR body (https://www.gnu.org/software/bash/manual/bash.html)
+# not-shown: the full suite runs, which take minutes and are quoted in the PR body (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016
 set -u
 
@@ -95,6 +95,26 @@ while IFS= read -r line; do
     echo "   swap $n: mid-copy read ${mid:-whole}, afterwards ${end:-unreadable}"
     [ -z "$mid" ] && [ "$end" = new ] || bad="$bad swap-$n"
 done < "$w/swaps"
+
+echo "== 5. the two swaps beside a live preflight finish before the jq answer is out"
+awk -v d="$w" '
+    /^  jq\(\) \{$/ { b = ""; on = 1 }
+    on { b = b $0 "\n" }
+    on && /^  \}$/ { on = 0; if (b ~ /extra_usage\.utilization.*sc-next/) print b > (d "/stub" ++n) }' "$bank"
+for n in 1 2; do
+    [ -s "$w/stub$n" ] || { echo "setup: jq stub $n is missing"; exit 2; }
+    mkdir "$w/o$n"
+    echo '{"v":"old"}' > "$w/o$n/sc.json"
+    echo '{"v":"new"}' > "$w/o$n/sc-next.json"
+    {
+        printf '%s\n' 'W="$1"; cp() { sleep 0.5; command cp "$@"; }'
+        cat "$w/stub$n"
+        printf '%s\n' 'jq -nr "1 # .extra_usage.utilization" | { IFS= read -r _; command jq -r .v "$W/sc.json"; }'
+    } > "$w/o$n/run.sh"
+    seen="$("$BASH" "$w/o$n/run.sh" "$w/o$n" 2>&1)"
+    echo "   stub $n: cache read once jq has answered: $seen"
+    [ "$seen" = new ] || bad="$bad order-$n"
+done
 
 echo
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; else echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
