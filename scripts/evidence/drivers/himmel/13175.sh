@@ -22,10 +22,10 @@ case "$*" in
   *) f="$PWD/.claude/settings.json" ;;
 esac
 edit() { "$REAL_JQ" "$@" "$f" > "$f.cli" && mv "$f.cli" "$f"; }
-case "$*" in
-  "plugin list") printf '  %s\n' on@m1 od@m1 ;;
-  "plugin marketplace add"*) edit '.extraKnownMarketplaces.m1 = {source: {source: "github", repo: "a/m1"}}' ;;
-  "plugin install"*"--scope user") edit --arg k "$3" '.enabledPlugins[$k] = true' ;;
+case "$2:$*" in
+  list:*) printf '  %s\n' on@m1 od@m1 ;;
+  marketplace:*) edit '.extraKnownMarketplaces.m1 = {source: {source: "github", repo: "a/m1"}}' ;;
+  install:*"--scope user") edit --arg k "$3" '.enabledPlugins[$k] = true' ;;
 esac
 exit 0
 FAKE
