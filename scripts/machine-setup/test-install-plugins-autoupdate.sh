@@ -42,7 +42,7 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "marketplace" ] && [ "${3:-}" = "add"
   f="$PWD/.claude/settings.local.json" n="${4##*/}"
   case "$n" in flagged|unflagged) ;; *) exit 0 ;; esac
   [ -f "$f" ] || exit 0
-  jq --arg n "$n" --arg r "$4" '.extraKnownMarketplaces[$n] //= {source: {source: "github", repo: $r}}' "$f" >"$f.stub" 2>/dev/null \
+  jq --arg n "$n" --arg r "$4" '.extraKnownMarketplaces[$n] = {source: {source: "github", repo: $r}}' "$f" >"$f.stub" 2>/dev/null \
     && mv "$f.stub" "$f"
   rm -f "$f.stub"
 fi
