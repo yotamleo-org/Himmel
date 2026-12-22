@@ -14,6 +14,7 @@ SCAN="$HERE/scan-stream.mjs"
 WORK="$(himmel_tmp_mkdir boat-test)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_BOAT_TEST=1
+unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_IMPACTED_FROM_BASE SUITE_MANIFEST SUITE_REPORT_PR
 
 FAILED=0
 CASES=0
