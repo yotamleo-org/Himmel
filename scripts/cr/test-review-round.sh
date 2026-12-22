@@ -2497,6 +2497,26 @@ rm -f "$sf_gd/cr-review-rounds/sf-br.head.prev" "$sf_gd/cr-review-rounds/sf-br.d
 sf_out="$(sf_st)"
 assert_lacks "$sf_out" "rc=0" "R.floor-finding: with no declared family a floor finding is still not a critic finding (output: ${sf_out})"
 
+git -C "$repo" checkout -q main 2>/dev/null
+pb_row() { CR_LEDGER="$ledger" bash "$LA" finding --branch "$1" --head "$2" --model stub --id "$3" --severity "$4" --file f.txt --line 1 --verdict pushback --reason-code wrong --reason "scripts/cr/x.sh:42 already guards it" >/dev/null 2>&1 || fail "fixture pushback failed: $3"; }
+pb_row rr-pb1 "$head_a" pb-crit crit
+promote rr-pb1
+assert_eq "$rc" "3" "G1a a Critical pushback on an earlier head keeps promote at exit 3"
+assert_has "$out" "still-open pb-crit@" "G1a the disputed Critical is named still-open"
+assert_has "$out" "pushback" "G1a the line says it awaits a judge ruling"
+pb_row rr-pb2 "$head_b" pb-imp imp
+promote rr-pb2
+assert_eq "$rc" "4" "G1b an Important pushback at the review head refuses promote"
+assert_has "$err" "pb-imp" "G1b the refusal names the disputed finding"
+pb_row rr-pb3 "$head_a" pb-sug sug
+promote rr-pb3
+assert_eq "$rc" "0" "G1c a Suggestion pushback does not hold promote"
+assert_has "$out" "skip-terminal pb-sug@" "G1c the Suggestion pushback is terminal"
+pb_row rr-pb4 "$head_a" pb-ruled crit
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-pb4 --head "$head_a" --id pb-ruled --set verdict=disproved --reason "judge upheld the pushback" >/dev/null 2>&1 || fail "fixture amend failed: pb-ruled"
+promote rr-pb4
+assert_eq "$rc" "0" "G1d a pushback the judge ruled (amended disproved) lets promote pass"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1
