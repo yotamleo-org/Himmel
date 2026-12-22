@@ -60,7 +60,7 @@ for (const [name, value] of [['home path', ['', 'home', 'someone', 'x'].join('/'
   let said = 'BUILT';
   try { writeSnapshot(world, out, []); } catch (e) { said = e.message; }
   const ok = said.startsWith('leak scan refused') && !existsSync(out);
-  console.log(`   ${ok ? 'ok  ' : 'FAIL'} ${name}: ${said}`);
+  console.log(`   ${ok ? 'ok  ' : 'FAIL'} ${name}: ${ok ? said : 'the snapshot was not refused'}`);
   if (!ok) bad = 1;
 }
 process.exit(bad);
