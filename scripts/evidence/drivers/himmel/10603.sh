@@ -107,9 +107,10 @@ const book = (account: string, ...args: string[]) => {
   }
 };
 const reserve = (account: string, job: string, usd: string, key: string, anchor: string, version = V) => book(account, "reserve", "--id", job, "--usd", usd,
-  "--proof", `${version}:${key}`, "--allowance-usd", "10", "--allowance-proofs", "ACME-1,ACME-2", "--allowance-anchor", anchor);
+  "--proof", `${version}:${key}`, "--allowance-usd", "10", "--allowance-proofs", "ACME-1,ACME-2", "--allowance-anchor", anchor,
+  "--allowance-chain", Array.from({ length: Number(anchor.split(":")[0]) }, (_, i) => (read.state === "valid" ? read.anchor.chain : [])[i] ?? "a".repeat(64)).join(","));
 
-check("the verb anchors the credit ledger at the verified chain it just extended", JSON.stringify(ledger().proof_anchors?.[V]) === JSON.stringify({ rows: 1, last }), ledger().proof_anchors);
+check("the verb anchors the credit ledger at the verified chain it just extended", JSON.stringify(ledger().proof_anchors?.[V]) === JSON.stringify({ rows: 1, last, digest: read.state === "valid" ? read.anchor.chain[0] : "" }), ledger().proof_anchors);
 
 const unseeded = reserve("A", "proof:v1.1.4:ACME-1:u", "1", "ACME-1", "2:O-R1-0002", "v1.1.4");
 check("a version the ledger never saw is refused unseeded", unseeded.reason === "proof state unseeded", unseeded);
