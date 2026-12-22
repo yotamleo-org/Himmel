@@ -39,7 +39,7 @@ This page shows no proof state. Run `node scripts/lanes/profile-matrix.mjs --sta
 | `console-judge` | not-applicable: deniedRoles | not-applicable: deniedRoles |
 | `release-manager` | not-applicable: deniedRoles | not-applicable: deniedRoles |
 | `readiness` | not-applicable: a Claude readiness probe, not a launch profile | not-applicable: a Claude readiness probe, not a launch profile |
-| `chief` | hand: `antigravity_chief` (via chief); unsupported: skill:docs-reviewer, skill:memory-compound, skill:vm, claude-only:handover@himmel:commands, claude-only:himmel-ops@himmel:agents, claude-only:himmel-ops@himmel:hooks, claude-only:himmel-ops@himmel:commands, claude-only:qmd@himmel:hooks, mcp:qmd, field:contextMode, field:contextBudget, field:autocompact | missing: the ARMAUTOMERGE grant is not givable on codex ids (provider-instances.sh refuses it) and codex-profiles.sh refuses the name chief; the follow-up ticket is filed by the chief |
+| `chief` | hand: `antigravity_chief` (via chief); unsupported: skill:docs-reviewer, skill:memory-compound, skill:vm, claude-only:handover@himmel:commands, claude-only:himmel-ops@himmel:agents, claude-only:himmel-ops@himmel:hooks, claude-only:himmel-ops@himmel:commands, claude-only:qmd@himmel:hooks, mcp:qmd, field:contextMode, field:contextBudget, field:autocompact | missing: the ARMAUTOMERGE grant is not givable on codex ids (provider-instances.sh refuses it) and codex-profiles.sh refuses the name chief; tracked by the hand-cell restriction and parent proof hash ticket |
 | `signer` | not-applicable: deniedRoles | not-applicable: deniedRoles |
 
 ## Legend
