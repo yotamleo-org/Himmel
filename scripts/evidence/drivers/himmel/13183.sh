@@ -59,10 +59,10 @@ echo 'the cleanup is removing files; TERM again'
 kill -TERM -- "-$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 rc=$?
-left=$(cd "$w/run" && find . -mindepth 1 | sed -E 's/\.[A-Za-z0-9]{6}(\/|$)/.XXXXXX\1/; s/cfp-codex\.[0-9]+/cfp-codex.PID/' | sort)
+left=$(find "$w/run" -mindepth 1 | wc -l | tr -d ' ')
 echo "critic exit code: $rc"
-echo "left behind: ${left:-nothing}"
-if [ "$rc" = 143 ] && [ -z "$left" ]; then
+echo "temp files and folders left behind: $left"
+if [ "$rc" = 143 ] && [ "$left" = 0 ]; then
     echo 'EVIDENCE-CLAIM holds'
 else
     echo 'EVIDENCE-CLAIM fails: a stopped critic run left temp files behind'
