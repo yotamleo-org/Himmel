@@ -468,7 +468,13 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
         for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
             only=""
             if [ -n "$VC_VETO" ]; then
-                r=0; qset=$(go_supersede_of "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || r=$?
+                r=0; _go_newest_real_go "$VC_VDIR/$q" "$SHA" "$VC_SCOPE" || r=$?
+                qset=$GO_NRG_OUT
+                if [ "$r" -eq 0 ]; then
+                    [ "${qset##* }" = single ] || continue
+                    only=${qset#* }; only=${only% *}
+                    qset=$(go_supersede_from_snap "$GO_NRG_SNAP" "$only") || r=$?
+                fi
                 if [ "$r" -ne 0 ]; then
                     echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
                     exit 2
@@ -480,9 +486,6 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
                     *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
                        exit 2 ;;
                 esac
-                only=$(go_newest_real_go "$VC_VDIR/$q" "$SHA" "$VC_SCOPE") || continue
-                only=${only#* }; only=${only% *}
-                [ -n "$only" ] || continue
             fi
             for rule in pushback-upheld pushback-fixed; do
                 if judge_ruled "$q" "$fid@$fhead $rule" pb "$only"; then hit=$q; break 2; fi
