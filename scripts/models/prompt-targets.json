@@ -20,6 +20,21 @@
       "sent_by": ["scripts/cr/claude-floor-review.sh"]
     },
     {
+      "file": ".claude/agents/judge.md",
+      "targets": { "opus": { "tuned_for": "5.6", "checked": "5.6" } },
+      "sent_by": ["agent-tool"]
+    },
+    {
+      "file": ".claude/agents/judge-ro.md",
+      "targets": { "opus": { "tuned_for": "5.6", "checked": "5.6" } },
+      "sent_by": ["agent-tool"]
+    },
+    {
+      "file": ".claude/agents/auditor.md",
+      "targets": { "opus": { "tuned_for": "5.6", "checked": "5.6" } },
+      "sent_by": ["agent-tool"]
+    },
+    {
       "file": "scripts/lanes/haiku-paragraphs.md",
       "copies": [
         ".claude/agents/edit-runner.md",
@@ -50,14 +65,11 @@
     "scripts/api-lane/judge-call.sh"
   ],
   "untuned": [
-    ".claude/agents/auditor.md",
     ".claude/agents/brief-drafter.md",
     ".claude/agents/closure-critic.md",
     ".claude/agents/closure-writer.md",
     ".claude/agents/comment-sicko.md",
     ".claude/agents/haiku-worker.md",
-    ".claude/agents/judge-ro.md",
-    ".claude/agents/judge.md",
     ".claude/agents/page-reviewer.md",
     "docs/handover/chief-adhd-brief.md",
     "docs/handover/chief-handoff-template.md",
