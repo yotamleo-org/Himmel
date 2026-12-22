@@ -893,6 +893,16 @@ if [ "$FIX_SET" -eq 0 ]; then
     [ -z "${GO_EVD:-}" ] || rm -rf "$GO_EVD"
 fi
 
+if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ]; then
+    # shellcheck source=scripts/lib/go-step-record.sh
+    # shellcheck disable=SC1091
+    if . "$HERE/../../lib/go-step-record.sh" 2>/dev/null; then
+        GO_STEP_TITLE=$("$GH_READ" pr view "$PR" --repo "$NWO" --json title --jq .title 2>/dev/null) || GO_STEP_TITLE=""  # swallow-ok: an unread title records no step
+        [ -z "$TRUST" ] || go_step_record_title "$GO_STEP_TITLE" "$PR" "$SHA" judge
+        go_step_record_title "$GO_STEP_TITLE" "$PR" "$SHA" go-signed
+    fi
+fi
+
 _go_deliver() {
     local h8="${SHA:0:8}" f cdoc scope manifest row label wdoc lane tok msg census cls
     unset -f gd_token_usable gd_live_token gd_brief_token gd_worker_token gd_worker_map gd_pr_worker \
