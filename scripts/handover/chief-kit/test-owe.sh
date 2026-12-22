@@ -448,7 +448,7 @@ row2="$(jq -c 'select(.op == "add" and .id == "o2")' "$F2")"
 check "11532-rewake-ok: proof_wake kind and arg" "$(printf '%s' "$row2" | jq -r '.proof_wake.kind + ":" + .proof_wake.arg')" "date:2026-12-05"
 check "11532-rewake-ok: proof_wake reason, attempt and since" "$(printf '%s' "$row2" | jq -r '[.proof_wake.reason, (.proof_wake.attempt|tostring), .proof_wake.since.sha, .proof_wake.since.ts] | join("|")')" "waits for the nightly run|1|$SHA40|$TS0"
 check "11532-rewake-ok: origin_ts is now and expires 14 days on" "$(printf '%s' "$row2" | jq -r '.proof_wake.origin_ts + "|" + .proof_wake.expires')" "2026-12-01T12:00:00Z|2026-12-15"
-check "11532-rewake-ok: due is the date arg" "$(printf '%s' "$row2" | jq -r .due)" "2026-12-05"
+check "11532-rewake-ok: explicit date wake carries no due" "$(printf '%s' "$row2" | jq -r 'has("due")')" "false"
 check "11532-rewake-ok: rewake_of names the old row" "$(printf '%s' "$row2" | jq -r .rewake_of)" "o1"
 check "11532-rewake-ok: key, text, actor, source_pr and kind are copied" "$(printf '%s' "$row2" | jq -r '[.kind, .key, .text, .actor, (.source_pr|tostring)] | join("|")')" "step|ACME-9101|run the live proof|proof|9001"
 check "11532-rewake-ok: identity is sha256(old id, kind, arg)" "$(printf '%s' "$row2" | jq -r .identity)" "$(printf 'o1\ndate\n2026-12-05' | sha256sum | cut -d' ' -f1)"
@@ -459,7 +459,7 @@ for wk in merged:ACME-9150 merges:20 run:nightly.yml load:17; do
     out="$(rewake --id o1 --wake "$wk" --reason 'waits on the event' "${SINCE[@]}" 2>&1)"; rc=$?
     check "11532-rewake-kind-allowed-in-s3: $wk exits 0" "$rc" "0"
     row2="$(jq -c 'select(.op == "add" and .id == "o2")' "$F2")"
-    check "11532-event-kind-expires-14d: $wk expires 14 days after origin_ts and is due then" "$(printf '%s' "$row2" | jq -r '.proof_wake.kind + ":" + .proof_wake.arg + "|" + .proof_wake.expires + "|" + .due')" "$wk|2026-12-15|2026-12-15"
+    check "11532-event-kind-expires-14d: $wk expires 14 days after origin_ts without adding due" "$(printf '%s' "$row2" | jq -r '.proof_wake.kind + ":" + .proof_wake.arg + "|" + .proof_wake.expires + "|" + (has("due")|tostring)')" "$wk|2026-12-15|false"
 done
 newb; proofstep >/dev/null
 OWE_NOW_EPOCH=1796126400 rewake --id o1 --wake merges:20 --reason r "${SINCE[@]}" >/dev/null 2>&1
@@ -503,7 +503,7 @@ refused "11532-rewake-date-beyond-window-from-origin" "window" --id o3 --wake da
 
 newb; proofstep >/dev/null
 rewake --id o1 --wake now --reason 'run it' >/dev/null
-check "11532-rewake-now-due-today: due is today" "$(jq -r 'select(.id == "o2") | .due' "$F2")" "2026-12-01"
+check "11532-rewake-now: no due field" "$(jq -r 'select(.id == "o2") | has("due")' "$F2")" "false"
 check "11532-rewake-now-due-today: a now wake carries no expiry" "$(jq -r 'select(.id == "o2") | .proof_wake.expires // "none"' "$F2")" "none"
 
 newb; proofstep >/dev/null
@@ -577,12 +577,12 @@ check "11532-s3-by-hand-now: a by-hand kind proof row with no due is written" "$
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'no date' --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
 check "11532-s3-by-hand-now: a step with actor proof and no due is written" "$rc" "0"
 now_iso="$(python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$NOW2")"
-check "11532-s3-by-hand-now: each carries a now wake, due today and an origin_ts" "$(jq -rs '[.[] | select(.op == "add") | (.proof_wake.kind + "|" + (.proof_wake.attempt|tostring) + "|" + .proof_wake.origin_ts + "|" + .due)] | join(" ")' "$F2")" "now|1|$now_iso|${now_iso%%T*} now|1|$now_iso|${now_iso%%T*}"
+check "11532-s3-by-hand-now: each carries a now wake and origin_ts without due" "$(jq -rs '[.[] | select(.op == "add") | (.proof_wake.kind + "|" + (.proof_wake.attempt|tostring) + "|" + .proof_wake.origin_ts + "|" + (has("due")|tostring))] | join(" ")' "$F2")" "now|1|$now_iso|false now|1|$now_iso|false"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --text 'keyless' >/dev/null 2>&1; rc=$?
 check "11532-s3-keyless-no-wake: a keyless proof row is written" "$rc" "0"
 check "11532-s3-keyless-no-wake: and gets no now wake the launcher could never reach" "$(jq -rs '[.[] | select(.text == "keyless")] | .[0] | ((.proof_wake // "none") | tostring)' "$F2")" "none"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'dated' --metadata '{"due":"2026-12-05"}' >/dev/null 2>&1; rc=$?
-check "11532-s3-by-hand-now: with a due it is written as it is, with no wake" "$(jq -rs '[.[] | select(.text == "dated")] | .[0] | (.due + "|" + ((.proof_wake // "none") | tostring))' "$F2")" "2026-12-05|none"
+check "11532-s3-by-hand-now: legacy due input is discarded and wakes now" "$(jq -rs '[.[] | select(.text == "dated")] | .[0] | ((has("due")|tostring) + "|" + .proof_wake.kind)' "$F2")" "false|now"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind proof --key ACME-9101 --text 'validate' --metadata '{"actor":"chief","action":"validate-proof","validation":"pending"}' >/dev/null 2>&1; rc=$?
 check "11532-s3-by-hand-now: a validate-proof row is no proof row and gets no wake" "$(jq -rs '[.[] | select(.text == "validate")] | .[0] | ((.proof_wake // "none") | tostring)' "$F2")" "none"
 bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key ACME-9101 --text 'wake' --metadata '{"actor":"proof","due":"2026-12-05","proof_wake":{"kind":"now","reason":"r","attempt":1,"origin_ts":"2026-12-01T12:00:00Z"}}' >/dev/null 2>&1; rc=$?
