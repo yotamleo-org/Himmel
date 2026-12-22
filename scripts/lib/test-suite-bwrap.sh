@@ -49,6 +49,7 @@ pass "library-present"
 facts_linux() {
   _sb_uname() { echo Linux; }
   _sb_probe() { return 0; }
+  _sb_net_probe() { return 0; }
   _sb_marker_ok() { return 1; }
   _sb_home_bad() { return 1; }
 }
@@ -100,7 +101,7 @@ eq "path-without-bwrap-still-bwrap" "$(PATH=/nonexistent decide scripts/x/test-p
 echo "== readonly constants and ignored environment"
 {
   printf '. "%s"\n' "$LIB"
-  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }\n'
+  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_net_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }\n'
   printf '"$@"\n'
 } > "$SCRATCH/probe.sh"
 eq "env-suite-direct-ignored" "$(env SUITE_DIRECT='*/test-plain.sh needs the host' bash "$SCRATCH/probe.sh" suite_bwrap_decide scripts/x/test-plain.sh)" "bwrap"
@@ -123,6 +124,8 @@ _sb_uname() { echo Linux; }
 _sb_probe() { return 0; }
 # shellcheck disable=SC2329
 _sb_home_bad() { return 1; }
+# shellcheck disable=SC2329
+_sb_net_probe() { return 0; }
 MK="$SCRATCH/marker"
 _sb_marker_path() { printf '%s' "$MK"; }
 printf '%s\n' "$SUITE_SANDBOX_MARKER" > "$MK"
@@ -206,6 +209,65 @@ printf '# a\n' > "$SCRATCH/h1"
 eq "overlay-header-absent" "$(_sb_has_overlay_header "$SCRATCH/h1"; echo $?)" "1"
 eq "overlay-header-found" "$(_sb_has_overlay_header "$FAKE/test-overlay.sh"; echo $?)" "0"
 
+echo "== hardening rows (pure): resolver socket, credentials, .git pointer, TMPDIR, net-only denial"
+lacks "no-resolver-bind-when-net-unshared" "$A" "/run/systemd/resolve"
+lacks "no-networkmanager-bind-when-net-unshared" "$A" "/run/NetworkManager"
+NH=$( _sb_net_host_reason() { echo needs the host; return 0; }; argv "$FAKE/test-plain.sh" )
+has "resolver-bound-only-for-net-host-allowlist" "$NH" "--ro-bind-try
+/run/systemd/resolve"
+lacks "net-host-allowlist-shares-network" "$NH" "--unshare-net"
+C=$(DOCKER_AUTH_CONFIG=x GH_TOKEN=x GITHUB_TOKEN=x ANTHROPIC_API_KEY=x OPENAI_API_KEY=x JIRA_API_TOKEN=x AWS_SECRET_ACCESS_KEY=x MY_SERVICE_PASSWORD=x SSH_AUTH_SOCK=/s argv "$FAKE/test-plain.sh")
+for _c in DOCKER_AUTH_CONFIG GH_TOKEN GITHUB_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY JIRA_API_TOKEN AWS_SECRET_ACCESS_KEY MY_SERVICE_PASSWORD SSH_AUTH_SOCK; do
+  has "cred-scrubbed-$_c" "$C" "--unsetenv
+$_c"
+done
+C2=$(INNOCENT_SETTING=x HOME_LIKE=y argv "$FAKE/test-plain.sh")
+lacks "plain-env-kept-INNOCENT_SETTING" "$C2" "--unsetenv
+INNOCENT_SETTING"
+lacks "plain-env-kept-HOME_LIKE" "$C2" "--unsetenv
+HOME_LIKE"
+eq "cred-name-token-suffix" "$(_sb_cred_name FOO_TOKEN; echo $?)" "0"
+eq "cred-name-plain" "$(_sb_cred_name PATH; echo $?)" "1"
+eq "cred-name-docker-auth-config" "$(_sb_cred_name DOCKER_AUTH_CONFIG; echo $?)" "0"
+WT="$SCRATCH/wtrepo"
+mkdir -p "$WT"
+printf 'gitdir: %s/nowhere\n' "$SCRATCH" > "$WT/.git"
+printf '#!/usr/bin/env bash\necho plain\n' > "$WT/test-plain.sh"
+W=$( REPO_ROOT="$WT"; cd "$WT" && _suite_bwrap_build "$WT/test-plain.sh" >/dev/null 2>&1 && printf '%s\n' "${SUITE_BWRAP_ARGV[@]}" )
+has "linked-worktree-git-pointer-ro" "$W" "--ro-bind
+$WT/.git
+$WT/.git"
+W2=$( REPO_ROOT="$WT"; cd "$WT" && _suite_bwrap_build --bind "$SCRATCH" "$WT/test-plain.sh" >/dev/null 2>&1 && printf '%s\n' "${SUITE_BWRAP_ARGV[@]}" )
+has "ancestor-extra-bind-present" "$W2" "--bind
+$SCRATCH
+$SCRATCH"
+W2_AFTER=${W2#*"--bind
+$SCRATCH
+$SCRATCH"}
+has "git-pointer-ro-after-ancestor-extra-bind" "$W2_AFTER" "--ro-bind
+$WT/.git
+$WT/.git"
+T=$(TMPDIR=/host/only/tmp argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
+has "tmpdir-mapped-into-scratch" "$T" "--setenv
+TMPDIR
+$SCRATCH/sbtmp"
+T2=$(TMPDIR="$SCRATCH/sbtmp/inner" argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
+lacks "tmpdir-inside-scratch-kept" "$T2" "--setenv
+TMPDIR"
+T3=$(unset TMPDIR TMP TEMP; argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
+lacks "tmpdir-unset-stays-unset" "$T3" "--setenv
+TMPDIR"
+X=$(argv "$FAKE/test-plain.sh" --bind "$SCRATCH/extra")
+has "extra-bind-rw" "$X" "--bind
+$SCRATCH/extra
+$SCRATCH/extra"
+eq "net-only-denied-refuses-rc2" "$(_sb_net_probe() { return 1; }; decide scripts/x/test-plain.sh >/dev/null 2>&1; echo $?)" "2"
+eq "net-only-denied-prints-no-direct" "$(_sb_net_probe() { return 1; }; decide scripts/x/test-plain.sh 2>/dev/null)" ""
+eq "net-only-denied-forced-bwrap-rc2" "$(_sb_net_probe() { return 1; }; SUITE_SANDBOX=bwrap decide scripts/x/test-plain.sh >/dev/null 2>&1; echo $?)" "2"
+eq "net-only-denied-message" "$(_sb_net_probe() { return 1; }; decide scripts/x/test-plain.sh 2>&1 | grep -c 'cannot unshare the network namespace')" "1"
+eq "net-only-denied-allowlisted-direct-still-direct" "$(_sb_net_probe() { return 1; }; decide scripts/lib/test-afk-sudo.sh | cut -d' ' -f1-2)" "direct allowlist"
+eq "net-only-denied-net-host-allowlist-bwrap" "$(_sb_net_probe() { return 1; }; _sb_net_host_reason() { return 0; }; decide scripts/x/test-plain.sh)" "bwrap"
+
 echo "== real namespace rows (Linux with a working /usr/bin/bwrap only)"
 if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind / / true >/dev/null 2>&1; then
   unset -f _sb_uname _sb_probe _sb_marker_ok _sb_home_bad _sb_bwrap_bin _sb_overlay_ok
@@ -223,6 +285,12 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   eq "nested-marker-direct-real" "$nested" "direct nested already sandboxed"
   net=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'wc -l < /proc/net/dev' 2>/dev/null | tr -d ' ')
   eq "no-outside-network-lo-only" "$net" "3"
+  cred=$(cd "$RR" && GH_TOKEN=leak ANTHROPIC_API_KEY=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'echo "gh=${GH_TOKEN-unset} an=${ANTHROPIC_API_KEY-unset}"' 2>/dev/null)
+  eq "credentials-scrubbed-real" "$cred" "gh=unset an=unset"
+  pid1=$(cd "$RR" && GH_TOKEN=leak DOCKER_AUTH_CONFIG=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'e=$(tr "\0" "\n" < /proc/1/environ) || exit 3; [ -n "$e" ] || { echo unreadable; exit 3; }; n=$(printf "%s\n" "$e" | grep -c -E "^(GH_TOKEN|DOCKER_AUTH_CONFIG)="); [ "$?" -le 1 ] || exit 3; echo "$n"' 2>/dev/null)
+  eq "credentials-absent-from-pid1-environ-real" "$pid1" "0"
+  tmpd=$(cd "$RR" && TMPDIR=/host/only/tmp REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c '[ -d "$TMPDIR" ] && echo present || echo missing' 2>/dev/null)
+  eq "tmpdir-exists-inside-real" "$tmpd" "present"
 else
   skip "bwrap cannot create a namespace here"
 fi
