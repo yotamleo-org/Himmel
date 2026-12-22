@@ -22,24 +22,32 @@ pins() {
     echo "$file"
     for spec in "$@"; do
         name=${spec%=*}
-        got=$(sed -n "s/^$name\(\[[^]]*\]\)\{0,1\}==\([0-9][0-9.]*\).*/\2/p" "$file")
+        got=$(sed -n "s/^$name\(\[[^]]*\]\)\{0,1\}==\([0-9][0-9.]*\)\([ ;\\].*\)\{0,1\}$/\2/p" "$file")
         check "$name" "${spec#*=}" "$got"
     done
 }
 
 echo "1. Pages upload action"
-pin='^[[:space:]]*- uses: actions/upload-pages-artifact@[0-9a-f]\{40\} # v\([0-9][0-9.]*\)$'
-check upload-pages-artifact 5.0.1 "$(sed -n "s|$pin|\1|p" .github/workflows/pages.yml)"
+pin='^[[:space:]]*- uses: actions/upload-pages-artifact@\([0-9a-f]\{40\}\) # v\([0-9][0-9.]*\)$'
+read -r sha tag <<< "$(sed -n "s|$pin|\1 \2|p" .github/workflows/pages.yml)"
+check upload-pages-artifact 5.0.1 "$tag"
+if [ "$tag" = 5.0.1 ] && [ "${sha:0:12}" != 184611a94951 ]; then fail "the commit pinned as v5.0.1 is not that release"; fi
 
 echo "2. Lock files"
 pins .github/ci-image/requirements-ci.txt \
     filelock=4.6.1 platformdirs=4.15.1 python-discovery=1.9.14 pyyaml=6.0.5 virtualenv=21.18.1
 tools=marketplace/plugins/obsidian-triage/tools
 pins "$tools/requirements-scrapling.txt" \
-    scrapling=0.5.4 browserforge=2.0.1 playwright=1.66.1 playwright-blocker=1.2.0 netaddr=1.3.0
+    scrapling=0.5.4 browserforge=2.0.1 playwright=1.66.1 playwright-blocker=1.2.0 netaddr=1.3.0 idna=3.22 soupsieve=4.1.5
 pins "$tools/requirements-whisper.txt" \
-    ctranslate2=4.9.4 filelock=4.7.0 flatbuffers=26.12.11 huggingface-hub=2.8.0 protobuf=7.37.1 tqdm=4.70.2
-if grep -q '^orjson==' "$tools/requirements-scrapling.txt"; then fail "orjson is still in the scraping lock"; fi
+    ctranslate2=4.9.4 filelock=4.7.0 flatbuffers=26.12.11 huggingface-hub=2.8.0 protobuf=7.37.1 tqdm=4.70.2 \
+    idna=3.22 pyyaml=6.0.5
+grep -Eiq '^orjson([^a-z0-9_.-]|$)' "$tools/requirements-scrapling.txt"
+case $? in
+    0) fail "orjson is still in the scraping lock" ;;
+    1) ;;
+    *) fail "grep could not read the scraping lock" ;;
+esac
 echo "   orjson: not in the scraping lock"
 
 echo "3. Plugin version"
