@@ -682,7 +682,7 @@ delete_branch_at() {
     local br="$1" tip="$2" list
     git -C "$PRIMARY_WORKTREE" update-ref --no-deref -d "refs/heads/$br" "$tip" 2>/dev/null || return 1
     if ! list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null) || grep -qxF "branch refs/heads/$br" <<<"$list"; then
-        git -C "$PRIMARY_WORKTREE" update-ref "refs/heads/$br" "$tip" "" 2>/dev/null || true
+        git -C "$PRIMARY_WORKTREE" update-ref "refs/heads/$br" "$tip" "" 2>/dev/null || echo "ERR clean-garden: $br may be checked out in another worktree and could not be put back; recover with: git -C '$PRIMARY_WORKTREE' update-ref refs/heads/$br $tip" >&2
         return 1
     fi
     git -C "$PRIMARY_WORKTREE" config --local --remove-section "branch.$br" 2>/dev/null || true

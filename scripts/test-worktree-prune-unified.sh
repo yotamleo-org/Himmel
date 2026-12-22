@@ -312,13 +312,15 @@ exec "$REAL_MV" "$@"
 SHIM
 cat > "$RACE_BIN/git" <<'SHIM'
 #!/usr/bin/env bash
+race_br="feat/${RACE_WT##*/wt-}"
 case "$RACE:$*" in
     commit:*"worktree remove"*"$RACE_WT")
         echo late > "$RACE_WT/late.txt"
         "$REAL_GIT" -C "$RACE_WT" add late.txt && "$REAL_GIT" -C "$RACE_WT" commit -q -m late ;;
     swap:*"worktree unlock $RACE_WT"|swap:"-C $RACE_WT rev-parse --absolute-git-dir") relock ;;
     relock:*"worktree remove"*"$RACE_WT") relock ;;
-    checkout:*"update-ref"*" -d refs/heads/"*) "$REAL_GIT" -C "$REPO" worktree add -q "$RACE_WT-other" feat/checkout ;;
+    checkout*:*"update-ref"*" -d refs/heads/$race_br "*) "$REAL_GIT" -C "$REPO" worktree add -q "$RACE_WT-other" "$race_br" ;;
+    checkout-stuck:*"update-ref refs/heads/$race_br "*) exit 1 ;;
 esac
 exec "$REAL_GIT" "$@"
 SHIM
@@ -346,6 +348,12 @@ checkout_tip=$(git -C "$REPO" rev-parse feat/checkout)
 printf 'feat/checkout merged\n' >> "$STATES"
 out=$(run_race checkout "$W_CHECKOUT")
 expect "10: a branch another tree checked out during the prune is kept" "$out" test "$(git -C "$W_CHECKOUT-other" rev-parse -q --verify HEAD)" = "$checkout_tip"
+W_STUCK="$TMP_ROOT/wt-stuck"; mk_wt "$W_STUCK" feat/stuck
+printf 'x\n' > "$W_STUCK/work.txt"; commit_in "$W_STUCK" "work"
+stuck_tip=$(git -C "$REPO" rev-parse feat/stuck)
+printf 'feat/stuck merged\n' >> "$STATES"
+out=$(run_race checkout-stuck "$W_STUCK")
+expect "10: a branch that cannot be put back prints its recovery command" "$out" has "$out" "update-ref refs/heads/feat/stuck $stuck_tip"
 
 for kind in swap claim relock; do
     w="$TMP_ROOT/wt-$kind"; mk_wt "$w" "feat/$kind"
