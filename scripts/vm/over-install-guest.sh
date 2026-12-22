@@ -57,7 +57,7 @@ status_red_rows() {
 file_mode() { stat -c '%a' "$1"; }  # gnu-ok: the guest is Linux
 
 sorted_keys_sha256() {
-  { jq -S . "$1" 2>/dev/null || cat "$1"; } | sha256sum | cut -d' ' -f1
+  { jq -S . "$1" 2>/dev/null || cat "$1"; } | sha256sum | cut -d' ' -f1 # read-sink-ok: called only on the stage's own settings paths
 }
 
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
