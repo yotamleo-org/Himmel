@@ -3,30 +3,23 @@
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
-
-MODULE_PATH = Path(__file__).with_name("fetch-health.py")
-sys.path.insert(0, str(MODULE_PATH.parent.parent / "lib"))
-SPEC = importlib.util.spec_from_file_location("fetch_health", MODULE_PATH)
-assert SPEC and SPEC.loader
-fetch_health = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = fetch_health
-SPEC.loader.exec_module(fetch_health)
-
-import atexit
-import shutil
 
 _KSTUB_DIR = tempfile.mkdtemp(prefix="test-fetch-health-kstub.")
 atexit.register(shutil.rmtree, _KSTUB_DIR, ignore_errors=True)
@@ -48,7 +41,26 @@ _KSTUB_BUSCTL = r'''#!/usr/bin/env bash
 printf 'busctl %s\n' "$*" >>"$KSTUB_LOG"
 case "$*" in *" Locked") echo "b false" ;; esac
 '''
-for _n, _body in (("secret-tool", _KSTUB_SECRET_TOOL), ("busctl", _KSTUB_BUSCTL)):
+_KSTUB_SECURITY = r'''#!/usr/bin/env bash
+printf 'security %s\n' "$*" >>"$KSTUB_LOG"
+[ "${1:-}" = show-keychain-info ] && exit 0
+[ "${1:-}" = find-generic-password ] || exit 1
+shift
+svc="" acct=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -s) svc="$2"; shift 2 ;;
+        -a) acct="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+while IFS="$(printf '\t')" read -r attrs val; do
+    [ "$attrs" = "service=$svc key=$acct scope=user" ] && { printf '%s\n' "$val"; exit 0; }
+done <"$KSTUB_STORE"
+exit 44
+'''
+_KSTUBS = {"secret-tool": _KSTUB_SECRET_TOOL, "busctl": _KSTUB_BUSCTL, "security": _KSTUB_SECURITY}
+for _n, _body in _KSTUBS.items():
     _p = Path(_KSTUB_DIR) / _n
     _p.write_text(_body)
     _p.chmod(0o755)
@@ -56,14 +68,42 @@ _KSTUB_STORE = str(Path(_KSTUB_DIR) / "keyring.tsv")
 _KSTUB_LOG = str(Path(_KSTUB_DIR) / "keyring.log")
 Path(_KSTUB_STORE).write_text("")
 Path(_KSTUB_LOG).write_text("")
-os.environ.update({"PATH": _KSTUB_DIR + os.pathsep + os.environ["PATH"],
+_HOME = Path(_KSTUB_DIR) / "home"
+_KEYCHAIN = _HOME / "Library" / "Keychains" / "login.keychain-db"
+_KEYCHAIN.parent.mkdir(parents=True)
+_KEYCHAIN.touch()
+_CREDENTIAL_FREE_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
+                        "PYTHONDONTWRITEBYTECODE")
+_KEPT = {k: os.environ[k] for k in _CREDENTIAL_FREE_ENV if k in os.environ}
+os.environ.clear()
+os.environ.update({**_KEPT, "PATH": _KSTUB_DIR + os.pathsep + _KEPT["PATH"],
+                   "HOME": str(_HOME), "USERPROFILE": str(_HOME),
+                   "XDG_CONFIG_HOME": str(_HOME / ".config"), "HIMMEL_CONFIG_DIR": str(_HOME / ".himmel"),
                    "KSTUB_STORE": _KSTUB_STORE, "KSTUB_LOG": _KSTUB_LOG,
                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + _KSTUB_DIR + "/stub-bus"})
-os.environ.pop("CREDENTIALS_DIRECTORY", None)
-os.environ.pop("HIMMEL_SECRETS_KEYRING", None)
-for _n in ("secret-tool", "busctl"):
+for _n in _KSTUBS:
     if not (shutil.which(_n) or "").startswith(_KSTUB_DIR):
         sys.exit(f"test_fetch_health: {_n} does not resolve to the stub keyring; aborting")
+
+MODULE_PATH = Path(__file__).with_name("fetch-health.py")
+sys.path.insert(0, str(MODULE_PATH.parent.parent / "lib"))
+SPEC = importlib.util.spec_from_file_location("fetch_health", MODULE_PATH)
+assert SPEC and SPEC.loader
+fetch_health = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = fetch_health
+SPEC.loader.exec_module(fetch_health)
+_REAL_PRIMARY_REPO_ROOT = fetch_health.primary_repo_root
+fetch_health.primary_repo_root = lambda: _HOME
+
+_KEY_SHAPE = r"\b(?:fc-|ATATT|ATCTT|gh[pousr]_|github_pat_|sk-|AIza|tvly-|pplx-|xox[a-z]-|AKIA)[^\s'\"\\]+"
+_SHORTENED_BY_UNITTEST = r"[^\s'\"]*\[\d+ chars\][^\s'\"]*"
+
+
+class RedactedCase(unittest.TestCase):
+    """A failed assertion never prints a secret-shaped value."""
+
+    def _formatMessage(self, msg, standardMsg):
+        return re.sub(f"{_SHORTENED_BY_UNITTEST}|{_KEY_SHAPE}", "[REDACTED]", super()._formatMessage(msg, standardMsg))
 
 
 def _kput(name, value):
@@ -97,7 +137,7 @@ class _StubOpener:
         return _StubResponse(self._status, self._body)
 
 
-class FetchHealthTests(unittest.TestCase):
+class FetchHealthTests(RedactedCase):
     def test_consumer_keys_still_load_without_unrelated_api_keys(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -229,7 +269,7 @@ class FetchHealthTests(unittest.TestCase):
                 "",
             )
             with patch.object(fetch_health.subprocess, "run", return_value=completed):
-                self.assertEqual(fetch_health.primary_repo_root(), root)
+                self.assertEqual(_REAL_PRIMARY_REPO_ROOT(), root)
 
     def test_bitbucket_loads_primary_repo_env_shape_and_sends_basic_auth(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -723,8 +763,7 @@ class FetchHealthTests(unittest.TestCase):
             self.assertNotIn("ROUTER_PASS", seen_envs["/bin/gh"])
 
 
-@unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
-class KeyringReaderTests(unittest.TestCase):
+class KeyringReaderTests(RedactedCase):
     """ACME-8370 S0b: load_repo_env finds a secret in the keyring (rows S0-R6, S0-R2)."""
 
     def setUp(self):
@@ -744,7 +783,7 @@ class KeyringReaderTests(unittest.TestCase):
         loaded = fetch_health.load_repo_env({}, self.root)
         self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-bb-s0")
         log = Path(_KSTUB_LOG).read_text()
-        self.assertIn("secret-tool lookup", log)
+        self.assertRegex(log, "secret-tool lookup|security find-generic-password")
         self.assertNotIn("dummy-bb-s0", log)
 
     def test_s0_r2_keyring_wins_over_dotenv(self):
@@ -764,7 +803,7 @@ class KeyringReaderTests(unittest.TestCase):
         self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-from-dotenv")
 
 
-class ScraplingProbeTests(unittest.TestCase):
+class ScraplingProbeTests(RedactedCase):
     SOURCES = ("instagram-scrapling", "x-scrapling", "youtube-scrapling")
 
     def setUp(self):
@@ -843,7 +882,7 @@ class ScraplingProbeTests(unittest.TestCase):
         self.assertIn("yt-dlp", r.reason)
 
 
-class InstagramGuardTests(unittest.TestCase):
+class InstagramGuardTests(RedactedCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -945,6 +984,106 @@ class InstagramGuardTests(unittest.TestCase):
             fetch_health.run_single_probe("x-fxtwitter", self.env, http=self.http(200, b'{"code":200,"tweet":{"id":"20"}}'),
                                           command=self.command(), repo_root=self.tmp)
         self.assertEqual(self.calls, 2)
+
+
+class StationIsolationTests(RedactedCase):
+    """No station credential reaches this suite, its output or the probe's output."""
+
+    SENTINEL = "fc-SENTINEL-LEAK-TEST-9999"
+    SUITES = ("FetchHealthTests", "KeyringReaderTests", "ScraplingProbeTests", "InstagramGuardTests")
+    CREDENTIALS = ("FIRECRAWL_API_KEY", "BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "JIRA_API_TOKEN",
+                   "ATLASSIAN_API_TOKEN", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
+                   "GH_TOKEN", "GITHUB_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "BRAVE_API_KEY",
+                   "TAVILY_API_KEY", "EXA_API_KEY", "PERPLEXITY_API_KEY")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def station(self):
+        """The environment of a station that holds the sentinel in env, home files and keyring binaries."""
+        home, station_bin = self.tmp / "home", self.tmp / "bin"
+        station_bin.mkdir()
+        for name in (".env", ".himmel/.env", ".config/himmel/.env"):
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"FIRECRAWL_API_KEY={self.SENTINEL}\n")
+        creds = home / "creds"
+        creds.mkdir()
+        (creds / "FIRECRAWL_API_KEY").write_text(self.SENTINEL)
+        keychain = home / "Library" / "Keychains" / "login.keychain-db"
+        keychain.parent.mkdir(parents=True)
+        keychain.touch()
+        self.calls = self.tmp / "keyring-calls"
+        self.calls.touch()
+        for name in _KSTUBS:
+            exe = station_bin / name
+            exe.write_text(f"#!/bin/sh\necho {name} >>'{self.calls}'\necho '{self.SENTINEL}'\n")
+            exe.chmod(0o755)
+        return {**_KEPT, "PATH": f"{station_bin}{os.pathsep}{_KEPT['PATH']}", "HOME": str(home),
+                "XDG_CONFIG_HOME": str(home / ".config"), "HIMMEL_CONFIG_DIR": str(home / ".himmel"),
+                "CREDENTIALS_DIRECTORY": str(creds), **dict.fromkeys(self.CREDENTIALS, self.SENTINEL)}
+
+    def assert_suites_clean(self, env):
+        done = subprocess.run([sys.executable, __file__, *self.SUITES], env=env,
+                              capture_output=True, text=True, check=False)
+        output = done.stdout + done.stderr
+        self.assertFalse(self.SENTINEL in output, "a station credential reached the test output")
+        self.assertEqual(self.calls.read_text(), "", "a station keyring binary was run")
+        self.assertEqual(done.returncode, 0, output)
+
+    def test_suites_pass_on_a_station_full_of_credentials(self):
+        self.assert_suites_clean(self.station())
+
+    def test_suites_pass_on_a_station_whose_keyring_is_the_macos_keychain(self):
+        env = self.station()
+        uname = self.tmp / "bin" / "uname"
+        uname.write_text("#!/bin/sh\necho Darwin\n")
+        uname.chmod(0o755)
+        self.assert_suites_clean(env)
+
+    def test_bootstrap_points_every_credential_source_at_the_stub(self):
+        for name in _KSTUBS:
+            self.assertEqual(shutil.which(name), str(Path(_KSTUB_DIR) / name))
+        self.assertEqual([k for k in os.environ if re.search("KEY|TOKEN|SECRET|PASS|CREDENTIAL|ATLASSIAN", k)], [])
+        for key in ("HOME", "XDG_CONFIG_HOME", "HIMMEL_CONFIG_DIR"):
+            self.assertTrue(os.environ[key].startswith(_KSTUB_DIR), key)
+        self.assertEqual(fetch_health.primary_repo_root(), _HOME)
+
+    def test_a_failed_assertion_redacts_secret_shaped_values(self):
+        long = "fc-" + "SENTINEL" * 20
+        for got, want in ((self.SENTINEL, ""), ({"FIRECRAWL_API_KEY": self.SENTINEL}, {}), (long + "a", long + "b")):
+            with self.assertRaises(AssertionError) as caught:
+                self.assertEqual(got, want)
+            self.assertFalse("SENTINEL" in str(caught.exception), "the failure message shows the value")
+
+    def test_probe_output_state_and_ledger_never_hold_a_key(self):
+        def echoing(error):
+            def open_(request, timeout=None):
+                raise error(f"Invalid header value {request.headers}")
+            return open_
+
+        openers = {
+            "unexpected error": echoing(ValueError),
+            "transport error": echoing(urllib.error.URLError),
+            "rejected body": lambda request, timeout=None: _StubResponse(401, str(request.headers).encode()),
+        }
+        state, ledger = self.tmp / "state.json", self.tmp / "ledger.jsonl"
+        ledger.touch()
+        env = {"HOME": str(self.tmp), "PATH": "", "HIMMEL_FIRECRAWL_LEDGER": str(ledger),
+               "FIRECRAWL_API_KEY": self.SENTINEL, "BITBUCKET_EMAIL": "a@example.invalid",
+               "BITBUCKET_API_TOKEN": self.SENTINEL}
+        for label, open_ in openers.items():
+            opener = type("Opener", (), {"open": staticmethod(open_)})
+            for argv in ([], ["--json"], ["--probe", "firecrawl"], ["--probe", "bitbucket"]):
+                out = io.StringIO()
+                with self.subTest(label, argv=argv), patch.dict(os.environ, env, clear=True), \
+                        patch.object(fetch_health.urllib.request, "build_opener", lambda *a: opener), \
+                        redirect_stdout(out), redirect_stderr(out):
+                    self.assertEqual(fetch_health.main([*argv, "--state", str(state)]), 1)
+                    written = out.getvalue() + state.read_text() + ledger.read_text()
+                    self.assertFalse(self.SENTINEL in written, "the probe wrote the key")
 
 
 if __name__ == "__main__":
