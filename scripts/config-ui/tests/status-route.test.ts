@@ -170,7 +170,8 @@ test("a large answer is compressed when the browser accepts it, and not otherwis
 
 test("part=chain returns the private file, and refuses a request without the token", async () => {
   const { ask, model, src } = boot(), file = join(src!.bucket, "specs/status/chain-w21.private.json"), notes = { legend: { x: ["Label", "Tip"] }, marks: { Building: ["x"] }, sections: [{ step: "Building", title: "T", rows: [{ mark: "x", text: "planted" }] }], keys: { p1: "PROJ-10" }, changes: { Building: ["PROJ-21"] } };
-  expect((await ask("?part=chain")).status).toBe(404);
+  const none = await ask("?part=chain");
+  expect([none.status, await none.json()]).toEqual([200, null]);
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, JSON.stringify(notes));
   expect(await (await ask("?part=chain")).json()).toEqual(notes);

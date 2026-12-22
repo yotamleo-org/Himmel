@@ -785,7 +785,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
-      if (part === "chain") { const notes = status.chainNotes(); return notes ? json(redactOut(notes)) : json({ error: "there is no private chain file on this machine" }, 404); }
+      if (part === "chain") return json(redactOut(status.chainNotes()));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         return more ? json(redactOut(more)) : json({ error: "no such ticket" }, 404);
