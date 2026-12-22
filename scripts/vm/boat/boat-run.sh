@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boat-run.sh — the station's only entry point for boat.dev sandboxes.
 # standalone-cli: operator — T0 live runs and diagnosis
-# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
+# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|rebind-ledger|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -260,7 +260,21 @@ cmd_preflight() {
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
     environment_attested || die 2 "$NO_ENVIRONMENT"
     [ -x /usr/bin/curl ] || die 2 "no /usr/bin/curl"
+    if [ -e "$(boat_account_record)" ]; then
+        boat_ledger_ok "$(jq -r .ledger.path "$(boat_account_record)")" "$(jq -r .ledger.inode "$(boat_account_record)")" ||
+            die 4 "ledger-drift: the cost ledger does not match the account record; rebind-ledger repairs a dev:inode binding a reboot moved"
+    fi
     echo "preflight ok"
+}
+
+cmd_rebind_ledger() {
+    local reason
+    load_config
+    boat_lock || die 2 "account lock"
+    [ -f "$(boat_account_record)" ] || die 2 "the account is not enrolled"
+    boat_check_state || die 2 "state does not match the journal; run restore"
+    reason="$(boat_ledger_rebind)" || die 2 "rebind refused: $reason"
+    echo "ledger rebound"
 }
 
 cmd_enroll_key() {
@@ -1193,6 +1207,7 @@ verb="${1:-}"
 [ "$#" -eq 0 ] || shift
 case "$verb" in
     preflight) cmd_preflight ;;
+    rebind-ledger) cmd_rebind_ledger ;;
     run) cmd_run "$@" ;;
     enroll) cmd_enroll ;;
     enroll-key) cmd_enroll_key "$@" ;;
@@ -1208,5 +1223,5 @@ case "$verb" in
     teardown)
         [ "${1:-}" = --run ] && [[ "${2:-}" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "usage: teardown --run <id>"
         cmd_cleanup "$2" ;;
-    *) die 2 "usage: boat-run.sh run|preflight|enroll|enroll-key|recover|teardown|release|reconcile|restore|gate-check" ;;
+    *) die 2 "usage: boat-run.sh run|preflight|rebind-ledger|enroll|enroll-key|recover|teardown|release|reconcile|restore|gate-check" ;;
 esac
