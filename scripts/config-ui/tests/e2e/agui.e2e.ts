@@ -10,9 +10,8 @@ import { stubKeyring } from "../keyring-stub";
 import { CLOUD, FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui-fixtures";
 import { shortName } from "../../agui-web/src/fleet-model";
-import { computedToken, openPage, tokenValue } from "./nav-helper";
+import { computedToken, openPage, railLabels, tokenValue } from "./nav-helper";
 import type { Page } from "@playwright/test";
-const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
 const KP = "ACME";
 
 const card = (page: Page, name: string) => page.locator(`[id="fleet-${name}"]`);

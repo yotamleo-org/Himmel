@@ -2,8 +2,7 @@
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
-import { eachAreaShowsOnlyItsLinks, openPage } from "./nav-helper";
-const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
+import { eachAreaShowsOnlyItsLinks, openPage, railLabels } from "./nav-helper";
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
@@ -159,7 +158,7 @@ test("header without feed.himmel reads version unknown, never blank", async ({ p
   await expect(page.locator("header.w21-top #top")).toContainText("version unknown (feed has no himmel identity)");
 });
 
-test("rail page links are [Status, Configure, Board, Shift, Morning report, Fleet, Health, Agent setup, Docs] past the host-read Maintainer entries; Configure is current and the hash is #/config", async ({ page }) => {
+test("rail page links are [Configure, Board, Shift, Morning report, Fleet, Health, Agent setup, Docs] past the host-read Maintainer entries; Configure is current and the hash is #/config", async ({ page }) => {
   await openConfig(page);
   await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");

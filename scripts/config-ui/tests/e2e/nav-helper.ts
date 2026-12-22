@@ -4,6 +4,11 @@ import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+/** The page links in order, without the count a link may carry and without the pages that need a local layer. */
+export const railLabels = async (page: Page) => (await page.locator("nav.pages a").evaluateAll((as) =>
+  as.map((a) => [...a.childNodes].filter((n) => !(n instanceof Element && n.matches(".sh-badge"))).map((n) => n.textContent).join(""))))
+  .filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
+
 const link = (page: Page, id: string) => page.locator(`#pages a[data-page="${id}"]`);
 
 export async function openArea(page: Page, area: string) {

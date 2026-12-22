@@ -3,8 +3,7 @@
 // configured); a direct landing on the old Kanban route (it lands on the Board) with TRACKER=none says so in plain words.
 import { test, expect, type Page } from "@playwright/test";
 import { boot, type Harness, type TrackerKind } from "./fixtures";
-import { eachAreaShowsOnlyItsLinks } from "./nav-helper";
-const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
+import { eachAreaShowsOnlyItsLinks, railLabels } from "./nav-helper";
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });

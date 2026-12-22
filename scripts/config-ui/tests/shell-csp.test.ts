@@ -73,14 +73,13 @@ const IN_CODE = [
   /classList\.(?:add|toggle|remove|replace)\(\s*(["'`])(.*?)\1/g,
   new RegExp(String.raw`\(\s*["'\x60](?:${TAGS})["'\x60]\s*,\s*(["'\x60])(.*?)\1`, "g"),
 ];
-const codeClasses = (js: string) => IN_CODE.flatMap((re) => [...js.matchAll(re)].flatMap((m) => m[2].replace(/\$\{[^}]*\}\S*/g, " ").split(/\s+/).filter(Boolean)));
+const codeClasses = (js: string) => IN_CODE.flatMap((re) => [...js.matchAll(re)].flatMap((m) => m[2].replace(/(?:\$\{[^}]*\}[^\s$]*)+/g, " ").split(/\s+/).filter(Boolean)));
 const sheetClasses = (css: string) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*)\{/g)].flatMap((m) => [...m[1].matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((c) => c[1]));
 const foreign = (names: string[]) => [...new Set(names)].filter((c) => !/^(?:w21|pele)-/.test(c));
-const isPreW21Table = (f: string) => /export function renderStatus\b/.test(read(f));
 
 test("every class of the Status modules starts with w21- or pele-", () => {
-  const modules = files.filter((f) => /^status(-\w+)?\.js$/.test(f) && !isPreW21Table(f));
-  expect(modules).toEqual(expect.arrayContaining(["status-breakdown.js", "status-page.js", "status-workflow.js"]));
+  const modules = files.filter((f) => /^status(-\w+)?\.js$/.test(f));
+  expect(modules).toEqual(expect.arrayContaining(["status.js", "status-breakdown.js", "status-page.js", "status-workflow.js"]));
   for (const f of modules) expect(foreign(codeClasses(read(f))), f).toEqual([]);
   for (const f of ["status.css", "status-flow.css"]) {
     expect(sheetClasses(read(f)).length, f).toBeGreaterThan(0);
@@ -89,6 +88,6 @@ test("every class of the Status modules starts with w21- or pele-", () => {
 });
 
 test("the class check reports a foreign name, in code and in a stylesheet", () => {
-  expect(foreign(codeClasses('make("div", "chip w21-on"); `<p class="w21-p ${x} note">`; el.className = "btn"; el.classList.add("on")')).sort()).toEqual(["btn", "chip", "note", "on"]);
+  expect(foreign(codeClasses('make("div", "chip w21-on"); `<p class="w21-p ${x} note">`; make("p", `w21-q${x ? " w21-r" : ""}${y ? "" : " w21-s"}`); el.className = "btn"; el.classList.add("on")')).sort()).toEqual(["btn", "chip", "note", "on"]);
   expect(foreign(sheetClasses("/* .old */ .w21-a.on>.pele-b{width:1.5px} @media (max-width:640px){.seg{gap:.5em}}"))).toEqual(["on", "seg"]);
 });
