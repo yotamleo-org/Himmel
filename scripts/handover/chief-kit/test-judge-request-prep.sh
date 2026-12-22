@@ -253,5 +253,21 @@ B="$GS" prep 6501 "$H1" --delta-class finding --rejudge-reason "the finding was 
 eq "re-judge: --delta-class finding dispatches a Sonnet delta judge" "$rc,$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r '.model')" "0,sonnet"
 has "re-judge: the delta judge carries the DELTA-JUDGE line" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "DELTA-JUDGE: $H1"
 
+himmel_branch="$(git -C "$REPO_ROOT" symbolic-ref -q --short HEAD)"
+himmel_parent="$(git -C "$REPO_ROOT" rev-parse -q --verify "HEAD^{commit}^" 2>/dev/null)"
+if [ -n "$himmel_branch" ] && [ -n "$himmel_parent" ]; then
+    printf '{"headRefOid":"%s","headRefName":"%s","title":"fix(x): [%s-9001] an unpushed head"}\n' "$himmel_parent" "$himmel_branch" "$KP" > "$WORK/pr-6526.json"
+    prep 6526 "$himmel_head"
+    eq "13148 unpushed: the local tip on top of the PR's live head prepares" "$rc" 0
+    has "13148 unpushed: the brief is marked unpublished" "$(printf '%s' "$so" | sed -n 's/^agent-input: //p' | jq -r .prompt)" "UNPUBLISHED head \`$himmel_head\`"
+    printf '{"headRefOid":"%s","headRefName":"no-such-branch-13148","title":"fix(x): [%s-9001] no local branch"}\n' "$himmel_parent" "$KP" > "$WORK/pr-6527.json"
+    prep 6527 "$himmel_head"
+    if [ "$rc" != 0 ]; then pass "13148 unpushed: a head that is not the local tip of the PR's branch refuses"; else fail "13148 unpushed: rc 0 with no local branch"; fi
+    has "13148 unpushed: the refusal names the live head" "$se" "$himmel_parent"
+    eq "13148 unpushed: the refusal prints nothing on stdout" "$so" ""
+else
+    printf 'SKIP: 13148 unpushed: the checkout is on a detached head or a root commit\n'
+fi
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

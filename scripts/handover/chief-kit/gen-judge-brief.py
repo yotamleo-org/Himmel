@@ -54,16 +54,19 @@ sentence saying when each applies.
 
 A branch spec (branch + head, no pr; pr and branch together are refused) is for a branch with no PR yet,
 e.g. a worker past the review-round cap whose PR cannot open until a judge GO clears its cr-pending marker.
-The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), a branch
-the remote lacks is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
+The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), or
+the branch's local tip (refs/heads/<branch> in the current checkout's git dir) when that strictly descends from the
+tip on origin or the remote lacks the branch; such a brief is marked unpublished (review runs before a push). Any
+other head is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
 (write-verdict.sh takes no NO-GO without a PR, so a NO-GO is the reply), its judge dir is `judge-dir.sh <first 8 hex
 of the head as a number>` (judge-dir.sh and its guard want a number), and no judge-pending marker is written (that
 gates PR heads in auto-go.sh). Effort follows the branch diff from its merge base like a PR's. A branch spec
 takes no delta_class finding, supersedes or ruling (each needs a pr).
 
 A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
-headRefOid`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on stderr and
-not a refusal), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
+headRefOid,headRefName`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on
+stderr and not a refusal), unless the head is the local tip of the PR's branch and strictly descends from the live
+head (the brief is then marked unpublished), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
 the spec carries a non-blank rejudge_reason (the live-head refusal has no override). The spec's own qid and the qids
 it names in supersedes do not count as another qid; the supersedes check judges those.
 
@@ -359,14 +362,39 @@ GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or (GH_READ if os.path.isfile(GH_READ)
 
 
 def live_head(pr):
+    """(head, branch) of the PR as gh reads it, or (None, '') when unreadable."""
     try:
-        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid', '--jq', '.headRefOid'], cwd=ANCHOR,
+        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid,headRefName', '--jq',
+                            '.headRefOid + " " + (.headRefName // "")'], cwd=ANCHOR,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                            timeout=30)
     except (OSError, subprocess.SubprocessError, UnicodeError):
-        return None
-    out = r.stdout.strip().lower()
-    return out if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{40}', out) else None
+        return None, ''
+    out = r.stdout.split()
+    if r.returncode != 0 or not out or not re.fullmatch(r'[0-9a-f]{40}', out[0].lower()):
+        return None, ''
+    return out[0].lower(), (out[1] if len(out) > 1 else '')
+
+
+# git-env-ok: local_descendant runs git with an env that drops every GIT_* name
+def local_descendant(branch, head, live):
+    """True when head is the local tip of branch in this checkout's git dir and strictly descends from live, or
+    live is None (the remote lacks the branch). Review runs before a push, so a head that waits on a judge is the
+    unpushed local tip on top of the published one."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+    def git(*a):
+        return subprocess.run(['git'] + list(a), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, timeout=60, env=env)
+    if not branch:
+        return False
+    try:
+        tip = git('rev-parse', '--verify', '-q', 'refs/heads/%s^{commit}' % branch)
+        if tip.returncode != 0 or tip.stdout.strip().lower() != head:
+            return False
+        return live is None or (live != head and git('merge-base', '--is-ancestor', live, head).returncode == 0)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
 
 
 def nogo_at_head(vdir, pr, head, skip, unread):
@@ -414,11 +442,19 @@ def branch_gate(s):
               % (s['branch'], remote), file=sys.stderr)
         return
     live = r.stdout.split('\t')[0].strip().lower()
+    if live == s['head']:
+        return
+    if local_descendant(s['branch'], s['head'], live or None):
+        s['_unpublished'] = (s['branch'], live)
+        print('gen-judge-brief: unpublished: head %s is the local tip of branch %s, %s; the brief is marked unpublished'
+              % (s['head'], s['branch'], ('ahead of its tip %s on %s' % (live, remote)) if live
+                 else 'not on %s yet' % remote), file=sys.stderr)
+        return
     if not live:
-        die('branch %s is not on %s: push it so the judge can read the head %s' % (s['branch'], remote, s['head']))
-    if live != s['head']:
-        die('head %s is not the live tip of branch %s: the tip is %s. A judge sent to a moved head repeats an '
-            'earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
+        die('branch %s is not on %s and %s is not its local tip: judge the local tip or push the branch'
+            % (s['branch'], remote, s['head']))
+    die('head %s is not the live tip of branch %s: the tip is %s, and the head is not a local tip that descends from '
+        'it. A judge sent to a moved head repeats an earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
 
 
 def head_gate(s):
@@ -428,13 +464,18 @@ def head_gate(s):
         return branch_gate(s)
     if not (s.get('pr') and s.get('head')):
         return
-    live = live_head(s['pr'])
+    live, branch = live_head(s['pr'])
     if live is None:
         print('gen-judge-brief: live head: PR %s could not be read through gh; the head is not checked' % s['pr'],
               file=sys.stderr)
     elif live != s['head']:
-        die('head %s is not the live head of PR %s: the live head is %s. A judge sent to a moved head repeats an '
-            'earlier verdict; judge the live head' % (s['head'], s['pr'], live))
+        if not local_descendant(branch, s['head'], live):
+            die('head %s is not the live head of PR %s: the live head is %s, and the head is not the local tip of its '
+                'branch on top of it. A judge sent to a moved head repeats an earlier verdict; judge the live head'
+                % (s['head'], s['pr'], live))
+        s['_unpublished'] = (branch, live)
+        print('gen-judge-brief: unpublished: head %s is the local tip of %s, ahead of PR %s\'s live head %s; the '
+              'brief is marked unpublished' % (s['head'], branch, s['pr'], live), file=sys.stderr)
     unread = []
     try:
         vdir = verdicts_dir()
@@ -841,6 +882,13 @@ def evidence_text(s):
         nonlocal n
         n += 1
         out.append('%d. %s' % (n, text))
+    if s.get('_unpublished'):
+        ub, ul = s['_unpublished']
+        item('UNPUBLISHED head `%s`: the local tip of branch `%s`, %s. It is not on origin yet, as review runs before '
+             'the push: check `git rev-parse refs/heads/%s` prints the head and `git cat-file -t %s` prints `commit` (no '
+             'fetch reaches it), then read it by sha as the next item says. A live head that differs is expected here.'
+             % (s['head'], ub, ('on top of the published head `%s`' % ul) if ul else 'with no published tip', ub,
+                s['head']))
     if s.get('pr'):
         item('PR %s at head `%s`: the change under review. Read the diff at that head, not main '
              '(check `gh pr view %s --json headRefOid` equals the head and `git cat-file -t %s` prints `commit`, '
