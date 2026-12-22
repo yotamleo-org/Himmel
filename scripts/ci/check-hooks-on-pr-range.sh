@@ -28,12 +28,12 @@
 #   check-hooks-on-pr-range.sh [--base <sha>] -- <hook> [args...]
 #   <hook> is a repo-relative path under scripts/hooks/.
 #
-# Range: HEAD is a PR merge ref (HEAD^2 exists) -> HEAD^1..HEAD^2, the PR's own
-# commits (the same convention as check-commit-range.sh --merge-ref). Otherwise
-# <base>..HEAD with --base, or $COMMIT_RANGE_BASE. No base (a cron / dispatch
-# run) -> nothing to check, exit 0 — but under GITHUB_EVENT_NAME=pull_request an
-# unresolved or empty range, or a shallow checkout, is exit 2: a dropped
-# fetch-depth: 0 must fail the gate, never pass it vacuously.
+# Range: a PR merge ref (HEAD^2 exists, not already in the base) -> HEAD^1..HEAD^2,
+# as check-commit-range.sh --merge-ref; a local merge-forward (HEAD^2 in the base, or in
+# origin's default branch, whose merge base is then the base) and a plain HEAD -> <base>..HEAD.
+# GITHUB_REF=refs/pull/<N>/merge is always a merge ref. No base -> exit 0, but under
+# GITHUB_EVENT_NAME=pull_request an unresolved or empty range, or a shallow checkout,
+# is exit 2: a dropped fetch-depth: 0 must fail the gate, never pass it vacuously.
 #
 # Exit: the helper's / hook's own exit code; 2 = cannot resolve the range.
 set -uo pipefail
@@ -89,11 +89,33 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] \
   echo "ERR hooks-on-range: shallow checkout on a pull_request event (needs fetch-depth: 0)" >&2; exit 2
 fi
 
+want="${BASE:-${COMMIT_RANGE_BASE:-}}"
+merge_ref=0
 if git rev-parse --verify --quiet 'HEAD^2' >/dev/null 2>&1; then
+  merge_ref=1
+  case "${GITHUB_REF:-}" in
+    refs/pull/*/merge) ;;
+    *)
+      # shellcheck source=../lib/review-default-base.sh
+      . "$HOOKS/scripts/lib/review-default-base.sh" || { echo "ERR hooks-on-range: cannot load scripts/lib/review-default-base.sh" >&2; exit 2; }
+      default="$(cr_default_base_ref)" || default=""
+      for upstream in "$want" "$default"; do
+        [ -n "$upstream" ] || continue
+        if git merge-base --is-ancestor 'HEAD^2' "$upstream" 2>/dev/null; then
+          merge_ref=0
+          if [ "$upstream" != "$want" ]; then
+            want="$(git merge-base "$upstream" HEAD)" \
+              || { echo "ERR hooks-on-range: no merge base of $upstream and HEAD" >&2; exit 2; }
+          fi
+          break
+        fi
+      done ;;
+  esac
+fi
+if [ "$merge_ref" = 1 ]; then
   base="$(git rev-parse 'HEAD^1')"
   tip="$(git rev-parse 'HEAD^2')"
 else
-  want="${BASE:-${COMMIT_RANGE_BASE:-}}"
   if [ -z "$want" ]; then
     no_range "no PR range (not a merge ref, no --base)"
   fi
