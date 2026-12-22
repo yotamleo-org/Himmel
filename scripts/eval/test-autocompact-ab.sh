@@ -4,6 +4,7 @@
 # handoff and a second READY, one unwrapped worker). Linux-only like the chief kit.
 KP=ACME
 set -u
+empty_obj='{}'
 _TK='ACME-'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/autocompact-ab.py"
@@ -191,7 +192,7 @@ PUSH='{"name":"Bash","input":{"command":"git push origin br"}}'
 scen() {
     local d="$tmp/sc/$1"; mkdir -p "$d/logs" "$d/projects/-home-x-worktrees-wt"
     SCEN_N=$((SCEN_N + 1)); local sid; sid="cccccccc-0000-4000-8000-$(printf '%012d' "$SCEN_N")"
-    python3 -I "$tmp/mkfx.py" "$d/projects/-home-x-worktrees-wt/$sid.jsonl" "$2" "$3" "${4:-{\}}" "tu$sid" "${5:-12500}"
+    python3 -I "$tmp/mkfx.py" "$d/projects/-home-x-worktrees-wt/$sid.jsonl" "$2" "$3" "${4:-$empty_obj}" "tu$sid" "${5:-12500}"
     printf 'headed-arm-worker: profile=worker-impl lane=native model=opus role=worker session=%s session_id=%s launched=2026-11-07T10:00:00Z\n' "$1" "$sid" > "$d/logs/$1.log"
     echo "$sid" > "$d/sid"
 }
