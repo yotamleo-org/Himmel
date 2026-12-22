@@ -30,6 +30,7 @@ commit() {
 older="$(commit older)"
 from="$(commit reviewed)"
 to="$(commit unpushed)"
+missing=0123456789abcdef0123456789abcdef01234567
 
 cat > "$fx/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -37,25 +38,39 @@ printf '{"headRefName":"fix/x","headRefOid":"%s","isCrossRepository":false,"stat
 STUB
 chmod +x "$fx/bin/gh"
 
+sha() {
+    case "$1" in
+        older) printf '%s' "$older" ;;
+        from) printf '%s' "$from" ;;
+        to) printf '%s' "$to" ;;
+        missing) printf '%s' "$missing" ;;
+    esac
+}
 grant() {
     out="$(cd "$kit" && env -i PATH=/usr/bin:/bin HOME="$fx/hm" HANDOVER_DIR="$fx/hroot" USER_SLUG=tuser \
-        GRANT_DELTA_GH="$fx/bin/gh" GRANT_DELTA_PRIMARY="$repo" \
-        LIVE="$1" bash "$kit/scripts/handover/chief-kit/grant-delta.sh" 7 "$2" "$3" --reason "one more round" </dev/null 2>&1)"
+        GRANT_DELTA_GH="$fx/bin/gh" GRANT_DELTA_PRIMARY="$repo" LIVE="$(sha "$1")" \
+        bash "$kit/scripts/handover/chief-kit/grant-delta.sh" 7 "$(sha "$2")" "$(sha "$3")" --reason "one more round" </dev/null 2>&1)"
     rc=$?
-    echo "live=${1:0:7} from=${2:0:7} to=${3:0:7} -> rc $rc: ${out//"$fx"/<fx>}"
+    shown="${out//"$fx"/<fx>}"
+    for n in older from to missing; do
+        h="$(sha "$n")"
+        shown="${shown//"$h"/<$n>}"
+        shown="${shown//"${h:0:12}"/<$n>}"
+    done
+    echo "live=<$1> from=<$2> to=<$3> -> rc $rc: $shown"
 }
 
-grant "$from" "$from" "$older"
+grant from from older
 [ "$rc" -eq 15 ] || fail "a <to> older than the live head was granted (rc $rc)"
-grant "$from" "$from" 0123456789abcdef0123456789abcdef01234567
+grant from from missing
 [ "$rc" -eq 15 ] || fail "a <to> missing from local git was granted (rc $rc)"
-grant "$older" "$from" "$to"
+grant older from to
 [ "$rc" -eq 15 ] || fail "a live head that is neither <from> nor <to> was granted (rc $rc)"
-grant "$from" "$from" "$to"
+grant from from to
 [ "$rc" -eq 0 ] || fail "the unpushed descendant <to> was refused while the live head is <from> (rc $rc)"
 rec="${out##*$'\n'}"
 grep -qx "to: $to" "$rec" || fail "the grant record does not name the unpushed <to>"
 grep -q '^mac: [0-9a-f]\{64\}$' "$rec" || fail "the grant record is not signed"
-grant "$to" "$from" "$to"
+grant to from to
 [ "$rc" -eq 17 ] || fail "the pushed head re-granted the same pair (rc $rc)"
 echo "EVIDENCE-CLAIM holds"
