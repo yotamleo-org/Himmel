@@ -154,7 +154,7 @@
 #   SUITE_LOCK_WAIT_INTERVAL
 #                      seconds between those WAITING: lines (default 60)
 #   SUITE_QUEUE_TTL    seconds since a queued waiter's ticket was last SEEN
-#                      (refreshed on every poll) before it
+#                      (polls every 1s, refreshed at most every 15s) before it
 #                      is presumed abandoned — NOT since it first arrived, and
 #                      NOT overridden by a confirmed-alive pid: a waiter that
 #                      is alive but has stopped refreshing (stopped, wedged,
@@ -981,7 +981,7 @@ suite_lock_queue_is_our_turn() {
   [ -n "$suite_lock_ticket_dir" ] || return 0
   suite_lock_queue_prune
 
-  local my_started_raw my_started
+  local my_started_raw my_started _bs
   my_started_raw=$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" started)
   case "$my_started_raw" in
     ''|*[!0-9]*)
@@ -1001,8 +1001,8 @@ suite_lock_queue_is_our_turn() {
       esac
       ;;
     *)
-      _suite_lock_queue_brand "$suite_lock_ticket_dir" "$my_started_raw" \
-        "$(_suite_lock_queue_resolve_stale_after "$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" stale_after)")"
+      [ "$SECONDS" -lt "${suite_lock_brand_due:-0}" ] || { _bs="$(_suite_lock_queue_resolve_stale_after "$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" stale_after)")"; suite_lock_brand_due=$(( SECONDS + (_bs / 3 < 15 ? _bs / 3 : 15) ))
+        _suite_lock_queue_brand "$suite_lock_ticket_dir" "$my_started_raw" "$_bs"; }
       ;;
   esac
   my_started=$(( 10#$(_suite_lock_ts_ns "$my_started_raw") ))
@@ -1399,7 +1399,7 @@ suite_lock_acquire_waiting() {
     return 2
   fi
 
-  local start now waited=0 deadline nap _slw_remaining
+  local start now waited=0 deadline nap _slw_remaining _slw_last=''
   start=$(date +%s)
   deadline=$(( start + SUITE_LOCK_WAIT ))
 
@@ -1422,8 +1422,8 @@ suite_lock_acquire_waiting() {
       break
     fi
     [ "$now" -ge "$deadline" ] && break
-    _suite_lock_report_wait "$waited"
-    nap="$SUITE_LOCK_WAIT_INTERVAL"
+    if [ -z "$_slw_last" ] || [ $(( now - _slw_last )) -ge "$SUITE_LOCK_WAIT_INTERVAL" ]; then _suite_lock_report_wait "$waited"; _slw_last="$now"; fi
+    nap=1
     _slw_remaining=$(( deadline - now ))
     [ "$nap" -gt "$_slw_remaining" ] && nap="$_slw_remaining"
     sleep "$nap"
@@ -1759,6 +1759,25 @@ ${_sel_list}
       ;;
   esac
   printf '%s\n' "$manifest_hdr" | sed -n '1,2s/^/selection: /p'
+  case "$manifest_hdr" in
+    *"
+tier pr"*)
+      if [ "$SUITE_TIER_MODE" = "impacted" ]; then
+        SUITE_TIER_MODE="pr"
+        if [ ! -r "${SUITE_TIERS_TSV:-}" ] \
+           || ! tiers_local_nl=$(awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$SUITE_TIERS_TSV"); then
+          echo "run-shell-tests.sh: tier pr: cannot read the tier list — running every tier" >&2; impacted_active=0; impacted_range=""; impacted_nl=""; _sel_list=""; SUITE_TIER_MODE="all"
+          manifest_hdr="mode full
+reason tier-list-unreadable"
+        else
+          printf 'selection: tier pr\n'
+          tiers_local_nl="
+${tiers_local_nl}
+"
+        fi
+      fi
+      ;;
+  esac
 fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then

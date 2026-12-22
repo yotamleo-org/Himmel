@@ -663,3 +663,94 @@ describe('get comments', () => {
     });
   });
 });
+
+describe('get slices', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('asks for the subtasks field and prints each child slice Sub-task', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) {
+        return { issues: [
+          { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } },
+          { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } },
+        ] };
+      }
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+          subtasks: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' } } }, { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } }],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(mockRequest.mock.calls[0][1]).toContain('subtasks');
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out).toContain('Slices: 2');
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out).toContain('  ACME-3\tTo Do\tsecond');
+  });
+
+  it('keeps every embedded Sub-task and its fields when the search has not indexed one yet', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) {
+        return { issues: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } }] };
+      }
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+          subtasks: [
+            { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, priority: { name: 'High' } } },
+            { key: 'ACME-3', fields: { summary: 'new', status: { name: 'To Do' }, priority: { name: 'Low' } } },
+          ],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out).toContain('Slices: 2');
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out).toContain('  ACME-3\tTo Do\tnew');
+    logSpy.mockClear();
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--json']);
+    const json = JSON.parse(String(logSpy.mock.calls[0][0]));
+    expect(json.fields.subtasks.map((s: { fields: { priority: { name: string } } }) => s.fields.priority.name)).toEqual(['High', 'Low']);
+  });
+
+  it('prints no Slices line for a ticket without Sub-tasks', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockResolvedValue({
+      key: 'ACME-1',
+      fields: { summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null, subtasks: [] },
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(logSpy.mock.calls.map((c) => String(c[0])).some((l) => l.startsWith('Slices:'))).toBe(false);
+  });
+
+  it('prints the Slices block and the proof metadata lines together', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) return { issues: [{ key: 'ACME-2', fields: { labels: ['slice:S1'] } }] };
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' },
+          description: 'Body\nneeds_model_call: no\nproof_target: sandbox',
+          subtasks: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' } } }],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out.indexOf('Slices: 1')).toBeGreaterThanOrEqual(0);
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out.indexOf('Needs model call: no')).toBeGreaterThan(out.indexOf('Slices: 1'));
+    expect(out).toContain('Proof target: sandbox');
+  });
+});

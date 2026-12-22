@@ -366,8 +366,8 @@ SOURCES=$(echo "$EXPANDED" | jq -r '
 ' | tr -d '\r')
 FAILED_MARKETPLACES=()
 MKT_DRIFT=()
-# shellcheck disable=SC2016  # $a is a jq variable (--arg), not a shell expansion
-AU_PRE_NAMES=$(jq -r '(.extraKnownMarketplaces // {}) | keys[]' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_PRE_NAMES=""
+AU_PRE_JSON=$(jq -c '(.extraKnownMarketplaces // {}) | map_values(if type == "object" then .autoUpdate else null end)' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_PRE_JSON=""
+[[ -n "$AU_PRE_JSON" ]] || AU_PRE_JSON='{}'
 MKT_CONTAINER_ABSENT=true; settings_declares_top extraKnownMarketplaces && MKT_CONTAINER_ABSENT=false
 EP_CONTAINER_ABSENT=true; settings_declares_top enabledPlugins && EP_CONTAINER_ABSENT=false
 PROV_PRE_ENABLED_JSON='{}'
@@ -424,20 +424,25 @@ if [[ ${#FAILED_MARKETPLACES[@]} -gt 0 ]]; then
 fi
 
 echo "──── Enabling marketplace auto-update ($MKT_FILE) ────"
-AUTO_NAMES=$(echo "$EXPANDED" | jq -r '
+# shellcheck disable=SC2016  # $pre is a jq variable (--argjson), not a shell expansion
+AUTO_NAMES=$(echo "$EXPANDED" | jq -r --argjson pre "$AU_PRE_JSON" '
   .extraKnownMarketplaces // {}
   | to_entries[]
-  | select(.value.autoUpdate == true)
+  | select(.value.autoUpdate == true or $pre[.key] != null)
   | .key
 ' | tr -d '\r')
 while IFS= read -r NAME; do
   [[ -z "$NAME" ]] && continue
-  if grep -Fqx -- "$NAME" <<<"$AU_PRE_NAMES"; then
+  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
+  AU_WANT=$(jq -r --arg n "$NAME" 'if has($n) then .[$n] else true end' <<<"$AU_PRE_JSON" | tr -d '\r')
+  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
+  AU_NOW=$(jq -r --arg n "$NAME" '(.extraKnownMarketplaces // {})[$n].autoUpdate' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_NOW=""
+  if [[ "$AU_WANT" == null || ( -n "$AU_NOW" && "$AU_NOW" != null ) ]]; then
     echo "  skip: '$NAME' was already declared in $MKT_FILE — left as it is"
     continue
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: set autoUpdate=true for '$NAME' in $MKT_FILE"
+    echo "DRY: set autoUpdate=$AU_WANT for '$NAME' in $MKT_FILE"
     continue
   fi
   [[ -f "$MKT_FILE" ]] || { echo "  skip: $NAME (no $MKT_FILE)"; continue; }
@@ -450,12 +455,12 @@ while IFS= read -r NAME; do
     continue
   fi
   AU_RC=0
-  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
-  settings_patch "$MKT_FILE" autoupdate --arg n "$NAME" '
+  # shellcheck disable=SC2016  # $n and $v are jq variables, not shell expansions
+  settings_patch "$MKT_FILE" autoupdate --arg n "$NAME" --argjson v "$AU_WANT" '
     if (.extraKnownMarketplaces // {}) | has($n)
-    then .extraKnownMarketplaces[$n].autoUpdate |= (if . == null then true else . end) else . end' || AU_RC=$?
+    then .extraKnownMarketplaces[$n].autoUpdate |= (if . == null then $v else . end) else . end' || AU_RC=$?
   case $AU_RC in
-    0) echo "  autoUpdate=true: $NAME" ;;
+    0) echo "  autoUpdate=$AU_WANT: $NAME" ;;
     3) echo "  skip: '$NAME' already has a value or is gone from $MKT_FILE — left as it is" ;;
     *) echo "  skip: $NAME ($MKT_FILE left unchanged)" >&2 ;;
   esac

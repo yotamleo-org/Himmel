@@ -489,6 +489,7 @@ CNT="$tmp/cnt"
 mkdir -p "$CNT/only" "$CNT/proc/4242" "$CNT/broot/log" "$CNT/broot/cur"
 for prog in stat sleep date cat wc tr tail awk git node dirname rm mkdir uname; do
   real="$(command -v "$prog" 2>/dev/null)" || continue
+  [ "$prog" != rm ] || { real=/bin/rm; [ -x "$real" ] || real=/usr/bin/rm; }
   [ -x "$real" ] || continue
   printf '#!%s\nprintf "%%s\\n" %s >> "%s"\nexec %s "$@"\n' "$BASH" "$prog" "$CNT/starts" "$real" > "$CNT/only/$prog"
   chmod +x "$CNT/only/$prog"
@@ -784,6 +785,16 @@ done
 grep -vE '^[[:space:]]*(#|$)' "$REPO/scripts/ci/ci-trust-paths.txt" > "$tmp/trust-patterns"
 grep -Eq -f "$tmp/trust-patterns" <<< 'scripts/handover/bus-idle-waker.sh' &&
     pass "the matcher covers the checkpoint typing sink" || fail "the checkpoint typing sink is outside the trust matcher"
+
+: > "$tmp/t3-qlog"
+QLOG="$tmp/t3-qlog" BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name legX --grace 0 --max-polls 2 >/dev/null 2>&1
+t3_rc=$?
+starts=$(git -C "$REPO" grep -l 'HEADED_ARM_WAKER=' -- 'scripts/*.sh' ':!scripts/*test-*' ':!scripts/evidence/*' | tr '\n' ' ')
+[ "$t3_rc" -eq 64 ] && [ ! -s "$tmp/t3-qlog" ] && [ "$starts" = 'scripts/handover/chief-kit/headed-arm-worker.sh ' ] &&
+    pass "a T3 thread is never armed: no konsole target, one konsole start site" || fail "T3 arm guard (rc=$t3_rc, start sites: $starts)"
+: > "$tmp/t3-qlog"
+QLOG="$tmp/t3-qlog" BUS_N=2 BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 --poll 0.2 --rewake 100 --max-polls 30 >/dev/null 2>&1
+[ "$(wc -l < "$tmp/t3-qlog")" -ge 2 ] && pass "the default grace wakes an idle session within 6s" || fail "no wake within 6s at the default grace"
 
 echo "bus-idle-waker: $failures failure(s)"
 exit "$failures"
