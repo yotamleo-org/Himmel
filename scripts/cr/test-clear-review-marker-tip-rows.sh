@@ -794,11 +794,12 @@ cat > "$jg_home/eio.cjs" <<'EIO'
 const fs = require("fs");
 const real = fs.readdirSync;
 fs.readdirSync = function (p, ...a) {
-  if (String(p).endsWith("/nogo1")) { const e = new Error("EIO: i/o error, scandir"); e.code = "EIO"; throw e; }
+  if (String(p).endsWith("/nogo1")) { fs.appendFileSync(process.env.EIO_FIRED, "x"); const e = new Error("EIO: i/o error, scandir"); e.code = "EIO"; throw e; }
   return real.call(this, p, ...a);
 };
 EIO
-NODE_OPTIONS="--require $jg_home/eio.cjs" jg_refuses "judge-go-unlisted-folder: a folder the selector cannot list is still read" "rules NO-GO for"
+EIO_FIRED="$jg_home/eio.fired" NODE_OPTIONS="--require $jg_home/eio.cjs" jg_refuses "judge-go-unlisted-folder: a folder the selector cannot list is still read" "rules NO-GO for"
+if [ -s "$jg_home/eio.fired" ]; then pass; else fail "judge-go-unlisted-folder: the forced listing failure fired"; fi
 rm -rf "$tmp"
 
 jg_case

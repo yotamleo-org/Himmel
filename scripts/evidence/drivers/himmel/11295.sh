@@ -107,8 +107,8 @@ echo "   rc $rc2"
 
 bad=""
 [ "$rc" -eq 0 ] && [ "$out" = "j1/judge" ] || bad="$bad go-not-taken"
-[ "$snaps" -lt 20 ] || bad="$bad read-every-record($snaps)"
-[ "$rc2" -eq 8 ] || bad="$bad cr-split-nogo-not-refused"
+[ "$snaps" -ge 1 ] && [ "$snaps" -lt 20 ] || bad="$bad snapshots-out-of-range($snaps)"
+[ "$rc2" -eq 8 ] && grep -q 'rules NO-GO for' "$w/err2" || bad="$bad cr-split-nogo-not-refused"
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
