@@ -2396,7 +2396,7 @@ for sid in c-none c-pending c-hard c-both; do
     ut_reset
     case $sid in
         c-none)
-            ut_body "session=$sid" > "$Q/ut.req"; wait_path "$Q/ut.req.refused"
+            ut_body "session=$sid" > "$Q/ut.req"; wait_path "$Q/ut.req.refused"; wait_for "$Q/daemon.log" "REFUSED nothing to clear"
             assert_eq "U13: the gate allows a session with no taint, and the daemon has nothing to clear" "0 yes" "$gate $(grep -qF 'REFUSED nothing to clear' "$Q/daemon.log" && echo yes || echo no)"
             ;;
         *)
@@ -2526,6 +2526,7 @@ assert_eq "B8: one start call only" 1 "$(t3_calls start)"
 assert_eq "B8: stdin is byte-equal to the asked brief" same "$(cmp -s "$D/t3.stdin" "$BRIEF" && echo same || echo differ)"
 assert_eq "B8: granted_at= was in .pending before the stub started" yes "$([ -e "$D/t3.pendingok" ] && echo yes || echo no)"
 assert_dlog "B8: GRANT names the thread" "GRANT a1 kind=t3-maintainer-launch instance=claudeAgent_maintainer-hooks thread=mcp:newthr branch=feat-new base=$ASKSHA go=$CODE"
+for _ in $(seq 100); do [ -n "$(find "$WD" -name "t3m-a1.*" 2>/dev/null)" ] || break; sleep 0.1; done
 assert_eq "B8: the brief copy is gone after the request" none "$(find "$WD" -name "t3m-a1.*" 2>/dev/null | head -n 1 | grep . || echo none)"
 assert_eq "B11: the t3 call env carries no *_OK or *BYPASS* name" "" "$(grep -E '^[A-Za-z0-9_]*(_OK|BYPASS)[A-Za-z0-9_]*=' "$D/t3.env" | grep -v '^BYPASSD_' | tr '\n' ' ')"
 assert_contains "the start line shows the lib blob" " lib=$(g -C "$R" rev-parse HEAD:scripts/hooks/t3-maintainer-lib.sh | cut -c1-12)" "$(start_line)"
@@ -2650,6 +2651,7 @@ assert_dlog "B13: the group is killed and logged" "KILLED-GROUP pgid="
 assert_dlog "B13: LAUNCH-UNKNOWN, never LAUNCH-FAILED" "LAUNCH-UNKNOWN b13"
 assert_absent "B13: never LAUNCH-FAILED" "LAUNCH-FAILED b13" "$(dlog)"
 assert_eq "B13: the grandchild is gone" gone "$(kill -0 "$(cat "$D/gc.pid")" 2>/dev/null && echo alive || echo gone)"
+wait_for "$D/sent" "check the T3 UI"
 assert_contains "B13: the card says check the T3 UI" "check the T3 UI" "$(cat "$D/sent")"
 stop
 
@@ -2745,6 +2747,7 @@ t3_ask s7b t3s_body; reply "$OPERATOR" "$OPERATOR" "go $CODE"; wait_slow "$Q/s7b
 assert_dlog "BS7: a TERM-ignoring send is killed and SEND-UNKNOWN" "SEND-UNKNOWN s7b"
 assert_absent "BS7: never SEND-FAILED for a timeout" "SEND-FAILED s7b" "$(dlog)"
 assert_eq "BS7: the grandchild is gone" gone "$(kill -0 "$(cat "$D/gc.pid")" 2>/dev/null && echo alive || echo gone)"
+wait_for "$D/sent" "check the T3 thread"
 assert_contains "BS7: the card says check the T3 thread" "check the T3 thread" "$(cat "$D/sent")"
 stop
 
