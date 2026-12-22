@@ -1646,8 +1646,8 @@ out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7b a scripts/lib/tests suite given = CI is refused: CI writes no line for it"; else fail "J7b lib tests = CI: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = PASS')"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J7c a scripts/lib/tests suite given = PASS is accepted"; else fail "J7c lib tests = PASS: rc=$rc out=$out"; fi
-out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"
-if grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: out=$out"; fi
+out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
@@ -2371,7 +2371,7 @@ ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mu
 if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=0 fail=1 '; then pass 'FA2 the planted drift is red in --fast-local, before push'; else fail "FA2 planted drift rc=$rc out=$out"; fi
 ff_change plain/other.txt more
 ff_is --plan "$ff_base..HEAD"
-if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST '; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/docs/test-workflow-page-drift\.sh'; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="

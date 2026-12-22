@@ -23,7 +23,7 @@ printf '#!/usr/bin/env bash\n! grep -q DRIFT plain/data.txt\n' > "$r/scripts/doc
 printf 'scripts/parity/test-ws5-invariants.sh\t1\nscripts/docs/test-workflow-page-drift.sh\t1\n' > "$r/scripts/ci/suite-durations.tsv" || broken "ledger"
 for f in fixture-trust/rule.txt plain/data.txt plain/other.txt; do printf 'ok\n' > "$r/$f" || broken "seed $f"; done
 for d in templates marketplace packaging; do { mkdir "$r/$d" && : > "$r/$d/.gitkeep"; } || broken "seed $d"; done
-g() { git -C "$r" -c user.email=fixture@example.test -c user.name=Fixture "$@"; }
+g() { git -C "$r" -c user.email=fixture@example.test -c user.name=Fixture -c commit.gpgSign=false "$@"; }
 g init -q || broken "git init"
 g add -A || broken "git add"
 g commit -qm 'chore: fixture base' || broken "base commit"
@@ -59,7 +59,7 @@ plan plain/other.txt "$w/plan2"; rc=$?
 [ "$rc" -eq 0 ] || { cat "$w/plan2"; broken "impacted-suites.sh --plan exited $rc on the other.txt range"; }
 ran "$w/plan2" 'other.txt range'
 grep -E '^(LOCAL|LOCAL-FAST|CI) |^impacted-suites: plan ' "$w/plan2"
-if grep -q '^LOCAL-FAST ' "$w/plan2"; then
+if grep -q -e '^LOCAL-FAST ' -e 'scripts/docs/test-workflow-page-drift\.sh' "$w/plan2"; then
     echo 'fails a listed check CI does not select was planned anyway'
     fail="${fail:-a listed check ran for a range CI does not select it for}"
 else
