@@ -63,9 +63,11 @@ describe('namesProofTarget', () => {
 });
 
 describe('applyCreateProofMeta', () => {
-  it('writes the sandbox default but no needs_model_call line when only --proof-target is given', () => {
+  it('writes no needs_model_call line when only --proof-target is given', () => {
     expect(readProofMeta(applyCreateProofMeta(markdownToAdf('Body'), { proofTarget: 'container' })))
       .toEqual({ needs_model_call: null, proof_target: 'container', invalid: [] });
+  });
+  it('writes an explicit sandbox line when only --needs-model-call is given', () => {
     expect(namesProofTarget(applyCreateProofMeta(markdownToAdf('Body'), { needsModelCall: false }))).toBe(true);
   });
 });

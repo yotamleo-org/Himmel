@@ -84,10 +84,16 @@ describe('edit flags', () => {
     await expect(run(registerEdit, 'edit', 'ACME-1', '--proof-target', 'sandbox')).rejects.toThrow(/proof_target was not changed/);
   });
 
-  it('fails when the read-back carries an invalid proof line', async () => {
+  it('fails when the read-back carries an invalid line for the requested field', async () => {
     const bad = markdownToAdf('Body\n\nproof_target: host');
     mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? {} : { fields: { description: bad, labels: ['standalone'], issuetype: { name: 'Task' } } }));
-    await expect(run(registerEdit, 'edit', 'ACME-1', '--needs-model-call', 'no')).rejects.toThrow(/proof_target: host/);
+    await expect(run(registerEdit, 'edit', 'ACME-1', '--proof-target', 'container')).rejects.toThrow(/proof_target: host/);
+  });
+
+  it('does not fail on an invalid line of the field it did not touch', async () => {
+    const got = markdownToAdf('Body\n\nneeds_model_call: no\n\nproof_target: host');
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? {} : { fields: { description: got, labels: ['standalone'], issuetype: { name: 'Task' } } }));
+    await expect(run(registerEdit, 'edit', 'ACME-1', '--needs-model-call', 'no')).resolves.toBeDefined();
   });
 });
 

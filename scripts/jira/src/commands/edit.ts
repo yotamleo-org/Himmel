@@ -194,12 +194,13 @@ function verifyReadBack(
   }
   if (proofFlags(o)) {
     const read = readProofMeta(got['description']);
-    if (read.invalid.length > 0) bad('proof metadata', 'valid lines', read.invalid.join('; '));
-    if (o.needsModelCall !== undefined && read.needs_model_call !== o.needsModelCall) {
-      bad('needs_model_call', o.needsModelCall ? 'yes' : 'no', read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no');
+    const invalid = (name: string): string => read.invalid.filter((l) => l.startsWith(name)).join('; ');
+    if (o.needsModelCall !== undefined && (read.needs_model_call !== o.needsModelCall || invalid('needs_model_call'))) {
+      bad('needs_model_call', o.needsModelCall ? 'yes' : 'no', invalid('needs_model_call') || (read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no'));
     }
-    if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || !namesProofTarget(got['description']))) {
-      bad('proof_target', o.proofTarget, namesProofTarget(got['description']) ? read.proof_target : undefined);
+    const named = namesProofTarget(got['description']);
+    if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || invalid('proof_target') || !named)) {
+      bad('proof_target', o.proofTarget, invalid('proof_target') || (named ? read.proof_target : undefined));
     }
   }
   if (o.parent) {
