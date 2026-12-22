@@ -2,7 +2,7 @@
 # evidence: a full-selection range plans the manifest-coverage, main-cron and prompt-targets contract checks LOCAL-FAST on their committed duration rows, while an unlisted fast suite stays with CI.
 # verify: fix
 # mutate: scripts/cr/impacted-suites.sh::scripts/models/test-prompt-targets.sh
-# not-shown: a run of the three real suites in this fixture, which holds stubs of them, and the CI timings behind the rows (https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml)
+# not-shown: a run of the three real suites in this fixture, which holds stubs of them, and the CI timings behind the rows (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 broken() { echo "driver setup or selector failure: $1 (no claim)"; exit 2; }
