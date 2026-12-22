@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 kit="$PWD/scripts/handover/chief-kit"
 src="$kit/test-chief-wait.sh"
 [ -f "$src" ] || fail "no waiter suite at this ref"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/ev-13196.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+tmp="$(mktemp -d "${TMPDIR:?}/ev-13196.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 
 # shellcheck disable=SC2016,SC2028
