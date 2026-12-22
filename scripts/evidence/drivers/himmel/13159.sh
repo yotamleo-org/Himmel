@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an empty package.json in the project root no longer disables the .js hooks — scripts/hooks/package.json stops Node's module-type lookup, and a scratch repo with an empty root file still denies `git stash` and allows `git status`.
-# not-shown: the marketplace himmel-ops hook copy, which runs from the plugin cache outside the project root
-# not-shown: a real checkout with an empty root file (never created: it would switch off that checkout's guards)
+# verify: fix
+# mutate: scripts/hooks/package.json::{"type":"commonjs"}
 set -u
 
 pkg="scripts/hooks/package.json"
