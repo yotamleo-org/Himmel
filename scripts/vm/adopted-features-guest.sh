@@ -174,6 +174,7 @@ case "$1 $2" in
     git show refs/heads/main:scripts/ci/ci-trust-paths.txt 2>/dev/null || { echo 'HTTP 404' >&2; exit 1; } ;;
   "api repos/adopter/project/pulls/42") echo "$H|1" ;;
   'api repos/adopter/project/pulls/42/files'*) printf 'README.md\t\n' ;;
+  'api repos/adopter/project/pulls/42/reviews'*) echo '[]' ;;
   "api repos/adopter/project/commits/$H/check-runs"*) echo '{"total_count":1,"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
   "api repos/adopter/project/commits/$H/statuses"*) echo '[{"context":"ci","state":"success","creator":{"id":1}}]' ;;
   *) printf 'unexpected gh fixture request: %s\n' "$*" >&2; exit 1 ;;
@@ -212,7 +213,7 @@ for ((i = 0; i < ${#a[@]}; i++)); do [ "${a[$i]}" = "--jq" ] && jq_arg="${a[$((i
 emit() { if [ -n "$jq_arg" ]; then printf '%s' "$1" | jq -r "$jq_arg"; else printf '%s\n' "$1"; fi; }
 H=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 case "$*" in
-  'pr view 5'*) emit "{\"number\":5,\"headRefOid\":\"$H\",\"url\":\"https://github.com/acme/widgets/pull/5\",\"baseRefName\":\"main\",\"title\":\"feat(widgets): add the widget #1\",\"state\":\"OPEN\",\"isDraft\":false,\"reviewDecision\":\"\",\"headRefName\":\"feat/x\",\"mergeStateStatus\":\"CLEAN\"}" ;;
+  'pr view 5'*) emit "{\"number\":5,\"headRefOid\":\"$H\",\"url\":\"https://github.com/acme/widgets/pull/5\",\"baseRefName\":\"main\",\"title\":\"feat(widgets): add the widget #1\",\"state\":\"OPEN\",\"isDraft\":false,\"reviewDecision\":\"\",\"headRefName\":\"feat/x\",\"isCrossRepository\":false,\"mergeStateStatus\":\"CLEAN\"}" ;;
   'repo view acme/widgets'*) emit '{"isPrivate":true,"defaultBranchRef":{"name":"main"},"nameWithOwner":"acme/widgets"}' ;;
   'repo view'*) emit '{"nameWithOwner":"acme/widgets","url":"https://github.com/acme/widgets"}' ;;
   'pr checks 5'*) emit '[{"name":"ci","bucket":"pass","state":"SUCCESS"}]' ;;
@@ -265,11 +266,11 @@ row_7() {
   _r7_cache 10 20
   out=$(_r7_run) || { _fail 7 "$nm" "the project's usage-preflight.sh failed: $(head -c 300 "$WORK/row7.err")"; return 0; }
   [ "$out" = "PROCEED" ] || { _fail 7 "$nm" "no PROCEED on a low-usage cache: $out $(head -c 200 "$WORK/row7.err")"; return 0; }
-  _r7_cache 10 99
+  _r7_cache 10 100
   out=$(_r7_run) || { _fail 7 "$nm" "usage-preflight.sh failed on a high-usage cache"; return 0; }
-  [ "$out" = "SKIPPED-BANK" ] || { _fail 7 "$nm" "no hold on a 99% seven_day cache: $out"; return 0; }
+  [ "$out" = "SKIPPED-BANK" ] || { _fail 7 "$nm" "no hold on a 100% seven_day cache: $out"; return 0; }
   grep -q '"verdict":"PROCEED"' "$FH/.himmel/cadence-ledger.jsonl" || { _fail 7 "$nm" "no ledger row under the project's HOME"; return 0; }
-  _pass 7 "$nm" "PROCEED on a 20% cache, SKIPPED-BANK on 99%, ledger row written under the project's HOME"
+  _pass 7 "$nm" "PROCEED on a 20% cache, SKIPPED-BANK on 100%, ledger row written under the project's HOME"
 }
 
 row_8() {
@@ -297,7 +298,7 @@ EOF
 
 row_9() {
   local nm="inject-initiative SessionStart hook" p="$P9" s ss_cmd out hook_rc clone="$WORK/clone-9"
-  s="$p/.claude/settings.json"
+  s="$p/.claude/settings.local.json"
   ss_cmd=$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | .[0] // empty' "$s")
   [ -n "$ss_cmd" ] || { _fail 9 "$nm" "adopt did not wire the inject-initiative SessionStart hook in the project"; return 0; }
   mkdir -p "$clone"; printf 'HIMMEL_INITIATIVE=pr\n' > "$clone/.env"
@@ -328,11 +329,12 @@ row_10() {
   _pass 10 "$nm" "per-project key $key, stop marker and shift report under the project's own state paths, not the clone's"
 }
 
-_settings_env() { jq -r '.env // {} | to_entries[] | "\(.key)=\(.value)"' "$1"; }
+_settings_env() { jq -rs 'map(.env // {}) | add | to_entries[] | "\(.key)=\(.value)"' "$1/.claude/settings.json" "$1/.claude/settings.local.json"; }
 
 row_11() {
   local nm="handover resume" p="$P11" h="$WORK/handover-11" bucket id item out rc line envs=()
-  while IFS= read -r line; do envs+=("$line"); done < <(_settings_env "$p/.claude/settings.json")
+  out=$(_settings_env "$p") || { _fail 11 "$nm" "cannot read the project settings env"; return 0; }
+  while IFS= read -r line; do [ -z "$line" ] || envs+=("$line"); done <<<"$out"
   _r11() { (cd "$p" && env -u CLAUDE_PLUGIN_ROOT HOME="$FH" ${envs[@]+"${envs[@]}"} "$@" 2>&1); }
   mkdir -p "$h"
   out=$(_r11 bash scripts/handover/set-handover-dir.sh "$h") \
@@ -355,13 +357,14 @@ row_11() {
 }
 
 row_12() {
-  local nm="session end hook" p="$P12" v="$WORK/vault-12" s n cmd tr ts note="" i line envs=()
-  s="$p/.claude/settings.json"
+  local nm="session end hook" p="$P12" v="$WORK/vault-12" s n cmd tr ts note="" i line out envs=()
+  s="$p/.claude/settings.local.json"
   n=$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | contains("end-session-wiki"))] | length' "$s")
   [ "${n:-0}" -ge 1 ] || { _fail 12 "$nm" "no SessionEnd entry for end-session-wiki.sh in $s (adopt --profile all did not wire the session end hook)"; return 0; }
   [ "$n" -eq 1 ] || { _fail 12 "$nm" "$n SessionEnd entries for end-session-wiki.sh in $s, want exactly one"; return 0; }
   cmd=$(jq -r '[.hooks.SessionEnd[]?.hooks[]? | .command | select(contains("end-session-wiki"))] | .[0]' "$s")
-  while IFS= read -r line; do envs+=("$line"); done < <(_settings_env "$s")
+  out=$(_settings_env "$p") || { _fail 12 "$nm" "cannot read the project settings env"; return 0; }
+  while IFS= read -r line; do [ -z "$line" ] || envs+=("$line"); done <<<"$out"
   [ -e "$p/.claude/end-session-wiki.json" ] || printf '{"crystallize":false}\n' > "$p/.claude/end-session-wiki.json"
   ts=$(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
   tr="$WORK/transcript-12.jsonl"
@@ -381,7 +384,7 @@ row_12() {
 row_13() {
   local nm="Fleet page (himmelctl ui)" dist="$TREE/scripts/config-ui/agui-web/dist" out="$WORK/ui-13.out" err="$WORK/ui-13.err" pid first="" base code i
   rm -rf "$dist"; : > "$out"; : > "$err"
-  HOME="$FH" node "$TREE/scripts/himmelctl/bin.js" ui --port 0 >"$out" 2>"$err" </dev/null &
+  env -u HANDOVER_DIR HOME="$FH" node "$TREE/scripts/himmelctl/bin.js" ui --port 0 >"$out" 2>"$err" </dev/null &
   pid=$!
   for ((i = 0; i < 360; i++)); do
     [ "$(wc -l < "$out")" -ge 1 ] && break
@@ -391,15 +394,15 @@ row_13() {
   first=$(head -n1 "$out")
   _r13_stop() { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
   case "$first" in
-    http://*/agui/#t=*) ;;
-    *) _r13_stop; _fail 13 "$nm" "the first stdout line is not the /agui/ URL after ${i}s: '${first:-<nothing>}' (stderr: $(head -c 200 "$err"))"; return 0 ;;
+    http://127.0.0.1:*/#t=*) ;;
+    *) _r13_stop; _fail 13 "$nm" "the first stdout line is not the console URL after ${i}s: '${first:-<nothing>}' (stderr: $(head -c 200 "$err"))"; return 0 ;;
   esac
-  base="${first%%/agui/*}"
+  base="${first%%/#t=*}"; base="${base%/agui}"
   code=$(curl -s -o "$WORK/ui-13.body" -w '%{http_code}' --max-time 20 "$base/agui/")
   _r13_stop
   [ "$code" = 200 ] || { _fail 13 "$nm" "GET /agui/ answered $code, want 200"; return 0; }
   ! grep -q 'not built' "$WORK/ui-13.body" || { _fail 13 "$nm" "GET /agui/ served the 'not built' page"; return 0; }
-  _pass 13 "$nm" "with dist/ absent, the first himmelctl ui printed the /agui/ URL after ${i}s and GET /agui/ answered 200 with the built page"
+  _pass 13 "$nm" "with dist/ absent, the first himmelctl ui printed the console URL after ${i}s and GET /agui/ answered 200 with the built page"
 }
 
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
@@ -426,6 +429,9 @@ echo "---- VM: $(uname -srm) ----"
 for t in git jq bash python3; do
   command -v "$t" >/dev/null 2>&1 || { echo "adopted-features-guest: $t is not on the guest" >&2; exit 2; }
 done
+
+mkdir -p "$FH/.himmel"
+printf 'HIMMEL_REPO=%s\nLUNA_VAULT_PATH=%s\n' "$TREE" "$WORK/vault-12" > "$FH/.himmel/himmel.conf"
 
 adopt_failed=""
 for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do

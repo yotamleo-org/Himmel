@@ -3,6 +3,9 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { parseQmdConfigRoots } from "./vault-fs.js";
 
+/** The medical vault: served from a named index only, never from the shared one and never through "all". */
+export const SALUS = "salus";
+
 export interface NamedIndex {
   name: string;
   url: string;

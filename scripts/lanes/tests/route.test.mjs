@@ -562,7 +562,7 @@ test('ask with a judge facts and verify --helper on the matching ROUTE line retu
 });
 
 test('verify --helper exits non-zero with the exact difference, and applies the session facts', () => {
-  const ok = cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--session', 's1', '--tool-use-id', 't1']);
+  const ok = cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-6', '--effort', 'medium', '--session', 's1', '--tool-use-id', 't1']);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   const wrong = cli(['verify', '--helper', '--route-line', 'ROUTE: audit', '--model', 'sonnet', '--effort', 'high']);
   assert.equal(wrong.status, 1);
@@ -1069,8 +1069,8 @@ test('a named lane needs the model the caller names', () => {
 
 test('a launch model verifies only as the table model or a prefix of its id; a lookalike or another version is a difference', () => {
   const helper = (model) => cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', model, '--effort', 'medium']);
-  for (const same of ['sonnet', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
-  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-6', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
+  for (const same of ['sonnet', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-sonnet-5-6[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
+  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
   assert.equal(aliasOf(REAL, 'claude-sonnet-5'), 'sonnet');
   assert.equal(aliasOf(REAL, 'sonnet-garbage'), null);
 });
@@ -1693,7 +1693,7 @@ test('named-lane selection and cross-lane verification preserve provider pins an
   assert.equal(decideWith(table, liveSnap, { kind: 'build', named_lane: 'native', provider: 'anthropic' }, REGISTRY).provider, 'anthropic');
   const sonnetDownSnap = snap({ lanes: { ...liveSnap.lanes, sonnet: lane({ up: false }), opus: lane({ up: true }) } });
   assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native' }, REGISTRY).refusal, 'no-lane');
-  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native', caller_model: 'claude-sonnet-5-5' }, REGISTRY).refusal, 'no-lane');
+  assert.equal(decideWith(table, sonnetDownSnap, { kind: 'build', named_lane: 'native', caller_model: 'claude-sonnet-5-6' }, REGISTRY).refusal, 'no-lane');
   assert.equal(decideWith(table, sonnetDownSnap, { kind: 'design', named_lane: 'native' }, REGISTRY).lane, 'opus');
 
   const dir = makeTmpDir('route-pin-verify-');

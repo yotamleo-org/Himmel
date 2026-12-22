@@ -35,7 +35,7 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
 
    ```text
    brief=<absolute brief path, directly in the bucket>
-   model=claude-sonnet-5-5
+   model=claude-sonnet-5-6
    chief=<chief session name>
    flags=HIMMEL_BILLED_OK
    effort=high
