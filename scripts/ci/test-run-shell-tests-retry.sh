@@ -94,7 +94,7 @@ fi
 rm -rf "$sb26e"
 fi
 
-sb26f=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26f.XXXXXX") || { fail "26f: mktemp failed"; sb26f=""; }
+sb26f=$(tmpdir) ||{ fail "26f: mktemp failed"; sb26f=""; }
 if [ -n "$sb26f" ]; then
 mkdir -p "$sb26f/outer" "$sb26f/inner"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26f/inner/test-x.sh"
