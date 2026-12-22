@@ -19,7 +19,7 @@ import {
   type KeyRecord,
   type Provider,
 } from "../auth.js";
-import { loadNamedIndexes } from "../indexes.js";
+import { loadNamedIndexes, SALUS } from "../indexes.js";
 import { loadRoots } from "../vault-fs.js";
 
 export interface LockOptions {
@@ -33,6 +33,8 @@ export interface KeysDeps extends LockOptions {
   now: () => number;
   randomBytes: (n: number) => Buffer;
   afterRead?: () => Promise<void>;
+  /** Collections of the named indexes; salus can be granted only when it is one of them. */
+  listIsolated?: () => Promise<string[]>;
 }
 
 export interface MintParams {
@@ -89,7 +91,7 @@ export function parseDuration(text: string, label: string): number {
   return ms;
 }
 
-function validate(p: MintParams): void {
+async function validate(p: MintParams, listIsolated: KeysDeps["listIsolated"]): Promise<void> {
   if (!PRINCIPAL.test(p.principal)) throw new UsageError("principal must be 1-64 characters of letters, digits, dot, dash or underscore");
   if (!(PROVIDERS as readonly string[]).includes(p.provider)) throw new UsageError(`provider must be one of ${PROVIDERS.join(", ")}`);
   let url: URL;
@@ -100,11 +102,13 @@ function validate(p: MintParams): void {
   }
   if (url.protocol !== "https:") throw new UsageError("resource must be an https URL");
   if (p.roles.length === 0 || !p.roles.every((r) => (SUPPORTED_ROLES as readonly string[]).includes(r))) {
-    throw new UsageError(`roles must be a subset of ${SUPPORTED_ROLES.join(", ")} (writer, manager, admin and salus are not available yet)`);
+    throw new UsageError(`roles must be a subset of ${SUPPORTED_ROLES.join(", ")} (writer, manager and admin are not available yet)`);
   }
   if (p.collections.length === 0 || !p.collections.every((c) => COLLECTION_NAME.test(c))) throw new UsageError("collections must be a list of collection names");
-  if (p.collections.includes("salus")) throw new UsageError("salus cannot be granted to a key at this stage");
   if (!Number.isFinite(p.ttlMs) || p.ttlMs <= 0 || p.ttlMs > MAX_TTL_MS) throw new UsageError("ttl must be positive and at most 365d");
+  if (p.collections.includes(SALUS) && !(await listIsolated?.())?.includes(SALUS)) {
+    throw new UsageError("salus can be granted only when a named index in LUNA_MCP_INDEXES defines it");
+  }
 }
 
 function newToken(deps: KeysDeps): string {
@@ -190,7 +194,7 @@ async function withKeysLock<T>(file: string, deps: Partial<KeysDeps>, fn: () => 
 }
 
 export async function mintKey(file: string, p: MintParams, deps: KeysDeps): Promise<Minted> {
-  validate(p);
+  await validate(p, deps.listIsolated);
   return withKeysLock(file, deps, async () => {
     const raw = await readKeysRaw(file, true);
     await deps.afterRead?.();
@@ -245,7 +249,7 @@ export async function rotateKey(
     if (!old) throw new UsageError(`no valid key ${keyId}`);
     if (old.revoked) throw new UsageError(`key ${keyId} is revoked`);
     if (!(opts.overlapMs > 0 && opts.overlapMs <= MAX_TTL_MS)) throw new UsageError("overlap must be positive and at most 365d");
-    validate({ principal: old.principal, provider: old.egressProvider, resource: old.resource, roles: old.roles, collections: old.allowedCollections, ttlMs: opts.ttlMs });
+    await validate({ principal: old.principal, provider: old.egressProvider, resource: old.resource, roles: old.roles, collections: old.allowedCollections, ttlMs: opts.ttlMs }, deps.listIsolated);
     const now = deps.now();
     const token = newToken(deps);
     const newId = newKeyId(deps, idsOf(raw));
@@ -293,7 +297,8 @@ function printMinted(io: KeysIo, minted: Minted, lines: string[]): void {
 
 export async function runKeys(argv: string[], io: KeysIo): Promise<number> {
   const file = io.env["LUNA_MCP_KEYS_FILE"] || defaultKeysFile(io.env);
-  const deps: KeysDeps = { now: io.now, randomBytes: io.randomBytes };
+  const listIsolated = io.listIsolated ?? (async () => (await loadNamedIndexes(io.env)).flatMap((i) => [...i.roots.keys()]));
+  const deps: KeysDeps = { now: io.now, randomBytes: io.randomBytes, listIsolated };
   const [command, ...rest] = argv;
   try {
     switch (command) {
@@ -314,11 +319,11 @@ export async function runKeys(argv: string[], io: KeysIo): Promise<number> {
         if (!values.principal || !values.provider || !values.collections || !values.ttl || !resource) {
           throw new UsageError("mint needs --principal, --provider, --collections, --ttl and a resource (--resource or LUNA_MCP_PUBLIC_URL)");
         }
-        const shared = (await (io.listCollections ?? (async () => [...(await loadRoots(io.env)).keys()]))()).filter((c) => c !== "salus");
-        const isolated = await (io.listIsolated ?? (async () => (await loadNamedIndexes(io.env)).flatMap((i) => [...i.roots.keys()])))();
+        const shared = (await (io.listCollections ?? (async () => [...(await loadRoots(io.env)).keys()]))()).filter((c) => c !== SALUS);
+        const isolated = await listIsolated();
         const known = [...shared, ...isolated];
         const requested = unique(values.collections.split(",").flatMap((c) => (c.trim() === "all" ? shared : [c.trim()])).filter((c) => c !== ""));
-        const unknown = requested.filter((c) => c !== "salus" && !known.includes(c));
+        const unknown = requested.filter((c) => c !== SALUS && !known.includes(c));
         if (unknown.length > 0) throw new UsageError(`unknown collection ${unknown.join(", ")}: define it in the QMD config first`);
         const params: MintParams = {
           principal: values.principal,
