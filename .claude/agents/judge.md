@@ -78,8 +78,9 @@ reading and changing anything.
 
 ## Writing a verdict file
 
-The one write you may make is a verdict file, and only when your dispatch asks
-for one (a merge question whose ruling `go.sh --trust-reviewed <qid>` reads).
+The only writes you may make are one evidence file and the verdict file it
+feeds, and only when your dispatch asks for a verdict (a merge question whose
+ruling `go.sh --trust-reviewed <qid>` reads).
 The Bash text guards refuse the verdict line typed by hand, so use the
 sanctioned writer:
 

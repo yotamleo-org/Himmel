@@ -66,12 +66,12 @@ no_case D7-outside-root "cat > $T/outside/evidence.md <<'EOF'${NL}${BODY}${NL}EO
 no_case D7b-repo-file "cat > $REPO/docs/glossary.md <<'EOF'${NL}${BODY}${NL}EOF"
 no_case D8-dotdot "cat > $JD/../../../outside/evidence.md <<'EOF'${NL}${BODY}${NL}EOF"
 no_case D9-sh-suffix "cat > $JD/evidence.sh <<'EOF'${NL}${BODY}${NL}EOF"
-ln -s "$T/outside/target.md" "$JD/link.md"
+ln -s "$T/outside/target.md" "$JD/link.md" || { echo "FATAL: cannot make the symlink fixture"; exit 1; }
 no_case D10-symlink-target "cat > $JD/link.md <<'EOF'${NL}${BODY}${NL}EOF"
 printf 'x\n' > "$T/outside/hard.md"
-ln "$T/outside/hard.md" "$JD/hard.md"
+ln "$T/outside/hard.md" "$JD/hard.md" || { echo "FATAL: cannot make the hard-link fixture"; exit 1; }
 no_case D11-hard-link "cat > $JD/hard.md <<'EOF'${NL}${BODY}${NL}EOF"
-ln -s "$T/outside" "$JD/out"
+ln -s "$T/outside" "$JD/out" || { echo "FATAL: cannot make the symlinked-dir fixture"; exit 1; }
 no_case D12-symlinked-dir "cat > $JD/out/evidence.md <<'EOF'${NL}${BODY}${NL}EOF"
 no_case D13-no-terminator "cat > $JD/evidence.md <<'EOF'${NL}${BODY}"
 no_case D14-carriage-return "cat > $JD/evidence.md <<'EOF'${NL}${BODY}${NL}EOF"$'\r'
