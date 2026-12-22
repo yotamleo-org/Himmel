@@ -628,6 +628,9 @@ block_alert() { merge_block_alert "${nwo:-?}" "${pr_num:-?}" "${sha:-}" "$@"; }
 # shellcheck source=scripts/lib/ticket-status.sh
 # shellcheck disable=SC1091
 . "$himmel_repo/scripts/lib/ticket-status.sh" 2>/dev/null || true
+# shellcheck source=scripts/lib/go-step-record.sh
+# shellcheck disable=SC1091
+. "$himmel_repo/scripts/lib/go-step-record.sh" 2>/dev/null || go_step_record_title() { return 0; }
 # shellcheck source=scripts/lib/flock.sh
 . "$_csg_dir/../lib/flock.sh" || exit 2
 _status_event() {
@@ -2917,6 +2920,7 @@ if [ "$merge_rc" -ne 0 ]; then
         _ic_receipt_once merged merged "$post_head"
         prune_merged_worktree "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
+        go_step_record_title "$fresh_title" "$pr_num" "$sha" merged
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
         record_cr_threads "$pr_num"
         record_bug_origin "$pr_num"
@@ -2969,6 +2973,7 @@ if [ "$merge_rc" -eq 0 ]; then
         _ic_receipt_once merged merged "$final_head"
         prune_merged_worktree "$head_branch" "$sha"
         record_after_report_pending_marker "$head_branch" "$pr_num" "$sha"
+        go_step_record_title "$fresh_title" "$pr_num" "$sha" merged
         jira_auto_transition_on_merge "$nwo" "$pr_num" "$sha"
         record_cr_threads "$pr_num"
         record_bug_origin "$pr_num"

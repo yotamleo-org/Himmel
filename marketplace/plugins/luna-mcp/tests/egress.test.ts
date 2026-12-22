@@ -38,10 +38,16 @@ describe("egress gate against the real matrix", () => {
     assert.equal(PURPOSE, "luna-mcp-read");
   });
 
-  it("denies salus, an unmapped collection and an unknown provider", async () => {
+  it("allows salus to Grokbot alone", async () => {
     const egress = createEgress(REPO_ROOT);
-    const salus = await egress.check("salus", GROK);
-    assert.equal(salus.allow, false);
+    assert.deepEqual(await egress.check("salus", GROK), { allow: true, corpora: ["salus"], reason: null });
+    for (const provider of [CHAT, "anthropic", "openai-codex", "openrouter", "grok-harness"]) {
+      assert.equal((await egress.check("salus", provider)).allow, false, provider);
+    }
+  });
+
+  it("denies an unmapped collection and an unknown provider", async () => {
+    const egress = createEgress(REPO_ROOT);
     const unmapped = await egress.check("mystery", GROK);
     assert.equal(unmapped.allow, false);
     assert.match(unmapped.reason ?? "", /unmapped/);
