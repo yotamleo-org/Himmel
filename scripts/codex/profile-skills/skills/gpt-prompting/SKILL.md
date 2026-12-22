@@ -1,6 +1,6 @@
 ---
 name: gpt-prompting
-description: How to prompt and work as a GPT model in a Codex design or creative thread: separate developer rules from the user's request, plan before editing, report the result first with its proof, and check UI quality (layout, hierarchy, spacing, contrast, responsive states) with a screenshot before saying done. Use before writing a long prompt or a brief for a sub-task, and before reporting a UI change as finished.
+description: How to prompt and work as a GPT model in a Codex design or creative thread. Separate developer rules from the user's request, plan before editing, report the result first with its proof, and check UI quality (layout, hierarchy, spacing, contrast, responsive states) with a screenshot before saying done. Use before writing a long prompt or a brief for a sub-task, and before reporting a UI change as finished.
 ---
 
 # GPT and Codex prompting

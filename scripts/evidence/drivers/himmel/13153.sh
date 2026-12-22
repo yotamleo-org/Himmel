@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: AGENTS.md states the ROUTE and REASON launch rule without Claude slash syntax, gpt-prompting asks for a proof-first report with a stop condition, and gemini-prompting drops the stale Hydrogen guard note, the dead line number and the retired Flash link while every Gemini claim it adds has a wording-sites row.
+# evidence: AGENTS.md states the ROUTE and REASON launch rule without Claude slash syntax, gpt-prompting asks for a result-first report with its proof and a stop condition, and gemini-prompting drops the stale Hydrogen guard note, the dead line number and the retired Flash link while every Gemini claim it adds has a wording-sites row.
 # verify: fix
 # mutate: scripts/models/wording-sites.json::"id": "gemini4-prompt-design-malformed-call"
 # not-shown: a live Codex or Antigravity thread reading these files, the subtree AGENTS.md pointers (unchanged), GEMINI.md (unchanged), and whether the vendor guidance itself is right (https://aistudio.google.com/docs/prompting-strategies)
@@ -46,24 +46,28 @@ check no-cot-ask yes "$(has "$gskill" "Do not ask for step-by-step reasoning")"
 echo "== 4. wording-sites rows for the Gemini claims"
 for id in gemini4-prompt-design-output-budget gemini4-prompt-design-malformed-call \
     gemini4-prompt-design-helium-vendor gemini4-prompt-design-helium-minimal gemini-skill-already-thinks; do
-    n="$(jq --arg id "$id" '[.sites[] | select(.id == $id)] | length' "$sites" 2>/dev/null)"
+    n="$(jq --arg id "$id" '[.sites[] | select(.id == $id) | select([.file, .anchor] | all(type == "string" and length > 0))] | length' "$sites" 2>/dev/null)"
     check "row-$id" 1 "${n:-0}"
 done
 miss=0
 while IFS="$(printf '\t')" read -r file anchor; do
     [ -n "$file" ] || continue
+    [ -n "$anchor" ] || { miss=$((miss + 1)); continue; }
     grep -q -F -e "$anchor" "$file" 2>/dev/null || miss=$((miss + 1))
 done <<EOF
-$(jq -r '.sites[] | select(.file | test("gemini-prompting/")) | [.file, .anchor] | @tsv' "$sites" 2>/dev/null)
+$(jq -r '.sites[] | select((.file // "") | test("gemini-prompting/")) | [.file, .anchor // ""] | @tsv' "$sites" 2>/dev/null)
 EOF
 check gemini-anchors-missing 0 "$miss"
 
 echo "== 5. model ids the Gemini guide names are current"
 stale=""
+seen=0
 for id in $(grep -o -E "${tick}gemini-[a-z0-9.-]+${tick}" "$g4" | tr -d "$tick" | sort -u); do
+    seen=$((seen + 1))
     st="$(jq -r --arg id "$id" '[.models[] | select(.id == $id) | .status][0] // "absent"' "$models")"
     [ "$st" = current ] || stale="$stale $id=$st"
 done
+[ "$seen" -gt 0 ] || stale=" none-found"
 check gemini-ids-current "" "$stale"
 
 if [ -n "$bad" ]; then
