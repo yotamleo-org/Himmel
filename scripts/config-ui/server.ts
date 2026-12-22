@@ -823,8 +823,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const win = id === null ? null : rows.find((r) => r.id === id);
         const from = win ? Date.parse(win.opened) : snap.state.open?.opened ?? (rows.length ? Date.parse(rows[rows.length - 1].opened) : at - 86_400_000);
         const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
+        const t3 = id === null && existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => s.fleet.t3Tree, () => null) : undefined;
         const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined }), redactOut));
+        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined, t3 }), redactOut));
       }
       if (path === "/api/reports") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

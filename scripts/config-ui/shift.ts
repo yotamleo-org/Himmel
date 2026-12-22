@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { findDoc, readBoardFile } from "./agui/board";
 import { acquireLock } from "./lock";
 import type { Owed, OwedItem } from "./board";
+import type { T3Tree } from "./agui-web/src/fleet-model";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
 export type Opts = { idleMin: number; cuts: string[]; minHours: number };
@@ -274,7 +275,7 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   const prs = await t.merged(state0.open?.opened ?? t.now - 3 * DAY, t.now + MIN);
   const live0 = await t.boards?.(locks, spans);
   const rows0 = rowsOf(live0?.boards ?? []);
-  const carried = rows0.running.map((r): Carried => ({ ticket: r.ticket, title: r.title, stage: r.stage, pr: r.pr }));
+  const carried = rows0.running.map((r): Carried => ({ ticket: r.ticket, title: r.title, stage: r.stage, pr: r.pr, url: r.url }));
   const waiting = rows0.waiting.map((w): WaitingSnap => ({ kind: w.kind, ticket: w.ticket, title: w.title, chief: w.chief, since: w.since }));
   return withLock(t.file, () => {
     let st = readState(t.file);
@@ -304,7 +305,7 @@ export const MERGED_LIMIT = 200;
 const utc = (ms: number) => new Date(Math.floor(ms / MIN) * MIN).toISOString().replace(".000Z", "Z");
 const readPage = (env: Record<string, string | undefined>, cwd: string, from: number, to: number): Promise<Pr[] | null> => {
   return new Promise((done) => {
-    execFile(env.GH_CMD || "gh", ["pr", "list", "--state", "merged", "--search", `merged:${utc(from)}..${utc(to)}`, "--limit", String(MERGED_LIMIT), "--json", "number,title,mergedAt,headRefName"],
+    execFile(env.GH_CMD || "gh", ["pr", "list", "--state", "merged", "--search", `merged:${utc(from)}..${utc(to)}`, "--limit", String(MERGED_LIMIT), "--json", "number,title,mergedAt,headRefName,url"],
       { cwd, env: env as NodeJS.ProcessEnv, timeout: 20_000, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
         try { const j = err ? null : JSON.parse(String(out)); done(Array.isArray(j) ? j.filter((p) => p && typeof p.number === "number" && typeof p.mergedAt === "string") : null); } catch { done(null); }
       });
@@ -320,20 +321,21 @@ export async function readMerged(env: Record<string, string | undefined>, cwd: s
   return lo === null || hi === null ? null : [...new Map([...lo, ...hi].map((p) => [p.number, p])).values()];
 }
 
-type Leg = { worker: string; ticket?: string | null; goal?: string | null; description?: string | null; state?: string; stage?: string; stages?: Record<string, string | null>; pr?: { number?: number | null } | null };
+type Leg = { worker: string; ticket?: string | null; goal?: string | null; description?: string | null; state?: string; stage?: string; stages?: Record<string, string | null>; pr?: { number?: number | null; url?: string | null } | null };
 type Need = { worker: string; verb?: string; action?: string; detail?: string; since?: string | null };
 export type Board = { console?: { name?: string }; workers?: Leg[]; needs_you?: Need[] };
-export type Waiting = { kind: string; ticket: string | null; title: string; detail: string; since: string | null; pr: number | null; chief: string };
-export type Running = { ticket: string | null; title: string; stage: "building" | "in review"; since: string | null; pr: number | null };
-export type Carried = { ticket: string | null; title: string; stage: string; pr: number | null };
+export type Waiting = { kind: string; ticket: string | null; title: string; detail: string; action: string; since: string | null; pr: number | null; chief: string };
+export type Running = { ticket: string | null; title: string; stage: "building" | "in review" | "running"; since: string | null; pr: number | null; url?: string | null };
+export type Carried = { ticket: string | null; title: string; stage: string; pr: number | null; url?: string | null };
 export type View = {
   state: "open" | "idle" | "none";
   shift: { id: string; name: string; opened: string; closed: string | null; why: string | null; zone: string; nextCut: string | null; minutes: number } | null;
   chiefs: Chief[]; buckets: string[];
   mergedUnread: boolean;
   boardMissing: string[]; boardError: { chief: string; error: string }[];
-  waiting: Waiting[]; running: Running[]; shipped: { number: number; title: string; mergedAt: string; chief: string | null }[]; carried: Carried[]; gap: Gap[];
+  waiting: Waiting[]; running: Running[]; shipped: { number: number; title: string; mergedAt: string; chief: string | null; url?: string | null }[]; carried: Carried[]; gap: Gap[];
   owedUnread?: string | null;
+  t3Unread?: boolean;
   pager: { prev: string | null; next: string | null };
   last: { id: string; name: string; opened: string; closed: string; chiefs: number; shipped: number | null } | null;
 };
@@ -341,14 +343,47 @@ export type View = {
 const prOf = (l?: Leg) => (typeof l?.pr?.number === "number" ? l.pr.number : null);
 const titleOf = (l?: Leg) => String(l?.goal || l?.description || "").slice(0, 200);
 
-export function rowsOf(boards: Board[], owed: OwedItem[] = []): { waiting: Waiting[]; running: Running[] } {
+const PLAIN_ASK: Record<OwedItem["source"], [kind: string, action: string]> = {
+  "unsigned spec": ["spec", "Sign the spec, or rule on its findings"],
+  "operator-critical finding": ["finding", "Rule on each open finding"],
+  handoff: ["question", "Answer it"],
+  "owed ledger": ["to do", "Do what it asks"],
+  "pool hold": ["hold", "Check that the hold is still right"],
+  "chief doc": ["note", "Act on what it names"],
+  "owed undelivered": ["message", "Read it"],
+  "unclosed worker": ["worker", "Close it"],
+};
+const RECORD_FILE = /[\w./-]*(?:critic|verdict|handoff|owed)[\w./-]*\.(?:md|txt|jsonl?)\b/gi;
+function plainAsk(i: OwedItem): { kind: string; title: string; action: string } {
+  const [kind, action] = PLAIN_ASK[i.source];
+  const said = i.source === "chief doc" ? i.ctx.replace(new RegExp(`^${i.key}\\b`), "") : i.title;
+  const title = said.replace(/`/g, "").replace(RECORD_FILE, "").replace(/\b[a-zA-Z]-?\d+ \((?:ask|proof|step)\)/g, "")
+    .replace(/\((?:see|in|per)?\s*\)/gi, "").replace(/\s+([,.;:?!)])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s:;,.–—-]+|[\s:;,–—-]+$/g, "");
+  return { kind, title: title || `A ${kind} with no title`, action: i.act === "run the proof" ? "Run the proof" : action };
+}
+
+function t3Running(tree: T3Tree, seen: Running[]): Running[] {
+  const keys = new Set(seen.map((r) => r.ticket));
+  return tree.nodes.filter((n) => n.state === "running" && n.role !== "chief" && !(n.ticket && keys.has(n.ticket))).map((n) => {
+    const pr = n.prs.find((p) => p.open);
+    const title = n.ticket ? n.title.replace(new RegExp(`\\[?\\b${n.ticket}\\b\\]?[\\s:–—-]*`), "").trim() : n.title;
+    const stage = n.role === "judge" || (n.role === "builder" && pr) ? "in review" : n.role === "builder" ? "building" : "running";
+    return { ticket: n.ticket, title: title || n.title, stage, since: n.createdAt === null ? null : new Date(n.createdAt).toISOString(), pr: pr?.number ?? null, url: pr?.url ?? null };
+  });
+}
+
+export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null = null): { waiting: Waiting[]; running: Running[] } {
   const waiting: Waiting[] = [], running: Running[] = [];
   const byKey = new Map<string, Waiting>();
   for (const i of owed) {
     if (i.actor !== "operator") continue;
-    const detail = `${i.title}: ${i.ctx}; action: ${i.act}`, seen = i.key ? byKey.get(i.key) : undefined;
-    if (seen) { seen.detail += ` | ${detail}`; continue; }
-    const w: Waiting = { kind: i.source, ticket: i.key, title: i.title, detail, since: null, pr: null, chief: "" };
+    const ask = plainAsk(i), seen = i.key ? byKey.get(i.key) : undefined;
+    if (seen) {
+      if (!seen.detail.split(" · ").includes(ask.title)) seen.detail += ` · ${ask.title}`;
+      if (!seen.action.split("; ").includes(ask.action)) seen.action += `; ${ask.action}`;
+      continue;
+    }
+    const w: Waiting = { kind: ask.kind, ticket: i.key, title: i.title, detail: ask.title, action: ask.action, since: i.since === undefined ? null : new Date(i.since * 1000).toISOString(), pr: null, chief: "" };
     waiting.push(w);
     if (i.key) byKey.set(i.key, w);
   }
@@ -358,16 +393,17 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = []): { waiting: Waiti
     for (const l of b.workers ?? []) {
       if (waits.has(l.worker) || l.state === "ready-for-go" || l.state === "blocked") continue;
       if (l.stage !== "live" && l.stage !== "pr") continue;
-      running.push({ ticket: l.ticket ?? null, title: titleOf(l), stage: l.stage === "pr" ? "in review" : "building", since: l.stages?.live ?? null, pr: prOf(l) });
+      running.push({ ticket: l.ticket ?? null, title: titleOf(l), stage: l.stage === "pr" ? "in review" : "building", since: l.stages?.live ?? null, pr: prOf(l), url: l.pr?.url ?? null });
     }
   }
+  if (t3) running.push(...t3Running(t3, running));
   const t = (s: string | null) => (s ? Date.parse(s) : Infinity);
   waiting.sort((a, b) => t(a.since) - t(b.since));
   running.sort((a, b) => t(a.since) - t(b.since));
   return { waiting, running };
 }
 
-export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed }): View {
+export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; t3?: T3Tree | null }): View {
   const o = { ...o0, merged: o0.merged ?? [] };
   const opts = o.opts ?? DEFAULTS;
   const empty: View = { state: "none", shift: null, chiefs: [], buckets: [], mergedUnread: o0.merged === null, boardMissing: [], boardError: [], waiting: [], running: [], shipped: [], carried: [], gap: [], pager: { prev: null, next: null }, last: null };
@@ -380,7 +416,7 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
   const titleBy = new Map(o.merged.map((p) => [p.number, String(p.title ?? "")]));
   const shipped = (opened: number, closed: number | null, chiefs: Chief[]) => mergedIn(o.merged, opened, closed, o.now)
     .sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt))
-    .map((p) => ({ number: p.number, title: titleBy.get(p.number) ?? "", mergedAt: p.mergedAt, chief: chiefs.find((c) => c.prs.includes(p.number))?.name ?? null }));
+    .map((p) => ({ number: p.number, title: titleBy.get(p.number) ?? "", mergedAt: p.mergedAt, chief: chiefs.find((c) => c.prs.includes(p.number))?.name ?? null, url: typeof p.url === "string" ? p.url : null }));
   if (o.id !== null) {
     const r = closedRows.find((x) => x.id === o.id);
     if (!r) return empty;
@@ -393,9 +429,9 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
   if (!open) return { ...empty, state: "idle", last, pager: pager(null) };
   const off = open.offsetMin;
   const c = chiefsOf(o.snap.spans, o.merged, open.opened, null, o.now, off);
-  const { waiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : []);
+  const { waiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
   return {
-    ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running,
+    ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running, t3Unread: o.t3 === null,
     owedUnread: !o.owed ? null : o.owed.state !== "ok" ? o.owed.reason : o.owed.unread.length ? o.owed.unread.join(", ") : null,
     shipped: shipped(open.opened, null, c.chiefs),
     shift: { id: iso(open.opened, off), name: nameOf(open.opened, off, opts), opened: iso(open.opened, off), closed: null, why: null, zone: zoneOf(off), nextCut: iso(nextCut(open.opened, off, opts), off), minutes: Math.round((o.now - open.opened) / MIN) },

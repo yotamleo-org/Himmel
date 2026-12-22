@@ -1,5 +1,6 @@
 // shift.ts — the shift helper: the cut rule, shifts.jsonl under one writer, the span-and-attribution function.
 import { test, expect, afterEach, setSystemTime } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -398,7 +399,7 @@ test("a poll older than the last one applied leaves the shift's last release whe
   expect(r.state.open?.lastHeld).toBe(later);
 });
 
-test("the Shift page's PR and Fleet links go to the Fleet page it is given, not to a route that does not exist", () => {
+test("the Shift page's Fleet link goes to the Fleet page it is given, not to a route that does not exist", () => {
   const html = renderShift(pageView(), { fleet: "/agui/#t=abc" });
   expect(html).toContain('href="/agui/#t=abc"');
   expect(html).not.toContain('href="#/fleet"');
@@ -533,12 +534,12 @@ const busyView = () => pageView({
 test("a shipped row is the ticket link and the plain title, with the PR and merge time under it and no chief name", () => {
   const html = renderShift(busyView(), {});
   const shipped = html.slice(html.indexOf('id="sh-shipped"'));
-  expect(shipped).toContain(`<a href="#/roadmap">${KP}-8606</a>`);
+  expect(shipped).toContain(`<a href="#/status?t=${KP}-8606">${KP}-8606</a>`);
   expect(shipped).toContain("<b>fixture PR 7</b>");
   expect(shipped).not.toContain("fix(ui)");
   expect(shipped).not.toContain(`[${KP}-8606]`);
   expect(shipped).toContain("#4507");
-  expect(shipped).toContain("merged 09:00");
+  expect(shipped).toContain("merged 10:00");
   expect(shipped).not.toContain(LONG_CHIEF);
 });
 
@@ -547,7 +548,7 @@ test("a shipped title with no commit prefix or key keeps its text and shows no k
   const from = html.indexOf('id="sh-shipped"');
   const shipped = html.slice(from, html.indexOf("</section>", from));
   expect(shipped).toContain("<b>just words</b>");
-  expect(shipped).not.toContain('<a href="#/roadmap">');
+  expect(shipped).not.toContain('href="#/status');
 });
 
 test("a shipped title whose prefix is not a commit type keeps the whole prefix", () => {
@@ -949,4 +950,145 @@ test("12527: the CLI poll writes the closed shift's attribution from the registe
   expect(await p.exited).toBe(0);
   const [closed] = readShifts(file);
   expect(Object.fromEntries(closed.chiefs.map((c) => [c.name, c.prs]))).toEqual({ [name]: [21], "chief-neon": [22] });
+});
+
+const sectionOf = (html: string, id: string) => { const from = html.indexOf(`id="${id}"`); return html.slice(from, html.indexOf("</section>", from)); };
+
+test("13210 H1: a merge time is shown in the shift's own zone, across midnight and in a negative offset", () => {
+  const at = (mergedAt: string, zone: string) => {
+    const v = pageView({ shipped: [{ number: 9, title: "x", mergedAt, chief: null }] });
+    return /merged (\d\d:\d\d)/.exec(renderShift({ ...v, shift: { ...v.shift!, zone } }, {}))?.[1];
+  };
+  expect(at("2026-10-27T18:46:00Z", "+01:00")).toBe("19:46");
+  expect(at("2026-10-27T23:30:00Z", "+01:00")).toBe("00:30");
+  expect(at("2026-10-27T02:15:00Z", "-03:30")).toBe("22:45");
+  expect(at("2026-10-27T18:46:00Z", "+00:00")).toBe("18:46");
+});
+
+const PR_URL = "https://github.com/acme/widgets/pull/";
+const FLEET_HREF = "/agui/#t=feedbeef";
+
+test("13210 H2: every ticket link opens that ticket on Status, and nothing on the page links to the Board", () => {
+  const live = pageView({ shipped: [{ number: 9, title: `fix: [${KP}-9] x`, mergedAt: "2026-10-27T09:00:00Z", chief: null }], waiting: [{ kind: "spec", ticket: `${KP}-5`, title: "t", detail: "t", action: "Sign it", since: null, pr: null, chief: "" }] });
+  const html = renderShift(live, { fleet: FLEET_HREF });
+  for (const n of [3, 4, 5, 9]) expect(html).toContain(`<a href="#/status?t=${KP}-${n}">${KP}-${n}</a>`);
+  const closed = viewOf({ now: T("2026-10-29T00:00+01:00"), rows: [row("2026-10-27T08:00+01:00", { carried: [{ ticket: `${KP}-7`, title: "left over", stage: "in review", pr: 30, url: `${PR_URL}30` }] })], snap: snap(null), id: "2026-10-27T08:00+01:00", merged: [], boards: [] });
+  const closedHtml = renderShift(closed, { fleet: FLEET_HREF });
+  expect(closedHtml).toContain(`<a href="#/status?t=${KP}-7">`);
+  expect(closedHtml).toContain(`href="${PR_URL}30"`);
+  for (const h of [html, closedHtml]) {
+    expect(h).not.toMatch(/href="#\/(?:roadmap|board)/);
+    expect(h).toContain('See also <a href="#/status">Status</a>');
+  }
+  expect(sectionOf(html, "sh-waiting")).toContain('Answer these where they live: <a href="#/status?view=needs">');
+});
+
+test("13210 H3: a PR link is the pull request on GitHub and carries no session token; without a usable URL the number is plain text", () => {
+  const legs = { workers: [{ worker: "L4", ticket: `${KP}-4`, goal: "four", state: "working", stage: "pr", pr: { number: 14, url: `${PR_URL}14` } }] };
+  const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [{ number: 20, title: "feat: a", mergedAt: "2026-10-27T09:00:00Z", url: `${PR_URL}20` }], boards: [legs] });
+  const html = renderShift(v, { fleet: FLEET_HREF });
+  expect(sectionOf(html, "sh-shipped")).toContain(`<a class="ro" href="${PR_URL}20" target="_blank" rel="noopener noreferrer">PR #20</a>`);
+  expect(sectionOf(html, "sh-running")).toContain(`href="${PR_URL}14"`);
+  for (const id of ["sh-waiting", "sh-running", "sh-shipped"]) expect(sectionOf(html, id)).not.toContain("feedbeef");
+  for (const url of [undefined, "javascript:alert(1)", `${PR_URL}20?t=feedbeef`, "https://github.com.evil.test/a/b/pull/20"]) {
+    const bare = sectionOf(renderShift(pageView({ shipped: [{ number: 20, title: "x", mergedAt: "2026-10-27T09:00:00Z", chief: null, url }] }), { fleet: FLEET_HREF }), "sh-shipped");
+    expect(bare).toContain("PR #20");
+    expect(bare).not.toContain("href=");
+  }
+});
+
+test("13210 H3: the merged-PR read asks gh for the PR's URL and the route returns it unredacted", async () => {
+  const url = "https://github.com/yotamleo-org/Himmel/pull/77";
+  const { s } = boot({ chief: true, prs: [{ number: 77, title: "feat: x", mergedAt: new Date().toISOString(), headRefName: "b", url }] });
+  expect((await (await getShift(s.port)).json()).shipped[0].url).toBe(url);
+  const dir = tmp(), gh = join(dir, "gh.sh");
+  writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$@" > "${dir}/args"\necho '[]'\n`, { mode: 0o755 });
+  await readMerged({ PATH: process.env.PATH, GH_CMD: gh }, dir, 0, 60_000);
+  expect(readFileSync(join(dir, "args"), "utf8").split("\n").find((a) => a.startsWith("number,"))!.split(",")).toContain("url");
+});
+
+type TNode = NonNullable<Parameters<typeof rowsOf>[2]>["nodes"][number];
+const tnode = (threadId: string, over: Partial<TNode>): TNode => ({ threadId, parent: "root", title: threadId, instance: null, model: null, role: "builder", state: "running", createdAt: NOW - 60_000, updatedAt: NOW, ticket: null, prs: [], ...over });
+
+test("13210 H4: running T3 agents are Running now with no chief board at all; the chief and the agents that are not running are not", () => {
+  const t3 = { chief: null, nodes: [
+    tnode("root", { parent: null, role: "chief" }),
+    tnode("b1", { title: `${KP}-31: build the page`, ticket: `${KP}-31` }),
+    tnode("b2", { title: `[${KP}-32] fix findings`, ticket: `${KP}-32`, prs: [{ number: 40, url: `${PR_URL}40`, open: false }, { number: 41, url: `${PR_URL}41`, open: true }] }),
+    tnode("j1", { title: `Critic ${KP}-33`, ticket: `${KP}-33`, role: "judge" }),
+    tnode("m1", { title: "Doctor sweep", role: "maintainer" }),
+    tnode("w1", { title: `${KP}-34 idle`, ticket: `${KP}-34`, state: "waiting" }),
+    tnode("x1", { title: `${KP}-35 failed`, ticket: `${KP}-35`, state: "blocked" }),
+  ] };
+  const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [], t3 });
+  expect(v.running.map((r) => [r.ticket, r.title, r.stage, r.pr])).toEqual([
+    [`${KP}-31`, "build the page", "building", null], [`${KP}-32`, "fix findings", "in review", 41], [`${KP}-33`, "Critic", "in review", null], [null, "Doctor sweep", "running", null],
+  ]);
+  const html = renderShift(v, {});
+  expect(html).toContain('<h2 id="h-sh-running">Running now <b>4</b></h2>');
+  expect(html).toContain(`href="${PR_URL}41"`);
+});
+
+test("13210 H4: a ticket a chief board already lists is one Running row, not two", () => {
+  const r = rowsOf([board], [], { chief: null, nodes: [tnode("b3", { title: `${KP}-3 three`, ticket: `${KP}-3` }), tnode("b9", { title: `${KP}-90 new`, ticket: `${KP}-90` })] }).running;
+  expect(r.map((x) => x.ticket).sort()).toEqual([`${KP}-3`, `${KP}-4`, `${KP}-90`]);
+});
+
+test("13210 H4: no T3 store leaves the board rows alone, a store that cannot be read is said so", () => {
+  const base = { now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [] };
+  const absent = renderShift(viewOf(base), {}), unread = renderShift(viewOf({ ...base, t3: null }), {});
+  expect(absent).toContain("Nothing is running.");
+  expect(absent).not.toContain("running agents could not be read");
+  expect(unread).toContain("The running agents could not be read");
+  expect(unread).not.toContain("Nothing is running.");
+});
+
+function t3StoreIn(dir: string) {
+  const userdata = join(dir, "home", ".t3", "userdata");
+  mkdirSync(userdata, { recursive: true });
+  const db = new Database(join(userdata, "statev2.sqlite"));
+  db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL, provider_instance_id TEXT);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT);`);
+  const at = new Date().toISOString();
+  for (const [id, title, parent, status] of [["root", "Chief", null, "running"], ["b1", `${KP}-51 live worker`, "root", "running"], ["b2", `${KP}-52 done worker`, "root", "completed"]] as const) {
+    db.query("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?)").run(id, "p", title, null, at, at, null, null, JSON.stringify({ lineage: parent ? { parentThreadId: parent } : undefined }), "claudeAgent_worker-impl");
+    db.query("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?)").run(`${id}-r`, id, 1, status);
+  }
+  db.close();
+}
+
+test("13210 H4: GET /api/shift reads the running agents from the T3 store Fleet reads, with no board file", async () => {
+  const { s, dir } = boot({ chief: true });
+  t3StoreIn(dir);
+  const v = await (await getShift(s.port)).json();
+  expect(v.running.map((r: { ticket: string; title: string }) => [r.ticket, r.title])).toEqual([[`${KP}-51`, "live worker"]]);
+  expect(v.t3Unread).toBe(false);
+});
+
+test("13210 H4: GET /api/shift with a damaged T3 store still answers and says the agents were not read", async () => {
+  const { s, dir } = boot({ chief: true });
+  mkdirSync(join(dir, "home", ".t3", "userdata"), { recursive: true });
+  writeFileSync(join(dir, "home", ".t3", "userdata", "statev2.sqlite"), "not a database");
+  const v = await (await getShift(s.port)).json();
+  expect(v.state).toBe("open");
+  expect(v.t3Unread).toBe(true);
+});
+
+test("13210 H8: a Waiting row is a title, its age and one plain action, with no critic file, ledger id or ledger file", () => {
+  const items = [
+    { actor: "operator" as const, source: "operator-critical finding" as const, key: `${KP}-61`, title: "Shift page redesign", ctx: `c1 (terms) in spec round 2, critic-spec-${KP}-61-r2.md`, act: "rule on each finding; the chief records the ruling with chief-route.ts round-critical" },
+    { actor: "operator" as const, source: "owed ledger" as const, key: null, title: "pick the v1.1.3 cut?", ctx: "o41 (ask) in owed.jsonl", act: "do what the row names", since: (NOW - 3 * 3_600_000) / 1000 },
+    { actor: "operator" as const, source: "handoff" as const, key: null, title: "approve the spend (see `specs/critic-r3.md`)", ctx: "x-HANDOFF.md", act: "answer the open item" },
+    { actor: "operator" as const, source: "chief doc" as const, key: `${KP}-62`, title: "ticket title", ctx: `${KP}-62 operator decides the paid seat`, act: "the operator acts on what the line names" },
+  ];
+  const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [], owed: { state: "ok", unread: [], items } });
+  const waiting = sectionOf(renderShift(v, {}), "sh-waiting");
+  for (const raw of ["critic", "round 2", "o41", ".jsonl", ".md", ".ts", "owed ledger", "action:"]) expect(waiting).not.toContain(raw);
+  const text = [...waiting.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim());
+  expect(text.sort()).toEqual([
+    `Needs you: finding ${KP}-61 Shift page redesign Rule on each open finding.`,
+    `Needs you: note ${KP}-62 operator decides the paid seat Act on what it names.`,
+    "Needs you: question approve the spend Answer it.",
+    "Needs you: to do pick the v1.1.3 cut? waiting 3 h 00 min Do what it asks.",
+  ].sort());
 });
