@@ -109,7 +109,21 @@ for n in 50 51 52 53; do
 done
 printf ']}\n' >> "${DOC9%.md}.fleet.json"
 census DEMO-50-N50-four DEMO-51-N51-four DEMO-52-N52-four DEMO-53-N53-four
-out4="$(RELAY_BATCH_BUS_TIMEOUT=2 timeout 5 bash "$RB" "$DOC9" --successor DEMO-nextleg-2026-10-08F-chief 2>&1)"; rc4=$?
+FOUR="$WORK/four"; mkdir -p "$FOUR/bin" "$FOUR/in"
+cat > "$FOUR/bin/timeout" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = 2 ] && [ "\$2" = "$BUS" ]; then
+    : > "$FOUR/in/\$4"
+    n=0
+    while in=("$FOUR"/in/*); [ "\${#in[@]}" -lt 4 ] && [ ! -e "$FOUR/alone" ] && [ "\$n" -lt 600 ]; do sleep 0.1; n=\$((n + 1)); done
+    [ "\${#in[@]}" -ge 4 ] || : > "$FOUR/alone"
+    echo "\${#in[@]}" >> "$FOUR/seen"
+fi
+exec "$(command -v timeout)" "\$@"
+EOF
+chmod +x "$FOUR/bin/timeout"
+out4="$(PATH="$FOUR/bin:$PATH" RELAY_BATCH_BUS_TIMEOUT=2 timeout 120 bash "$RB" "$DOC9" --successor DEMO-nextleg-2026-10-08F-chief 2>&1)"; rc4=$?
+check "four stalled bus sends are all in flight before the 2 s deadline starts" "4 4 4 4" "$(paste -sd' ' "$FOUR/seen" 2>/dev/null)"
 check "four stalled bus sends share one deadline (the run is not killed)" "0" "$rc4"
 check "four stalled bus sends: every SENDMESSAGE is printed" "4" "$(printf '%s\n' "$out4" | grep -c '^SENDMESSAGE to=DEMO-5[0-3]-N5[0-3]-four ::')"
 check "four stalled bus sends: the tally is printed" "1" "$(printf '%s\n' "$out4" | grep -c '^RELAYED 4 of 4$')"
