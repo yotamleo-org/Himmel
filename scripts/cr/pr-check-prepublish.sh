@@ -173,22 +173,35 @@ clean() {
         [ "$(git symbolic-ref HEAD)" = "refs/heads/$branch" ] && [ "$(git rev-parse "refs/heads/$branch")" = "$tip" ]
 }
 
+delta_head() {
+    if git merge-base --is-ancestor "$1" "$tip" 2>/dev/null; then echo "$tip"; return; fi
+    git cat-file -e "$1^{commit}" 2>/dev/null || return 1
+    GIT_AUTHOR_DATE='@0 +0000' GIT_COMMITTER_DATE='@0 +0000' git -c user.name=prepublish -c user.email=prepublish@localhost \
+        commit-tree "$tip^{tree}" -p "$1" -m 'prepublish delta' </dev/null
+}
 reuse() {
-    local old suite rc
+    local old suite rc to rewritten=0
     [ -s "$log" ] || return 0
-    awk '{last[$2]=$0} END {for (s in last) print last[s]}' "$log" > "$tmp/latest" || return 1
+    awk '{last[$2]=$0; at[$2]=NR} END {for (s in last) print at[s], last[s]}' "$log" | sort -rn | cut -d ' ' -f 2- > "$tmp/latest" || return 1
     while read -r old suite rc; do
         [[ "$rc" = 0 && "$old" =~ ^[0-9a-f]{40}$ ]] || continue
         grep -Fxq -- "$suite" "$tmp/impacted" || continue
         if [ "$old" != "$tip" ]; then
-            git merge-base --is-ancestor "$old" "$tip" || continue
+            [ ! -e "$tmp/$old.no" ] || continue
             if [ ! -f "$tmp/$old" ]; then
-                bash "$impact" "$old..$tip" > "$tmp/$old" || return 1
+                to=$(delta_head "$old") || { : > "$tmp/$old.no"; continue; }
+                if [ "$to" = "$tip" ]; then
+                    bash "$impact" "$old..$to" > "$tmp/$old" || return 1
+                else
+                    rewritten=$((rewritten + 1))
+                    if [ "$rewritten" -gt 1 ] || ! bash "$impact" "$old..$to" > "$tmp/$old"; then : > "$tmp/$old.no"; continue; fi
+                fi
                 git diff --name-only --no-renames "$old" "$tip" >> "$tmp/$old" || return 1
             fi
             grep -Fxq -- "$suite" "$tmp/$old" && continue
         fi
         printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+        printf '[REUSED] %s (passed at %s, no input changed since)\n' "$suite" "${old:0:12}"
     done < "$tmp/latest"
 }
 
@@ -496,7 +509,7 @@ check() {
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;;
-            --mutate) die "--mutate is retired: put '# mutate: <path>:<line>' in the driver header" ;;
+            --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
             *) die "unknown argument $1" ;;
         esac
         shift 2
@@ -525,6 +538,8 @@ check() {
     evidence_decide
     ranges cheap
     [ "$failed" = 0 ] || finish
+    evidence_steps
+    [ "$failed" = 0 ] || finish
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
@@ -543,7 +558,6 @@ check() {
         fail suites "suite run or record failed" "fix and rerun the failing suites"
     fi
     skip coderabbit github-app
-    evidence_steps
     ranges slow
     review
     if [ "$failed" = 0 ]; then

@@ -849,6 +849,38 @@ contains 'verbose labels the parked worker' "$(bash "$SUT" --workers "$KP-333-le
 printf '{"ts":"%s","kind":"outcome","session_id":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$pk_sid" >> "$HIMMEL_TRUST_LEDGER_DIR/ledger.jsonl"
 same 'parked= is absent once the prompt is answered' "$(parked_of)" ''
 
+hr_dir="$HOME/.himmel/state"
+mkdir -p "$hr_dir"
+hr_log="$hr_dir/status-events.jsonl"
+hr_stub="$W/hold-release-stub.sh"
+cat > "$hr_stub" <<'EOS'
+#!/bin/sh
+echo "$1 $2 $3 $4" >> "$HR_CALLS"
+printf '{"ts":"2026-12-21T00:00:00Z","event":"hold-release","key":"%s","result":"moved"}\n' "$1" >> "$HR_LOG"
+EOS
+chmod +x "$hr_stub"
+export HR_CALLS="$W/hold-release-calls.log" HR_LOG="$hr_log"
+export HOLD_AUTO_RELEASE_HOLD_CMD="$hr_stub" HOLD_AUTO_RELEASE_TODAY=2026-12-21
+holdrel_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* hold-released=([^ ]*).*/\1/p'; }
+printf '{"ts":"2026-12-01T00:00:00Z","event":"hold","key":"%s-9101","owner":"op","reason":"r","kind":"date","until":"2026-12-22","result":"moved"}\n' "$KP" > "$hr_log"
+same 'hold-released= is absent while a date hold is before its until' "$(holdrel_of)" ''
+printf '{"ts":"2026-12-01T00:00:00Z","event":"hold","key":"%s-9102","owner":"op","reason":"r","kind":"date","until":"2026-12-20","result":"moved"}\n' "$KP" >> "$hr_log"
+export TICK_HOLD_AUTO_RELEASE=0
+same 'TICK_HOLD_AUTO_RELEASE=0 releases nothing' "$(holdrel_of)" ''
+same 'and the stub was not called' "$(cat "$W/hold-release-calls.log" 2>/dev/null)" ''
+unset TICK_HOLD_AUTO_RELEASE
+same 'hold-released= names the date hold the tick released past its until' "$(holdrel_of)" '1/1;released='"$KP"'-9102'
+same 'the tick released it through ticket-hold.sh --release as hold-expiry' "$(cat "$W/hold-release-calls.log")" ''"$KP"'-9102 --release --owner hold-expiry'
+same 'the next tick releases nothing more' "$(holdrel_of)" ''
+same 'and the stub ran once' "$(grep -c . "$W/hold-release-calls.log")" '1'
+printf '{"ts":"2026-12-01T00:00:00Z","event":"hold","key":"%s-9103","owner":"op","reason":"r","kind":"date","until":"2026-12-20","result":"moved"}\n' "$KP" >> "$hr_log"
+printf '#!/bin/sh\nexit 1\n' > "$W/hold-release-fail.sh"
+chmod +x "$W/hold-release-fail.sh"
+HOLD_AUTO_RELEASE_HOLD_CMD="$W/hold-release-fail.sh"
+same 'a failed release is named under failed= and still prints the field' "$(holdrel_of)" '0/1;failed='"$KP"'-9103'
+: > "$hr_log"
+unset HOLD_AUTO_RELEASE_HOLD_CMD HOLD_AUTO_RELEASE_TODAY
+
 station_of() { bash "$SUT" --workers ''"$KP"'-333-legN70' 2>/dev/null | sed -n -E 's/.* station=([^ ]*).*/\1/p'; }
 same 'station= is absent with no sync state' "$(station_of)" ''
 printf 'ok\n' > "$TICK_STATION_STATE"
@@ -1360,9 +1392,11 @@ printf 'cloud\t%s-12005\tx\n' "$KP" >"$ct_b/cloud-sessions.tsv"
 ct_tick() { STUB_PR_ROWS="$ct_pr" NEXT_DISPATCH_MIRROR="$ct_m" NEXT_DISPATCH_GIT_DIR="$ct_git" NEXT_DISPATCH_MAIN_REF="${CT_REF:-main}" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$ct_b/chief.md" 2>/dev/null; }
 ct_f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 ct_owe() { bash "$HERE/owe.sh" "$@" --bucket "$ct_b"; }
-ct_owe add --chief chief --kind proof --key "$KP-12010" --text 'overdue live check' --metadata '{"due":"2020-01-01"}' > /dev/null
+ct_owe add --chief chief --kind proof --key "$KP-12010" --text 'open live check' > /dev/null
+jq -c '.action = ""' "$ct_b/owed.jsonl" > "$ct_b/legacy" && mv "$ct_b/legacy" "$ct_b/owed.jsonl" || exit 1
 ct_owe add --chief chief --kind proof --key "$KP-12011" --text 'another overdue check' --metadata '{"due":"2020-02-02"}' > /dev/null
 ct_owe add --chief chief --kind proof --key "$KP-12012" --text 'not due yet' --metadata '{"due":"2099-01-01"}' > /dev/null
+jq -c --arg past "$KP-12011" --arg future "$KP-12012" 'if .key == $past then .due = "2020-02-02" elif .key == $future then .due = "2099-01-01" else . end' "$ct_b/owed.jsonl" > "$ct_b/legacy" && mv "$ct_b/legacy" "$ct_b/owed.jsonl" || exit 1
 ct_owe add --chief chief --kind ticket --key "$KP-12013" --text 'not a proof row' > /dev/null
 ct_gone="$(ct_owe add --chief chief --kind proof --key "$KP-12014" --text 'overdue but replaced' --metadata '{"due":"2020-03-03"}')"
 ct_new="$(ct_owe add --chief chief --kind proof --key "$KP-12014" --text 'replacement, not due yet' --metadata '{"due":"2099-01-01"}')"
@@ -1376,7 +1410,9 @@ for ct_tool in gh node jira; do
 done
 ct_out="$(PATH="$ct_root/bin:$PATH" ct_tick)"
 same 'close-tracks= counts the In Progress tickets with a merged commit on main and no owner (open PR, cloud session, Epic, To Do, Done and unmerged left out)' "$(ct_f "$ct_out" close-tracks)" 2
-same 'overdue-proofs= counts the open proof rows whose due date has passed (a future due, a ticket row and a closed row left out)' "$(ct_f "$ct_out" overdue-proofs)" 2
+same 'overdue-proofs= counts all open proofs, excluding closed and ticket rows' "$(ct_f "$ct_out" overdue-proofs)" 4
+same '13095: overdue-proofs= ignores a past and a future legacy due' "$(ct_f "$ct_out" overdue-proofs)" 4
+contains 'undated open proofs wake in ledger order' "$ct_out" 'ACTION owed-notify=o1,o2,o3,o6'
 ct_bad_calls() {
     [ -n "$(ct_f "$ct_out" close-tracks)" ] || { echo field-missing; return 0; }
     grep -c -E '^(gh .*(merged|search| view )|jira |node .*jira)' "$ct_log" || true
@@ -1384,10 +1420,10 @@ ct_bad_calls() {
 same 'the new fields are computed with no gh merged, search or view call and no jira call' "$(ct_bad_calls)" 0
 ct_block="$(sed -n '/^close_summary=""$/,/^rm_queue=skip$/p' "$SUT")"
 same 'the new fields come from a tick block that names no gh, jira, node or curl call' "$(printf '%s\n' "$ct_block" | grep -c -E '(^|[^A-Za-z_-])(gh|jira|curl|node|GH_READ_BIN)([^A-Za-z_-]|$)' || true)/$(printf '%s\n' "$ct_block" | grep -c 'owe\.sh" list' || true)" '0/1'
-contains 'the new fields sit beside open= on the line' "$ct_out" ' close-tracks=2 overdue-proofs=2'
+contains 'the new fields sit beside open= on the line' "$ct_out" ' close-tracks=2 overdue-proofs=4'
 ct_out_ref="$(CT_REF=no-such-ref ct_tick)"
 same 'an unreadable main branch makes close-tracks= ?, never 0' "$(ct_f "$ct_out_ref" close-tracks)" '?'
-same 'an unreadable main branch leaves overdue-proofs= alone' "$(ct_f "$ct_out_ref" overdue-proofs)" 2
+same 'an unreadable main branch leaves overdue-proofs= alone' "$(ct_f "$ct_out_ref" overdue-proofs)" 4
 ct_out_pr="$(STUB_PR_FAIL=1 ct_tick)"
 same 'an unread PR list makes close-tracks= ?, never 0' "$(ct_f "$ct_out_pr" close-tracks)" '?'
 chmod 000 "$ct_m/$KP-12008.md"
@@ -1401,7 +1437,7 @@ same 'an unreadable owed ledger leaves close-tracks= alone' "$(ct_f "$ct_out_l" 
 sed '$d' "$ct_b/owed.jsonl" > "$ct_b/owed.cut" && mv "$ct_b/owed.cut" "$ct_b/owed.jsonl"
 ct_out_nm="$(NEXT_DISPATCH_MIRROR="$W/no-such-mirror" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$ct_b/chief.md" 2>/dev/null)"
 same 'no mirror leaves close-tracks= off the line' "$(ct_f "$ct_out_nm" close-tracks)" ''
-same 'no mirror still counts the overdue proofs' "$(ct_f "$ct_out_nm" overdue-proofs)" 2
+same 'no mirror still counts the overdue proofs' "$(ct_f "$ct_out_nm" overdue-proofs)" 4
 rm -f "$ct_m"/"$KP"-1200[1-9].md "$ct_b/owed.jsonl"
 ct_out_0="$(ct_tick)"
 same 'zero stalled tracks reads close-tracks=0' "$(ct_f "$ct_out_0" close-tracks)" 0

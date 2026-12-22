@@ -8,6 +8,7 @@ export const GROUPS = [
   { id: "system", label: "System" },
 ];
 export const PAGES = [
+  { id: "status", label: "Status", group: "project" },
   { id: "config", label: "Configure", group: "project" },
   { id: "board", label: "Board", group: "project" },
   { id: "shift", label: "Shift", group: "chief" },
@@ -20,7 +21,7 @@ export const PAGES = [
   { id: "agentsetup", label: "Agent setup", group: "system" },
 ];
 const LAYERED = ["chief", "maintainer"];
-const LANDS = ["shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
+const LANDS = ["status", "shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
 
 export const TILES = ["secrets", "review", "tracker", "scope"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
@@ -53,9 +54,9 @@ export function navLinks({ here, token, current, run, sources, layers }) {
 export const railItems = (current, sources, layers) =>
   navLinks({ here: "console", token: "", current, run: current === "run" ? "run" : null, sources, layers }).map((l) => l.id);
 
-export function railMarkup({ here = "console", token, current, sources, layers, run, dots = {}, waiting = 0, theme = "dark" }) {
+export function railMarkup({ here = "console", token, current, sources, layers, run, dots = {}, waiting = 0, needs = 0, theme = "dark" }) {
   const links = navLinks({ here, token, current, run, sources, layers });
-  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${l.label}${dots[l.id] ? `<span class="st-dot ${dots[l.id].cls}" title="${dots[l.id].title}"></span>` : ""}${l.id === "shift" && waiting ? `<span class="sh-badge" title="${waiting} waiting on you">${waiting}</span>` : ""}</a>`;
+  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${l.label}${dots[l.id] ? `<span class="st-dot ${dots[l.id].cls}" title="${dots[l.id].title}"></span>` : ""}${l.id === "shift" && waiting ? `<span class="sh-badge" title="${waiting} waiting on you">${waiting}</span>` : ""}${l.id === "status" && needs ? `<span class="sh-badge" data-needs-badge title="${needs} need you">${needs}</span>` : ""}</a>`;
   const groups = GROUPS.map((g) => [g, links.filter((l) => l.group === g.id)]).filter(([, ls]) => ls.length)
     .map(([g, ls]) => `<div class="rail-group" role="group" aria-label="${g.label}" data-group="${g.id}"><span class="rail-group-label">${g.label}</span>${ls.map(a).join("")}</div>`);
   return groups.join("") + `<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button>`;

@@ -512,6 +512,7 @@ case "$1 $2" in
   "api repos/o/r/contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n' ;;
   "api repos/o/r/pulls/42/files"*) printf 'README.md\t\n' ;;
   "api repos/o/r/pulls/42") echo 'abc123|1' ;;
+  "api repos/o/r/pulls/42/reviews") echo '[]' ;;
   "pr view") echo '{"number":42,"headRefOid":"abc123","url":"https://github.com/o/r/pull/42"}' ;;
   "api graphql")
     case "$GH_STUB_MODE" in

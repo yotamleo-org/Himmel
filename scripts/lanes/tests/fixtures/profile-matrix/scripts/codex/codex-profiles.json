@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "bundle": {
+      "purpose": "Hand Codex bundle fixture",
+      "fromAgy": "bundle",
+      "mcpServers": {}
+    }
+  }
+}

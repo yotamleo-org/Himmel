@@ -289,6 +289,7 @@ run_fallback() {
     local v pin_failed=""
     native_auth_pin_env || { pin_failed=1; exit 2; }
     native_auth_scrub_env
+    unset HIMMEL_API_PROOF HIMMEL_API_PROOF_CHIEF HIMMEL_API_ALLOWANCE_READER
     if [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}${pin_failed}" ]]; then
       if [ -n "$KEY" ]; then
         for v in $(compgen -e); do [[ "${!v}" != *"$KEY"* ]] || exit 2; done
@@ -445,6 +446,86 @@ case "${HIMMEL_API_KIND:-other}" in *[!A-Za-z0-9._-]*) BAD_REQ=1 ;; esac
 case "${HIMMEL_API_CACHE_TTL:-5m}" in 5m|1h) ;; *) BAD_REQ=1 ;; esac
 case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 [ -z "$BAD_REQ" ] || NO_FB="the request itself was refused"
+
+refuse_allowance() { echo "claude-api: refused-allowance: $*" >&2; exit 2; }
+default_roster() {
+  local home
+  [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ] || return 0
+  home="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || return 0
+  [ "$HIMMEL_API_CREDIT_CONFIG" -ef "$home/.himmel/state/api-credit/config.json" ] && return 0
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    try {
+      const ledger = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).ledger_path;
+      if (typeof ledger !== "string" || ledger === "") process.exit(0);
+      process.exit(real(path.dirname(path.resolve(ledger))) === real(process.argv[2]) ? 0 : 1);
+    } catch { process.exit(0); }
+  ' "$HIMMEL_API_CREDIT_CONFIG" "$home/.himmel/state/api-credit"
+}
+read_allowance() {
+  local out="$1" pid i=0 common reader
+  common="$(env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"
+  reader=(node "$(dirname "$common")/scripts/jira/dist/index.js")
+  [ -z "${HIMMEL_API_ALLOWANCE_READER:-}" ] || default_roster || reader=("$HIMMEL_API_ALLOWANCE_READER")
+  env -u ANTHROPIC_API_KEY -u HIMMEL_API_PROOF "${reader[@]}" release allowance-status --version "$PROOF_VERSION" --json >"$out" 2>/dev/null </dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; fi
+  wait "$pid"
+}
+
+PROOF="${HIMMEL_API_PROOF:-}" PROOF_VERSION="" PROOF_KEY="" PROOF_USD="" PROOF_PROOFS="" PROOF_ANCHOR="" PROOF_CHAIN="" PROOF_JOB=""
+if [ -n "$PROOF" ]; then
+  [[ "$PROOF" =~ ^([A-Za-z0-9][A-Za-z0-9_.-]{0,63}):([A-Z][A-Z0-9]+-[1-9][0-9]*)$ ]] ||
+    refuse_allowance "allowance-bad-tag: HIMMEL_API_PROOF must be <version>:<TICKET-KEY>"
+  PROOF_VERSION="${BASH_REMATCH[1]}" PROOF_KEY="${BASH_REMATCH[2]}"
+  _allow_out="$(mktemp -t claude-api-allow.XXXXXX)" || refuse_allowance "allowance-reader-failed: no scratch file"
+  _allow_rc=0
+  read_allowance "$_allow_out" || _allow_rc=$?
+  _allow_info="$(node -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const line = (k, v) => console.log(k + "=" + String(v).replace(/[\r\n]/g, " "));
+    line("state", r.state);
+    line("seam", r.seam_moved === true ? 1 : 0);
+    if (r.state === "unreadable") line("why", r.why);
+    if (r.state === "valid") {
+      line("usd", r.usd); line("proofs", r.proofs.join(","));
+      line("rows", r.anchor.rows); line("last", r.anchor.last);
+      line("chain", Array.isArray(r.anchor.chain) ? r.anchor.chain.join(",") : "");
+    }
+  ' "$_allow_out" 2>/dev/null)" || _allow_info=""
+  rm -f "$_allow_out"
+  [ "$_allow_rc" = 0 ] && [ -n "$_allow_info" ] || refuse_allowance "allowance-reader-failed: allowance-status ${_allow_rc:+exit $_allow_rc}, or its answer was not readable"
+  _allow_state="" _allow_why="" _allow_seam=0 _allow_rows="" _allow_last="" _allow_chain=""
+  while IFS='=' read -r k v; do
+    case "$k" in
+      state) _allow_state="$v" ;; why) _allow_why="$v" ;; seam) _allow_seam="$v" ;;
+      usd) PROOF_USD="$v" ;; proofs) PROOF_PROOFS="$v" ;; rows) _allow_rows="$v" ;; last) _allow_last="$v" ;; chain) _allow_chain="$v" ;;
+    esac
+  done <<EOF
+$_allow_info
+EOF
+  case "$_allow_state" in
+    valid) ;;
+    absent) refuse_allowance "no-allowance: no signed allowance row for $PROOF_VERSION is readable on this host" ;;
+    *) refuse_allowance "allowance-unreadable: ${_allow_why:-the signed chain did not verify}" ;;
+  esac
+  [ -n "$PROOF_USD" ] && [ -n "$PROOF_PROOFS" ] && [[ "$_allow_rows" =~ ^[1-9][0-9]*$ ]] && [ -n "$_allow_last" ] ||
+    refuse_allowance "allowance-reader-failed: the allowance answer is incomplete"
+  _allow_commas="${_allow_chain//[^,]/}"
+  [[ "$_allow_chain" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] && [ "$_allow_rows" -le 2000 ] && [ "${#_allow_commas}" = "$((_allow_rows - 1))" ] ||
+    refuse_allowance "allowance-reader-failed: the allowance answer carries no chain digest for each of its $_allow_rows rows"
+  PROOF_ANCHOR="$_allow_rows:$_allow_last" PROOF_CHAIN="$_allow_chain"
+  [ -z "${ANTHROPIC_API_KEY:-}" ] || refuse_allowance "allowance-caller-key: a proof call draws the roster key of the account the ledger books; a caller ANTHROPIC_API_KEY is refused"
+  if [ "$_allow_seam" = 1 ] && default_roster; then
+    refuse_allowance "allowance-seam-moved: the release state or key seam moved while the credit roster is the default one"
+  fi
+  _job_base="${HIMMEL_API_JOB_ID:-api-$(date +%s)-$$}"
+  case "$_job_base" in ""|*[!A-Za-z0-9._:-]*) refuse_allowance "allowance-job-id: the job id has characters outside [A-Za-z0-9._:-]" ;; esac
+  case "$_job_base" in "proof:$PROOF_VERSION:$PROOF_KEY:"*) PROOF_JOB="$_job_base" ;; *) PROOF_JOB="proof:$PROOF_VERSION:$PROOF_KEY:$_job_base" ;; esac
+  [ "${#PROOF_JOB}" -le 128 ] || refuse_allowance "allowance-job-id: the proof job id is over 128 characters"
+fi
 
 CHAIN_ERR=""
 station_node() {
@@ -644,7 +725,7 @@ fi
 [ -z "${HIMMEL_API_KEY_ID:-}" ] || [ "$HIMMEL_API_KEY_ID" = "$ROSTER_KEY" ] ||
   refuse "key id does not match account $HIMMEL_API_ACCOUNT ($(llm_backend_key_tail "$KEY"))"
 
-JOB_ID="${HIMMEL_API_JOB_ID:-api-$(date +%s)-$$}"
+JOB_ID="${PROOF_JOB:-${HIMMEL_API_JOB_ID:-api-$(date +%s)-$$}}"
 case "$JOB_ID" in ""|*[!A-Za-z0-9._:-]*) refuse "job id has characters outside [A-Za-z0-9._:-]" ;; esac
 JOB_SAFE="$JOB_ID"
 WORKER_SESSION_NAME="claude-api:$JOB_ID"
@@ -708,8 +789,11 @@ if [ "$PROBE" = 1 ]; then
   ANTHROPIC_API_KEY="$KEY" node "$REPO/scripts/verify/llm-health-budget.mjs" preflight --provider anthropic </dev/null 3<&- 6<&- ||
     refuse "the probe preflight failed; nothing was sent"
 fi
-RESERVED="$(state reserve --id "$JOB_ID" --usd "$BUDGET")"
+RESERVE_ARGS=(--id "$JOB_ID" --usd "$BUDGET")
+[ -z "$PROOF" ] || RESERVE_ARGS+=(--proof "$PROOF" --allowance-usd "$PROOF_USD" --allowance-proofs "$PROOF_PROOFS" --allowance-anchor "$PROOF_ANCHOR" --allowance-chain "$PROOF_CHAIN")
+RESERVED="$(state reserve "${RESERVE_ARGS[@]}")"
 case "$RESERVED" in *'"verdict":"PROCEED"'*) ;; *)
+  [ -z "$PROOF" ] || refuse_allowance "reservation refused: $(printf '%s' "$RESERVED" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p'): $RESERVED"
   refuse "reservation refused: $(printf '%s' "$RESERVED" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p'): $RESERVED" ;;
 esac
 
@@ -775,7 +859,7 @@ fi
   -u ANTHROPIC_ORGANIZATION_ID -u ANTHROPIC_AUTH_TOKEN -u HIMMEL_API_LANE -u HIMMEL_API_KEY_ID \
   "${LLM_API_ORG_KEY_UNSET[@]}" -u HIMMEL_DOTENV_FILE -u HIMMEL_API_SNAPSHOT_OPTIONAL \
   -u LQ_API_KEY -u LQ_API_ACCOUNT -u LQ_API_KEY_ID -u LQ_API_LANE -u HIMMEL_API_KIND -u HIMMEL_API_CACHE_TTL \
-  -u HIMMEL_API_BRANCH -u HIMMEL_API_HEAD -u HIMMEL_API_PR \
+  -u HIMMEL_API_BRANCH -u HIMMEL_API_HEAD -u HIMMEL_API_PR -u HIMMEL_API_PROOF -u HIMMEL_API_PROOF_CHIEF -u HIMMEL_API_ALLOWANCE_READER \
   -u HIMMEL_API_FALLBACK -u HIMMEL_API_CHAIN -u HIMMEL_API_ALERT_CMD -u HIMMEL_API_ALERT_DIR -u HIMMEL_API_ALERT_ENV_ROOT \
   ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
@@ -810,6 +894,10 @@ elif [ "$RC" -ne 0 ]; then
 else
   state unknown --id "$JOB_ID" >/dev/null; OUTCOME=unknown
   [ "$PROBE" = 0 ] || { : >"$OUT"; RC=1; echo "claude-api: the probe result carried no cost; refusing it" >&2; }
+fi
+
+if [ -n "$PROOF" ]; then
+  echo "claude-api: proof spend: $(immune node "$REPO/scripts/lib/api-credit-state.mjs" proof-status --version "$PROOF_VERSION" --allowance-usd "$PROOF_USD" 2>&1)" >&2
 fi
 
 EXIT_RC="$RC"
