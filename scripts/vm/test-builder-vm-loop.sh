@@ -56,12 +56,18 @@ echo "ssh" >> "$BVL_LOG"
 echo "sshuser ${target%@*}" >> "$BVL_LOG"
 if [ -n "${BVL_SSH_FAIL:-}" ]; then [ -t 0 ] || cat > /dev/null; exit 255; fi
 if [ -n "${BVL_RM_FAIL:-}" ]; then
-    case "$1" in *"xargs -0 rm"*) cat > /dev/null; exit 1 ;; esac
+    case "$1" in *"xargs -0 "*) cat > /dev/null; exit 1 ;; esac
+fi
+if [ -n "${BVL_CLEAN_FAIL:-}" ]; then
+    case "$1" in "rm -rf "*) exit 1 ;; esac
 fi
 if [ -t 0 ]; then HOME="$BVL_GUEST" bash -c "$1"; else cat | HOME="$BVL_GUEST" bash -c "$1"; fi
 rc=$?
 if [ -n "${BVL_PLANT:-}" ]; then
     case "$1" in "tar -C"*) HOME="$BVL_GUEST" bash -c "set -- ${1#tar -C }; : > \"\$1/.env\"" ;; esac
+fi
+if [ -n "${BVL_TAR_FAIL:-}" ]; then
+    case "$1" in "tar -C"*) exit 1 ;; esac
 fi
 exit "$rc"
 STUB
@@ -195,7 +201,17 @@ for d, dirs, files in os.walk(root, followlinks=False):
             rows.append("F\t%s\t%o\t%s" % (rel, os.stat(p).st_mode & 0o777, h))
 print("\n".join(sorted(rows)))
 PY
-chmod +x "$WORK/bin/lease" "$WORK/bin/gexec" "$WORK/bin/ssh" "$WORK/bin/VBoxManage"
+mkdir -p "$WORK/racebin"
+cat > "$WORK/racebin/git" <<'STUB'
+#!/bin/sh
+"$BVL_REAL_GIT" "$@"
+rc=$?
+case " $* " in *" hash-object "*) [ -z "${BVL_RACE_FILE:-}" ] || printf '//example.invalid/:_authToken=raced\n' >> "$BVL_RACE_FILE" ;; esac
+exit "$rc"
+STUB
+BVL_REAL_GIT="$(command -v git)"
+export BVL_REAL_GIT
+chmod +x "$WORK/bin/lease" "$WORK/bin/gexec" "$WORK/bin/ssh" "$WORK/bin/VBoxManage" "$WORK/racebin/git"
 python3 -I "$WORK/listener.py" > "$WORK/listener.out" &
 BG_PIDS="$BG_PIDS $!"
 n=0
@@ -443,6 +459,19 @@ out=$(loop sync --session "$sess" 2>&1); rc=$?
 check "sync: a token typed into a tracked .npmrc refuses" rc_is 3
 check "sync: the .npmrc refusal names the file" grep -q '\.npmrc' <<< "$out"
 check "sync: the refused .npmrc did not reach the guest" test -f "$G/.npmrc" -a -z "$(grep _authToken "$G/.npmrc")"
+printf 'registry=https://bvl:hunter2@example.invalid/\n' > "$WT/.npmrc"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a password inside a registry URL in a tracked .npmrc refuses" rc_is 3
+check "sync: the URL password did not reach the guest" test -z "$(grep hunter2 "$G/.npmrc")"
+printf 'registry=https://bvl@example.invalid:8443/\n' > "$WT/.npmrc"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a registry URL with a user and a port but no password is sent" test "$rc" -eq 0 -a -n "$(grep 8443 "$G/.npmrc")"
+printf 'registry=https://example.invalid/raced/\n' > "$WT/.npmrc"
+out=$(PATH="$WORK/racebin:$PATH" BVL_RACE_FILE="$WT/.npmrc" loop sync --session "$sess" 2>&1); rc=$?
+check "sync: a token typed in after the scan does not reach the guest" test -f "$G/.npmrc" -a -z "$(grep raced "$G/.npmrc" | grep _authToken)"
+check "sync: the guest holds the bytes that were scanned" test "$(cat "$G/.npmrc")" = 'registry=https://example.invalid/raced/'
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: the next sync refuses the token typed in during the last one" rc_is 3
 git -C "$WT" rm -q -f --cached .npmrc
 rm "$WT/.npmrc"
 loop sync --session "$sess" >/dev/null
@@ -456,6 +485,26 @@ check "sync: failed delete left the file on the guest" test -f "$G/del-me.txt"
 out=$(loop sync --session "$sess"); rc=$?
 check "sync: the next sync deletes" test "$rc" -eq 0 -a ! -e "$G/del-me.txt"
 check "sync: after the retried delete the trees are equal" same_tree "$WT" "$G" .env x.local.json
+
+mkdir -p "$WT/esc" "$WORK/guest-outside"
+printf 'in\n' > "$WT/esc/a.txt"
+loop sync --session "$sess" >/dev/null
+printf 'OUTSIDE\n' > "$WORK/guest-outside/a.txt"
+rm -rf "$G/esc"; ln -s "$WORK/guest-outside" "$G/esc"
+rm -rf "$WT/esc"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: no delete goes through a guest folder swapped for a link" test -f "$WORK/guest-outside/a.txt"
+check "sync: a guest link in place of a folder refuses the sync (exit 3)" rc_is 3
+check "sync: the guest link refusal names the link" grep -q "'esc'" <<< "$out"
+mkdir -p "$WT/esc2"; printf 'new\n' > "$WT/esc2/b.txt"
+ln -s "$WORK/guest-outside" "$G/esc2"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: no copy is written through a guest folder swapped for a link" missing "$WORK/guest-outside/b.txt"
+rm -f "$G/esc" "$G/esc2"
+out=$(loop sync --session "$sess" 2>&1); rc=$?
+check "sync: once the guest link is gone the sync works again" test "$rc" -eq 0 -a -f "$G/esc2/b.txt"
+rm -rf "$WT/esc2"
+loop sync --session "$sess" >/dev/null
 
 loop stop --session "$sess"; rc=$?
 check "stop succeeds" rc_is 0
@@ -505,6 +554,35 @@ check "a staging failure leaves no state file" test -z "$(state_files)"
 check "a staging failure leaves no slot" test -z "$(slot_session vm1)"
 
 : > "$BVL_LOG"
+staged_on_guest() { find "$GUEST/himmel-bvl" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' '; }
+STAGED_BEFORE="$(staged_on_guest)"
+out=$(BVL_TAR_FAIL=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: a copy that fails partway on a registered VM fails start" rc_is 1
+check "start: a failed copy on a registered VM removes the partial copy" test "$(staged_on_guest)" = "$STAGED_BEFORE"
+check "start: a failed copy on a registered VM drops the lease and the slot" test "$(count drop)" = 1 -a -z "$(slot_session vm1)" -a -z "$(state_files)"
+rm -rf "$GUEST/himmel-bvl"/bvl-*
+
+: > "$BVL_LOG"
+STAGED_BEFORE="$(staged_on_guest)"
+out=$(BVL_PLANT=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: a scan hit on a registered VM refuses" rc_is 3
+check "start: a scan hit on a registered VM removes the staged copy" test "$(staged_on_guest)" = "$STAGED_BEFORE"
+check "start: a scan hit on a registered VM drops the lease and the slot" test "$(count drop)" = 1 -a -z "$(slot_session vm1)"
+rm -rf "$GUEST/himmel-bvl"/bvl-*
+
+: > "$BVL_LOG"
+STAGED_BEFORE="$(staged_on_guest)"
+out=$(BVL_PLANT=1 BVL_CLEAN_FAIL=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
+check "start: a scan hit whose guest cleanup fails refuses" rc_is 3
+check "start: a failed cleanup on a registered VM keeps the session, slot and lease for stop" \
+    test -n "$(state_files)" -a -n "$(slot_session vm1)" -a "$(count drop)" = 0
+check "start: a failed cleanup names stop" grep -q 'stop --session' <<< "$out"
+kept="$(slot_session vm1)"
+if [ -n "$kept" ]; then loop stop --session "$kept" >/dev/null 2>&1; fi
+check "stop: the kept session's stop removes the planted copy" test "$(staged_on_guest)" = "$STAGED_BEFORE" -a -z "$(slot_session vm1)"
+rm -rf "$GUEST/himmel-bvl"/bvl-*
+
+: > "$BVL_LOG"
 out=$(BVL_PORT_EMPTY=1 BVL_DROP_RC=1 loop start --vm vm1 --worktree "$WT" 2>&1); rc=$?
 check "start: lease drop fails after a port failure is reported, exit 1" rc_is 1
 check "start: the failed drop is named in the message" grep -q 'lease drop vm1 failed' <<< "$out"
@@ -539,7 +617,7 @@ check "a tart stop releases the slot" test -z "$(slot_session tvm)"
 : > "$BVL_LOG"
 sess=$(loop start --worktree "$WT"); rc=$?
 check "start: a clone start succeeds" rc_is 0
-check "start: a clone start prints only the session id" test "$sess" = "$(basename "$sess")" -a "$(printf '%s\n' "$sess" | wc -l)" = 1 -a "${sess#bvl-}" != "$sess"
+check "start: a clone start prints only the session id" test "$sess" = "$(basename "$sess")" -a "$(printf '%s\n' "$sess" | wc -l | tr -d ' ')" = 1 -a "${sess#bvl-}" != "$sess"
 check "start: the first clone is himmel-bvl-1" test "$(state_of "$sess" vm)" = himmel-bvl-1
 check "start: the clone state records backend vbox and clone 1" test "$(state_of "$sess" backend)" = vbox -a "$(state_of "$sess" clone)" = 1
 check "start: the clone is made from ubuntu_new at the suite snapshot" has 'clonevm ubuntu_new --snapshot suite-ready-v4' "$BVL_LOG"
@@ -564,6 +642,47 @@ loop stop --session "$sess2"; rc=$?
 check "stop: a clone is powered off" test "$rc" -eq 0 -a "$(cat "$FAKE_VBOX_STATE/himmel-bvl-2.state")" = poweroff
 check "stop: a clone's lease is dropped by its name" count_is 'drop himmel-bvl-2' 1
 check "stop: a clone's slot is released" test -z "$(slot_session himmel-bvl-2)"
+
+unregister() {
+    grep -vxF "$1" "$FAKE_VBOX_STATE/registered.list" > "$FAKE_VBOX_STATE/registered.tmp"
+    mv "$FAKE_VBOX_STATE/registered.tmp" "$FAKE_VBOX_STATE/registered.list"
+}
+register_source() {
+    echo "$1" >> "$FAKE_VBOX_STATE/registered.list"
+    echo poweroff > "$FAKE_VBOX_STATE/$1.state"
+    echo suite-ready-v4 > "$FAKE_VBOX_STATE/$1.snapshots"
+    : > "$FAKE_VBOX_STATE/$1.forwards"
+}
+register_source rogue
+register_source altsrc
+printf '{"vm1": {"user": "himmel"}, "ubuntu_new": {"user": "clonehome"}, "altsrc": {"user": "altuser"}}\n' > "$WORK/vms.json"
+src_start() {
+    unregister himmel-bvl-2
+    : > "$BVL_LOG"
+    s=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT" 2> "$WORK/src.err"); rc=$?
+    if [ "$rc" -eq 0 ]; then loop stop --session "$s" >/dev/null 2>&1; fi
+    return 0
+}
+HIMMEL_VM_AR_SOURCE_VM=rogue HIMMEL_VM_AR_GUEST_USER=himmel src_start
+check "start: a source image missing from vms.json is refused (exit 3)" rc_is 3
+check "start: a refused source image clones nothing and takes no slot" test "$(vbox_count clonevm)" = 0 -a "$(count take)" = 0
+check "start: the source refusal names the source" grep -q rogue "$WORK/src.err"
+HIMMEL_VM_AR_SOURCE_VM='a;b' src_start
+check "start: a source image name with metacharacters is refused (exit 2)" rc_is 2
+HIMMEL_VM_AR_SOURCE_VM=himmel-bvl-1 src_start
+check "start: a loop clone as the source image is refused (exit 3)" rc_is 3
+HIMMEL_VM_AR_SNAPSHOT='a b' src_start
+check "start: a snapshot name with a space is refused (exit 2)" rc_is 2
+HIMMEL_VM_AR_SOURCE_VM=altsrc src_start
+check "start: a source image listed in vms.json clones from it" test "$rc" -eq 0 -a "$(vbox_count 'clonevm altsrc')" = 1
+check "start: the clone of a listed source logs in as that source's user" test "$(grep -c '^sshuser altuser$' "$BVL_LOG")" -ge 1
+: > "$BVL_LOG"
+s=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT" 2> "$WORK/src.err"); rc=$?
+if [ "$rc" -eq 0 ]; then loop stop --session "$s" >/dev/null 2>&1; fi
+check "start: a clone made from another source is not reused (exit 3)" rc_is 3
+check "start: the reuse refusal names the source the clone was made from" grep -q altsrc "$WORK/src.err"
+check "start: a refused reuse leaves the slot free" test -z "$(slot_session himmel-bvl-2)"
+unregister himmel-bvl-2
 
 : > "$BVL_LOG"
 kill "$HOLDER2"; wait "$HOLDER2" 2>/dev/null
@@ -781,6 +900,53 @@ check "lib: a sourced check copies, changes bytes and a mode, deletes, and syncs
 check "lib: the sourced copy equals the tree" same_tree "$LIBWT" "$GUEST/himmel-bvl/libcheck"
 check "lib: the sourced copy claimed no slot and took no lease" test "$(count take)" = 0 -a -z "$(ls "$SLOTD"/*/session 2>/dev/null)"
 
+RL="$WORK/lockrace"
+rm -rf "$RL" "$SLOTD/racevm"; mkdir -p "$RL" "$SLOTD/racevm"
+sleep 3000 & DEADV=$!
+DEADV_ID="$(ident_of "$DEADV")"
+kill "$DEADV"; wait "$DEADV" 2>/dev/null
+printf 'session=dead\npid=%s\nidentity=%s\n' "$DEADV" "$DEADV_ID" > "$SLOTD/racevm/verb.lock"
+wait_for() { local n=0; while [ ! -e "$1" ] && { [ -z "${2:-}" ] || [ ! -e "$2" ]; } && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done; }
+lock_holder() { # read-sink-ok: argv 1 is the SCRIPT path of this suite, argv 2 the race folder of this suite
+    bash -c '. "$1"; R="$2"; who="$3"
+        if lock_try racevm "$who"; then echo own > "$R/$who.rc"; else echo none > "$R/$who.rc"; fi
+        n=0; while [ ! -e "$R/end" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done' _ "$SCRIPT" "$RL" "$1" &
+    BG_PIDS="$BG_PIDS $!"
+}
+bash -c '. "$1"; R="$2" # read-sink-ok: argv 1 is the SCRIPT path of this suite, argv 2 the race folder of this suite
+    pause() { : > "$R/$1"; n=0; while [ ! -e "$R/$2" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done; }
+    eval "orig_$(declare -f proc_tree_liveness_matches)"
+    proc_tree_liveness_matches() { local rc=0; orig_proc_tree_liveness_matches "$@" || rc=$?; pause B.judged go1; return "$rc"; }
+    eval "orig_$(declare -f kv)"
+    kv() { case "$1" in *.stale.*) pause B.moved go2 ;; esac; orig_kv "$@"; }
+    if lock_try racevm B; then echo own > "$R/B.rc"; else echo none > "$R/B.rc"; fi' _ "$SCRIPT" "$RL" &
+BPID=$!
+BG_PIDS="$BG_PIDS $BPID"
+wait_for "$RL/B.judged"
+lock_holder A
+wait_for "$RL/A.rc"
+: > "$RL/go1"
+wait_for "$RL/B.moved" "$RL/B.rc"
+lock_holder C
+wait_for "$RL/C.rc"
+: > "$RL/go2"
+wait "$BPID" 2>/dev/null
+owners="$(cat "$RL"/A.rc "$RL"/B.rc "$RL"/C.rc 2>/dev/null | grep -c '^own$')"
+check "lock: a stale lock reclaimed by racing verbs has one owner" test "$owners" = 1
+check "lock: the first reclaimer owns the lock and the lock file names it" \
+    test "$(cat "$RL/A.rc" 2>/dev/null)" = own -a "$(sed -n 's/^session=//p' "$SLOTD/racevm/verb.lock")" = A
+check "lock: no reclaim leftovers stay in the slot" test -z "$(find "$SLOTD/racevm" -name '*.stale.*' 2>/dev/null)"
+: > "$RL/end"
+sleep 3000 & DEADV=$!
+DEADV_ID="$(ident_of "$DEADV")"
+kill "$DEADV"; wait "$DEADV" 2>/dev/null
+sleep 0.5
+printf 'session=dead\npid=%s\nidentity=%s\n' "$DEADV" "$DEADV_ID" > "$SLOTD/racevm/verb.lock"
+out=$(bash -c '. "$1"; lock_try racevm solo && sed -n "s/^session=//p" "$(slot_dir racevm)/verb.lock"' _ "$SCRIPT"); rc=$? # read-sink-ok: argv 1 is the SCRIPT path of this suite
+check "lock: a lone verb reclaims a stale lock" test "$rc" -eq 0 -a "$out" = solo
+rm -rf "$SLOTD/racevm"
+
+check "lib: the header names every exit code" test -n "$(head -n 4 "$SCRIPT" | grep -E '^# .*Exit:.* 2 .* 3 .* 4 .* 1 ')"
 check "the script has no literal tmp path" test -z "$(grep -nE '(^|[^A-Za-z0-9_./}])/(tmp|var/tmp)([^A-Za-z0-9_-]|$)' "$SCRIPT")"
 check "the script has no secret list of its own" test -z "$(grep -n 'secret_path' "$SCRIPT")"
 sys_bash_ver="$(/bin/bash --version 2>/dev/null | head -n 1)"
