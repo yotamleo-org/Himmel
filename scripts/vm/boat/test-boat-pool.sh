@@ -150,7 +150,8 @@ core() {
     run -- sh -c 'cat a.txt'
     check "a file the last run changed remotely is synced back" printed gamma
     check "a remote change forces a whole sync" said "changed since its last sync"
-    run -- sh -c 'echo committed >a.txt && git -c user.name=t -c user.email=t@localhost commit -qam remote'
+    run -- sh -c 'echo committed >a.txt && git -c user.name=t -c user.email=t@localhost commit -qam remote && test -z "$(git status --porcelain)"'
+    check "the remote commit leaves a clean checkout" rc_is 0
     run -- sh -c 'cat a.txt'
     check "a change the last run committed remotely is synced back" printed gamma
     check "a remote commit forces a whole sync" said "changed since its last sync"
@@ -377,10 +378,15 @@ chmod +x "$F/on-exec"
 run -- true
 check "a lease taken over during the run: the run still returns its code" rc_is 0
 check "a lease taken over during the run: the new owner keeps it" state_is '.sandboxes[0].busy.pid' "$$"
-check "a lease taken over during the run: its TTL is not shortened" bash -c '! grep -qx "extend bx_fake1 --ttl 600" "$0"' "$F/calls.log"
+check "a lease taken over during the run: its TTL is not shortened" bash -c 'grep -qx "extend bx_fake1 --ttl 600" "$0"; [ "$?" = 1 ]' "$F/calls.log"
 rm "$F/on-exec"
 new_case evict
 run -- true
+run --type default --max-sandboxes 1 --max-starts-per-day 1 -- true
+check "a replacement the day budget refuses: exit 125" rc_is 125
+check "a replacement the day budget refuses: named" said "admission refused: local-day-budget; idle bx_fake1 is kept"
+check "a replacement the day budget refuses: the idle sandbox is kept" state_is '.sandboxes[0].state' warm
+check "a replacement the day budget refuses: nothing deleted" test ! -e "$F/ended.log"
 run --type default --max-sandboxes 1 -- true
 check "a full pool with an idle sandbox of another type: exit 0" rc_is 0
 check "a full pool with an idle sandbox of another type: it is replaced" said "of another configuration to make room"

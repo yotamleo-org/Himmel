@@ -261,8 +261,14 @@ start_one() {
     NEW_ID="$id"
 }
 
+day_budget_left() {
+    local used
+    now
+    used="$(state_read | jq --argjson now "$NOW" '[.starts[] | select($now - . < 86400)] | length')" && [ -n "$used" ] || { echo state-malformed; return 4; }
+    [ "$used" -lt "$DAY_BUDGET" ] || { echo local-day-budget; return 4; }
+}
 lease() {
-    local out old_id old_slot
+    local out old_id old_slot reason
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
@@ -279,7 +285,15 @@ lease() {
         start) start_one hold || return 4; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
         evict)
             old_id="$(jq -r .id <<<"$out")" old_slot="$(jq -r .slot <<<"$out")"
-            if end_sandbox "$old_id" "$old_slot"; then forget "$old_slot"; log "deleted idle $old_id of another configuration to make room"; else log "cannot delete $old_id; reap retries it"; fi
+            if ! reason="$(admit_start)" || ! reason="$(day_budget_left)"; then
+                tx '.sandboxes |= map(if .slot == $slot and .busy.pid == $pid then .state = "warm" | .busy = null else . end) | {state: ., out: null}' \
+                    --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
+                log "admission refused: $reason; idle $old_id is kept"
+                return 4
+            fi
+            if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
+            forget "$old_slot" || die 2 "$MALFORMED"
+            log "deleted idle $old_id of another configuration to make room"
             lease "$1"
             return ;;
         *) return 3 ;;
