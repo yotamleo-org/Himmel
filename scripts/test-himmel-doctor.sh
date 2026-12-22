@@ -2689,6 +2689,8 @@ ln -s "$c143_agy/home-a" "$c143_agy/home-c"; ln -s "$t/moved-home" "$c143_agy/ho
 c143_out="$(c143_run)"
 if [ -L "$c143_agy/home-c" ] && [ -L "$c143_agy/home-d" ] && grepq "$c143_out" -F 'Antigravity provider homes 2.0M (4 homes, 2 files)'; then pass "C143 two homes that reach the same files count them once"; else fail "C143 aliased homes -> $c143_out"; fi
 rm "$c143_agy/home-c" "$c143_agy/home-d"
+c143_out="$(cd "$t/home" && c143_run CODEX_HOME=.codex CDPATH=.:/usr)"
+if grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)'; then pass "C143 a relative CODEX_HOME is sized with CDPATH exported"; else fail "C143 relative CODEX_HOME -> $c143_out"; fi
 mkdir -p "$c143_agy/home-b/locked" && : > "$c143_agy/home-b/locked/f" && chmod 000 "$c143_agy/home-b/locked"
 c143_out="$(c143_run)"
 if [ -r "$c143_agy/home-b/locked" ]; then pass "C143 unreadable folder: not testable as this user"; elif grepq "$c143_out" 'INFO C143-agent-store-sizes' && grepq "$c143_out" -F 'some files could not be read for: Antigravity provider homes'; then pass "C143 an unreadable folder -> INFO, not OK"; else fail "C143 unreadable -> $c143_out"; fi

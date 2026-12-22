@@ -5419,7 +5419,7 @@ c143_scan() {
     return 0
 }
 
-c143_real() { (cd -P "$1" 2>/dev/null && pwd) || printf '%s\n' "$1"; }
+c143_real() { (cd -P "$1" >/dev/null 2>&1 && pwd) || printf '%s\n' "$1"; }
 
 check_c143_agent_store_sizes() {
     local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
