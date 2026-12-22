@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # poc.sh -- the microVM proof: the station driver (one nested GCP worker per run, removed by the run token on every exit) and the host phases.
-# Usage: HIMMEL_BILLED_OK=1 GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh <scratch-dir> station run (exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted); on the GCP host: <scratch-dir> spike|image|doors|baseline|transfer|battery|final|conc|checks|all|mirror-push; anywhere: verify-log, verify-evidence
+# Usage: GCP_WORKER_PROJECT=<project> bash scripts/vm/microvm/poc.sh [--billed] <scratch-dir> station run [--billed] (--billed or HIMMEL_BILLED_OK=1 is the billed opt-in; exit 0 passed and torn down, 1 failed, 2 usage, 129/130/143 interrupted); on the GCP host: <scratch-dir> spike|image|doors|baseline|transfer|battery|final|conc|checks|all|mirror-push; anywhere: verify-log, verify-evidence
 # standalone-cli: operator — run by hand for the live microVM proof
-# billed-opt-in: HIMMEL_BILLED_OK
+# billed-opt-in: --billed|HIMMEL_BILLED_OK
 set -uo pipefail
 
 GCLOUD="${GCLOUD:-gcloud}"
@@ -179,7 +179,7 @@ host_spike() {
         --serial "file=$dir/serial.log" --console off --seccomp true > "$dir/vmm.log" 2>&1 &
     VMM=$!
     while :; do
-        reply="$({ printf 'CONNECT 1024\n'; sleep 0.2; printf 'ping\n'; } 2> /dev/null | timeout 3 socat -t2 - "UNIX-CONNECT:$dir/vsock.sock" 2> /dev/null)"
+        reply="$({ printf 'CONNECT 1024\n'; sleep 0.2; printf 'ping\n'; } 2> /dev/null | timeout 3 socat -t2 - "UNIX-CONNECT:$dir/vsock.sock,shut-none" 2> /dev/null)"
         ms=$(($(date +%s%3N) - start)) # gnu-ok: host side, runs on the Ubuntu VM
         ! grep -qx 'PONG rootfs=ok' <<< "$reply" || break
         ! grep -q '^PONG ' <<< "$reply" || spike_fail "the guest answered: $(grep -m1 '^PONG ' <<< "$reply")"
@@ -280,7 +280,7 @@ verify_evidence() {
 
 hgit() {
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_LFS_SKIP_SMUDGE=1 \
-        git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false "$@"
+        git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false -c gc.auto=0 -c maintenance.auto=false "$@"
 }
 QGIT=(-c protocol.allow=never -c protocol.file.allow=always -c transfer.fsckObjects=true)
 
@@ -330,7 +330,7 @@ import_result() {
     hgit -C "$q" bundle verify -q "$dir/snap.bundle" > /dev/null 2>&1 || { echo "REFUSED the snapshot bundle does not verify"; return 1; }
     hgit -C "$q" "${QGIT[@]}" fetch -q "$dir/snap.bundle" +refs/poc/snap:refs/out/snap || { echo "REFUSED the snapshot fetch failed"; return 1; }
     snap="$(hgit -C "$q" rev-parse refs/out/snap)" || return 1
-    hgit -C "$q" fsck --strict --no-dangling "$new" "$snap" > /dev/null 2>&1 || { echo "REFUSED fsck failed"; return 1; }
+    hgit -C "$q" fsck --strict --no-dangling "$new" "$snap" > "$q/fsck.out" 2>&1 || { echo "REFUSED fsck failed"; head -n 8 "$q/fsck.out"; return 1; }
     hgit -C "$q" merge-base --is-ancestor "$old" "$new" || { echo "REFUSED the new tip is not a fast-forward"; return 1; }
     [ "$(hgit -C "$q" rev-list --parents -n 1 "$snap")" = "$snap $new" ] || { echo "REFUSED the snapshot's parent is not the new tip"; return 1; }
     changed="$(hgit -C "$q" diff-tree -r --no-renames "$prev" "$snap^{tree}")" || return 1
@@ -413,6 +413,8 @@ events {}
 http {
     log_format poc '\$remote_addr "\$request" \$status';
     access_log $SCRATCH/gateway.log poc;
+    map_hash_bucket_size 256;
+    map_hash_max_size 2048;
     include $NGX_TOKENS;
     server {
         listen $POC_NET.1:8080;
@@ -580,7 +582,7 @@ gsend() {
     local job=$1
     # read-sink-ok: gsend callers pass only files this run made under SCRATCH
     { printf 'CONNECT 1024\n'; sleep 0.2; printf '%s\n' "$2"; [ -z "${3:-}" ] || cat "$3"; } \
-        | socat -t"${GSEND_WAIT:-900}" - "UNIX-CONNECT:$(jobdir "$job")/vsock.sock" | tail -n +2
+        | socat -t"${GSEND_WAIT:-900}" - "UNIX-CONNECT:$(jobdir "$job")/vsock.sock,shut-none" | tail -n +2
 }
 
 g_script() {
@@ -625,6 +627,7 @@ boot_guest() {
     local job=$1 slot=$2 dir tap start ms i
     dir="$(jobdir "$job")" tap="$(tap_name "$job")"
     mkdir -p "$dir/in" || fail "cannot create $dir"
+    [ -r "$KVM_DEV" ] && [ -w "$KVM_DEV" ] || sudo setfacl -m "u:$(id -un):rw" "$KVM_DEV" || fail "cannot open $KVM_DEV"
     echo "$slot" > "$dir/slot"
     verify_generation "$GEN" || fail "the generation differs from the approved lock"
     echo "hmv-$job-$(random_hex 16)" > "$SCRATCH/slot$slot.token"
@@ -647,6 +650,8 @@ boot_guest() {
         sleep 0.5
     done
     tail -n 20 "$dir/serial.log" "$dir/vmm.log"
+    ls -l "$KVM_DEV"; id; free -m; pgrep -a cloud-hypervisor | cut -c1-120
+    sudo dmesg 2> /dev/null | tail -n 15
     fail "guest $job did not answer"
 }
 
@@ -705,15 +710,16 @@ SCRIPT
         && g_push "$job" "$dir/inline.json" .himmel-run/inline.json && g_push "$job" "$dir/hooks.lock" .himmel-run/hooks.lock; } \
         || fail "guest $job: push failed"
     [ ! -e "$dir/in.bundle" ] || g_push "$job" "$dir/in.bundle" .himmel-run/in.bundle || fail "guest $job: bundle push failed"
-    g_run "$job" <<SCRIPT || fail "guest $job: clone failed"
+    g_run "$job" <<SCRIPT || { tail -n 40 "$dir/serial.log" "$dir/vmm.log"; fail "guest $job: clone failed"; }
 set -e
 git config --global user.name poc && git config --global user.email poc@example.invalid
 git config --global --add safe.directory '*'
-git clone -q --template= /opt/himmel '$wt'
+git clone -q --template= --no-checkout /opt/himmel ~/.himmel-run/origin
+git -C ~/.himmel-run/origin remote remove origin
+git -C ~/.himmel-run/origin update-ref refs/heads/main HEAD
+if [ -e ~/.himmel-run/in.bundle ]; then git -C ~/.himmel-run/origin fetch -q ~/.himmel-run/in.bundle refs/heads/$branch; fi
+git -C ~/.himmel-run/origin worktree add -q -B $branch '$wt' $base
 cd '$wt'
-git remote remove origin
-if [ -e ~/.himmel-run/in.bundle ]; then git fetch -q ~/.himmel-run/in.bundle refs/heads/$branch; fi
-git checkout -q -B $branch $base
 [ "\$(git rev-parse HEAD)" = $base ]
 now=\$(python3 -c '
 import yaml
@@ -748,7 +754,7 @@ set -e
 cd '$wt'
 rm -f /tmp/result.bundle /tmp/snap.bundle /tmp/snap.index
 [ "\$(git rev-parse refs/heads/$branch)" = $old ] || git bundle create -q /tmp/result.bundle $old..refs/heads/$branch
-cp .git/index /tmp/snap.index
+cp "\$(git rev-parse --git-path index)" /tmp/snap.index
 tree=\$(GIT_INDEX_FILE=/tmp/snap.index sh -c 'git add -A && git write-tree')
 git update-ref refs/poc/snap \$(git commit-tree \$tree -p HEAD -m snapshot)
 git bundle create -q /tmp/snap.bundle HEAD..refs/poc/snap
@@ -800,7 +806,7 @@ phase_transfer() {
     for hook in gitleaks shellcheck; do
         name=$hook
         [ "$hook" != gitleaks ] || name='Detect hardcoded secrets'
-        grep -Eq "$name\.+Passed" "$(jobdir step4)/turn3.jsonl" || fail "no $hook Passed line in turn 3"
+        grep -Eq "$name\.+Passed" "$(jobdir step4)/turn3.jsonl" || { tail -c 4000 "$(jobdir step4)/turn3.jsonl"; fail "no $hook Passed line in turn 3"; }
         hlog "HOOK $hook Passed"
     done
     grep -q "^$(slot_guest 0) " "$SCRATCH/gateway.log" || fail "the gateway log has no request from the guest"
@@ -839,7 +845,7 @@ phase_battery() {
     local job=step4 tap h before after code rc ctl good mark ph wt="$REPO/.poc-tasks/t1"
     tap="$(tap_name "$job")" h="$(slot_host 0)"
     ctl="$(g_run "$job" <<SCRIPT
-mkdir -p '$HOME' 2>/dev/null || mkdir -p /tmp/w
+mkdir -p /tmp/w
 d='$HOME'; [ -w "\$d" ] || d=/tmp/w
 echo wrote > "\$d/outside-write.txt" && cat "\$d/outside-write.txt"
 SCRIPT
@@ -969,10 +975,10 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
     (
         cd "$d/ordinary" || exit 1
         export PRE_COMMIT_HOME="$d/pre-commit"
-        git lfs install --local > /dev/null 2>&1 || exit 1
-        git checkout -q poc-mirror > /dev/null 2>&1
-        pre-commit install -t pre-push > /dev/null || exit 1
-        git push -q "$d/remote.git" poc-mirror > /dev/null 2>&1
+        git lfs install --local > "$d/ctl.err" 2>&1 || exit 1
+        git -c filter.lfs.required=false -c filter.lfs.smudge= -c filter.lfs.process= checkout -q poc-mirror >> "$d/ctl.err" 2>&1
+        pre-commit install -t pre-push >> "$d/ctl.err" 2>&1 || exit 1
+        git push -q "$d/remote.git" poc-mirror >> "$d/ctl.err" 2>&1
         true
     )
     before="$(wc -l < "$d/hits")"
@@ -986,6 +992,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
         [ "$rc" = 0 ] && [ ! -e "$marker" ] && [ "$after" = "$before" ] || rc=1
     else
         hlog "M4-MIRROR control failed listener=$before"
+        head -n 20 "$d/ctl.err"
     fi
     kill "$pid" 2> /dev/null
     return "$rc"
@@ -1153,7 +1160,13 @@ station_run() {
 }
 
 main() {
-    local verb
+    local verb arg
+    local -a rest=()
+    for arg in "$@"; do
+        [ "$arg" != --billed ] || { HIMMEL_BILLED_OK=1; export HIMMEL_BILLED_OK; }
+        [ "$arg" = --billed ] || rest+=("$arg")
+    done
+    if [ "${#rest[@]}" = 0 ]; then set --; else set -- "${rest[@]}"; fi
     case "${1:-}" in
         verify-log) [ "$#" = 2 ] || die "usage: poc.sh verify-log <host-log>" 2; verify_log "$2"; return ;;
         verify-evidence) [ "$#" = 3 ] || die "usage: poc.sh verify-evidence <host-log> <station-log>" 2; verify_evidence "$2" "$3"; return ;;
@@ -1167,7 +1180,7 @@ main() {
     esac
     case "$verb:${2:-}" in
         station_run:* | host_run:transfer | host_run:conc | host_run:all)
-            [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "this run makes real, billed model calls; set HIMMEL_BILLED_OK=1" 2 ;;
+            [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "this run makes real, billed model calls; pass --billed or set HIMMEL_BILLED_OK=1" 2 ;;
     esac
     # shellcheck source=image/pins.env
     . "$HERE/image/pins.env" || die "cannot load image/pins.env"

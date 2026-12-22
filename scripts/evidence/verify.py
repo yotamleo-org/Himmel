@@ -36,6 +36,7 @@ SIDE_TIMEOUT = 300
 READY_SIDE_TIMEOUT = 60
 SCHEMA = 1
 DRIVER_CLASSES = ('fix', 'feature', 'refactor', 'data')
+MUTATE_TEXT_CUTOFF = ''
 
 REFUSAL_FAIL = frozenset([
     'side-read', 'driver-header', 'driver-secret-path', 'nul-byte', 'text-shape',
@@ -87,6 +88,30 @@ def canon(obj):
 def run(argv, **kw):
     kw.setdefault('stdin', subprocess.DEVNULL)
     return subprocess.run(argv, capture_output=True, **kw)
+
+
+def parse_mutate(value):
+    k = None
+    m = re.fullmatch(r'(.*)::\+([0-9]+)', value, re.S)
+    if m:
+        value, k = m.group(1), m.group(2)
+        if not re.fullmatch(r'[1-9][0-9]?', k) or int(k) > 30:
+            return None
+    m = re.match(r'[A-Za-z0-9_./-]+', value)
+    if not m:
+        return None
+    path, rest = m.group(0), value[m.end():]
+    if path.startswith('/') or '..' in path.split('/'):
+        return None
+    if rest.startswith('::'):
+        text = rest[2:]
+        if not text or '\t' in text:
+            return None
+        return ('text', path, text)
+    n = re.fullmatch(r':([1-9][0-9]*)', rest)
+    if n and k is None:
+        return ('line', path, n.group(1))
+    return None
 
 
 def git(*argv):
@@ -345,7 +370,7 @@ class Verifier(object):
     def toolchain(self):
         own = file_blob(os.path.join(self.anchor, 'scripts', 'evidence', 'verify.py')) or file_blob(os.path.abspath(__file__))
         pinned = ('scripts/evidence/required.sh', 'scripts/evidence/secret-scan.mjs', 'scripts/evidence/render.mjs',
-                  'scripts/evidence/opened-trace.py', 'scripts/verify/paths.tsv', 'scripts/handover/chief-kit/redact.mjs',
+                  'scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk', 'scripts/verify/paths.tsv', 'scripts/handover/chief-kit/redact.mjs',
                   'scripts/guardrails/leak-classes.sh', 'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml')
         return dict(record_blob=file_blob(self.record), verify_blob=own,
                     pinned=dict((p, file_blob(os.path.join(self.anchor, p))) for p in pinned))
@@ -361,6 +386,17 @@ class Verifier(object):
         out = r.stdout.decode('utf-8', 'replace').strip().splitlines()
         last = out[-1].strip() if out else ''
         return last if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{64}', last) else None
+
+    def ui_judge_cleared(self):
+        gate = os.path.join(self.anchor, 'scripts', 'lib', 'go-gate.sh')
+        top = git('rev-parse', '--show-toplevel')
+        if not top or not os.path.isfile(gate) or not re.fullmatch(r'[0-9a-f]{40}', self.a.head or ''):
+            return False
+        try:
+            r = run(['bash', '-c', UI_JUDGE_SH, 'bash', gate, top, self.a.head, self.anchor], timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return r.returncode == 0 and r.stdout.decode('utf-8', 'replace').strip().splitlines()[-1:] == ['ui-judged']
 
     def store(self, name):
         if self.common is None:
@@ -805,7 +841,7 @@ class Verifier(object):
             if not fits(cls, self.ttype):
                 res.update(verdict='fail', reasons=['class %s does not fit title type %s' % (cls, self.ttype)], category='claim')
                 return res
-            if ctx['ui_path']:
+            if ctx['ui_path'] and not self.ui_judge_cleared():
                 res.update(verdict='unread', reasons=['ui-not-judged'])
                 return res
             if cls == 'data' and not ctx['all_data']:
@@ -814,13 +850,19 @@ class Verifier(object):
         res['cls'] = cls
         need_mutant = bool(mut) and cls in ('fix', 'feature', 'refactor') and not all_deleted
         if need_mutant:
-            m = re.fullmatch(r'(.+):([1-9][0-9]*)', mut)
-            if not m:
+            parsed = parse_mutate(mut)
+            if not parsed:
                 res.update(verdict='fail', reasons=['mutate-invalid'], category='control')
                 return res
-            if m.group(1) not in present:
-                res.update(verdict='fail', reasons=['mutate-invalid (%s is not a changed runtime file)' % m.group(1)], category='control')
+            if parsed[1] not in present:
+                res.update(verdict='fail', reasons=['mutate-invalid (%s is not a changed runtime file)' % parsed[1]], category='control')
                 return res
+            if parsed[0] == 'line' and touched:
+                hint = 'name the target by text: %s::<text>' % parsed[1]
+                if MUTATE_TEXT_CUTOFF and run(['git', 'merge-base', '--is-ancestor', MUTATE_TEXT_CUTOFF, base]).returncode == 0:
+                    res.update(verdict='fail', reasons=['mutate-invalid (a touched driver names its target by text: %s::<text>)' % parsed[1]], category='control')
+                    return res
+                sys.stderr.write('WARN mutate-line-form-deprecated %s (%s)\n' % (path, hint))
         timeout = self.side_timeout()
         if timeout < 20:
             res.update(verdict='unread', reasons=['budget'])
@@ -1032,6 +1074,35 @@ def finish(args, results):
     return 0
 
 
+UI_JUDGE_SH = r'''
+. "$1" && . "${1%/*}/handover-path.sh" || exit 2
+root=$(go_resolve_root "$4") || exit 2
+scope=$(go_verdict_scope "$2" "") || exit 2
+cands=$(grep -rFl --include='*.md' -- "$3" "$root/$scope/verdicts" 2>/dev/null)
+[ "$?" -le 1 ] || exit 1
+cleared=0
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    q=${f%/*}; q=${q##*/}; n=${f##*/}; n=${n%.md}
+    case "$q" in dsk[0-9]*|go-pr-*) continue ;; esac
+    go_verdict_snapshot "$f" || exit 1
+    snap=$GO_VERDICT_SNAP
+    case "$(printf '%s\n' "$snap" | go_verdict_line /dev/stdin)" in
+        '**NO-GO** for head `'"$3"'`'|'**NO-GO** for head `'"$3"'`.') exit 1 ;;
+        '**GO** for head `'"$3"'`'|'**GO** for head `'"$3"'`.') ;;
+        *) continue ;;
+    esac
+    go_verdict_mac_ok_text "$snap" "$scope" "$q" "$n" || continue
+    printf '%s\n' "$snap" | grep -qE '^delta-(scope|from): ' && continue
+    body=$(printf '%s\n' "$snap" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p')
+    printf '%s\n' "$body" | grep -qx 'playwright-e2e: pass' || continue
+    printf '%s\n' "$body" | grep -qx 'ui-visual-verified: yes' || continue
+    cleared=1
+done <<< "$cands"
+[ "$cleared" = 1 ] || exit 1
+echo ui-judged
+'''
+
 BACKEND_UI_MODULE = re.compile(r'^scripts/config-ui/(tool-inventory|layers)\.ts$')
 
 
@@ -1054,9 +1125,10 @@ def run_cmd(args):
         mbtree = git('rev-parse', '--verify', '-q', args.base + '^{tree}')
         if not mbtree:
             return finish(args, [dict(key=k, verdict='unread', reasons=['merge-base'], receipt='-', category='tool', sides={}) for k in keys])
+        ui_path = any(v.class_match('ui', p) and not v.class_match('non-ui', p) and not BACKEND_UI_MODULE.search(p) for p in runtime_all)
         ctx = dict(changed=allp, mbtree=mbtree,
                    all_data=all(re.search(r'\.(json|tsv|csv|toml|yml|yaml|conf)$', p) for p in runtime_all),
-                   ui_path=any(v.class_match('ui', p) and not BACKEND_UI_MODULE.search(p) for p in runtime_all))
+                   ui_path=ui_path)
         results = [v.verify_key(k, ctx) for k in keys]
         judged = [r for r in results if r['verdict'] in ('pass', 'fail', 'unread') and r['reasons'] != ['missing-evidence']]
         if judged:

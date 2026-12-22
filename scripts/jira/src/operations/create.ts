@@ -9,6 +9,7 @@ import { FILER_GATES, ownProject, readinessLabel, runReadiness } from '../readin
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { browseLine } from '../browse-line.js';
 import { markdownToAdf } from '../adf.js';
+import { applyCreateProofMeta, type ProofTarget } from '../proof-meta.js';
 import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from '../commands/attach-helper.js';
 import { readBodyFile } from '../commands/body-file.js';
@@ -91,6 +92,8 @@ export interface CreateOptions {
   fuClass?: string;
   fuWhy?: string;
   fuOverride?: string;
+  needsModelCall?: boolean;
+  proofTarget?: ProofTarget;
   class?: string;
   area?: string;
   project?: string;
@@ -328,6 +331,9 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (options.priority !== undefined) fields['priority'] = { name: options.priority };
   const body = bodyOf(options);
   if (body.adf !== undefined) fields['description'] = body.adf;
+  if (options.needsModelCall !== undefined || options.proofTarget !== undefined) {
+    fields['description'] = applyCreateProofMeta(body.adf, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+  }
   const given = options.labels !== undefined ? parseLabels(options.labels).filter((label) => label !== 'backlog') : undefined;
   checkBody(options.type, body.input, given ?? [], true);
 

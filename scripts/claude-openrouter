@@ -8,29 +8,21 @@ set -u
 # exposes a NATIVE Anthropic-compatible endpoint at https://openrouter.ai/api
 OPENROUTER_ANTHROPIC_BASE_URL="${OPENROUTER_ANTHROPIC_BASE_URL:-https://openrouter.ai/api}"
 # https://openrouter.ai/api/v1/models — 20 Anthropic models report
-OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.5}"
-OPENROUTER_HAIKU="${OPENROUTER_HAIKU:-anthropic/claude-haiku-5.5}"
-OPENROUTER_SONNET="${OPENROUTER_SONNET:-anthropic/claude-sonnet-5.5}"
-OPENROUTER_OPUS="${OPENROUTER_OPUS:-anthropic/claude-opus-5.5}"
-validate_tier() {
-  case "$2" in
-    anthropic/claude-sonnet-5.5|anthropic/claude-opus-5.5|\
-    anthropic/claude-haiku-5.5|\
-    anthropic/claude-fable-5.1|anthropic/claude-opus-5|\
-    anthropic/claude-sonnet-5|anthropic/claude-fable-5|\
-    anthropic/claude-opus-4.8|anthropic/claude-opus-4.7|\
-    anthropic/claude-sonnet-4.6|anthropic/claude-opus-4.6|\
-    anthropic/claude-opus-4.5|anthropic/claude-haiku-4.5|\
-    anthropic/claude-sonnet-4.5|anthropic/claude-opus-4.1|\
-    anthropic/claude-sonnet-4) return 0 ;;
-  esac
-  echo "claude-openrouter: unknown or malformed $1 slug; use a Claude slug from the launcher catalog snapshot (2026-10-02), or update the snapshot before adopting a new model. Refusing to launch." >&2
-  exit 2
-}
-validate_tier OPENROUTER_HAIKU "$OPENROUTER_HAIKU"
-validate_tier OPENROUTER_SONNET "$OPENROUTER_SONNET"
-validate_tier OPENROUTER_OPUS "$OPENROUTER_OPUS"
-OPENROUTER_CONTEXT_WINDOW="${OPENROUTER_CONTEXT_WINDOW:-1000000}"
+OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.6}"
+case "$OPENROUTER_MODEL" in
+  anthropic/claude-*)
+    or_default_haiku=anthropic/claude-haiku-5.5
+    or_default_sonnet=anthropic/claude-sonnet-5.5
+    or_default_opus=anthropic/claude-opus-5.6 ;;
+  *)
+    or_default_haiku="$OPENROUTER_MODEL"
+    or_default_sonnet="$OPENROUTER_MODEL"
+    or_default_opus="$OPENROUTER_MODEL" ;;
+esac
+OPENROUTER_HAIKU="${OPENROUTER_HAIKU:-$or_default_haiku}"
+OPENROUTER_SONNET="${OPENROUTER_SONNET:-$or_default_sonnet}"
+OPENROUTER_OPUS="${OPENROUTER_OPUS:-$or_default_opus}"
+OPENROUTER_CONTEXT_WINDOW="${OPENROUTER_CONTEXT_WINDOW:-}"
 OPENROUTER_API_BASE="${OPENROUTER_API_BASE:-https://openrouter.ai/api/v1}"
 CONFIG_DIR="${HOME}/.claude-openrouter"
 
@@ -72,6 +64,61 @@ if ! command -v node >/dev/null 2>&1; then
   echo "claude-openrouter: node is required to consult the egress matrix and seed the config dir — refusing to launch without it." >&2
   exit 3
 fi
+
+or_validate() {
+  node -e '
+const fs=require("fs");
+const [catalogP,lanesP,cfgP,ctxEnv,...pairs]=process.argv.slice(1);
+const die=(m)=>{ console.error("claude-openrouter: "+m+" Refusing to launch."); process.exit(2); };
+const load=(p,what)=>{ if(!fs.existsSync(p)) return null; try { return JSON.parse(fs.readFileSync(p,"utf8")); } catch(e) { return die(what+" "+p+" is unreadable ("+(e.message||e)+")."); } };
+const legacy=["sonnet-5.5","opus-5.6","opus-5.5","haiku-5.5","fable-5.1","opus-5","sonnet-5","fable-5","opus-4.8","opus-4.7","sonnet-4.6","opus-4.6","opus-4.5","haiku-4.5","sonnet-4.5","opus-4.1","sonnet-4"].map((s)=>"anthropic/claude-"+s);
+const allowed=new Map();
+for (const s of legacy) allowed.set(s,null);
+const catalog=load(catalogP,"model catalog");
+for (const m of ((catalog&&catalog.models)||[])) {
+  const slug=m&&m.provider_slugs&&m.provider_slugs.openrouter;
+  if (typeof slug!=="string" || m.status==="retired") continue;
+  if (Array.isArray(m.lanes) && !m.lanes.includes("openrouter")) continue;
+  allowed.set(slug, Number.isInteger(m.context_window)&&m.context_window>0 ? m.context_window : null);
+}
+const cfg=load(cfgP,"himmel config");
+const extra=(cfg&&cfg.openrouter&&cfg.openrouter.models)||[];
+if (!Array.isArray(extra)) die("himmel config openrouter.models is not a list.");
+for (const e of extra) {
+  const slug=typeof e==="string" ? e : (e&&e.slug);
+  if (typeof slug!=="string") die("himmel config openrouter.models holds an entry without a slug.");
+  const w=e&&typeof e==="object"&&Number.isInteger(e.context_window)&&e.context_window>0 ? e.context_window : null;
+  allowed.set(slug, w===null&&allowed.has(slug) ? allowed.get(slug) : w);
+}
+const lanes=load(lanesP,"lane registry");
+let laneWindow=null;
+for (const l of ((lanes&&lanes.lanes)||[])) {
+  if (l&&l.id==="openrouter-claude"&&l.context&&Number.isInteger(l.context.windowTokens)&&l.context.windowTokens>0) laneWindow=l.context.windowTokens;
+}
+if (laneWindow===null) laneWindow=1000000;
+const shape=/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+let min=Infinity;
+for (const pair of pairs) {
+  const i=pair.indexOf("="), name=pair.slice(0,i), slug=pair.slice(i+1);
+  if (!shape.test(slug) || !allowed.has(slug)) die("unknown or malformed "+name+" slug; use a <vendor>/<slug> listed in scripts/models/supported-models.json (provider_slugs.openrouter) or the himmel config openrouter.models list - batch and other suffixed variants are never launchable.");
+  let w=allowed.get(slug);
+  if (w===null) {
+    if (!slug.startsWith("anthropic/claude-") && ctxEnv==="") die(name+" slug "+slug+" has no context_window in the model catalog or himmel config.");
+    w=laneWindow;
+  }  if (w<min) min=w;
+}
+if (ctxEnv!=="") {
+  if (!/^[1-9][0-9]*$/.test(ctxEnv)) die("OPENROUTER_CONTEXT_WINDOW must be a positive integer.");
+  min=Number(ctxEnv);
+}
+process.stdout.write(String(min));
+' "$@"
+}
+OPENROUTER_CATALOG="${CLAUDE_OPENROUTER_CATALOG:-$HERE/models/supported-models.json}"
+OPENROUTER_LANES="${CLAUDE_OPENROUTER_LANES:-$HERE/lanes/lanes.json}"
+OPENROUTER_AUTO_COMPACT="$(or_validate "$OPENROUTER_CATALOG" "$OPENROUTER_LANES" "$HOME/.himmel/config.json" "$OPENROUTER_CONTEXT_WINDOW" \
+  "OPENROUTER_MODEL=$OPENROUTER_MODEL" "OPENROUTER_HAIKU=$OPENROUTER_HAIKU" \
+  "OPENROUTER_SONNET=$OPENROUTER_SONNET" "OPENROUTER_OPUS=$OPENROUTER_OPUS")" || exit 2
 
 CFG="${HOME}/.config/claude-glm"
 
@@ -193,12 +240,15 @@ egress_rc=$?
 sanitize_settings() {
   node -e '
 const fs=require("fs");
-const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+const j=fs.existsSync(process.argv[1])?JSON.parse(fs.readFileSync(process.argv[1],"utf8")):{};
 delete j.model;
 if (j.env) for (const k of Object.keys(j.env)) if (k.indexOf("ANTHROPIC_")===0 || k.toUpperCase()==="CLAUDE_CODE_AUTO_MODE_SERVER") delete j.env[k];
 require(process.argv[3]).sanitize(j, process.argv[4]);
-fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
-' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT"
+require(process.argv[5]).inject(j, process.argv[6]);
+const temp=process.argv[2]+".tmp."+process.pid;
+fs.writeFileSync(temp, JSON.stringify(j,null,2)+"\n", {mode:0o600});
+fs.renameSync(temp, process.argv[2]);
+' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$REPO_ROOT" "$HERE/lib/openrouter-fence-inject.cjs" "$HERE/guardrails/openrouter-read-fence.sh"
 }
 
 seed_fail() {
@@ -244,12 +294,42 @@ try {
 ' "$CONFIG_DIR/.claude.json" "$or_primary" || seed_fail "seed worker onboarding and primary-root trust"
 }
 
-seed_after_mirror() {
-  [ "${WORKER_SESSION_LANE:-}" != openrouter ] || seed_worker_trust
+seed_read_fence() {
+  local fence="$HERE/guardrails/openrouter-read-fence.sh"
+  [ -r "$fence" ] || seed_fail "find the read fence $fence"
+  mkdir -p "$CONFIG_DIR" || seed_fail "create $CONFIG_DIR"
+  node -e '
+const fs=require("fs"), p=process.argv[1], fence=process.argv[2];
+try {
+  const j=fs.existsSync(p)?JSON.parse(fs.readFileSync(p,"utf8")):{};
+  require(process.argv[3]).inject(j, fence);
+  const out=JSON.stringify(j,null,2)+"\n";
+  if (fs.existsSync(p) && fs.readFileSync(p,"utf8")===out) process.exit(0);
+  const temp=p+".tmp."+process.pid;
+  fs.writeFileSync(temp,out,{mode:0o600});
+  fs.renameSync(temp,p);
+} catch(e) { console.error("claude-openrouter: read-fence seed failed: "+e.message); process.exit(4); }
+' "$CONFIG_DIR/settings.json" "$fence" "$HERE/lib/openrouter-fence-inject.cjs" || seed_fail "seed the read fence into $CONFIG_DIR/settings.json"
 }
 
+seed_after_mirror() {
+  [ "${WORKER_SESSION_LANE:-}" != openrouter ] || [ "${OPENROUTER_NO_SEED:-}" = 1 ] || seed_worker_trust
+  [ "$PRINT_ENV" -eq 1 ] || seed_read_fence
+}
+
+or_take_lock=0
+# shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
+SEED_ALWAYS_SANITIZE_SETTINGS=1
+# shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
+SEED_SKIP_MIRROR=1
 if [ "${OPENROUTER_NO_SEED:-}" != 1 ] \
   && { [ "${WORKER_SESSION_LANE:-}" = openrouter ] || [ ! -f "$CONFIG_DIR/.seeded" ] || [ "$RESEED" -eq 1 ] || config_seed_stale; }; then
+  or_take_lock=1
+  # shellcheck disable=SC2034 # State consumed by the sourced mirror-seed library.
+  SEED_SKIP_MIRROR=0
+fi
+[ "$PRINT_ENV" -eq 1 ] || or_take_lock=1
+if [ "$or_take_lock" -eq 1 ]; then
   if [ "$PRINT_ENV" -eq 1 ]; then seed_with_lock >&2; else seed_with_lock; fi
 fi
 
@@ -333,13 +413,25 @@ or_opus_label="$OPENROUTER_OPUS"
 export ANTHROPIC_DEFAULT_SONNET_MODEL_NAME="$or_sonnet_label"
 export ANTHROPIC_DEFAULT_OPUS_MODEL_NAME="$or_opus_label"
 export CLAUDE_CODE_AUTO_MODE_SERVER=0
-if [ -z "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
-  export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":2048}}'
+or_all_anthropic=1
+for or_slug in "$OPENROUTER_MODEL" "$OPENROUTER_HAIKU" "$OPENROUTER_SONNET" "$OPENROUTER_OPUS"; do
+  case "$or_slug" in anthropic/claude-*) ;; *) or_all_anthropic=0 ;; esac
+done
+if [ "$or_all_anthropic" -eq 1 ]; then
+  if [ -z "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
+    export CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"enabled","budget_tokens":2048}}'
+  fi
+else
+  case "$(printf '%s' "${CLAUDE_CODE_EXTRA_BODY:-}" | tr '[:upper:]' '[:lower:]')" in
+    *thinking*|*anthropic*|*betas*|*cache_control*)
+      echo "claude-openrouter: dropping CLAUDE_CODE_EXTRA_BODY - it carries Anthropic-only flags and a non-Anthropic model is in the tier set." >&2
+      unset CLAUDE_CODE_EXTRA_BODY ;;
+  esac
 fi
 if [ "${WORKER_SESSION_LANE:-}" = openrouter ]; then
   echo "claude-openrouter: lane=openrouter slug=$OPENROUTER_MODEL alias=$ANTHROPIC_MODEL labels=$or_label" >&2
 fi
-export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$OPENROUTER_CONTEXT_WINDOW"
+export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$OPENROUTER_AUTO_COMPACT"
 
 if [ "$PRINT_ENV" -eq 1 ]; then
   print_env_out=""
@@ -347,6 +439,7 @@ if [ "$PRINT_ENV" -eq 1 ]; then
     ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL \
     ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME ANTHROPIC_DEFAULT_SONNET_MODEL_NAME ANTHROPIC_DEFAULT_OPUS_MODEL_NAME \
     CLAUDE_CODE_EXTRA_BODY CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_AUTO_MODE_SERVER; do
+    [ -n "${!name+x}" ] || continue
     value="${!name}"
     case "$value" in
       *$'\n'*|*"$OPENROUTER_API_KEY"*) echo "claude-openrouter: $name carries a newline or the key; refusing to print it." >&2; exit 2 ;;

@@ -56,6 +56,7 @@ beforeEach(async () => {
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(baseRoot, 'state'));
   vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(baseRoot, 'keys'));
   vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+  vi.stubEnv('CLAUDECODE', '');
   vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(baseRoot, 'adm.jsonl'));
   vi.stubEnv('HIMMEL_TOPIC_LEDGER', join(baseRoot, 'topic-check.jsonl'));
@@ -1353,6 +1354,45 @@ describe('create — unplaced follow-up', () => {
       expect(errs.join('\n')).toMatch(/ACME-5 cannot be read.*boom/s);
       expect(posted()).toBe(false);
       expect(queued()).toEqual([]);
+    });
+
+    it('12974 i: a --proposed-version for the frozen current keeps the proposal and queues an INTAKE, not the mild backlog', async () => {
+      await freezeBase();
+      parentIs({ frozen: true });
+      await file('--proposed-version', 'v1.1.3');
+      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining([expect.stringMatching(/^proposed-/)]));
+      expect(issueBody().fields['labels']).not.toContain('backlog');
+      expect(issueBody().fields['fixVersions']).toBeUndefined();
+      expect(queued()).toHaveLength(1);
+      expect(queued()[0]!.to_v).toBe('v1.1.3');
+      expect(queued()[0]!.evidence).toMatchObject({ rule: 'rules:proposed:v1.1.3' });
+    });
+
+    it('12974 ii: a frozen proposal no release can queue is refused naming --chief-override and --gate must:<ref>', async () => {
+      vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
+      parentIs({ frozen: true });
+      await expect(file('--proposed-version', 'v1.1.3')).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/--chief-override.*--gate must:<ref>/s);
+      expect(posted()).toBe(false);
+    });
+
+    it('12974 iii: an agent session adding operator-directed with no verified path is refused with nothing written', async () => {
+      vi.stubEnv('CLAUDECODE', '1');
+      parentIs({});
+      await expect(file('--follow-up-of', 'ACME-5', '--labels', 'x,operator-directed')).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/operator-directed.*--decision.*--words/s);
+      expect(posted()).toBe(false);
+      expect(queued()).toEqual([]);
+    });
+
+    it('12974 iii control: an agent session with a verified --decision and --words still files operator-directed', async () => {
+      vi.stubEnv('CLAUDECODE', '1');
+      parentIs({});
+      mkdirSync(join(baseRoot, 'specs', 'decisions'), { recursive: true });
+      writeFileSync(join(baseRoot, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
+      await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
+      expect(issueBody().fields['labels']).toContain('operator-directed');
+      expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     });
 
     it('an operator-directed --follow-up-of create is filed into current with no request, and its words are recorded', async () => {

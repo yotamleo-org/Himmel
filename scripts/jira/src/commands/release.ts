@@ -31,7 +31,7 @@ import {
   ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
-import { allowance, allowanceStatus } from '../release/allowance.js';
+import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
@@ -1148,17 +1148,27 @@ export function registerRelease(program: Command): void {
   operator.command('allowance <release>')
     .description('Set a version\'s live-proof spend allowance: the operator at a terminal no Claude session started (refused in any agent session and on macOS)')
     .requiredOption('--version <v>', 'A version of this release')
-    .requiredOption('--usd <n>', 'The allowance in USD, at most 6 decimals')
-    .requiredOption('--proof <keys...>', 'The proof tickets that may draw on it')
-    .requiredOption('--decision <n>', 'Operator decision number')
-    .requiredOption('--words <text>', 'The operator\'s words')
-    .action((release: string, o: { version: string; usd: string; proof: string[]; decision: string; words: string }) => {
+    .option('--usd <n>', 'The allowance in USD, at most 6 decimals')
+    .option('--proof <keys...>', 'The proof tickets that may draw on it')
+    .option('--decision <n>', 'Operator decision number')
+    .option('--words <text>', 'The operator\'s words')
+    .option('--anchor-only', 'Write no row: re-read the verified chain and reset the ledger anchor to it')
+    .option('--carry-usd <n>', 'With --anchor-only, book this much as already spent on the version')
+    .action((release: string, o: { version: string; usd?: string; proof?: string[]; decision?: string; words?: string; anchorOnly?: boolean; carryUsd?: string }) => {
       try {
-        const r = allowance(ctxFor(release), { version: o.version, usd: o.usd, proofs: o.proof, decision: o.decision, words: o.words });
+        if (o.anchorOnly) {
+          anchorOnly(ctxFor(release), { version: o.version, carryUsd: o.carryUsd });
+          console.log(`ledger anchor for ${o.version} reset to the verified chain of ${release}`);
+          return;
+        }
+        if (o.carryUsd !== undefined) throw new Error('release operator allowance: --carry-usd goes with --anchor-only');
+        const missing = (['usd', 'proof', 'decision', 'words'] as const).filter((k) => o[k] === undefined);
+        if (missing.length) throw new Error(`release operator allowance: missing ${missing.map((k) => `--${k}`).join(', ')}`);
+        const r = allowance(ctxFor(release), { version: o.version, usd: o.usd as string, proofs: o.proof as string[], decision: o.decision as string, words: o.words as string });
         console.log(`${r.id} allowance $${r.usd} for ${r.version}: ${(r.proofs ?? []).join(', ')}`);
       } catch (e) {
         console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
-        process.exitCode = 2;
+        process.exitCode = e instanceof AnchorError ? e.exitCode : 2;
       }
     });
   operator.command('takeover <release>')

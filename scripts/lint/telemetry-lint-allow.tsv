@@ -515,3 +515,5 @@ gate-edge	scripts/vm/lib/vm-clone.sh	"$runner"	-	variable or substitution in com
 gate-edge	scripts/handover/chief-kit/ready-check.sh	eval "$item4_prev_trap"	-	eval
 gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/claude-floor.mjs"	scripts/cr/claude-floor.mjs	unresolved word
 gate-edge	scripts/cr/ledger-append.sh	node "${_kf_default%/*}/../lib/station-id.cjs"	scripts/lib/station-id.cjs	unresolved word
+gate-edge	scripts/lib/worktree-inuse.sh	eval "$_WORKTREE_INUSE_SAVED_TRAPS"	-	eval
+gate-edge	scripts/lib/worktree-inuse.sh	"$lsof_bin"	-	variable or substitution in command position

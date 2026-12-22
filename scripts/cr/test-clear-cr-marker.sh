@@ -3720,6 +3720,7 @@ mfc_case() {
     case "$1" in
         next) sed 's/^l4$/L4/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: next to the PR hunk" ;;
         own) sed 's/^l2$/L2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: the PR's own change" ;;
+        clash) sed 's/^l2$/M2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: a clashing change" ;;
         rename) git -C "$tmp" mv c.txt d.txt && git -C "$tmp" commit -qm "main: rename" ;;
         pick) printf 'fix\n' > "$tmp/fix.txt" && git -C "$tmp" add fix.txt && git -C "$tmp" commit -qm "main: fix" ;;
         keep) git -C "$tmp" rm -q c.txt && git -C "$tmp" commit -qm "main: delete c" ;;
@@ -3727,8 +3728,9 @@ mfc_case() {
     mfc_main=$(git -C "$tmp" rev-parse main)
     git -C "$tmp" checkout -q feat/x
     [ "$1" != pick ] || git -C "$tmp" cherry-pick "$mfc_main" >/dev/null 2>&1 || fail "mfc_case: cherry-pick"
-    if [ "$1" = keep ]; then
+    if [ "$1" = keep ] || [ "$1" = clash ]; then
         git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1
+        [ "$1" != clash ] || git -C "$tmp" checkout -q --ours c.txt || fail "mfc_case: clash ours"
         { git -C "$tmp" add c.txt && git -C "$tmp" commit -q --no-edit >/dev/null 2>&1; } || fail "mfc_case: keep ours"
     else
         git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "mfc_case $1: merge"
@@ -3747,6 +3749,28 @@ for mfc_kind in next own rename pick keep; do
     case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "10578 merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
     rm -rf "$tmp"
 done
+
+pre_push_unpublished() {
+    git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "13148: push main"
+    git -C "$tmp" push -qf origin "$sha:refs/heads/feat/x" >/dev/null 2>&1 || fail "13148: publish only the reviewed head"
+}
+for mfc_kind in next own rename pick keep; do
+    mfc_case "$mfc_kind"; pre_push_unpublished
+    run_clear "$tmp" 0 "13148 pre-push ($mfc_kind): an unpushed clean merge of main at the reviewed head certifies -> exit 0" --pre-push
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "13148 pre-push ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    rm -rf "$tmp"
+done
+mfc_case clash; pre_push_unpublished
+run_clear "$tmp" 14 "13148 pre-push: a hand-resolved conflict in the merge is not carried -> exit 14" --pre-push
+rm -rf "$tmp"
+mf_case 'echo b\n'; pre_push_unpublished
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 14 "13148 pre-push: a code edit on top of the clean merge is not carried -> exit 14" --pre-push
+rm -rf "$tmp"
+mf_case; pre_push_unpublished
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 0 "13148 pre-push: the commented clean merge certifies before its push -> exit 0" --pre-push
+rm -rf "$tmp"
 CM_ANCHOR_SELF=
 
 legacy_gate_text() {
@@ -4821,6 +4845,34 @@ expect_import "append:5" 6 "second short recovery"
 expect_import "" 0 "full recovery"
 findings_check 0 "the twice-cut ledger reads"
 if strict_parse "$_real"; then pass; else fail "torn-import: full recovery must parse"; fi
+rm -rf "$tmp"
+
+pushback_row() { printf '{"kind":"finding","branch":"feat/x","head":"%s","model":"codex","finding_id":"codex-pb","severity":"%s","file":"a.sh","line":1,"verdict":"pushback","reason_code":"wrong","reason":"%s"}' "$1" "$2" "$3"; }
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" imp 'scripts/cr/x.sh:42 already guards it')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "evidence-backed pushback on an imp finding still refuses → exit 15"
+if grepq "$LAST_CLEAR_OUT" -F 'awaits a judge'; then pass; else fail "imp pushback: refusal must route to a judge: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'PUSHBACK without evidence'; then fail "imp pushback with evidence must not be called unsubstantiated: $LAST_CLEAR_OUT"; else pass; fi
+if marker_exists "$tmp"; then pass; else fail "imp pushback: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" crit 'this is just wrong')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "pushback with no counter-proof on a crit finding → exit 15"
+if grepq "$LAST_CLEAR_OUT" -F 'PUSHBACK without evidence'; then pass; else fail "unsubstantiated pushback: refusal must say so: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'awaits a judge'; then fail "unsubstantiated pushback must not route to a judge: $LAST_CLEAR_OUT"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" sug 'scripts/cr/x.sh:42 already guards it')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
 rm -rf "$tmp"
 
 echo

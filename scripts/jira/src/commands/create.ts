@@ -24,10 +24,12 @@ import { ctxFor, refuseRequest, refuseTestJiraPost } from './release.js';
 import { decisionWords, operatorDecision, operatorFence, releaseForProject, request as releaseRequest, requestWithWords } from '../release/engine.js';
 import type { TicketFacts } from '../release/operator-work.js';
 import { loadOrThrow } from '../release/engine-core.js';
-import { currentFrozen, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
+import { agentSession, currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
 import { releaseRoot } from '../release/paths.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { isTestProject } from '../live-test-guard.js';
+import { DEFAULT_PROOF_TARGET, PROOF_TARGETS } from '../proof-meta.js';
+import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
 
 function collect(value: string, prev: string[]): string[] {
   return [...prev, value];
@@ -331,6 +333,7 @@ interface PlacementOptions {
   why?: string;
   labels?: string;
   decision?: string;
+  words?: string;
   operatorUpdate?: number;
 }
 
@@ -351,6 +354,8 @@ function assertBacklogDecision(o: PlacementOptions): void {
 
 /** Checks the gate, backlog and chief-override flags before anything is filed; returns the override reason. */
 export function checkPlacementFlags(o: PlacementOptions): string | undefined {
+  const selfTag = operatorDirectedRefusal(o.labels, (o.decision !== undefined && o.words !== undefined) || o.operatorUpdate !== undefined, 'create', agentSession());
+  if (selfTag !== undefined) throw new CreateRefused(`jira create: ${selfTag}`);
   if (o.gate !== undefined) assertIntakeGate(o.gate);
   if (o.backlog && (o.gate !== undefined || o.fixVersion !== undefined)) {
     throw new Error('--backlog cannot be combined with --gate or --fix-version');
@@ -945,6 +950,7 @@ function groundOf(p: Placement): string {
     case 'H': return `rules:serious:${p.arg}`;
     case 'L': return p.residual ? `rules:residual-label:${p.arg}` : `rules:label:${p.arg}`;
     case 'P': return `rules:follow-up-of:${p.arg}`;
+    case 'V': return `rules:proposed:${p.arg}`;
     case 'M': return 'rules:mild';
     default: return `rules:${p.rule}`;
   }
@@ -988,7 +994,7 @@ export async function rulesPlacement(o: RulesInput, declared: Declared | null): 
   if (declared === null && placement.propose !== undefined) {
     throw new CreateRefused(`jira create: ${placement.reason}, and only the chief or the operator's words place it; no release names ${o.project} to take an INTAKE, so pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>`);
   }
-  if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A') {
+  if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A' && placement.rule !== 'V') {
     console.error(`jira: --proposed-version ${o.proposedVersion} places nothing: only an operator ask names a version`);
   }
   const labels = placement.propose !== undefined ? [proposedLabel(placement.propose)] : [];
@@ -1088,6 +1094,8 @@ export function registerCreate(program: Command): void {
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
     .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
+    .option('--needs-model-call <yes|no>', 'Whether proving the ticket needs a model call; written to the description as a needs_model_call line (with proof_target)', needsModelCallArg)
+    .option('--proof-target <target>', `Where the proof runs: ${PROOF_TARGETS.join('|')} (default ${DEFAULT_PROOF_TARGET}); written to the description as a proof_target line`, proofTargetArg)
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])

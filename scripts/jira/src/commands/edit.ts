@@ -10,11 +10,15 @@ import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
 import { holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake } from './create.js';
+import { agentSession, operatorDirectedRefusal } from '../release/filing-rules.js';
+import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
 import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion } from './versions.js';
 import { PHASES, isPhaseLabel, phaseSwap, type Phase } from '../phase.js';
+import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, namesProofTarget, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
+import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
 
 export interface EditOptions {
   priority?: string;
@@ -30,7 +34,11 @@ export interface EditOptions {
   affectsVersion?: string;
   sector?: string;
   phase?: string;
+  needsModelCall?: boolean;
+  proofTarget?: ProofTarget;
 }
+
+const proofFlags = (o: EditOptions): boolean => o.needsModelCall !== undefined || o.proofTarget !== undefined;
 
 export function phaseUsage(o: EditOptions): string | undefined {
   if (o.phase === undefined) return undefined;
@@ -99,11 +107,12 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
     opts.addLabels === undefined &&
     opts.removeLabels === undefined &&
     opts.addFixVersion === undefined &&
-    opts.phase === undefined
+    opts.phase === undefined &&
+    !proofFlags(opts)
   ) {
     throw new Error(
       'Edit requires at least one of --priority, --severity, --title, --desc, --parent, ' +
-        '--labels, --add-labels, --remove-labels, --phase, --fix-version, --add-fix-version, --affects-version, or --sector',
+        '--labels, --add-labels, --remove-labels, --phase, --fix-version, --add-fix-version, --affects-version, --sector, --needs-model-call, or --proof-target',
     );
   }
   return fields;
@@ -125,7 +134,7 @@ function readBackFieldNames(o: EditOptions): string[] {
     if (sev) names.push(sev);
   }
   if (o.title !== undefined) names.push('summary');
-  if (o.description !== undefined) names.push('description');
+  if (o.description !== undefined || proofFlags(o)) names.push('description');
   if (o.parent) names.push('parent');
   if (o.sector !== undefined) names.push(requireSectorField());
   if (o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined || o.phase !== undefined) {
@@ -188,6 +197,17 @@ function verifyReadBack(
     const want = adfText(sent['description']);
     const actual = adfText(got['description']);
     if (actual !== want) bad('description', want, actual);
+  }
+  if (proofFlags(o)) {
+    const read = readProofMeta(got['description']);
+    const invalid = (name: string): string => read.invalid.filter((l) => l.startsWith(name)).join('; ');
+    if (o.needsModelCall !== undefined && (read.needs_model_call !== o.needsModelCall || invalid('needs_model_call'))) {
+      bad('needs_model_call', o.needsModelCall ? 'yes' : 'no', invalid('needs_model_call') || (read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no'));
+    }
+    const named = namesProofTarget(got['description']);
+    if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || invalid('proof_target') || !named)) {
+      bad('proof_target', o.proofTarget, invalid('proof_target') || (named ? read.proof_target : undefined));
+    }
   }
   if (o.parent) {
     const actual = (got['parent'] as { key?: string } | null | undefined)?.key;
@@ -348,6 +368,11 @@ const touchesContract = (o: EditOptions): boolean =>
   o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
+async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
+  const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
+  fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+}
+
 export function registerEdit(program: Command): void {
   program
     .command('edit <key>')
@@ -418,8 +443,14 @@ export function registerEdit(program: Command): void {
       '--chief-override <reason>',
       'Chief session only (HIMMEL_CONSOLE=1): admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
     )
+    .option('--needs-model-call <yes|no>', 'Set the needs_model_call line in the description (yes or no)', needsModelCallArg)
+    .option('--proof-target <target>', `Set the proof_target line in the description: ${PROOF_TARGETS.join('|')} (a body with no line reads as ${DEFAULT_PROOF_TARGET})`, proofTargetArg)
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
     .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string }) => {
+      const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
+      const agent = agentSession();
+      const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
+      if (selfTag !== undefined) throw new Error(`jira edit: ${selfTag}`);
       const phaseRefusal = phaseUsage(options);
       if (phaseRefusal !== undefined) {
         console.error(phaseRefusal);
@@ -435,6 +466,7 @@ export function registerEdit(program: Command): void {
         options.affectsVersion = await resolveAffectsVersion(projectFromKey(key), options.affectsVersion);
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
+      if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);
       }

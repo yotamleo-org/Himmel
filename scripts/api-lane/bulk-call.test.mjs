@@ -130,7 +130,7 @@ test('argument policy: model tier, budget ceiling, paths and class file are refu
   const f = fixture();
   const swap = (flag, val) => f.args.map((a, i) => (f.args[i - 1] === flag ? val : a));
   const cases = [
-    swap('--model', 'claude-opus-5-5'), swap('--model', 'claude-sonnet-5-5'),
+    swap('--model', 'claude-opus-5-6'), swap('--model', 'claude-sonnet-5-5'),
     swap('--max-budget-usd', '0.06'), swap('--max-budget-usd', '0'), swap('--max-budget-usd', '-1'),
     swap('--task-id', '../x'), [...f.args, '--timeout', '0'],
     [...f.args, '--bogus', 'x'],
