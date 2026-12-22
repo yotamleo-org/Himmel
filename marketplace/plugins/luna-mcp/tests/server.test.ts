@@ -710,10 +710,13 @@ describe("salus served from its own named index", () => {
     assert.equal(world.qmd.requests.length + world.salusQmd!.requests.length, 0);
   });
 
-  it("defaults a mixed key to its shared collection, whatever the order, and a salus-only key to salus", async (t) => {
-    const world = await makeWorld(t, { salus: true });
+  it("never defaults a mixed key to salus, keeps the key's order otherwise, and defaults a salus-only key to salus", async (t) => {
+    const world = await makeWorld(t, { salus: true, gmail: true });
+    for (const [collections, wanted] of [[["salus", "luna"], "luna"], [["luna", "salus"], "luna"], [["gmail", "luna"], "gmail"], [["salus", "gmail", "luna"], "gmail"]] as const) {
+      const { token } = await world.mint({ collections: [...collections] });
+      assert.equal((await world.ops("list_collections", {}, token)).body.result.default, wanted, collections.join());
+    }
     const mixed = (await world.mint({ collections: ["salus", "luna"] })).token;
-    assert.equal((await world.ops("list_collections", {}, mixed)).body.result.default, "luna");
     for (const op of ["list_dir", "recent_docs"]) {
       const res = await world.ops(op, {}, mixed);
       assert.deepEqual([res.status, res.body.result?.collection], [200, "luna"], op);

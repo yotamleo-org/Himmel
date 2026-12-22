@@ -111,8 +111,7 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
   `collections: ["gmail"]`. A key without that collection never learns that it exists.
 * The search goes only to that index's daemon. Every hit is checked on disk like any other hit.
 * `read_doc`, `multi_read`, `list_dir` and `recent_docs` read the files under the root, with the same
-  path jail, and need no daemon. A call that names no collection uses the key's first shared one, and a
-  named-index one only when the key holds nothing else.
+  path jail, and need no daemon.
 * The egress matrix still decides which provider may see the collection.
 
 ### The salus index
@@ -125,6 +124,8 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
 
 * In the shared index it is refused, and it is never part of `all` or of a default search. The refusal
   also covers a shared collection under another name that the corpus map assigns to `salus`.
+* A call that names no collection uses the key's first collection other than `salus`. It uses `salus`
+  only when the key holds nothing else.
 * Inside that index every markdown note is readable, in any folder: a `repo: salus` tag, or a header
   that does not parse, refuses nothing there. The exemption belongs to the salus corpus of the named
   index, not to the key, so the tag still refuses a note in `luna` and in every other collection.
