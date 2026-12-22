@@ -15,7 +15,7 @@ export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -m 700 "$T/disk" "$T/disk/claude-$U" "$T/disk/claude-$U/j13150"
 JD="$T/disk/claude-$U/j13150"
 printf 'ev13150\n' > "$JD/.holder"
-LEG=/tmp/claude-$U
+LEG=$(. scripts/lib/himmel-tmp.sh && himmel_judge_scratch_legacy_root "$U") || exit 2
 [ -d "$LEG" ] || mkdir -m 700 "$LEG"
 LJ=$(mktemp -d "$LEG/j13150.XXXXXX") || exit 2 # prim-ok: the legacy judge root is a fixed path the guards read
 NL=$'\n'
@@ -50,7 +50,7 @@ want() {
 echo "--- the evidence heredoc passes both text guards"
 for g in guard-pr-check-literal block-chokepoint-env-prefix; do
     want 0 "$g: heredoc under the judge scratch root" bash_rc "$g" "cat > $JD/evidence.md <<'EOF'${NL}${BODY}${NL}EOF"
-    want 0 "$g: heredoc under /tmp/claude-<uid>" bash_rc "$g" "cat > $LJ/evidence.md <<'EOF'${NL}${BODY}${NL}EOF"
+    want 0 "$g: heredoc under the legacy judge scratch root" bash_rc "$g" "cat > $LJ/evidence.md <<'EOF'${NL}${BODY}${NL}EOF"
 done
 echo "--- negative controls stay denied"
 for g in guard-pr-check-literal block-chokepoint-env-prefix; do

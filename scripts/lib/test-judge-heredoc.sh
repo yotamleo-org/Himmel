@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-judge-heredoc.sh - judge_heredoc_write_ok passes one quoted `cat > <judge scratch>.md <<'TAG'` heredoc and
 # nothing else. Usage: bash scripts/lib/test-judge-heredoc.sh. bash 3.2+.
+# Promise: a heredoc outside the judge scratch roots, or with anything chained, never skips the Bash text guards.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
@@ -8,10 +9,10 @@ LIB="$HERE/judge-heredoc.sh"
 REPO=$(cd "$HERE/../.." && pwd -P)
 command -v jq >/dev/null 2>&1 || { echo "FATAL: jq not on PATH"; exit 1; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/judge-heredoc.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
+T=$(. "$HERE/himmel-tmp.sh" && himmel_tmp_mkdir judge-heredoc) || { echo "FATAL: cannot make the scratch dir"; exit 1; }
 T=$(cd -P "$T" && pwd -P)
 U=$(id -u)
-LEGACY=/tmp/claude-$U
+LEGACY=$(. "$HERE/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$U") || { echo "FATAL: no legacy judge root"; exit 1; }
 made_legacy=0
 LJ=""
 cleanup() {

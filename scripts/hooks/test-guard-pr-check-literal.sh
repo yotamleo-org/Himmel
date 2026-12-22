@@ -3200,13 +3200,14 @@ JH_U=$(id -u)
 JH_ROOT="$TMP/disk"
 mkdir -m 700 "$JH_ROOT" "$JH_ROOT/claude-$JH_U" "$JH_ROOT/claude-$JH_U/j13150"
 JH_EV="$JH_ROOT/claude-$JH_U/j13150/evidence.md"
-JH_LEGACY=/tmp/claude-$JH_U JH_MADE=0
+JH_LEGACY=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL no legacy judge root"; exit 1; }
+JH_MADE=0
 [ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
 JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL mktemp for the 13150 legacy rows"; exit 1; }
 JH_BODY="Checked scripts/handover/chief-kit/go.sh:40 and scripts/cr/review-round.sh:2929.${NL}HIMMEL_CONSOLE_LEG=1 bash scripts/handover/merge-on-green.sh is the chief's; scripts/cr/write-verdicts.sh sweep is untouched."
 run "13150 evidence heredoc citing go.sh and review-round.sh, judge scratch root -> allow" 0 \
     "$(payload "cat > $JH_EV <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
-run "13150 the same evidence heredoc under the legacy /tmp/claude-<uid> root -> allow" 0 \
+run "13150 the same evidence heredoc under the legacy judge scratch root -> allow" 0 \
     "$(payload "cat > $JH_LJ/evidence.md <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
 run "13150 control: the same body in an unquoted heredoc -> deny" 2 \
     "$(payload "cat > $JH_EV <<EOF${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
@@ -3230,7 +3231,7 @@ for v in \
     run "13150 rg control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
 done
 run "13150 rg control: RIPGREP_CONFIG_PATH in the hook env -> deny" 2 \
-    "$(payload 'rg -n "repeat_stop\(\)|go\.sh" scripts/cr/review-round.sh' "$WT")" "$HR" RIPGREP_CONFIG_PATH=/tmp/c
+    "$(payload 'rg -n "repeat_stop\(\)|go\.sh" scripts/cr/review-round.sh' "$WT")" "$HR" "RIPGREP_CONFIG_PATH=$TMP/c"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

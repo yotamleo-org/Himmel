@@ -2114,17 +2114,18 @@ else
     echo "WARN 7530 timed-jq row skipped: no setsid(1)"
 fi
 
-JH_T=$(mktemp -d "${TMPDIR:-/tmp}/chokepoint-13150.XXXXXX") || { echo "FAIL: mktemp for the 13150 rows" >&2; exit 1; }
+JH_T=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_tmp_mkdir chokepoint-13150) || { echo "FAIL: mktemp for the 13150 rows" >&2; exit 1; }
 JH_T=$(cd -P "$JH_T" && pwd -P)
 JH_U=$(id -u)
 mkdir -m 700 "$JH_T/claude-$JH_U" "$JH_T/claude-$JH_U/j13150"
 JH_EV="$JH_T/claude-$JH_U/j13150/evidence.md"
-JH_LEGACY=/tmp/claude-$JH_U JH_MADE=0
+JH_LEGACY=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL: no legacy judge root" >&2; exit 1; }
+JH_MADE=0
 [ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
 JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL: mktemp for the 13150 legacy rows" >&2; exit 1; }
 JH_BODY="Checked scripts/handover/chief-kit/go.sh:40; go.sh refuses under HIMMEL_CONSOLE_LEG."$'\n'"HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN is the chief's; arm-resume.sh untouched."
 assert_allow "13150 evidence heredoc citing merge-on-green.sh beside HIMMEL_CONSOLE_LEG, judge scratch root" "$(j "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
-assert_allow "13150 the same evidence heredoc under the legacy /tmp/claude-<uid> root" "$(j "cat > $JH_LJ/evidence.md <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_allow "13150 the same evidence heredoc under the legacy judge scratch root" "$(j "cat > $JH_LJ/evidence.md <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
 assert_deny "13150 control: the same body in an unquoted heredoc" "$(j "cat > $JH_EV <<EOF"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
 assert_deny "13150 control: the evidence heredoc chained with the chokepoint" "$(j "cat > $JH_EV <<'EOF' && HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
 assert_deny "13150 control: the chokepoint run after the terminator" "$(j "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF"$'\n'"HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN")" HIMMEL_TMP_ROOT="$JH_T"
