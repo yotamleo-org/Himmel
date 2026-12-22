@@ -324,7 +324,10 @@ function collectLocked(a, { readers, strict, budget, ledgerBound }) {
     }
   }
   try {
-    if (statSync(a.ledger).size > ledgerBound) compactLedger(a.ledger, { held: true });
+    if (statSync(a.ledger).size > ledgerBound) {
+      budget.remaining();
+      compactLedger(a.ledger, { held: true });
+    }
   } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {
     throw new Error('collection incomplete; evidence persisted, freshness unchanged');

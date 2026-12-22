@@ -50,6 +50,14 @@ test('a pass whose Jira read fails still compacts a ledger past the bound', () =
   assert.ok(statSync(ledger).size < LEDGER_BOUND_BYTES);
 });
 
+test('a pass past its deadline leaves an oversized ledger for the next pass', () => {
+  const ledger = bloatedLedger(makeTmpDir('waw-bound-'));
+  collector.main(['--ledger', ledger, '--now', NOW], { readers: quietReaders, deadlineAt: Date.now() + 1 });
+  assert.ok(statSync(ledger).size > LEDGER_BOUND_BYTES);
+  collector.main(['--ledger', ledger, '--now', NOW], { readers: quietReaders });
+  assert.ok(statSync(ledger).size < LEDGER_BOUND_BYTES);
+});
+
 test('a ledger under the bound is left alone by a pass', () => {
   const dir = makeTmpDir('waw-bound-');
   const ledger = join(dir, 'ledger.jsonl');
