@@ -129,7 +129,7 @@ echo "2. the real proof-meta.ts and get.ts, fed a stand-in request layer"
 out="$(cd "$base" && EV_HOOKS="$base/hooks.mjs" EV_REQ_LAYER="$base/client-stub.mjs" EV_SRC="$root/scripts/jira/src" \
     node --import "$base/register.mjs" "$base/run.mjs" 2>&1)"
 rc=$?
-printf '%s\n' "$out" | cut -c1-240
+printf '%s\n' "${out//"$base"/<scratch>}" | cut -c1-240
 [ "$rc" -eq 0 ] || { echo "EVIDENCE-CLAIM fails: the Jira CLI proof metadata did not parse, write or read back as claimed"; exit 1; }
 
 echo "EVIDENCE-CLAIM holds"
