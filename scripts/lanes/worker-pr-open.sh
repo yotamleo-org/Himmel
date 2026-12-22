@@ -14,7 +14,7 @@
 # of a CHILD process this script execs (via the forge seam below); it never
 # appears in the command the classifier reads.
 #
-# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]
+# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]
 #
 # Idempotent: finds an open PR for the current branch (forge_pr_find_open)
 # and updates its body instead of opening a second one.
@@ -46,7 +46,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/forge.sh"
 
 usage() {
-    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]" >&2
+    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]" >&2
 }
 
 if [ "$#" -lt 2 ]; then
@@ -59,14 +59,22 @@ BODY_FILE="$1"; shift
 HUMANIZED_BODY=""
 BASE="main"
 PR_PARK=0
+NOTIFY_READY=0
+CHIEF_THREAD=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --base) BASE="${2:-main}"; shift 2 ;;
         --humanized-body) [ "$#" -ge 2 ] || { usage; exit 1; }; HUMANIZED_BODY="$2"; shift 2 ;;
         --pr-park) PR_PARK=1; shift ;;
+        --notify-ready) NOTIFY_READY=1; shift ;;
+        --chief-thread) [ "$#" -ge 2 ] || { usage; exit 1; }; NOTIFY_READY=1; CHIEF_THREAD="$2"; shift 2 ;;
         *) echo "ERR worker-pr-open: unknown arg: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+if [ "$NOTIFY_READY" -eq 1 ]; then
+    bash "$HERE/../t3/ready-wake.sh" check ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} >&2 || exit 2
+fi
 
 if [ "$PR_PARK" -eq 1 ] && [ -n "${HIMMEL_HOLD_DOC:-}" ]; then
     WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$HIMMEL_HOLD_DOC" \
@@ -555,3 +563,7 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
 fi
 
 echo "PR ${number} ${url} ${head_sha}"
+
+if [ "$NOTIFY_READY" -eq 1 ]; then
+    bash "$HERE/../t3/ready-wake.sh" send ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} --pr "$number" --url "$url" --head "$head_sha" >&2 || exit 1
+fi

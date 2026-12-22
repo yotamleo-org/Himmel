@@ -3356,7 +3356,7 @@ sanctioned-script path (`export "$n=1"`), a program word that hides both its
 
 **Suite concurrency budget.** Test suites share a machine-wide
 semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 6) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
+(default 3) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
 sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
 of this worktree's suite runners; a directory option aimed outside the worktree
 is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once
@@ -5058,7 +5058,7 @@ Reads fill with `scripts/context-fill.sh --percent` on the hook's
 (or `none`) the hook exits 0 with no output for PreToolUse and PreCompact at any
 fill; `headed-arm-worker.sh --context-guard compact|handoff` turns it on, and so does a
 native-lane Sonnet 5.5 launch on a profile with `sonnetContextGuard` (`worker-impl` and
-`worker-eval` compact, at 850000) or a native-lane Opus 5.5 launch on a profile
+`worker-eval` compact, at 850000) or a native-lane Opus 5.6 launch on a profile
 with `opusContextGuard` (every `worker-*` profile compacts, at
 850000 with the deny at 740000 tokens). One
 reference: [`worker-context-guard.md`](worker-context-guard.md).
@@ -6226,7 +6226,8 @@ only the tick's `denials=` field.
 - **Refusal.** `headed-arm-worker.sh` exits **14**, naming `ack-denial.sh`, when the
   session name or the doc's worktree slug has a `SHIP-STEP`/`PAUSE-RISK` page
   newer than its latest ack and with no matching waiter ack. `--ignore-denials` overrides. No record, an acked
-  one, a `REPEAT`, or an unreadable record launches (fail open); the check runs
+  one or a `REPEAT` launches; an existing page record that is unreadable or corrupt
+  refuses with exit 14 and names the file; the check runs
   before `--dry-run`'s exit, so a dry run predicts the refusal.
 - **Known limits.** Timestamps are 1 s granularity (a page in the same second as
   an ack reads as acked). A `<dir>#<sid8>` worker can be paged and acked but a

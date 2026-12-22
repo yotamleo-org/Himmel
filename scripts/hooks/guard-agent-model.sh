@@ -4,8 +4,8 @@
 # console-judge*) that names a model other than opus, a critic round sent as a
 # judge agent, and a closure-writer or closure-critic that names a model other
 # than sonnet are denied unless the prompt states a reason: a line of its own
-# `REASON: <why>` or a legacy spelling (`ESCALATION: <why>`, a brief's
-# `> **Reason:**`, `> **Tier:**` or `> **Effort exception:**` line).
+# `REASON: <why>` or a legacy spelling (a brief's `> **Reason:**`, `> **Tier:**`
+# or `> **Effort exception:**` line); ESCALATION and DELTA-JUDGE lines are retired.
 #
 # A reason that rescues a would-be deny
 # is echoed on stderr (`agent-model-reason: …`, exit 0) so the override is
@@ -21,10 +21,10 @@
 # malformed table, malformed or empty stdin, non-string fields), matching the
 # sibling per-tool guards. The suite asserts the shipped table parses.
 #
-# DELTA JUDGE: a judge or judge-ro dispatch on model sonnet whose prompt carries
-# a line of its own `DELTA-JUDGE: <head sha, 7 to 40 lowercase hex>` is allowed
-# with no reason (stderr `agent-model-delta-judge: …`, exit 0), for the re-judge
-# of a LATER push.
+# DELTA JUDGE: a judge or judge-ro dispatch on model sonnet whose prompt opens with
+# `ROUTE: judge re-judge finding <head sha, 7 to 40 lowercase hex>` is allowed with
+# no reason (stderr `agent-model-delta-judge: …`, exit 0), for the re-judge of a
+# LATER push.
 #
 # Platform guard: jq only, no git/path work beyond the sibling table file; any
 # POSIX bash 3.2+.
@@ -63,8 +63,8 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile tab "$table" '
         | .out[];
     def reasons:
         unfenced
-        | (capture("^[ \\t]*(?<k>> \\*\\*Reason:\\*\\*|REASON:|ESCALATION:)[ \\t]*(?<r>.*)$")
-             | [(if .k == "ESCALATION:" then "ESCALATION" else "REASON" end), .r]),
+        | (capture("^[ \\t]*(?<k>> \\*\\*Reason:\\*\\*|REASON:)[ \\t]*(?<r>.*)$")
+             | ["REASON", .r]),
           (capture("^> \\*\\*Tier:\\*\\* \\S+ — (?<r>.+?:\\s*\\S.*)$") | ["tier", .r]),
           (capture("^> \\*\\*Effort exception:\\*\\* (?<e>\\S+) — (?<r>.+)$") | ["effort", "effort \(.e): \(.r)"]);
     (($tab[0] // {}).reason_rules | if type == "object" then . else {} end) as $p
@@ -93,7 +93,7 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile tab "$table" '
        or ($desc | critic_desc))) as $iscrit
     | ($tool == "Agent" and $isj
        and ([$ti.prompt | s | split("\n")[] | select(test("^[ \\t]*JUDGE-BRIEF:[ \\t]*[0-9a-f]{16}[ \\t]*$"))] | length) == 0) as $jbwarn
-    | ([$ti.prompt | s | split("\n")[] | capture("^[ \\t]*DELTA-JUDGE:[ \\t]*(?<r>[0-9a-f]{7,40})[ \\t]*$")? | .r]) as $dj
+    | ([$ti.prompt | s | split("\n")[0] // "" | rtrimstr("\r") | capture("^ROUTE: judge re-judge finding (?<r>[0-9a-f]{7,40})$")? | .r]) as $dj
     | (if $tool != "Agent" then "allow"
        elif $iscrit then "critic"
        elif $m == "" then "allow"
@@ -123,13 +123,13 @@ jb_context() {
 case "$kind" in
     allow) jb_context; exit 0 ;;
     delta)
-        printf 'agent-model-delta-judge: judge on %s allowed by a DELTA-JUDGE declaration for head %s\n' "$model" "$reason" >&2
+        printf 'agent-model-delta-judge: judge on %s allowed by a ROUTE re-judge finding line for head %s\n' "$model" "$reason" >&2
         jb_context
         exit 0 ;;
     critic) what="a spec or plan critic round or closure check sent as a judge agent"
         remedy="A critic is not a judge dispatch: the recommendation is subagent_type: general-purpose with model: sonnet at high effort and a prompt that opens with 'ROUTE: critic-spec' (or 'ROUTE: critic-plan' for a plan critic), what minerva Stage 2 and Stage 4 say." ;;
     judge) what="a '${atype}' dispatch (the judge family: judge, judge-ro) with model '$model' off its frontmatter tier (opus)"
-        remedy="The recommendation is model: opus (the judge's frontmatter tier): the first full judge of a PR and a delta that delta-class.sh prints as trust keep Opus. Only the re-judge of a LATER push whose delta-class.sh prints finding may use model: sonnet, with a line of its own 'DELTA-JUDGE: <head sha>' (7 to 40 lowercase hex; it rescues Sonnet only)." ;;
+        remedy="The recommendation is model: opus (the judge's frontmatter tier): the first full judge of a PR and a delta that delta-class.sh prints as trust keep Opus. Only the re-judge of a LATER push whose delta-class.sh prints finding may use model: sonnet, when the prompt opens with the line 'ROUTE: judge re-judge finding <head sha>' (7 to 40 lowercase hex; it rescues Sonnet only)." ;;
     clw) what="a closure-writer dispatch on '$model'"
         remedy="The recommendation is model: sonnet (operator decision 1613 R6)." ;;
     cc) what="a closure-critic dispatch on '$model'"
@@ -145,6 +145,8 @@ fi
 
 lead="$what with no reason"
 [ "$status" != "weak" ] || lead="$what with a reason that was not counted ($source)"
+legacy=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(DELTA-JUDGE|ESCALATION):"))] | length' 2>/dev/null)  # swallow-ok: an unreadable count only drops the retired-marker note
+[ "${legacy:-0}" = "0" ] || remedy="$remedy The DELTA-JUDGE and ESCALATION lines are retired and are not counted; use the ROUTE line or a REASON line."
 deny_msg="agent-model-deny: ${lead}. ${remedy} To dispatch anyway add a line of its own 'REASON: <why>' to the prompt with a real reason, not empty and not a placeholder such as 'test' or 'n/a'. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 
 reason_json=$(printf '%s' "$deny_msg" | jq -Rs . 2>/dev/null) \

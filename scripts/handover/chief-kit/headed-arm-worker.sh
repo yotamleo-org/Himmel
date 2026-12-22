@@ -55,8 +55,8 @@
 # fix: review why the worker was parked, then ack it). The check keys on the
 # session name and on the worktree slug in the handover doc's resume_cwd, reads
 # only the page/ack records under ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/
-# denial-acks} (never the denial log), and fails open: no record, an acked one,
-# a REPEAT, or an unreadable record launches. Exit 14 joins 2 usage, 10 fleet
+# denial-acks} (never the denial log). It launches on no record, an acked one or a
+# REPEAT, and fails CLOSED (exit 14) on an existing page record that is unreadable or corrupt. Exit 14 joins 2 usage, 10 fleet
 # cap, 11 bank exhausted, 12 macOS whitespace. Exit 18: the session folder (WORKER_SESSION_REPO, else
 # HEADED_ARM_REPO, else this checkout, after the resume_cwd fold) does not load the himmel guard hooks;
 # UNGUARDED_LAUNCH_OK=1 in the launching shell launches it anyway with one WARN.
@@ -202,7 +202,7 @@
 # --judge: launches a judge
 # session through this SAME launcher rather than a separate mechanism. Forces
 # --profile console-judge (a real --profile conflicts, exit 2, same shape as
-# --relay above); an empty MODEL defaults to claude-opus-5-5 at medium effort
+# --relay above); an empty MODEL defaults to claude-opus-5-6 at medium effort
 # (high when the doc carries an Effort exception line of high or xhigh),
 # but only on the native lane. HIMMEL_CONSOLE_LEG=1 is
 # already exported for every worker, so Guard E (go.sh refuses under it,
@@ -1115,14 +1115,14 @@ if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
     EFFORT_ROLE_SOURCE=consult
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
-    [ -z "$MODEL" ] && MODEL=claude-opus-5-5
+    [ -z "$MODEL" ] && MODEL=claude-opus-5-6
     JUDGE_DEFAULT_EFFORT=medium
     grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
     EFFORT_ROLE_SOURCE=judge
 fi
 if [ "$RM" -eq 1 ]; then
-    [ -z "$MODEL" ] && MODEL=claude-opus-5-5
+    [ -z "$MODEL" ] && MODEL=claude-opus-5-6
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
     EFFORT_ROLE_SOURCE=release-manager
 fi
@@ -1138,13 +1138,22 @@ if [ "$IGNORE_DENIALS" -eq 0 ] && [ -r "$HERE/denial-ack-lib.sh" ]; then
     for _den_label in "$NAME" "$(denial_doc_label "$DOC" 2>/dev/null)"; do
         [ -n "$_den_label" ] || continue
         _den_key="$(denial_key "$_den_label")" || continue
+        if _den_bad="$(denial_record_problem "$_den_key")"; then
+            _launch_refusal_note denial-unacked "the denial record for $_den_key is ${_den_bad%% *}: ${_den_bad#* }"
+            case "${_den_bad%% *}" in
+                unreadable) _den_fix="restore access to the file and its directory, then launch again" ;;
+                *) _den_fix="review why the worker was parked, then delete the file and launch again" ;;
+            esac
+            echo "headed-arm-worker: refusing to launch $NAME: the denial record ${_den_bad#* } is ${_den_bad%% *}. Repair: $_den_fix (or pass --ignore-denials to launch anyway)" >&2
+            exit 14
+        fi
         if _den_hit="$(denial_unacked "$_den_key")"; then
             _launch_refusal_note denial-unacked "an un-acked ${_den_hit%% *} classifier denial (x${_den_hit##* }) is on record for $_den_key"
             echo "headed-arm-worker: refusing to launch $NAME: an un-acked ${_den_hit%% *} classifier denial (x${_den_hit##* }) is on record for $_den_key. Review why the worker was parked, then run: bash $HERE/ack-denial.sh $_den_key   (or pass --ignore-denials to launch anyway)" >&2
             exit 14
         fi
     done
-    unset _den_label _den_key _den_hit
+    unset _den_label _den_key _den_hit _den_bad _den_fix
 fi
 
 unset -v HEADED_ARM_LAUNCHER_ENV_LINES
@@ -1918,12 +1927,13 @@ if [ "$LANE" = "openrouter" ]; then
     OR_MODEL="${OR_MODEL%\[1m\]}"
     case "$OR_MODEL" in
         claude-sonnet-5-5) OR_MODEL=anthropic/claude-sonnet-5.5 ;;
+        claude-opus-5-6) OR_MODEL=anthropic/claude-opus-5.6 ;;
         claude-opus-5-5) OR_MODEL=anthropic/claude-opus-5.5 ;;
         claude-fable-5-1) OR_MODEL=anthropic/claude-fable-5.1 ;;
     esac
     case "$OR_MODEL" in
         anthropic/claude-sonnet-5.5) MODEL=sonnet ;;
-        anthropic/claude-opus-5.5) MODEL=opus ;;
+        anthropic/claude-opus-5.6|anthropic/claude-opus-5.5) MODEL=opus ;;
         anthropic/claude-fable-5.1) MODEL="$OR_MODEL" ;;
         *) echo "headed-arm-worker: unsupported OpenRouter model: $OR_MODEL (no verified 1M slug; Haiku is not a worker tier)" >&2; exit 2 ;;
     esac

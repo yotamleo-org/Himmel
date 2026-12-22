@@ -332,3 +332,24 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     expect(scope[0]).not.toMatch(/Writes:| nowrite/);
   });
 });
+
+describe('runCreate proof metadata', () => {
+  type Sent = { fields: { description: { content: Array<{ content: Array<{ text: string }> }> } } };
+  const sentDescription = () => (mutations()[0]![2] as Sent).fields.description;
+  const lastLines = (d: ReturnType<typeof sentDescription>) => d.content.slice(-2).map((n) => n.content[0]!.text);
+
+  it('writes both canonical lines, proof_target defaulting to sandbox', async () => {
+    await runCreate(task({ needsModelCall: true }));
+    expect(lastLines(sentDescription())).toEqual(['needs_model_call: yes', 'proof_target: sandbox']);
+  });
+
+  it('writes the given proof target', async () => {
+    await runCreate(task({ needsModelCall: false, proofTarget: 'microvm' }));
+    expect(lastLines(sentDescription())).toEqual(['needs_model_call: no', 'proof_target: microvm']);
+  });
+
+  it('adds no line when neither flag is given', async () => {
+    await runCreate(task());
+    expect(JSON.stringify(sentDescription())).not.toMatch(/needs_model_call|proof_target/);
+  });
+});

@@ -44,6 +44,7 @@ read-only `t3 thread list`.
 
 T3 closes a thread's claude process 120 s after its last turn unless it has background work running (a hold
 of at most 4 hours). The relay runs none, so an idle relay costs nothing and the chief launches a fresh one.
+The old keepalive script is deleted.
 
 ## Run-mix baseline
 

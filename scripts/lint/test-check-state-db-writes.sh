@@ -871,6 +871,167 @@ for spelling in "bun -c bunfig.toml -e \"require('../telemetry/db.mjs')\"" "bun 
     if [ "$RC" -eq 1 ] && has "TELEMETRY-READ-API scripts/other/e.sh:"; then pass "I2 ${spelling%%-e \"*} reaches the eval flag"; else fail "I2 ${spelling} -> rc=$RC: $OUT"; fi
 done
 
+echo "== C-1417: JS and Python subprocesses, attached --eval= =="
+SPAWN_CHILD='cat scripts/telemetry/read.mjs'
+js_spawn_refused() {
+    gates
+    put "$GO" 'node lib/a.mjs'
+    put "$CK/lib/a.mjs" "$2"
+    put "$CK/lib/child.sh" "$SPAWN_CHILD"
+    put "$CK/lib/child.mjs" "$READ"
+    closure_refuses "C-1417 $1 is followed" "$3"
+}
+js_spawn_refused "cp.spawnSync" "const cp = require('child_process'); cp.spawnSync('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
+js_spawn_refused "import { spawn } from node:child_process" "import { spawn } from 'node:child_process'; spawn('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
+js_spawn_refused "destructured execFileSync" "const { execFileSync } = require('child_process'); execFileSync('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
+js_spawn_refused "namespace import execFile" "import * as cp from 'child_process'; cp.execFile('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
+js_spawn_refused "inline require execSync" "require('child_process').execSync('bash ./child.sh');" "$CK/lib/child.sh:1"
+js_spawn_refused "destructured exec" "const { exec } = require('child_process'); exec('bash ./child.sh');" "$CK/lib/child.sh:1"
+js_spawn_refused "renamed destructured spawn" "const { spawn: run } = require('child_process'); run('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
+js_spawn_refused "spawn of process.execPath" "const { spawn } = require('child_process'); spawn(process.execPath, ['./child.mjs']);" "$CK/lib/child.mjs:1"
+js_spawn_refused "fork" "const { fork } = require('child_process'); fork('./child.mjs');" "$CK/lib/child.mjs:1"
+js_spawn_refused "spawn with shell: true" "const { spawn } = require('child_process'); spawn('bash ./child.sh', { shell: true });" "$CK/lib/child.sh:1"
+gates
+put "$GO" 'node lib/a.mjs'
+put "$CK/lib/a.mjs" "const { spawn } = require('child_process'); spawn('bash', ['./tele.sh']);"
+put scripts/telemetry/real.sh 'echo real'
+ln -s ../../../telemetry/real.sh "$R/$CK/lib/tele.sh" || die "symlink"
+closure_refuses "C-1417 a spawned script behind a symlink into telemetry is followed" "$CK/lib/tele.sh resolves under scripts/telemetry/"
+js_spawn_unclassified() {
+    gates
+    put "$GO" 'node lib/a.mjs'
+    put "$CK/lib/a.mjs" "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/lib/a.mjs:"; then pass "C-1417 $1 is unclassified"; else fail "C-1417 $1 -> rc=$RC: $OUT"; fi
+}
+js_spawn_unclassified "a dynamic spawn script" "const { spawn } = require('child_process'); spawn('bash', [process.argv[2], 'telemetry']);"
+js_spawn_unclassified "a dynamic spawn command" "const { spawnSync } = require('child_process'); spawnSync(process.argv[2], ['telemetry']);"
+js_spawn_unclassified "a dynamic exec string" "const cp = require('child_process'); cp.execSync(process.argv[2] + ' telemetry');"
+js_spawn_unclassified "a template exec string" 'const { execSync } = require("child_process"); execSync(`bash ${process.argv[2]} telemetry`);'
+js_spawn_unclassified "spread arguments to node" "const { execFileSync } = require('child_process'); execFileSync('node', [...process.argv.slice(2), 'telemetry']);"
+js_spawn_unclassified "a literal cwd moves a relative helper" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: 'lib' });"
+js_spawn_refused "a fixed script with a dynamic trailing argument" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh', process.argv[2]]);" "$CK/lib/child.sh:1"
+js_spawn_refused "cwd undefined keeps the working directory" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: undefined });" "$CK/lib/child.sh:1"
+js_spawn_unclassified "a cwd expression that starts with null" "const { spawnSync } = require('child_process'); spawnSync('bash', ['./child.sh'], { cwd: null == process.argv[2] ? 'lib' : process.argv[2] });"
+js_spawn_refused "a pre-quoted shell: true argument" "const { spawn } = require('child_process'); spawn('bash', ['-c', \"'bash ./child.sh'\"], { shell: true });" "$CK/lib/child.sh:1"
+js_spawn_ok() {
+    gates
+    put "$GO" 'node lib/a.mjs'
+    put "$CK/lib/a.mjs" "$2"
+    put "$CK/lib/ok.mjs" 'console.log(1);'
+    put "$CK/lib/ok.sh" 'echo ok'
+    lint
+    want "C-1417 $1 passes (CONTROL)" 0
+}
+js_spawn_ok "a non-telemetry git spawn" "const { spawnSync } = require('child_process'); spawnSync('git', ['status']);"
+js_spawn_ok "a git spawn with a dynamic argument list" "const { spawnSync } = require('child_process'); spawnSync('git', process.argv.slice(2));"
+js_spawn_ok "a dynamic spawn that never names telemetry (the documented ceiling)" "const { spawn } = require('child_process'); spawn('bash', [process.argv[2]]);"
+js_spawn_ok "a clean node child" "const { execFileSync } = require('child_process'); execFileSync('node', ['./ok.mjs']);"
+js_spawn_ok "a clean shell child" "const { exec } = require('child_process'); exec('bash ./ok.sh');"
+js_spawn_ok "RegExp.exec is not a subprocess" "const cp = require('child_process'); /a/.exec('a'); const re = /b/; re.exec('b');"
+js_spawn_ok "a dynamic exec in a file that never loads child_process" "const run = (x) => x.exec(process.argv[2]);"
+py_spawn_refused() {
+    gates
+    put "$GO" 'python3 -I lib/a.py'
+    put "$CK/lib/a.py" "$2"
+    put "$CK/lib/child.sh" "$SPAWN_CHILD"
+    closure_refuses "C-1417 python $1 is followed" "$CK/lib/child.sh:1"
+}
+py_spawn_refused "subprocess.run" "import subprocess
+subprocess.run(['bash', './child.sh'])"
+py_spawn_refused "subprocess.Popen" "import subprocess
+subprocess.Popen(['bash', './child.sh'])"
+py_spawn_refused "subprocess.check_output" "import subprocess
+subprocess.check_output(['bash', './child.sh'])"
+py_spawn_refused "subprocess.call" "import subprocess
+subprocess.call(('bash', './child.sh'))"
+py_spawn_refused "subprocess.check_call" "import subprocess
+subprocess.check_call(['bash', './child.sh'])"
+py_spawn_refused "from subprocess import run" "from subprocess import run as go
+go(['bash', './child.sh'])"
+py_spawn_refused "import subprocess as sp" "import subprocess as sp
+sp.run(['bash', './child.sh'])"
+py_spawn_refused "shell=True string" "import subprocess
+subprocess.run('bash ./child.sh', shell=True)"
+py_spawn_refused "sys.executable child" "import subprocess, sys
+subprocess.run([sys.executable, './child.sh'])"
+py_spawn_unclassified() {
+    gates
+    put "$GO" 'python3 -I lib/a.py'
+    put "$CK/lib/a.py" "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/lib/a.py:"; then pass "C-1417 python $1 is unclassified"; else fail "C-1417 python $1 -> rc=$RC: $OUT"; fi
+}
+py_spawn_unclassified "a dynamic command" "import subprocess, sys
+subprocess.run([sys.argv[1], 'telemetry'])"
+py_spawn_unclassified "a dynamic script for bash" "import subprocess, sys
+subprocess.Popen(['bash', sys.argv[1], 'telemetry'])"
+py_spawn_unclassified "a dynamic shell string" "import subprocess, sys
+subprocess.run(sys.argv[1] + ' telemetry', shell=True)"
+py_spawn_unclassified "a literal cwd moves a relative helper" "import subprocess
+subprocess.run(['bash', './child.sh'], cwd='lib')"
+py_spawn_refused "cwd=None keeps the working directory" "import subprocess
+subprocess.run(['bash', './child.sh'], cwd=None)"
+py_spawn_refused "a fixed script with a dynamic trailing argument" "import subprocess, sys
+subprocess.run(['bash', './child.sh', sys.argv[1]])"
+py_spawn_unclassified "an f-string command" "import subprocess, sys
+subprocess.check_output(f'bash {sys.argv[1]} telemetry', shell=True)"
+py_spawn_ok() {
+    gates
+    put "$GO" 'python3 -I lib/a.py'
+    put "$CK/lib/a.py" "$2"
+    put "$CK/lib/ok.sh" 'echo ok'
+    lint
+    want "C-1417 python $1 passes (CONTROL)" 0
+}
+py_spawn_ok "a git call" "import subprocess
+subprocess.run(['git', 'status'], check=True)"
+py_spawn_ok "a dynamic command that never names telemetry (the documented ceiling)" "import subprocess, sys
+subprocess.run([sys.argv[1]])"
+py_spawn_ok "a clean shell child" "import subprocess
+subprocess.run(['bash', './ok.sh'])"
+py_spawn_ok "a git call with a dynamic argument list" "import subprocess, sys
+subprocess.run(['git'] + sys.argv[1:])"
+py_spawn_ok "an unrelated .run method" "class X:
+    def run(self, a): return a
+X().run(['bash', 'nope.sh'])"
+gates
+put "$GO" 'node --eval=0 lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "C-1417 --eval=<code> still scans the trailing script" "$CK/lib/b.mjs:1"
+for spelling in "--eval='require(\"./lib/c.js\")'" "--print='require(\"./lib/c.js\")'" "-e='require(\"./lib/c.js\")'"; do
+    gates
+    put "$GO" "node $spelling"
+    put "$CK/lib/c.js" "$READ"
+    closure_refuses "C-1417 attached ${spelling%%=*} code is scanned" "$CK/lib/c.js:1"
+    gates
+    put "$GO" "node $spelling lib/b.mjs"
+    put "$CK/lib/c.js" '1;'
+    put "$CK/lib/b.mjs" "$READ"
+    closure_refuses "C-1417 attached ${spelling%%=*} also scans the trailing script" "$CK/lib/b.mjs:1"
+done
+gates
+put "$GO" "node --eval 'require(\"./lib/c.js\")' lib/b.mjs"
+put "$CK/lib/c.js" '1;'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "C-1417 spaced --eval <code> still scans the trailing script" "$CK/lib/b.mjs:1"
+gates
+put "$GO" "bun --eval='require(\"./lib/c.js\")' lib/b.mjs"
+put "$CK/lib/c.js" "$READ"
+closure_refuses "C-1417 bun attached --eval= code is scanned" "$CK/lib/c.js:1"
+gates
+put "$GO" "node --eval='1+1' lib/ok.mjs
+node -e 'console.log(1)' notes
+node --eval 'console.log(2)'"
+put "$CK/lib/ok.mjs" 'console.log(1);'
+lint
+want "C-1417 clean eval spellings and a data argument pass (CONTROL)" 0
+gates
+put "$GO" 'node --eval="$X" lib/ok.mjs'
+put "$CK/lib/ok.mjs" 'console.log(1);'
+lint
+if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $GO:1"; then pass "C-1417 a dynamic attached --eval= is unclassified"; else fail "C-1417 dynamic --eval= -> rc=$RC: $OUT"; fi
+
 echo "== LG8: bun:sqlite writers the line check misses =="
 BUN_IMPORT="import { Database } from 'bun:sqlite';"
 mkroot
