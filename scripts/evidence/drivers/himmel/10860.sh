@@ -19,15 +19,15 @@ R="$w/repo" B="$w/bucket" Q="$w/bucket/bypass-queue"
 OPS=scripts/station-ops
 FILES="$OPS/bypass-launchd.sh $OPS/bypass-flag-tiers.tsv scripts/himmelctl/lib/bypass-flags.json scripts/hooks/t3-maintainer-lib.sh
 scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh"
-mkdir -p "$R" "$Q" "$w/bin" "$w/home/.himmel/state/bypass-service" "$w/bridge" "$w/run"
+mkdir -p "$R" "$Q" "$w/bin" "$w/home" "$w/bridge" "$w/run"
 put() { mkdir -p "$R/${1%/*}"; cp "$src/$1" "$R/$1" || setup "cannot copy $1"; }
 for f in $FILES $OPS/bypass-service.sh scripts/lanes/routing-table.json; do put "$f"; done
+cp -R "$src/$OPS/units" "$R/$OPS/units" || setup "cannot copy the units"
 for f in "$src"/scripts/lib/shims/*; do put "scripts/lib/shims/${f##*/}"; done
 g() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@invalid -C "$R" "$@"; }
 { g init -q && g add -A && g commit -q -m base; } || setup "cannot build the fixture checkout"
 printf '{"allowFrom": ["4242"]}\n' > "$w/access.json"
 : > "$w/bridge/inbound.jsonl"
-printf 'bucket=%s\nrepo=%s\n' "$B" "$R" > "$w/home/.himmel/state/bypass-service/config"
 
 cat > "$w/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
@@ -37,6 +37,7 @@ cat > "$w/bin/launchctl" <<'STUB'
 #!/usr/bin/env bash
 echo "	pid = $(cat "$EV_DIR/pid")"
 STUB
+printf '#!/usr/bin/env bash\n' > "$w/bin/loginctl"
 cat > "$w/bin/getent" <<'STUB'
 #!/usr/bin/env bash
 echo "t:x:1:1::$EV_DIR/home:/bin/bash"
@@ -70,9 +71,12 @@ wait_exit() {
     wait "$DPID"; RC=$?; DPID=""
     [ "$RC" -eq 75 ]
 }
-update_check() {
-    env -u CLAUDECODE HOME="$w/home" PATH="$w/bin:$PATH" BYPASSD_SERVICE_OS=Linux bash "$R/$OPS/bypass-service.sh" restart-if-changed --check 2>&1
+service() {
+    env -u CLAUDECODE -u HANDOVER_DIR HOME="$w/home" TELEGRAM_ACCESS_PATH="$w/access.json" PATH="$w/bin:$PATH" BYPASSD_SERVICE_OS=Linux \
+        bash "$R/$OPS/bypass-service.sh" "$@" 2>&1
 }
+update_check() { service restart-if-changed --check; }
+service on --bucket "$B" > "$w/on.out" || { cat "$w/on.out"; setup "the service did not turn on"; }
 
 echo "1. an idle daemon, one commit to each file it holds in memory"
 for f in $FILES; do
