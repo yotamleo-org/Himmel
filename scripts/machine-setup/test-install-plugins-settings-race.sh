@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# test-install-plugins-settings-race.sh — another program saving a Claude settings file while
-# scripts/machine-setup/install-plugins.sh patches it never loses its save, at every write site.
+# Promise: a save another program makes while install-plugins.sh computes a settings patch is kept, at every write site.
 # A jq shim saves the file right after the installer computed its patch, so the race is deterministic.
 set -uo pipefail
 
@@ -51,6 +50,7 @@ rc=$?
 case "$*" in *"$RACE_MATCH"*) ;; *) exit "$rc" ;; esac
 n=$(($(cat "$RACE_COUNT") + 1))
 cat "$RACE_FILE.lock" > "$RACE_COUNT.lock-seen" 2>/dev/null
+if [ -n "${RACE_STEAL:-}" ] && [ ! -e "$RACE_COUNT.stolen" ]; then echo "$RACE_STEAL" | tee "$RACE_COUNT.stolen" > "$RACE_FILE.lock"; fi
 [ "$n" -le "$RACE_TIMES" ] || exit "$rc"
 echo "$n" > "$RACE_COUNT"
 "$REAL_JQ" --arg n "$n" "$RACE_EDIT" "$RACE_FILE" > "$RACE_FILE.other" && mv "$RACE_FILE.other" "$RACE_FILE"
@@ -93,13 +93,13 @@ new_case() {
     echo '{"theme":"start"}' > "$CASE/proj/.claude/settings.json"
     echo '{"theme":"start"}' > "$CASE/proj/.claude/settings.local.json"
     echo 0 > "$CASE/count"
-    RACE_CREATE="" TIMES=0 EDIT=".theme = \"other-\" + \$n"
+    RACE_CREATE="" STEAL="" TIMES=0 EDIT=".theme = \"other-\" + \$n"
 }
 
 install() {
     # shellcheck disable=SC2086
     (cd "$CASE/proj" && HOME="$CASE/home" HIMMEL_PROVENANCE_DIR="$CASE/provenance" PATH="$TMP/bin:$PATH" RACE_MATCH="$MATCH" RACE_FILE="$FILE" RACE_TIMES="$TIMES" \
-        RACE_COUNT="$CASE/count" RACE_EDIT="$EDIT" RACE_CREATE="$RACE_CREATE" \
+        RACE_COUNT="$CASE/count" RACE_EDIT="$EDIT" RACE_CREATE="$RACE_CREATE" RACE_STEAL="$STEAL" \
         "$BASH" "$script" $ARGS --template "$TEMPLATE") > "$CASE/out" 2>&1
     rc=$?
 }
@@ -147,6 +147,12 @@ group_edits() {
     check "marketplace removed during the patch: exit" 0 "$rc"
     check "marketplace removed during the patch: it is not re-created" false "$(value '.extraKnownMarketplaces | has("m1")')"
 
+    new_case strip-set; pick_write_site strip; TIMES=1 EDIT='.enabledPlugins["on@m1"] = false'
+    install
+    check "a plugin turned off during the strip: exit" 0 "$rc"
+    check "a plugin turned off during the strip: the other value is kept" false "$(value '.enabledPlugins["on@m1"]')"
+    check "a plugin turned off during the strip: the rest is stripped" false "$(value '.enabledPlugins | has("od@m1")')"
+
     new_case torn; pick_write_site enable; TIMES=1 EDIT='"not an object"'
     install
     check "the file stops being an object during the patch: exit" 1 "$rc"
@@ -171,6 +177,14 @@ group_locks() {
     check "a lock left by a dead process: exit" 0 "$rc"
     check "a lock left by a dead process: the patch landed" true "$(value "$LANDED")"
     check "a lock left by a dead process: the lock is gone" 0 "$(litter)"
+
+    new_case stolen-lock; pick_write_site enable
+    STEAL=$(bash -c 'echo $$')
+    install
+    check "the lock is taken over during the patch: exit" 0 "$rc"
+    check "the lock is taken over during the patch: it says so" 1 "$(grep -c "was taken over while" "$CASE/out")"
+    check "the lock is taken over during the patch: the patch landed" true "$(value "$LANDED")"
+    check "the lock is taken over during the patch: the lock is gone" 0 "$(litter)"
 
     new_case live-lock; pick_write_site strip
     sleep 120 > /dev/null 2>&1 &
@@ -200,6 +214,6 @@ ran=$(grep -cE '^(ok|FAIL): ' "$TMP/all.log")
 failed=$(grep -c '^FAIL: ' "$TMP/all.log")
 
 echo
-if [ "$failed" -eq 0 ] && [ "$ran" -eq 76 ]; then echo "ALL PASS ($ran checks)"; exit 0; fi
-echo "$failed FAILURE(S), $ran of 76 checks ran"
+if [ "$failed" -eq 0 ] && [ "$ran" -eq 83 ]; then echo "ALL PASS ($ran checks)"; exit 0; fi
+echo "$failed FAILURE(S), $ran of 83 checks ran"
 exit 1

@@ -129,7 +129,7 @@ settings_lock() {
       *)
         blank=0
         if ! kill -0 "$owner" 2>/dev/null && ! ps -p "$owner" >/dev/null 2>&1 \
-             && [[ "$(cat "$lock" 2>/dev/null)" == "$owner" ]]; then
+             && [[ "$(cat "$lock" 2>/dev/null)" == "$owner" ]]; then # read-sink-ok: the lock beside the settings file; its text is only compared with a pid
           rm -f "$lock" 2>/dev/null || true
           continue
         fi ;;
@@ -160,6 +160,12 @@ settings_patch_locked() {
       return 1
     fi
     [[ "$(jq -cS . "$SETTINGS_SNAP")" != "$(jq -cS . "$SETTINGS_NEW")" ]] || return 3
+    if [[ "$(cat "$SETTINGS_LOCK" 2>/dev/null)" != "$$" ]]; then
+      why="lost its lock while it was patched"
+      echo "  $SETTINGS_LOCK was taken over while $file was patched ($tag)" >&2
+      settings_lock "$file" || return 1
+      continue
+    fi
     # The claude CLI takes no lock and rename() cannot compare first, so only a save between these two calls goes unseen: https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html
     cmp -s "$file" "$SETTINGS_SNAP" || { why="kept changing while it was patched"; echo "  $file changed while it was patched ($tag)" >&2; continue; }
     # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
@@ -526,7 +532,7 @@ if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]]; then
   # shellcheck disable=SC2016  # $pre, $absent, $specs and $k are jq variables, not shell expansions
   settings_patch "$USER_FILE" strip --argjson pre "$USER_PRE_ENABLED_JSON" --argjson absent "$USER_EP_ABSENT" --argjson specs "$USER_SPECS_JSON" '
        reduce $specs[] as $k (.;
-         if ($pre | has($k)) then .enabledPlugins[$k] = $pre[$k] else del(.enabledPlugins[$k]) end)
+         if .enabledPlugins[$k] != true then . elif ($pre | has($k)) then .enabledPlugins[$k] = $pre[$k] else del(.enabledPlugins[$k]) end)
        | if $absent and ((.enabledPlugins // {}) | length) == 0 then del(.enabledPlugins) else . end
      ' || STRIP_RC=$?
   if [[ $STRIP_RC -ne 0 && $STRIP_RC -ne 3 ]]; then
