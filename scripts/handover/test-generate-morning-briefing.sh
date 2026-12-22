@@ -22,7 +22,7 @@ export MORNING_WAITING_DIR=""
 export SHIFTS_FILE=""
 export MORNING_SHIFT_CMD=""
 export CLIP_FUNNEL_VAULT=""
-unset OBSIDIAN_VAULT_PATH 2>/dev/null || true
+unset OBSIDIAN_VAULT_PATH HIMMEL_UI_READ_MODEL 2>/dev/null || true
 
 PASS=0
 FAIL=0
@@ -51,6 +51,7 @@ assert_absent() {
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 export HIMMEL_FAILURE_REVIEW_DIR="$TMP_ROOT/failure-review"
+export HIMMEL_USAGE_STORE="$TMP_ROOT/no-usage" T3CODE_HOME="$TMP_ROOT/no-t3"
 mkdir -p "$TMP_ROOT/emptyroot"; : > "$TMP_ROOT/emptyroot/.env"
 export GH_READ_ENV_ROOT="$TMP_ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
 mkdir -p "$TMP_ROOT/emptyconf" "$TMP_ROOT/emptycache"
@@ -348,7 +349,8 @@ out=$(FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
     run_script --since "$MARKER" --out "$OUT_TL")
 file=$(cat "$OUT_TL")
 assert_contains "tldr 1 in-flight" "**1** in-flight" "$file"
-assert_contains "tldr links the Board" "Backlog: on the Board" "$file"
+assert_contains "tldr points at Status" "Backlog: on Status" "$file"
+assert_absent "tldr: the retiring Board is not named" "on the Board" "$file"
 assert_contains "order advance"    "Advance 1 In-Progress ticket(s)." "$file"
 
 echo "TEST: 10764 — what the operator owes is numbered Needs you items, never an empty inbox"
@@ -358,10 +360,12 @@ printf '%s\n' '{"op":"add","id":"o1","kind":"step","text":"sign the v1.1.3 relea
 out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" run_script --since "$MARKER" --out "$TMP_ROOT/owed.md")
 file=$(cat "$TMP_ROOT/owed.md")
 assert_contains "10764: an open signature is the first numbered Needs you item" "1. Needs you: ACME-9 sign the v1.1.3 release spec" "$file"
+assert_contains "13211: what waits on you counts the owed items, and says the list may be short" "at least **2** item(s) need you (not read: " "$(lead_of "$file")"
 assert_contains "10764: an owed proof marked for the operator is listed" "2. Needs you: run the VM upgrade proof" "$file"
 assert_absent "10764: a chief-owed ledger row is not the operator's" "chief validates a proof" "$file"
 assert_absent "10764: no empty-inbox line while items are open" "Nothing waiting on you" "$file"
 out=$(BRIEFING_BUN=/bin/false run_script --since "$MARKER" --out "$TMP_ROOT/owed-unread.md")
+assert_contains "13211: an owed reader that did not run is not a zero" "Items that need you: not available (the owed reader did not run)" "$(cat "$TMP_ROOT/owed-unread.md")"
 assert_contains "10764: an unread owed source is said" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-unread.md")"
 out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm.md" --llm)
 file=$(cat "$TMP_ROOT/owed-llm.md")
@@ -723,6 +727,22 @@ FAKE_JIRA_VERSIONS=$'v1.1.3\tfalse\t\tfalse' FAKE_JIRA_JQL_OUT="" \
     run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 assert_contains "release: a version with no rows reads not available, not 0/0" "Release progress: not available" "$(lead_of "$(cat "$OUT_REL")")"
 
+echo "TEST: 13211 — release progress is counted from the Jira mirror, past the 1000-row cap of a Jira query"
+MIRROR="$TMP_ROOT/mirror/ACME"; mkdir -p "$MIRROR"
+awk -v dir="$MIRROR" 'BEGIN { for (i = 1; i <= 1205; i++) { f = dir "/ACME-" i ".md"
+    printf "---\nkey: \"ACME-%d\"\nstatus: \"%s\"\nfixVersions: [\"%s\"]\nupdated: \"2026-10-28T10:00:00Z\"\n---\n# ACME-%d: t\n", i, (i <= 1100 ? "Done" : "To Do"), (i <= 1203 ? "v1.1.3" : "v1.1.4"), i > f; close(f) } }'
+printf 'v1.1.3\tfalse\t\tfalse\nv1.1.4\tfalse\t\ttrue\n' > "$MIRROR.versions.tsv"
+CAPPED_ROWS="$(awk 'BEGIN { for (i = 1; i <= 1000; i++) printf "K-%d\tTask\tDone\tx\n", i }')"
+JIRA_PROJECT_KEY=ACME HIMMEL_JIRA_MIRROR="$MIRROR" FAKE_JIRA_VERSIONS=$'v1.1.3\tfalse\t\tfalse' FAKE_JIRA_JQL_OUT="$CAPPED_ROWS" \
+    run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
+lead=$(lead_of "$(cat "$OUT_REL")")
+assert_contains "13211: the full counts of the mirror are shown" "Release progress: v1.1.3 **1100**/1203 done (Jira mirror, newest change 2026-10-28)" "$lead"
+assert_absent "13211: no capped total" "1000+" "$lead"
+assert_absent "13211: an archived version in the mirror is left out" "v1.1.4" "$lead"
+JIRA_PROJECT_KEY=ACME BRIEFING_BUN=/bin/false HIMMEL_JIRA_MIRROR="$MIRROR" FAKE_JIRA_VERSIONS=$'v1.1.3\tfalse\t\tfalse' FAKE_JIRA_JQL_OUT=$'ACME-1\tTask\tDone\ta\nACME-3\tTask\tTo Do\tc' \
+    run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
+assert_contains "13211: an unread mirror falls back to the Jira query" "Release progress: v1.1.3 **1**/2 done" "$(lead_of "$(cat "$OUT_REL")")"
+
 echo "TEST: adopted project prints its own report with no tracker"
 HIMMEL_SRC="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ADOPTED="$TMP_ROOT/adopted"
@@ -919,6 +939,24 @@ MORNING_SHIFT_SPEND_CMD="false" SHIFTS_FILE="$SH_FILE2" MORNING_TODAY=2026-10-29
 dayrow=$(shift_row "2026-10-28T08:00:00\\+01:00" "$(cat "$SH_DIR/spend-na.md")")
 assert_contains "spend table: a failing reader leaves every spend cell not available" "| not available | not available | not available | not available | not available |" "$dayrow"
 
+assert_contains "13211: no usage store reads not available, never 0.00" "Cost at list prices: not available (the usage store has no priced row for 2026-10-28 or 2026-10-29)" "$sp"
+
+echo "TEST: 13211 — the Cost store fills the day's spend and the cost of each shift's days; a closed shift's span ends at its close"
+COST_STORE="$TMP_ROOT/usage"; mkdir -p "$COST_STORE"
+cost_row() { printf '{"kind":"phase-cost","day":"%s","session":"%s","parent":null,"lane":"claude","class":"chief","model":"claude-opus-5-6","phase":"chief-turns","phase_rule":"v1","calls":2,"in":1,"out":1,"cache_read":0,"cc_5m":0,"cc_1h":0,"usd":%s,"mark":"%s"}\n' "$@"; }
+{ cost_row 2026-10-28 s1 3600 counted; cost_row 2026-10-28 s2 32.1 counted; cost_row 2026-10-29 s1 12.5 unpriced; } > "$COST_STORE/records.jsonl"
+SH_FILE_OPEN="$SH_DIR/shifts-open.jsonl"
+{ jq -c '.chiefs[0].span.end = null' <<< "$ROW_DAY"; jq -c '.chiefs[0].span.end = null' <<< "$ROW_EVE"; } > "$SH_FILE_OPEN"
+HIMMEL_USAGE_STORE="$COST_STORE" SHIFTS_FILE="$SH_FILE_OPEN" MORNING_TODAY=2026-10-29 run_script --since "$MARKER" --out "$SH_DIR/cost.md" >/dev/null
+co=$(cat "$SH_DIR/cost.md")
+assert_contains "13211: the day's spend is the Cost page figure, a partly priced day a floor" "**\$3632.10** on 2026-10-28 · at least **\$12.50** on 2026-10-29" "$co"
+assert_contains "13211: a shift inside one day carries that day's cost" "| \$3632.10 on 2026-10-28 |" "$(shift_row "2026-10-28T08:00:00\\+01:00" "$co")"
+assert_contains "13211: a shift over midnight names both days, never a sum" "| \$3632.10 on 2026-10-28 · at least \$12.50 on 2026-10-29 |" "$(shift_row "2026-10-28T20:00:00\\+01:00" "$co")"
+assert_contains "13211: a chief that outlived a day shift ends at its close" "| IC-roadmap-chief | 08:00 to 20:00 |" "$co"
+assert_contains "13211: a chief that outlived a night shift ends at its close" "| IJ-roadmap-chief | 20:00 to 08:00 |" "$co"
+assert_absent "13211: no closed shift reads to open" "to open" "$co"
+if grepq "$co" -E '^> Written: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$'; then pass "13211: the report carries the time it was written"; else fail "13211: the report carries the time it was written"; fi
+
 echo "TEST: the Chiefs section lists each chief of the counted shifts with its span and shift"
 assert_contains "chiefs: heading"     "## 👥 Chiefs" "$sp"
 assert_contains "chiefs: a chief row" "IC-roadmap-chief" "$sp"
@@ -1110,7 +1148,7 @@ file=$(cat "$OUT_BL2")
 if grepq "$file" -E '^## .*Backlog'; then fail "backlog: no Backlog heading"; else pass "backlog: no Backlog heading"; fi
 assert_absent   "backlog: the To Do tickets are not listed" "ACME-801" "$file"
 assert_absent   "backlog: the suggested order does not offer the backlog" "Pull from the" "$file"
-assert_contains "backlog: the TL;DR links once to the Board" "Backlog: on the Board" "$file"
+assert_contains "backlog: the TL;DR points once to Status" "Backlog: on Status" "$file"
 assert_contains "backlog: --backlog-limit says it is ignored" "--backlog-limit is ignored" "$err"
 
 echo "TEST: stale table lists idle remote branches whose PR is not open"
