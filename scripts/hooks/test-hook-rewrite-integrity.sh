@@ -2829,7 +2829,7 @@ launch_cmd() {
     --arg cmd "$cmd" --arg cwd "$cwd" --arg lane "${LC_LANE:-}" \
     '{session_id:$sid, hook_event_name:$ev, tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd}
      + (if $lane == "" then {} else {himmel_lane:$lane} end)' > "$T/lc.payload"
-  (cd "$cwd" && CLAUDE_PROJECT_DIR="$proj" HIMMEL_HOOK_INTEGRITY_DIR="$rec" WT_PROBE="$WT_PROBE" \
+  (cd "$cwd" && unset GIT_CONFIG_COUNT && CLAUDE_PROJECT_DIR="$proj" HIMMEL_HOOK_INTEGRITY_DIR="$rec" WT_PROBE="$WT_PROBE" \
     node "$launcher" "$@" <"$T/lc.payload" >"$T/last.out" 2>"$T/last.err")
   LAST_RC=$?
 }
