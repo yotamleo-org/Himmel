@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # evidence: The Pages upload action, the CI image lock and the obsidian-triage scraping and transcription locks are at the bumped releases, orjson is gone from the scraping lock, and the plugin version is raised so an update picks the locks up.
 # not-shown: installing the locks and the Pages deploy, which need the network (https://pip.pypa.io/en/stable/topics/secure-installs/)
 # mutate: marketplace/plugins/obsidian-triage/.claude-plugin/plugin.json::"version"
