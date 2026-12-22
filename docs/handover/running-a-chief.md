@@ -59,8 +59,9 @@ checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
 check and `go.sh` reads no hold, so before signing with `go.sh` the chief checks
-the holds itself (a held or operator label, a `merge-hold:` line, a brief that
-keeps the merge for the chief) and holds the PR while one stands.
+the holds itself (a held or operator label, a `merge-hold:` line) and holds the
+PR while one stands. A brief that keeps the merge for the chief is no hold: the
+chief signs and merges that PR itself.
 A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope
 or stop a worker, and it acts on that. Your rulings reach the chief from you
