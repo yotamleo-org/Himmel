@@ -433,6 +433,20 @@ for or_slug in "$OPENROUTER_MODEL" "$OPENROUTER_HAIKU" "$OPENROUTER_SONNET" "$OP
   case "$or_slug" in anthropic/claude-*) ;; *) or_all_anthropic=0 ;; esac
   ! or_adaptive_only "$or_slug" || or_adaptive=1
 done
+if [ "$or_adaptive" -eq 1 ] && [ -n "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
+  node -e '
+let b; try { b = JSON.parse(process.argv[1]); } catch { process.exit(0); }
+if (!b || typeof b !== "object" || Array.isArray(b)) process.exit(0);
+const bad = [];
+if (b.thinking !== undefined && !(b.thinking && b.thinking.type === "adaptive")) bad.push("thinking.type " + JSON.stringify(b.thinking && b.thinking.type));
+else if (b.thinking && "budget_tokens" in b.thinking) bad.push("thinking.budget_tokens");
+for (const k of ["temperature", "top_p", "top_k"]) if (k in b) bad.push(k);
+if (b.tool_choice && (b.tool_choice.type === "any" || b.tool_choice.type === "tool")) bad.push("tool_choice.type " + JSON.stringify(b.tool_choice.type));
+if (!bad.length) process.exit(0);
+console.error("claude-openrouter: CLAUDE_CODE_EXTRA_BODY sets " + bad.join(", ") + ", which Opus and Sonnet 5.6 reject with HTTP 400; unset it or send {\"thinking\":{\"type\":\"adaptive\"}} and set the effort instead. Refusing to launch.");
+process.exit(2);
+' -- "$CLAUDE_CODE_EXTRA_BODY" || exit 2
+fi
 if [ "$or_all_anthropic" -eq 1 ]; then
   if [ -z "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
     if [ "$or_adaptive" -eq 1 ]; then
@@ -447,20 +461,6 @@ else
       echo "claude-openrouter: dropping CLAUDE_CODE_EXTRA_BODY - it carries Anthropic-only flags and a non-Anthropic model is in the tier set." >&2
       unset CLAUDE_CODE_EXTRA_BODY ;;
   esac
-fi
-if [ "$or_adaptive" -eq 1 ] && [ -n "${CLAUDE_CODE_EXTRA_BODY:-}" ]; then
-  node -e '
-let b; try { b = JSON.parse(process.argv[1]); } catch { process.exit(0); }
-if (!b || typeof b !== "object" || Array.isArray(b)) process.exit(0);
-const bad = [];
-if (b.thinking !== undefined && !(b.thinking && b.thinking.type === "adaptive")) bad.push("thinking.type " + JSON.stringify(b.thinking && b.thinking.type));
-else if (b.thinking && "budget_tokens" in b.thinking) bad.push("thinking.budget_tokens");
-for (const k of ["temperature", "top_p", "top_k"]) if (k in b) bad.push(k);
-if (b.tool_choice && (b.tool_choice.type === "any" || b.tool_choice.type === "tool")) bad.push("tool_choice.type " + JSON.stringify(b.tool_choice.type));
-if (!bad.length) process.exit(0);
-console.error("claude-openrouter: CLAUDE_CODE_EXTRA_BODY sets " + bad.join(", ") + ", which Opus and Sonnet 5.6 reject with HTTP 400; unset it or send {\"thinking\":{\"type\":\"adaptive\"}} and set the effort instead. Refusing to launch.");
-process.exit(2);
-' "$CLAUDE_CODE_EXTRA_BODY" || exit 2
 fi
 if [ "${WORKER_SESSION_LANE:-}" = openrouter ]; then
   echo "claude-openrouter: lane=openrouter slug=$OPENROUTER_MODEL alias=$ANTHROPIC_MODEL labels=$or_label" >&2

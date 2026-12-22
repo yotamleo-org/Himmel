@@ -597,7 +597,9 @@ for body in '{"thinking":{"type":"disabled"}}' '{"thinking":{"type":"enabled","b
 done
 CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 t "a disabled-thinking body refuses when only a tier is 5.6" 2
 CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 t "a sampling body refuses for a 5.6 tier beside an openai main" 2
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=openai/gpt-x OPENROUTER_SONNET=anthropic/claude-sonnet-5.6 t "a disabled-thinking body refuses, not drops, for a 5.6 tier beside an openai main" 2
 CLAUDE_CODE_EXTRA_BODY='{"temperature":0}' OPENROUTER_MODEL=openai/gpt-x t "a sampling body still launches for an all-openai tier set" 0
+check "the sampling body reaches an all-openai tier set" has_env 'CLAUDE_CODE_EXTRA_BODY={"temperature":0}'
 CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}' OPENROUTER_MODEL=anthropic/claude-opus-5.6 t "caller adaptive body with a 5.6 model launches" 0
 check "caller adaptive body passes through unchanged" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}'
 CLAUDE_CODE_EXTRA_BODY='{"metadata":{"user_id":"x"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 t "caller neutral body with a 5.6 model launches" 0
