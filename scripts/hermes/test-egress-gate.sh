@@ -355,6 +355,7 @@ for m in deepseek/ds-1 Qwen/Q-1 qwen/q-1:nitro; do
     check_contains "salus x openrouter: ...by the blocklist ($m)" "is blocked for salus" "$err"
 done
 refused_by_list() {
+    check "salus x openrouter: $1 (rc 4)" 4 "$rc"
     check_contains "salus x openrouter: $1" "$2" "$err"
     check_contains "salus x openrouter: $1 (the list refuses, not the matrix)" "blocklist does not clear model" "$err"
 }
@@ -386,6 +387,9 @@ rm -rf "$HOME/.himmel"
 ln -s "$HOME/gone" "$HOME/.himmel"
 salus_gate --model mistral/m-1
 refused_by_list "a config folder symlink to a missing folder refuses" "(ENOENT)"
+mkdir "$HOME/gone"
+salus_gate --model mistral/m-1
+refused_by_list "a linked config folder that came back without its config refuses" "(ENOENT)"
 rm -f "$HOME/.himmel"
 salus_gate --model mistral/m-1
 check_contains "salus x openrouter: no config at all blocks nothing by model, the matrix decides" "in the egress matrix" "$err"

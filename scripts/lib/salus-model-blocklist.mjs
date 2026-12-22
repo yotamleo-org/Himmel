@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // salus-model-blocklist.mjs - the user's list of model vendors and models that never see salus content through OpenRouter (egress.openrouter_salus_blocked in the policy config.json). It judges models only: whether salus may use OpenRouter at all stays with egress-matrix.json. Callers apply it to salus content only.
 // Usage: node salus-model-blocklist.mjs <label>=<vendor/model>... Exit 0 none blocked, 3 refused (a blocked model, or a list or model name that cannot be read), 2 usage.
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,12 +22,12 @@ export function parseBlocklist(doc) {
   return list.map((e) => e.toLowerCase());
 }
 
-const isDanglingLink = (p) => Boolean(lstatSync(p, { throwIfNoEntry: false })) && !existsSync(p);
+const isLink = (p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 
 export function loadBlocklist(file = require("./policy-home.cjs").policyConfigPath()) {
   let text;
   try { text = readFileSync(file, "utf8"); } catch (e) {
-    if (e?.code === "ENOENT" && !isDanglingLink(file) && !isDanglingLink(dirname(file))) return [];
+    if (e?.code === "ENOENT" && !isLink(file) && !isLink(dirname(file))) return [];
     throw new Error(`cannot read ${file} (${e?.code ?? e})`);
   }
   let doc;
