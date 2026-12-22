@@ -41,7 +41,7 @@ echo "== 2. control: a cited text really gone still fails"
 first="$(printf '%s\n' "$cited" | head -1)"
 node -e 'const fs=require("fs");const m=require(process.argv[1]);const x=[...m.nodes,...m.edges].find(x=>x.source&&x.source.file===process.argv[2]);const p=process.argv[3];fs.writeFileSync(p,fs.readFileSync(p,"utf8").split(x.source.text).join("REWORDED"))' "$t/docs/guide/dev-graph/graph.json" "$first" "$t/$first"
 bash "$t/scripts/docs/test-workflow-page-drift.sh" "$t" > "$w/gone.out" 2>&1; gone_rc=$?
-echo "new suite with the text of $first reworded: exit $gone_rc"
+echo "new suite with one cited text reworded: exit $gone_rc"
 if [ "$gone_rc" -eq 0 ] || ! grep -q 'the text is gone' "$w/gone.out"; then bad="$bad gone-not-red"; echo "a reworded target did not fail"; fi
 echo "the new suite names $(grep -c 'the text is gone' "$w/gone.out") missing texts"
 
