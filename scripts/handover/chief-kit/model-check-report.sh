@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Worker-run evidence for a PR that changes a modelled source; never a GO or a substitute for review.
 # Prepared models and the pinned upstream /statechart compiler stay outside this repo.
-# Exit: 0 bounded checks hold; 1 counterexample; 2 error/incomplete; 3 Java absent (off).
+# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 Java absent (off).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -165,7 +165,7 @@ replay_verdict=''
 replay_note() {
     local ids
     git cat-file -e "$head:$registry_path" 2>/dev/null || return 0
-    ids="$(git show "$head:$registry_path" | jq -r --arg t "$target" '[.models[] | select(.report_target == $t) | .id] | join(", ")')" || return 0
+    ids="$(git show "$head:$registry_path" | jq -r --arg t "$target" '[.models[] | select(.report_target == $t) | .id | gsub("[^A-Za-z0-9._-]"; "?")] | join(", ")')" || return 0
     [ -n "$ids" ] || return 0
     printf '## Real-code replay\n\nNot run for the target %s. This is not a pass. Run the report with a model id: %s.\n\n' "$target" "$ids" > "$work/replay.md"
 }
@@ -215,6 +215,11 @@ if sys.argv[3] == 'CONFIRMED':
 report.write_text(text)
 REPLAY
 }
+recheck_head() {
+    local latest
+    latest="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json headRefOid --jq .headRefOid)" || error "cannot recheck PR head; report is not current: $run/report.md"
+    [ "$latest" = "$head" ] || error "PR head changed; discard this stale report: $run/report.md"
+}
 limit="$(command -v timeout)" || error 'missing timeout'
 {
     printf '#!/usr/bin/env bash\nexec %q -k 5s 60s %q -Xmx512m -XX:ActiveProcessorCount=2 "$@"\n' "$limit" "$java"
@@ -229,8 +234,9 @@ if [ "$rc" -gt 1 ] || [ ! -s "$run/output/report.md" ]; then
     printf 'Model checking did not complete; no bug or shortest path can be ruled out.\n\nPR: #%s\nHead: %s\nTarget: %s\nStatechart tree SHA-256: %s\nRunner exit: %s\nSee runner.log.\n' "$pr" "$head" "$source_label" "$runner_sha" "$rc" > "$run/report.md"
     add_replay || error "cannot add the replay to $run/report.md"
     printf 'model-check-report: incomplete: %s\n' "$run/report.md" >&2
-    [ "$replay_verdict" != CONFIRMED ] || exit 1
-    exit 2
+    [ "$replay_verdict" = CONFIRMED ] || exit 2
+    recheck_head
+    exit 1
 fi
 if ! python3 -I - "$run" "$pr" "$head" "$source_label" "$runner_sha" <<'PY'
 import pathlib, re, sys
@@ -268,11 +274,10 @@ if [ -s "$run/output/chart.mmd" ]; then
     cp "$run/output/chart.mmd" "$run/chart.mmd" || error 'cannot retain chart'
     chart="$run/chart.mmd"
 fi
-latest="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json headRefOid --jq .headRefOid)" || error "cannot recheck PR head; report is not current: $run/report.md"
-[ "$latest" = "$head" ] || error "PR head changed; discard this stale report: $run/report.md"
+recheck_head
+if [ "$replay_verdict" = CONFIRMED ]; then rc=1
+elif grep -Eq '^Model checking is incomplete;|^## (Rules not checked|TLC stopped)' "$run/report.md"; then rc=2
+elif [ "$rc" -eq 0 ]; then case "$replay_verdict" in ''|CLEAR-BOUNDED) ;; *) rc=2 ;; esac; fi
 printf 'model-check-report: report=%s chart=%s head=%s exit=%s\n' "$run/report.md" "$chart" "$head" "$rc"
 [ -z "$replay_verdict" ] || printf 'model-check-report: replay=%s\n' "$replay_verdict"
-[ "$replay_verdict" != CONFIRMED ] || exit 1
-if grep -Eq '^Model checking is incomplete;|^## (Rules not checked|TLC stopped)' "$run/report.md"; then exit 2; fi
-if [ "$rc" -eq 0 ]; then case "$replay_verdict" in ''|CLEAR-BOUNDED) ;; *) exit 2 ;; esac; fi
 exit "$rc"

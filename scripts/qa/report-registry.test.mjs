@@ -35,7 +35,8 @@ function harness(t, commits, options = {}, { files = null, registry = null } = {
   exec(join(bin, 'gh'), 'case " $* " in *" --jq "*) echo "$EXPECTED_HEAD" ;; *) echo "$PR_METADATA" ;; esac\n');
   exec(join(bin, 'node'), `printf '%s\\n' "$*" >> "$NODE_CALLS"\nexec '${process.execPath}' "$@"\n`);
   mkdirSync(join(dir, 'compiler'));
-  exec(join(dir, 'compiler/statechart'), `"$JAVA" -version || exit 2
+  exec(join(dir, 'compiler/statechart'), `[ -z "$COMPILER_FAILS" ] || exit 2
+"$JAVA" -version || exit 2
 while [ "$#" -gt 0 ]; do [ "$1" != --out ] || out="$2"; shift; done
 mkdir -p "$out" && printf '# Model\\n\\n## Rules that hold\\nSafe\\n' > "$out/report.md"
 `);
@@ -59,7 +60,7 @@ mkdir -p "$out" && printf '# Model\\n\\n## Rules that hold\\nSafe\\n' > "$out/re
     const made = existsSync(bucket) ? readdirSync(bucket).find((n) => n.startsWith(`pr-7-${head}-${target}.`)) : undefined;
     const out = made ? join(bucket, made) : null;
     const nodeCalls = existsSync(env.NODE_CALLS) ? readFileSync(env.NODE_CALLS, 'utf8') : '';
-    return { ...r, out, nodeCalls, report: out ? readFileSync(join(out, 'report.md'), 'utf8') : '' };
+    return { ...r, out, nodeCalls, report: out && existsSync(join(out, 'report.md')) ? readFileSync(join(out, 'report.md'), 'utf8') : '' };
   };
   return { head, run, state };
 }
@@ -97,6 +98,15 @@ test('a confirmed replay fails the report', (t) => {
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.report, /^The real-code replay confirms a product failure\.\n/);
   assert.match(r.report, /Verdict: CONFIRMED\n[^]*A confirmed product failure on the real code\./);
+  assert.match(r.stdout, / exit=1\n/);
+});
+
+test('a confirmed replay survives a failed compiler, but not a head that moved', (t) => {
+  const h = harness(t, [GOOD, { 'thing.sh': 'echo bad\n' }]);
+  const stale = h.run('thing', { COMPILER_FAILS: '1', EXPECTED_HEAD: 'a'.repeat(40) });
+  assert.equal(stale.status, 2, stale.stderr);
+  assert.match(stale.stderr, /PR head changed; discard this stale report/);
+  assert.equal(h.run('thing', { COMPILER_FAILS: '1' }).status, 1);
 });
 
 test('a model witness and an infrastructure fault are neither a product failure nor a pass', (t) => {
@@ -113,12 +123,13 @@ test('the two old targets never call the replay, so the replay and the report ca
   for (const m of registry.models.filter((x) => x.report_target)) assert.ok(LEGACY.includes(m.report_target), m.id);
   assert.deepEqual(registry.models.filter((m) => LEGACY.includes(m.id)), []);
   const source = 'scripts/handover/queue-lock.sh';
-  const json = JSON.stringify({ models: [{ id: 'thing', report_target: 'queue-lock' }] });
+  const json = JSON.stringify({ models: [{ id: 'thing', report_target: 'queue-lock' }, { id: 'x\n\n## Forged\n', report_target: 'queue-lock' }] });
   const h = harness(t, [{ ...GOOD, [source]: '# fixture\n' }], {}, { registry: json, files: [source] });
   const r = h.run('queue-lock');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.nodeCalls, '');
-  assert.match(r.report, /Not run for the target queue-lock\. This is not a pass\. Run the report with a model id: thing\./);
+  assert.match(r.report, /Not run for the target queue-lock\. This is not a pass\. Run the report with a model id: thing, x\?/);
+  assert.doesNotMatch(r.report, /^## Forged/m);
 });
 
 test('the ledger has a private default path, one override variable and a --ledger that wins', (t) => {

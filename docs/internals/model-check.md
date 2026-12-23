@@ -170,7 +170,7 @@ The rule "a ticket is In Progress only while a live owner holds it" has its own 
 `<bucket>/specs/models/ticket-ownership/`: `TicketOwnership.tla` with a `new.cfg` that holds
 (`InProgressImpliesOwner`, `NoStuckUnflagged`, `HeldLeavesInProgress`) and one `red-*.cfg` per rule that sets
 `RULE = "old"` (the date-based wait) and must fail that rule. `chart/` holds the one-ticket statechart (`chart.mmd`).
-For a PR that touches its sources, `model-check-report.sh <pr> ticket-ownership` takes it as a model id. To check
+For a PR that touches its sources, `model-check-report.sh <pr> ticket-ownership <absolute-model.tla> <absolute-view.mjs>` takes it as a model id. To check
 the model with no PR, run TLC directly with the jar `setup-statechart.sh --check` names
 (`java -cp <tla2tools.jar> tlc2.TLC -config new.cfg TicketOwnership.tla`), and draw the chart with the vendored
 `statechart` script under the same 60 s / 512 MiB limits. The model's code anchor is `status-drift.sh`: change the

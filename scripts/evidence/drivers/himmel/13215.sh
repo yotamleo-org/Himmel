@@ -120,6 +120,7 @@ JS
 node "$w/check.mjs" "$repo" "$w" || fail "a replay bound does not hold"
 
 report_uses_registry() {
+    unset HIMMEL_QA_LEDGER
     echo "1. the ledger has a default path"
     said="$(HOME="$w/ledger-home" node scripts/qa/qa-scorecard.mjs 2>&1)" || fail "the scorecard needs a ledger argument: $said"
     printf '%s\n' "${said%%$'\n'*}"
