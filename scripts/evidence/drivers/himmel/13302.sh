@@ -23,4 +23,9 @@ jq -r '.[] | "   \(.id) \(.status)"' "$tmp/rows.json"
 [ "$rc" -eq 0 ] || fail "a row failed"
 [ "$(jq '[.[] | select(.id == "1.6" or .id == "1.13") | select(.status != "fail")] | length' "$tmp/rows.json")" = 2 ] || fail "the command or approval row failed"
 [ "$(jq '[.[] | select(.id == "1.6") | .ms.thread | select(. != null)] | length' "$tmp/rows.json")" = 1 ] || fail "the command was not delivered to the thread"
+echo "2. the HTTP front and the poller behind it"
+TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP|HTTP callers share' >"$tmp/test" 2>&1
+rc=$?
+echo "   exit $rc"
+[ "$rc" -eq 0 ] || fail "the HTTP front tests failed: $(tail -c 400 "$tmp/test")"
 echo "EVIDENCE-CLAIM holds"
