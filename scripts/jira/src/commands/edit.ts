@@ -318,7 +318,7 @@ function labelsAfter(current: string[], o: EditOptions): string[] {
 }
 
 function contractDiagnostics(t: Snapshot, body: BodyInput, sectors: readonly string[] | undefined): Diagnostic[] {
-  const out = bodyDiagnostics(body, t.type, t.labels);
+  const out = bodyDiagnostics(body, t.type, t.labels).filter((d) => d.rule !== 'proof.repro');
   const home = homeVerdict(t.type, { sector: t.sector, parent: t.parent, labels: t.labels }, sectors);
   if (home.action !== 'ok') out.push({ rule: 'home', field: 'home', severity: home.action === 'refuse' ? 'error' : 'warning', message: home.message });
   return out;
