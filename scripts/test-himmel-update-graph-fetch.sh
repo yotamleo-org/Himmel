@@ -38,6 +38,9 @@ PUBLISH="$HERE/graphify/publish-graph-channel.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-graph-fetch.XXXXXX")" || exit 1
 TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=lib/npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 
 export USERPROFILE=''
 export HOME="$TMP/home"
