@@ -444,11 +444,11 @@ test('a process that a finished suite left behind is stopped', async (t) => {
   assert.deepEqual([r.exit, r.timedOut, await closed], [0, false, '']);
 });
 
-test('a test repository ignores the git directory a hook exports', (t) => {
+test('the git directory a hook exports does not reach the git calls of these tests', (t) => {
   const dir = scratch(t);
   repoWith(join(dir, 'caller'), [{ a: '1' }]);
-  const saved = process.env.GIT_DIR;
-  process.env.GIT_DIR = join(dir, 'caller', '.git');
-  try { repoWith(join(dir, 'fixture'), [{ b: '2' }]); } finally { if (saved === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = saved; }
-  assert.deepEqual([git(join(dir, 'caller'), ['rev-list', '--count', 'HEAD']), existsSync(join(dir, 'fixture', '.git'))], ['1', true]);
+  const code = `const { repoWith } = await import(process.argv[1]); repoWith(process.argv[2], [{ b: '2' }]); (await import('node:child_process')).execFileSync('git', ['-C', process.argv[2], '-c', 'user.name=t', '-c', 'user.email=t', 'commit', '-q', '--allow-empty', '-m', 'x']);`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, join(HERE, 'qa-fixtures.mjs'), join(dir, 'fixture')], { encoding: 'utf8', env: { ...process.env, GIT_DIR: join(dir, 'caller', '.git') } });
+  const count = (repo) => git(join(dir, repo), ['rev-list', '--count', 'HEAD']);
+  assert.deepEqual([r.status, count('caller'), count('fixture')], [0, '1', '2'], r.stderr);
 });
