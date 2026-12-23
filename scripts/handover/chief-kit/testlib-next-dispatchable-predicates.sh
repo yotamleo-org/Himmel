@@ -1267,7 +1267,7 @@ u8_nd() {
 }
 u8_age='^# source mirror_age_min=-\{0,1\}[0-9][0-9]*$'
 u8_noclock() { sed "s/$u8_age/# source mirror_age_min=N/" "$1"; }
-u8_same_read() { grep -q "$u8_age" "$1" && grep -q "$u8_age" "$2" && [ "$(u8_noclock "$1")" = "$(u8_noclock "$2")" ]; }
+u8_same_read() { grep -q "$u8_age" "$1" && grep -q "$u8_age" "$2" && cmp -s <(u8_noclock "$1") <(u8_noclock "$2"); }
 u8_modes=("list|--top 40" "resume|--resume-only --top 40" "why|--why --top 40" "dispositions|--dispositions --top 40")
 for mode in "${u8_modes[@]}"; do
     name="${mode%%|*}"; args="${mode#*|}"
