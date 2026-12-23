@@ -937,20 +937,22 @@ def _salus_marked(ap: str) -> bool:
     return False
 
 
+def _present_unless_enoent(path: str) -> bool:
+    try:
+        os.lstat(path)
+    except OSError as err:
+        return not isinstance(err, FileNotFoundError)
+    return True
+
+
 def _dir_provable(d: str) -> bool:
     """False when a list in `d` cannot be proven absent: os.path.exists is False
     on EACCES. A local copy: this file is deployed without the himmel checkout."""
-    while True:
-        try:
-            os.lstat(d)
-            break
-        except FileNotFoundError:
-            up = os.path.dirname(d) or "."
-            if up == d:
-                return True
-            d = up
-        except OSError:
-            return False
+    while not _present_unless_enoent(d):
+        up = os.path.dirname(d) or "."
+        if up == d:
+            return True
+        d = up
     try:
         return stat.S_ISDIR(os.stat(d).st_mode) and os.access(d, os.X_OK)
     except OSError:
@@ -963,7 +965,7 @@ def _under_any_root(ap: str, listfile: str) -> str:
     tri-state)."""
     if not _dir_provable(os.path.dirname(listfile)):
         return "unreadable"
-    if not os.path.lexists(listfile):
+    if not _present_unless_enoent(listfile):
         return "miss"
     try:
         if not os.path.isfile(listfile):

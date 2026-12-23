@@ -216,6 +216,14 @@ def _phi_dir_provable(path):
     return phi_dir_provable(path)
 
 
+def _present_unless_enoent(path):
+    try:
+        os.lstat(path)
+    except OSError as err:
+        return not isinstance(err, FileNotFoundError)
+    return True
+
+
 def _is_under(p, root):
     """Windows-safe containment: case-normalized resolved-path comparison."""
     try:
@@ -244,7 +252,7 @@ def classify_vault(vault):
         lf = cfg / name
         if not _phi_dir_provable(str(cfg)):
             return "", f"unreadable guard config {name} (fail closed)"
-        if lf.exists() or lf.is_symlink():
+        if _present_unless_enoent(lf):
             if not lf.is_file():
                 return "", f"unreadable guard config {name} (fail closed)"
             try:

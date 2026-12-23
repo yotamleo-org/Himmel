@@ -238,9 +238,11 @@ for (const [role, purpose] of Object.entries(PURPOSE)) {
   }
 }
 
+function present(f) {
+  try { lstatSync(f); return true; } catch (e) { return e?.code !== "ENOENT"; }
+}
 function dirProvable(d) {
-  for (;;) {
-    try { lstatSync(d); break; } catch (e) { if (e?.code !== "ENOENT") return false; }
+  while (!present(d)) {
     if (dirname(d) === d) return true;
     d = dirname(d);
   }
@@ -249,9 +251,6 @@ function dirProvable(d) {
     accessSync(d, constants.X_OK);
     return true;
   } catch { return false; }
-}
-function present(f) {
-  try { lstatSync(f); return true; } catch (e) { return e?.code !== "ENOENT"; }
 }
 
 const pathRefusals = [];

@@ -27,7 +27,9 @@ chmod +x "$W/bin/claude" "$W/bin/graphify" "$W/bin/curl"
 } > "$W/index.yml"
 
 cat > "$W/py.py" <<'PY'
+import errno
 import importlib.util
+import os
 import pathlib
 import sys
 
@@ -35,12 +37,23 @@ which, path, root = sys.argv[1], sys.argv[2], sys.argv[3]
 spec = importlib.util.spec_from_file_location("sut", path)
 sut = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sut)
+if os.environ.get("PHI_LOOKUP_FAILS"):
+    real_lstat = os.lstat
+
+    def lstat(target, *args, **kwargs):
+        if os.path.basename(os.fspath(target)) in ("phi-roots", "egress-denylist"):
+            raise OSError(errno.EIO, "fixture")
+        return real_lstat(target, *args, **kwargs)
+
+    os.lstat = lstat
 if which == "enrich":
     corpus, why = sut.classify_vault(pathlib.Path(root))
     if corpus == "luna-personal":
         print("pass")
     else:
         print("deny" if ("guard config" in why or "protected" in why) else "error " + why)
+elif which == "marked":
+    print("deny" if sut.salus_marked(root) else "pass")
 elif which == "parity-file":
     print("deny" if sut.phi_egress_reason(root + "/note.md") else "pass")
 else:
@@ -132,6 +145,19 @@ for reader in ${PHI_READERS:-$readers}; do
       echo "ok: $reader $state -> $want"
     else
       echo "FAIL: $reader $state (got $got, want $want)"; fails=$((fails + 1))
+    fi
+  done
+done
+
+build empty "$W/h.eio"
+for reader in marked:handover/chief-kit/salus_marked.py enrich:luna/enrich-chat-notes.py parity-file:hermes/assets/parity_guard.py; do
+  for fault in "":pass 1:deny; do
+    want="${fault#*:}"; n=$((n + 1))
+    got="$(in_home "$W/h.eio" LUNA_VAULT="$R" PHI_LOOKUP_FAILS="${fault%%:*}" python3 -I "$W/py.py" "${reader%%:*}" "$HERE/${reader#*:}" "$R" 2>&1)"
+    if [ "$got" = "$want" ]; then
+      echo "ok: ${reader%%:*} list lookup fault '${fault%%:*}' -> $want"
+    else
+      echo "FAIL: ${reader%%:*} list lookup fault '${fault%%:*}' (got $got, want $want)"; fails=$((fails + 1))
     fi
   done
 done

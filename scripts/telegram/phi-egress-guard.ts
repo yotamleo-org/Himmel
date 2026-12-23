@@ -6,9 +6,12 @@ import { dirname, join, resolve, sep } from "node:path";
 
 type GuardResult = { ok: true } | { ok: false; reason: string };
 
+function present(f: string): boolean {
+  try { lstatSync(f); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+}
+
 function dirProvable(d: string): boolean {
-  for (;;) {
-    try { lstatSync(d); break; } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false; }
+  while (!present(d)) {
     if (dirname(d) === d) return true;
     d = dirname(d);
   }
@@ -21,9 +24,7 @@ function dirProvable(d: string): boolean {
 
 function pathUnderAny(target: string, listFile: string): "hit" | "miss" | "unreadable" {
   if (!dirProvable(dirname(listFile))) return "unreadable";
-  try { lstatSync(listFile); } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT" ? "miss" : "unreadable";
-  }
+  if (!present(listFile)) return "miss";
   let lines: string[];
   try {
     if (!statSync(listFile).isFile()) return "unreadable";
