@@ -26,7 +26,7 @@ base="$(mktemp -d "${TMPDIR:-$HOME}/ev12715.XXXXXX")" || setup_error tmpdir # pr
 trap 'rm -rf -- "$base"' EXIT
 log="$base/status-events.jsonl"
 
-row() { printf '{"event":"merge","key":"ACME-1","contract":"no","pr":"%s"}\n' "$1" > "$log"; touch -d "@1700000000.$2" "$log" || setup_error touch; }
+row() { printf '{"event":"merge","key":"ACME-1","contract":"no","pr":"%s"}\n' "$1" > "$log"; python3 -I -c 'import os,sys; t = 1700000000 * 10**9 + int(sys.argv[2]); os.utime(sys.argv[1], ns=(t, t))' "$log" "$2" || setup_error utime; }
 
 row 11 100000000
 _ts_merge_last "$log" ACME-1 || fail "the first read found no merge row"
