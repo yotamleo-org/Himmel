@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The new-comment gate leaves a commented file in the clip scanner's vendor folder alone, still refuses one beside it, and a ticket key inside the folder is still refused.
 # verify: fix
-# mutate: scripts/lint/ticket-ref-allow.tsv::vendor	^marketplace/plugins/obsidian-triage/tools/vendor/
+# mutate: scripts/lint/ticket-ref-allow.tsv::^marketplace/plugins/obsidian-triage/tools/vendor/
 # not-shown: CI reading the base copy of the list on a later pull request (https://docs.github.com/en/actions)
 set -u
 
