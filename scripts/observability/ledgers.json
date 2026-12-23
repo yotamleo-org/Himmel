@@ -1246,6 +1246,29 @@
       ],
       "grandfathered": false,
       "_note": "One block per step of the hourly state-ledger run: a header line carrying the v1 envelope (kind is backup or export) and the exit code, then the last 20 lines of that step's output. The doctor treats the file's presence as the cadence being armed. LEDGER_STATE_DIR moves the folder."
+    },
+    {
+      "id": "qa-ledger",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/qa-ledger.jsonl",
+      "override_env": "HIMMEL_QA_LEDGER",
+      "writer": "scripts/qa/qa-ledger.mjs",
+      "readers": [
+        "scripts/qa/qa-scorecard.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded; private to the station (mode 0600)",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
     }
   ]
 }

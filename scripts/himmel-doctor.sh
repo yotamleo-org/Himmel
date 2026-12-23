@@ -125,7 +125,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -2796,7 +2796,7 @@ check_c84_release_queue() {
         emit OK C84-release-queue "the chief doc names a declared release with a verified state, so the tick can wake the release manager"
     fi
     if [ "$unp" -gt 0 ]; then
-        emit WARN C84-release-queue "$unp open ticket(s) filed since the door shipped carry no version and no backlog label, so the door has not placed them" \
+        emit WARN C84-release-queue "$unp open ticket(s) filed since the door shipped carry no version and are not in Backlog, so the door has not placed them" \
             "bash scripts/handover/chief-kit/intake-backfill.sh --unplaced --list --since-door --state <state.json>   # state.json is jira release state <R> --json; names each key, then request its placement with jira release request"
     fi
 }
@@ -5500,6 +5500,36 @@ check_c143_agent_store_sizes() {
     fi
 }
 
+check_c146_cronie_compat() {
+    local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp pproc why="" dir=/etc/systemd/system/cronie.service.d fix
+    if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
+        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below; read-sink-ok: operator-set test fixture, only four unit properties are parsed from it and it is never executed
+    elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
+        emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
+        return 0
+    else
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
+    fi
+    load="$(sed -n 's/^LoadState=//p' <<< "$show")"
+    mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"
+    ptmp="$(sed -n 's/^PrivateTmp=//p' <<< "$show")"
+    pproc="$(sed -n 's/^ProtectProc=//p' <<< "$show")"
+    if [ -n "$load" ] && [ "$load" != loaded ]; then
+        emit OK C146-cronie-compat "cronie.service is not loaded on this host (LoadState=$load)"
+        return 0
+    fi
+    fix="as root, add the drop-in and restart cronie (the doctor never does): sudo mkdir -p $dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+    case "$mdwe:$ptmp:$pproc" in
+        yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown}, ProtectProc=${pproc:-unknown})" "$fix" ;;
+        no:no:default) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default)" ;;
+        no:yes:* | no:no:?*)
+            [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get a private temporary folder and share no file there with your sessions"
+            [ -n "$pproc" ] && [ "$pproc" != default ] && why="${why:+$why; and with }ProtectProc=$pproc, so cron jobs cannot see or read other users' processes and himmel's process-ancestry check refuses them"
+            emit WARN C146-cronie-compat "cronie.service runs with $why" "$fix" ;;
+        *) emit INFO C146-cronie-compat "the sandbox settings of cronie.service could not be read, so they were not judged" "systemctl show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc" ;;
+    esac
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -5917,6 +5947,29 @@ EOF_JOBS
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-statechart-checks.sh"
 check_c147_statechart_renderer() { statechart_check_renderer; }
+check_c148_codex_hook_trust() {
+    local id=C148-codex-hook-trust node_bin out rc=0 kind a b c d e rows=0
+    local fix="open codex in ${STATION_ROOT:-$REPO_ROOT} (the primary checkout), run /hooks, review and approve; then: bash scripts/himmel-doctor.sh --only C148"
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "not checked: node not found" "install node, then re-run himmel-doctor"; return; }
+    out="$(HIMMEL_CODEX_BIN="${DOCTOR_CODEX_BIN:-codex}" "$node_bin" "$REPO_ROOT/scripts/codex/hook-trust-probe.mjs" "$REPO_ROOT" 2>/dev/null)" || rc=$?
+    case "$rc" in 0|3|10) ;; *) out="" ;; esac
+    while IFS=$'\t' read -r kind a b c d e; do
+        case "$kind" in
+            off)
+                if [ "$a" = project ]; then
+                    emit FAIL "$id" "Codex skips project guard entry $c ($b, matcher $d): $e" "$fix"
+                else
+                    emit WARN "$id" "Codex skips himmel plugin entry $c ($b, matcher $d): $e" "$fix"
+                fi ;;
+            unchecked) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
+            trusted) [ "$rc" -eq 0 ] || continue; emit OK "$id" "Codex has all $a himmel hook entries approved" ;;
+            *) continue ;;
+        esac
+        rows=$((rows+1))
+    done <<< "$out"
+    [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6041,7 +6094,9 @@ run_check C140 check_c140_profile_e2e
 run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
 run_heavy C143 check_c143_agent_store_sizes C143-agent-store-sizes
 run_check C144 check_c144_cgroup_thrash_and_semaphore
+run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
+run_check C148 check_c148_codex_hook_trust
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

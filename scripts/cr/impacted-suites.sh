@@ -193,8 +193,11 @@ scripts/parity/test-guard-conformance.sh
 scripts/parity/test-ws5-invariants.sh
 "
 FAST_LOCAL_ALWAYS="
+scripts/ci/test-check-manifest-coverage.sh
+scripts/ci/test-ci-main-cron.sh
 scripts/docs/test-workflow-page-drift.sh
 scripts/evidence/test-mutate-targets.sh
+scripts/models/test-prompt-targets.sh
 "
 FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=1800

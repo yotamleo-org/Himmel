@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,6 +24,10 @@ const mockImpl = (f: Impl) =>
     SNAPSHOT_GET.test(String(path)) && method === 'GET'
       ? { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } }
       : f(method, path, body));
+it.each([{ labels: 'backlog' }, { addLabels: 'other,backlog' }])('refuses to write legacy backlog labels with %o', (options) => {
+  expect(() => buildEditFields(options)).toThrow(/Backlog is a status.*Backlog --destination/);
+});
+
 describe('edit', () => {
   const orig = process.env.JIRA_SEVERITY_FIELD;
 
@@ -872,7 +877,7 @@ describe('edit --residual-of', () => {
     expect(put.body.update?.['fixVersions']).toBeUndefined();
   });
 
-  it('a residual dropped to the backlog queues an INTAKE under a declared release', async () => {
+  it.each([true, false])('queues residual INTAKE even on refusal (refused=%s)', async (refused) => {
     const root = mkdtempSync(join(tmpdir(), 'edit-intake-'));
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
@@ -890,7 +895,11 @@ describe('edit --residual-of', () => {
       await rp.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
       issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
       issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
-      await run('ACME-901', '--residual-of', 'ACME-900');
+      if (refused) {
+        const { placeBacklog } = await import('../backlog.js');
+        vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('refused'));
+        await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow('refused');
+      } else await run('ACME-901', '--residual-of', 'ACME-900');
       expect(errs.some((e) => /REQ Q-R1-0001/.test(e))).toBe(true);
     } finally {
       vi.unstubAllEnvs();
@@ -998,6 +1007,31 @@ describe('edit keeps the ticket standard', () => {
     expect(newViolations([d('body.section.missing', 'body.Proof')], [d('body.section.missing', 'body.Proof'), d('body.placeholder', 'body.Plan')]))
       .toEqual([d('body.placeholder', 'body.Plan')]);
     expect(newViolations([], [d('metric.required', 'body.Metric', 'warning')])).toEqual([]);
+  });
+
+  it.each([
+    ['lacks the Repro line', 'it looks broken'],
+    ['drops its Repro line', 'Repro: reproduced — a.sh exits 1'],
+  ])('an existing Bug that %s stays editable', async (_name, proof) => {
+    const body = (p: string) => `## Impact\na\n\n## What\nb\n\n## Why\nc\n\n## Plan\n1. d\n\n## DoD\n- e\n\n## Proof\n${p}\n\n## Agent detail\nf`;
+    const { markdownToAdf } = await import('../adf.js');
+    let sent: unknown;
+    (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string, b?: { fields?: { description?: unknown } }) => {
+      if (method === 'PUT') { sent = b?.fields?.description; return {}; }
+      if (String(path).includes('fields=description,labels,parent,issuetype')) {
+        return { fields: { issuetype: { name: 'Bug' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: markdownToAdf(body(proof)) } };
+      }
+      return { fields: { description: sent } };
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { registerEdit } = await import('./edit.js');
+    const p = new Command();
+    p.exitOverride();
+    registerEdit(p);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--desc', body('still broken')]);
+    expect(sent).toBeDefined();
+    expect(errors.mock.calls.join(' ')).not.toMatch(/Repro/);
   });
 
   it('a read-back that fails after the PUT is reported as unconfirmed, not as a refusal', async () => {

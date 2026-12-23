@@ -4,7 +4,7 @@ argument-hint: [--dry-run]
 ---
 
 The repair half of the fork-drift loop. The nightly `fork-drift` GitHub Action
-only DETECTS drift and refreshes one tracking issue; closing that
+only detects drift and refreshes one tracking issue; closing that
 loop was always a hand-driven ticket, and those stall — one to "bump
 graphify 0.9.22 -> 0.9.23" sat in To Do while the pin advanced past it twice in
 unrelated PRs. This runbook is what actually closes it.
@@ -25,7 +25,7 @@ either spot yourself defeats all of that.
 
 ## 1. Ground the run
 
-Work from the PRIMARY checkout (`git rev-parse --git-common-dir`'s parent), not
+Work from the primary checkout (`git rev-parse --git-common-dir`'s parent), not
 a worktree. Then:
 
 ```bash
@@ -63,12 +63,12 @@ qmd, the marketplaces, hermes, the jira dist). Running it first means step 2
 reads drift against a machine that is actually current — and its own
 `--only <item>` flag is how you re-run a single step that did not land.
 
-**Its outcome is ADVISORY to this runbook: never abort the drift worker on a
+**Its outcome is advisory to this runbook: never abort the drift worker on a
 non-zero rc.** A failed luna-template upgrade must not stop a graphify pin bump,
 and a `skipped` item is not a failure at all. It produces no repo diff and
 therefore never opens a PR.
 
-The one failure that WOULD matter is chain item 1, the `git pull` itself — every
+The one failure that would matter is chain item 1, the `git pull` itself — every
 argument for running this first assumes the machine actually caught up. So after
 it finishes, make the confirmation step 1 deferred:
 
@@ -116,14 +116,14 @@ back on purpose is recorded in `scripts/upstreams/pin-holds.json` and reads
 
 Do not read "installed 0.9.25" as a probe of the installed binary. That message
 is one shared template (`"$repo latest tag $latest; installed $local_ver"`)
-printed for EVERY `tag_release` BEHIND case. For `mode: probe` (rtk)
+printed for every `tag_release` BEHIND case. For `mode: probe` (rtk)
 `$local_ver` really is a live binary read; for `mode: base`
 (graphify) it is the `synced_base` literal from the registry. The
 installed artifact on this machine is step 1A's business, never the guard's.
 
 Also collect every `BEHIND` line whose name is a **`tag_release` / `mode: probe`**
 entry (rtk). Those have no repo pin at all — their drift is an
-out-of-date binary on THIS machine, repaired in step A below. This is the half a
+out-of-date binary on this machine, repaired in step A below. This is the half a
 CI job could never do, and the reason the cadence runs locally.
 
 Also collect every `BEHIND` **`mkt:<name>`** row — an installed marketplace that
@@ -158,11 +158,11 @@ Read `scripts/upstreams/drift-fix-ref/step2c-forks.md` (a path from the reposito
 
 If step 2 collected no `mode: base` entries and step 2C left no fork pin to move, stop
 here and report — including whatever steps 2A and 2C did. **Do not create a
-branch or a PR to prove the cadence fired**, and note that a probe upgrade is NOT
+branch or a PR to prove the cadence fired**, and note that a probe upgrade is not
 a reason to open one: it changed a binary on this machine, not a file in the
 repo. A no-op night is a successful run.
 
-Otherwise cut the worktree BEFORE touching a pin, so the edits are never made in
+Otherwise cut the worktree before touching a pin, so the edits are never made in
 the primary checkout (`git status` there must stay clean — the on-main-write
 guard blocks it, and step 1 already promised not to disturb anyone's work):
 
@@ -219,7 +219,7 @@ Read `scripts/upstreams/drift-fix-ref/step6-ticket.md` (a path from the reposito
 ## 7. Commit
 
 Commit in the worktree. The message needs the attestation trailers in the
-**FIRST** commit (a later `--amend` is HARD-blocked in auto-mode):
+**first** commit (a later `--amend` is HARD-blocked in auto-mode):
 
 ```text
 chore(HIMMEL-<N>): bump <name> pin <old> -> <new> (fork-drift #<issue>)
@@ -258,8 +258,8 @@ Watch CI to green, then hand the merge to the tooling that respects branch
 protection — never merge past it:
 
 Armed auto-merge (`ARMAUTOMERGE=1`, `scripts/handover/merge-on-green.sh`) admits
-a repo confirmed PRIVATE, or the ONE configured public origin when a live read
-shows branch protection on the base branch with BOTH `enforce_admins` enabled
+a repo confirmed private, or the one configured public origin when a live read
+shows branch protection on the base branch with both `enforce_admins` enabled
 and a non-empty required-status-checks list — `origin` is that
 origin, so the armed path is available here. Any other public repo, and an
 unreadable or check-less protection read, still refuse (exit 12).

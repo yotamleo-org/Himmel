@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Platform guard (linux-only): vm-lease.sh reads /proc and the process table.
 set -uo pipefail
+if [ "$(uname -s)" = Darwin ]; then
+    echo "SKIP: test-vm-lease.sh: vm-lease.sh is Linux-only (VirtualBox station, /proc, GNU date and find) and exits 5 on macOS"
+    exit 0
+fi
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 W=$(mktemp -d "${TMPDIR:-$HOME}/test-vm-lease.XXXXXX") || exit 1
