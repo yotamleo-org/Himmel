@@ -20,7 +20,7 @@ for a in "$@"; do url="$a"; done
 id="${url%/logs}"
 cat "$RS_JOBS/${id##*/}.log"
 EOF
-chmod +x "$tmp/bin/gh"
+chmod +x "$tmp/bin/gh" || fail "no stand-in for gh"
 cp "$fix/job-158912563948.log" "$tmp/jobs/1.log" || fail "no saved log"
 cp "$fix/job-158919974804.log" "$tmp/jobs/2.log" || fail "no saved log"
 cp "$fix/written-40a-lock.log" "$tmp/jobs/3.log" || fail "no written log"

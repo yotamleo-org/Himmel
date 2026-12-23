@@ -40,6 +40,7 @@ it the same fault as another red job, run
 `bash scripts/handover/chief-kit/red-signature.sh <job-id> --against <job-id>`:
 a matching case number does not make it the same. It compares the fail line and
 any canary or time-cap line, not details a suite prints above the fail line.
+Paths are kept, so another runner root reads DIFFERENT.
 
 **2. Reproduce where CI runs, not where you are.** Make a fresh worktree at the
 red sha (`git worktree add --detach <scratch>/red <sha>`) and run that one
