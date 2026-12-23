@@ -94,7 +94,9 @@ registry **at the PR head**, for example `queue-lock-release`. A model id takes
 the source paths of its entry. An unknown id exits 2 and lists the valid ids.
 The PR must touch the chosen target, or one source of the chosen model. Its head
 object, and for a model id its base commit, must already be locally
-available; the chief handles that separately. The step never fetches. It reads
+available; the chief handles that separately. For a model id, local git decides
+which files the PR changes, because GitHub's list stops at 100 files, and the
+report says when the PR changes the registry itself. The step never fetches. It reads
 the sources with `git show <head>:<path>`, copies them and the three model
 inputs, then checks the live PR head again before returning. A changed head
 makes the report stale and exits 2.

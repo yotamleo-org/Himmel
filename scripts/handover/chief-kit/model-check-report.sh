@@ -44,7 +44,7 @@ esac
 head=''
 read_pr() {
     local fields=headRefOid,files
-    [ -z "$model_id" ] || fields=headRefOid,baseRefOid,files
+    [ -z "$model_id" ] || fields=headRefOid,baseRefOid
     GH_READ_BIN="$HERE/../../lib/gh-read.sh"
     [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
     if [ "$GH_READ_BIN" != gh ]; then
@@ -52,12 +52,11 @@ read_pr() {
         . "$GH_READ_BIN"
         gh_read_init
     fi
-    metadata="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json "$fields")" || error 'cannot read PR head and files'
+    metadata="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json "$fields")" || error 'cannot read the PR'
     head="$(printf '%s' "$metadata" | jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))')" || error 'invalid PR head'
 }
 touches_source() {
-    printf '%s' "$metadata" | jq -e --arg s "$source_path" '($s | split("\n")) as $want | .files | any(.path as $p | $want | index($p))' >/dev/null ||
-        error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
+    grep -qxF -- "$source_path" <<< "$changed" || error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
 }
 if [ -n "$model_id" ]; then
     for cmd in timeout jq gh; do command -v "$cmd" >/dev/null || error "missing $cmd"; done
@@ -69,6 +68,9 @@ if [ -n "$model_id" ]; then
     while IFS= read -r p; do
         case "/$p/" in //*|*/../*|*/./*) error "unsafe source path in the model registry: $p" ;; esac
     done <<< "$source_path"
+    base="$(printf '%s' "$metadata" | jq -er '.baseRefOid | select(test("^[0-9a-f]{40}$"))')" || error 'invalid PR base'
+    merge_base="$(git merge-base "$base" "$head")" || error "cannot compare PR base $base with head $head; chief must make both commits available first"
+    changed="$(git -c core.quotePath=false diff --name-only --no-renames "$merge_base" "$head")" || error 'cannot list the files the PR changes'
     touches_source
 fi
 java="$(command -v "${JAVA:-java}")" || java=""
@@ -136,6 +138,7 @@ slug="$(user_slug)" || error 'cannot resolve user slug'
 case "$slug" in ''|.|..|*[!A-Za-z0-9_.-]*) error 'unsafe user slug' ;; esac
 if [ -z "$head" ]; then
     read_pr
+    changed="$(printf '%s' "$metadata" | jq -r '.files[].path')" || error 'cannot read the PR files'
     touches_source
     git show "$head:$source_path" > "$work/source.sh" || error 'PR head object unavailable; chief must make it available first'
 fi
@@ -170,11 +173,9 @@ replay_note() {
     printf '## Real-code replay\n\nNot run for the target %s. This is not a pass. Run the report with a model id: %s.\n\n' "$target" "$ids" > "$work/replay.md"
 }
 replay_model() {
-    local base result='' reason='' bundle=none meaning
+    local result='' reason='' bundle=none meaning
     replay_verdict=NOT-RUN
-    base="$(printf '%s' "$metadata" | jq -r '.baseRefOid // empty')"
     if ! command -v node >/dev/null; then reason='node is not installed'
-    elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then reason='the PR base commit is not available locally'
     else
         printf '%s\n' "$registry" > "$work/model-registry.json"
         result="$(JAVA="$java" TLA2TOOLS="$work/tla2tools.jar" timeout -k 10s 1800s node "$HERE/../../qa/qa-model-replay.mjs" \
@@ -197,7 +198,7 @@ replay_model() {
     {
         printf '## Real-code replay\n\nModel: %s\nVerdict: %s\nReason: %s\nBundle: %s\nHead: %s\n%s\n' \
             "$model_id" "$replay_verdict" "$reason" "$bundle" "$head" "$meaning"
-        printf '%s' "$metadata" | jq -e --arg p "$registry_path" '.files | any(.path == $p)' >/dev/null &&
+        grep -qxF -- "$registry_path" <<< "$changed" &&
             printf 'This PR changes %s; the replay used the head copy, so check that change.\n' "$registry_path"
         printf '\n'
     } > "$work/replay.md"

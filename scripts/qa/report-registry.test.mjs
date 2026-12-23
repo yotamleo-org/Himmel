@@ -20,14 +20,15 @@ function treeDigest(dir) {
   return h.digest('hex');
 }
 
-function harness(t, commits, options = {}, { files = null, registry = null } = {}) {
+function harness(t, commits, options = {}, { files = null, registry = null, after = null } = {}) {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const first = repoWith(repo, commits);
   const s = station(dir, { blob: blobOf(repo, first.at(-1), 'thing.sh') ?? 'f'.repeat(40), ...options });
   const text = registry ?? readFileSync(s.registry, 'utf8');
-  const [head] = repoWith(repo, [{ 'scripts/qa/model-registry.json': text }]).slice(-1);
-  const base = first.at(-2) ?? first.at(-1);
+  const [registered, later] = repoWith(repo, [{ 'scripts/qa/model-registry.json': text }, ...(after ? [after] : [])]);
+  const head = later ?? registered;
+  const base = after ? registered : first.at(-2) ?? first.at(-1);
   const bin = join(dir, 'bin');
   const state = join(dir, 'handover');
   cpSync(s.bucket, join(state, 'fixture/himmel'), { recursive: true });
@@ -68,7 +69,8 @@ mkdir -p "$out" && printf '# Model\\n\\n## Rules that hold\\nSafe\\n' > "$out/re
 test('every registry model id at the head is a target and a pull request outside its sources is refused', (t) => {
   const real = readFileSync(join(HERE, 'model-registry.json'), 'utf8');
   const models = loadRegistry().models;
-  const inside = harness(t, [GOOD], {}, { registry: real, files: models.flatMap(sourcesOf) });
+  const sources = models.flatMap(sourcesOf);
+  const inside = harness(t, [GOOD, Object.fromEntries(sources.map((path) => [path, '# changed\n']))], {}, { registry: real, files: sources });
   const outside = harness(t, [GOOD], {}, { registry: real, files: ['README.md'] });
   for (const { id } of models) {
     assert.equal(inside.run(id, { JAVA: '/nonexistent' }).status, 3, id);
@@ -91,6 +93,20 @@ test('a model id report carries the replay verdict, bundle and head, and the rep
   assert.equal(readFileSync(join(r.out, 'inputs/sources/thing.sh'), 'utf8'), 'echo good # same\n');
   assert.match(r.nodeCalls, /qa-model-replay\.mjs .*--model thing /);
   assert.doesNotMatch(r.nodeCalls, / --pr /);
+});
+
+test('a registry or source change past the 100 files that gh lists is still seen, and an unchanged registry is not flagged', (t) => {
+  const flag = 'This PR changes scripts/qa/model-registry.json; the replay used the head copy, so check that change.';
+  const others = Array.from({ length: 100 }, (_, i) => `docs/${i}.md`);
+  const commits = [GOOD, { 'thing.sh': 'echo good # same\n' }];
+  for (const files of [['thing.sh', ...others.slice(1)], others]) {
+    const r = harness(t, commits, {}, { files }).run('thing');
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.report.includes(flag), r.report);
+  }
+  const quiet = harness(t, [GOOD], {}, { after: { 'thing.sh': 'echo good # later\n' } }).run('thing');
+  assert.match(quiet.report, /## Real-code replay/);
+  assert.ok(!quiet.report.includes(flag), quiet.report);
 });
 
 test('a confirmed replay fails the report', (t) => {
