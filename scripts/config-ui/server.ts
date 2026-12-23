@@ -68,7 +68,7 @@ const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
-const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
+const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -720,20 +720,24 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }));
     return paths.sort();
   };
-  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number };
+  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number; restUntil: number };
   let fleetSnap: FleetSnap | null = null;
   let fleetSnapRun: Promise<FleetSnap> | null = null;
   const readSnapshot = async (): Promise<FleetSnap> => {
     const held = fleetSnap, t = performance.now();
     if (held && t - held.checked < (opts.fleetTtlMs ?? FLEET_TTL_MS)) return held;
-    if (held && held.stamp && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS) && (await stampOf(held.paths)) === held.stamp) {
+    const same = !!held?.stamp && (await stampOf(held.paths)) === held.stamp;
+    if (held && same && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS)) {
       held.checked = t;
       return held;
     }
+    if (held && !same && t < held.restUntil) return held;
     const started = Date.now() - 1;
     const fleet = await fleetOnce();
     const paths = await fleetPaths(fleet);
-    const snap = { fleet, paths, stamp: await stampOf(paths, started), at: t, checked: performance.now() };
+    const stamp = await stampOf(paths, started), done = performance.now();
+    const rest = Math.min(FLEET_REST_PER_BUILD * (done - t), FLEET_MAX_AGE_MS);
+    const snap = { fleet, paths, stamp, at: t, checked: done, restUntil: rest > FLEET_TTL_MS ? done + rest : 0 };
     fleetSnap = fleet.census === "unavailable" ? null : snap;
     return snap;
   };
