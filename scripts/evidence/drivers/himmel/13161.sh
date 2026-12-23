@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: one state-feed pass reads the open PRs into observe.sh with --ingest-now and no chief document, releases expired holds even when the feed fails, and exits 1 on a failed feed; arm installs one every-5-minutes crontab entry and disarm removes it; the station checks report a red main and a forgotten machine once each, say so when a reading keeps failing, and keep an undelivered finding for the next run.
+# evidence: one state-feed pass reads the open PRs into observe.sh with --ingest-now and no chief document, releases expired holds even when the feed fails, and exits 1 on a failed feed; arm installs one every-5-minutes crontab entry and disarm removes it; the station checks report a red main and a long-running machine once each, say so when a reading keeps failing, and keep an undelivered finding for the next run.
 # verify: feature
 # mutate: scripts/state/station-checks.sh::! deliver
 # not-shown: the live state database, GitHub, the real crontab and the station systemd timer; stand-in commands answer, see https://github.com/yotamleo-org/Himmel
@@ -63,14 +63,14 @@ printf '#!/usr/bin/env bash\necho "nothing new"\n' > "$w/stub/postmortem"
 chmod +x "$w"/stub/*
 : > "$w/delivered"
 export STATION_CHECK_STATE_DIR="$w/checks" STATION_CHECK_GH="$w/stub/runs" STATION_CHECK_STALL="$w/stub/stall" STATION_CHECK_VMLEASE="$w/stub/vmlease" \
-    STATION_CHECK_POSTMORTEM="$w/stub/postmortem" STATION_CHECK_ALERT_LIB="$w/stub/alert-lib.sh" GCLOUD="$w/stub/gcloud" GCP_WORKER_PROJECT="example-project"
+    STATION_CHECK_POSTMORTEM="$w/stub/postmortem" STATION_CHECK_ALERT_LIB="$w/stub/alert-lib.sh" GCLOUD="$w/stub/gcloud" GCP_WORKER_PROJECT="example-project" GCP_RUNNERS_PROJECT="example-runners"
 
 STUB_ALERT_RC=1 bash "$checks" run --repo "$w" >"$w/c0.out" 2>&1 || fail "the checks exited non-zero"
 [ ! -s "$w/delivered" ] || fail "a failed delivery was counted as sent"
 bash "$checks" run --repo "$w" >"$w/c1.out" 2>&1 || fail "the checks exited non-zero"
 [ "$(grep -c "^Main is red" "$w/delivered")" = 1 ] || fail "the red main run was not reported once"
-[ "$(grep -c "Google machine worker-1 " "$w/delivered")" = 1 ] || fail "the forgotten machine was not reported once"
-echo "4. red main and a forgotten machine: kept when delivery failed, reported once when it worked"
+[ "$(grep -c "Google machine worker-1 " "$w/delivered")" = 1 ] || fail "the long-running machine was not reported once"
+echo "4. red main and a long-running machine: kept when delivery failed, reported once when it worked"
 bash "$checks" run --repo "$w" >"$w/c2.out" 2>&1 || fail "the checks exited non-zero"
 [ "$(grep -c "VirtualBox machine check could not be read" "$w/delivered")" = 1 ] || fail "three failed VirtualBox readings were not reported"
 [ "$(wc -l < "$w/delivered")" = 3 ] || fail "a finding was repeated"

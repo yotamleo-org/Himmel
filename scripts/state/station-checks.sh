@@ -51,7 +51,7 @@ run_check() {
     case "$fails" in '' | *[!0-9]*) fails=0 ;; esac
     if "$reader" 9>&-; then
         fails=0
-        awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { now[$1 FS $2] = 1; have[$1] = 1; next } $4 == 0 && $3 >= $7 && !(($1 FS $2) in now) && !($6 == 1 && !($1 in have)) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD"
+        awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { have[$1] = 1; next } $4 == 0 && $3 >= $7 && $6 != 1 && !($1 in have) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD" || { RC=1; return 1; }
         awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $6 == 1 && $4 == 0 && !($1 in seen)' "$NEW" "$OLD" >"$WORK"
     else
         fails=$((fails + 1))

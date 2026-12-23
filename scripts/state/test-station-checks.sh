@@ -212,6 +212,13 @@ reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=
 check "a finding never sent whose cause is gone leaves one log line" '[ "$(lost)" = 1 ] && grep -q "found, NOT sent, cause gone stalled-prs pr-7 Pull request 7 is stuck" "$TMP/run.out"'
 run; rc=$?
 check "and none on the next run" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'
+reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
+: >"$TMP/stalls"; bash "$CHECKS" run --repo "$TMP" >/dev/full 2>/dev/null; rc=$?
+run
+check "a log line that cannot be written fails the run and is printed by the next one" '[ "$rc" = 1 ] && [ "$(lost)" = 1 ]'
+reset; printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=abc123456 action=merge\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
+printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n' >"$TMP/stalls"; run; rc=$?
+check "a changed finding that was never sent is sent, not logged as gone" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ] && [ "$(sent)" = 1 ]'
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; run
 : >"$TMP/stalls"; run; rc=$?
 check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ] && [ "$(lost)" = 0 ]'
