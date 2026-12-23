@@ -26,8 +26,19 @@ case "${1:-}" in
     --version) echo "0.0.0-fake"; exit "${FAKE_T3_VERSION_RC:-0}" ;;
     serve)
         [ -z "${FAKE_T3_NOLISTEN:-}" ] || { echo "boom"; exit 1; }
+        printf 'export HIMMEL_CONSOLE_LEG=%q HIMMEL_WORKER=%q\n' "${HIMMEL_CONSOLE_LEG:-}" "${HIMMEL_WORKER:-}" >"$3/stub-server.env"
         echo "Listening on 127.0.0.1:$5"
         while :; do sleep 1; done
+        ;;
+    project) echo "Added project stub" ;;
+    thread)
+        # thread start PROJECT PROMPT ... --base-dir DIR: the "thread" gets the server's env, minus what the instance blanks, and runs the prompted command.
+        [ -z "${FAKE_T3_THREAD_RC:-}" ] || { echo "thread boom"; exit "$FAKE_T3_THREAD_RC"; }
+        [ -z "${FAKE_T3_NO_TOOL:-}" ] || exit 0
+        tool="${4##*: bash }"
+        . "${@: -1}/stub-server.env"
+        [ -z "${FAKE_T3_BLANK:-}" ] || export "$FAKE_T3_BLANK="
+        bash "$tool" >/dev/null
         ;;
 esac
 STUB
@@ -133,6 +144,55 @@ reset_logs
 run run --vm vm-a --userdata-dir "$UD" --worker-cmd 'echo HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1; exit 7'; rc=$?
 check "a worker command that exits nonzero exits 1" rc_is 1
 check "the worker exit status is named" out_has "worker command exited 7"
+
+for m in HIMMEL_WORKER HIMMEL_CONSOLE_LEG; do
+    reset_logs
+    FAKE_T3_BLANK="$m" run run --vm vm-a --userdata-dir "$UD"; rc=$?
+    check "default worker: an instance that blanks $m exits 1" rc_is 1
+    check "default worker: the lost $m is named" out_has "worker lost $m=1"
+    check "default worker: blanked $m still tears down" gone "$UD"
+done
+
+reset_logs
+run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a passing run prints what the thread saw" out_has "PROBE-SAW HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1"
+
+mkdir -p "$UD.probe" && : >"$UD.probe/theirs"
+run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a run beside a same-named sibling passes" rc_is 0
+check "a run leaves a sibling of the userdata dir alone" test -f "$UD.probe/theirs"
+rm -f "$UD.probe/theirs" && rmdir "$UD.probe"
+
+reset_logs
+mkdir -p "$UD/probe" && echo 'HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1' >"$UD/probe/markers.txt"
+FAKE_T3_NO_TOOL=1 run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a stale marker file cannot pass the run" rc_is 1
+
+reset_logs
+mkdir -p "$WORK/linked/probe" && : >"$WORK/linked/probe/theirs" && ln -s "$WORK/linked" "$UD"
+run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a symlinked userdata dir keeps the target's own probe dir" test -f "$WORK/linked/probe/theirs"
+rm -rf "$WORK/linked" "$UD"
+
+reset_logs
+FAKE_T3_THREAD_RC=5 run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a failed thread start exits 1" rc_is 1
+check "the thread start failure is reported" out_has "thread start failed"
+
+reset_logs
+FAKE_T3_NO_TOOL=1 run run --vm vm-a --userdata-dir "$UD"; rc=$?
+check "a thread that never runs the marker command exits 1" rc_is 1
+check "the missing marker file is reported" out_has "never ran the marker command"
+
+reset_logs
+# shellcheck disable=SC2016
+HIMMEL_WORKER=1 HIMMEL_CONSOLE_LEG=1 run run --vm vm-a --userdata-dir "$UD" --port 3797 \
+    --worker-cmd 'echo "HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER=1 PARENT=[${HIMMEL_CONSOLE_LEG:-}${HIMMEL_WORKER:-}] ud=$T3_VM_USERDATA_DIR port=$T3_VM_PORT t3=$T3_VM_T3_BIN SECRET=hunter2" >"$HOME/seen"; cat "$HOME/seen"'; rc=$?
+check "a custom worker passes" rc_is 0
+check "the worker starts with the markers unset" grep -q 'PARENT=\[\]' "$WORK/ghome/seen"
+check "the worker gets the userdata dir, port and t3 bin" grep -q "ud=$UD port=3797 t3=t3 " "$WORK/ghome/seen"
+# shellcheck disable=SC2016
+check "a passing run prints only the marker values" bash -c '! grep -q hunter2 "$1"' _ "$WORK/out"
 
 reset_logs
 run provision --vm vm-a --userdata-dir "$WORK/guest/t3vm-up/data"; rc=$?
