@@ -684,9 +684,13 @@ CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this
               '`defect`.')
 
 
+TREE_TEXT = ('(it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a '
+             '`git archive` pipe of your own is refused)')
+
+
 def branch_persist_text(s):
     return ('**Persist:** this branch has no PR, so its judge dir is keyed by the head: make your scratch dir with '
-            '`bash <primary checkout>/scripts/judge-dir.sh %d`, write your evidence to one file in it with the Write '
+            '`bash <primary checkout>/scripts/judge-dir.sh %d --head %s` %s, write your evidence to one file in it with the Write '
             'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left '
             'out. If you rule GO, run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s GO %s '
             '--branch %s --evidence-file <your evidence file> --model %s --effort %s` and put the path it prints in '
@@ -694,7 +698,7 @@ def branch_persist_text(s):
             'reply is the verdict, and your parent persists it. `<primary checkout>` is the directory holding the '
             '`.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported '
             'in your reply under your GUARD RULE, never re-spelled.'
-            % (int(s['head'][:8], 16), s['qid'], s['head'], s['branch'], model_of(s), s['_effort']))
+            % (int(s['head'][:8], 16), s['head'], TREE_TEXT, s['qid'], s['head'], s['branch'], model_of(s), s['_effort']))
 
 
 def persist_text(s, no_persist):
@@ -708,7 +712,7 @@ def persist_text(s, no_persist):
     sup = s.get('_supersedes') or []
     text = ('**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and '
             '`verdicts/%s/` is what its successor reads): make your scratch dir with '
-            '`bash <primary checkout>/scripts/judge-dir.sh %s`, write your evidence to one file in it with the Write '
+            '`bash <primary checkout>/scripts/judge-dir.sh %s --head %s` %s, write your evidence to one file in it with the Write '
             'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the '
             'verdict line left out, then run '
             '`bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s <GO|NO-GO> %s --pr %s '
@@ -717,7 +721,7 @@ def persist_text(s, no_persist):
             '`<primary checkout>` is the directory holding the `.git` that '
             '`git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your '
             'reply under your GUARD RULE, never re-spelled. %s'
-            % (s['qid'], s['pr'], s['qid'], s['head'], s['pr'], model_of(s), s['_effort'],
+            % (s['qid'], s['pr'], s['head'], TREE_TEXT, s['qid'], s['head'], s['pr'], model_of(s), s['_effort'],
                ''.join(' --supersedes %s/%s:%s' % (q, name, sha) for q, _, name, sha in sup),
                ' --ruling %d' % s['ruling'] if 'ruling' in s else '', CAUSE_TEXT))
     for q, path, _, _ in sup:
@@ -902,14 +906,14 @@ def evidence_text(s):
                       '`commit`, a bare `git fetch origin` if not, never a refspec fetch; ' % (s.get('branch'), s.get('head')))
     if s.get('pr'):
         item('PR %s at head `%s`: the change under review. Read the diff at that head, not main '
-             '%sthen `git diff origin/main...%s`, `git show %s:<path>` or `git archive %s` for a tree; '
+             '%sthen `git diff origin/main...%s`, `git show %s:<path>`; '
              'never FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
-             % (s['pr'], s['head'], live_check, s['head'], s['head'], s['head']))
+             % (s['pr'], s['head'], live_check, s['head'], s['head']))
     if s.get('branch'):
         item('Branch `%s` at head `%s` (it has no PR yet): the change under review. Read the diff at that head, not '
-             'main %sthen `git diff origin/main...%s`, `git show %s:<path>` or `git archive %s` for a tree; never '
+             'main %sthen `git diff origin/main...%s`, `git show %s:<path>`; never '
              'FETCH_HEAD, which a parallel judge\'s fetch overwrites).'
-             % (s['branch'], s['head'], live_check, s['head'], s['head'], s['head']))
+             % (s['branch'], s['head'], live_check, s['head'], s['head']))
     if s.get('head'):
         item('Recorded ceilings for the touched files, as `bash %s --range origin/main...%s` printed them when this '
              'brief was written (re-run it if the header says `not read`): context to verify, not a verdict. Check each '

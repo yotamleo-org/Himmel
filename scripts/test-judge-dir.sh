@@ -118,4 +118,37 @@ done
 d8="$(cd "$HERE" && jd HIMMEL_TMP_ROOT="$T/t3root" bash judge-dir.sh --t3 "mcp:launch:barename" 2>/dev/null)"; rc8=$?
 check "10. --t3 works when run by bare name from scripts/" "$([ "$rc8" = 0 ] && [ -d "$d8" ] && echo yes || echo no)" "yes"
 
+R="$T/repo"
+mkdir -p "$R/scripts/lib"
+if ! { cp "$JDS" "$R/scripts/judge-dir.sh" && cp "$HERE/lib/himmel-tmp.sh" "$R/scripts/lib/"; }; then echo "FATAL: cannot copy the fixture"; exit 1; fi
+g() { git -C "$R" -c user.email=t -c user.name=t -c commit.gpgsign=false "$@"; }
+if ! { g init -q -b main && printf 'hidden\n' > "$R/hidden.txt" && printf 'hidden.txt export-ignore\n' > "$R/.gitattributes" \
+    && g add -A && g commit -qm base; }; then echo "FATAL: cannot build the fixture repo"; exit 1; fi
+base="$(g rev-parse HEAD)"
+g checkout -qb pr && printf 'at head\n' > "$R/new.txt" && g add new.txt && g commit -qm head || exit 1
+head="$(g rev-parse HEAD)"
+g checkout -q main
+d="$(cd "$R" && jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head")"; rc=$?
+check "11. --head rc 0 and prints only the dir" "$rc:$d" "0:$T/head/claude-$UID_NOW/j9820"
+check "11. the tree is at the head, not at the checked out main" "$(cat "$d/tree/new.txt" 2>/dev/null)" "at head"
+check "11. an export-ignore file is still in the tree" "$(cat "$d/tree/hidden.txt" 2>/dev/null)" "hidden"
+check "11. the primary checkout is untouched" "$(g status --porcelain)" ""
+check "11. no scratch index is left in the judge dir" "$([ -e "$d/.index" ] && echo yes || echo no)" "no"
+d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 b --head "$base")"
+check "11. a suffix and --head combine" "$(basename "$d"):$([ -f "$d/tree/hidden.txt" ] && [ ! -e "$d/tree/new.txt" ] && echo base)" "j9820b:base"
+jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9821 --head main >/dev/null 2>&1
+check "11. a ref name is refused as --head" "$?" 2
+out="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9822 --head "$(printf '0%.0s' $(seq 1 40))" 2>"$T/nohead.err")"; rc=$?
+check "11. an unfetched head fails with no stdout" "$rc:$out" "1:"
+check "11. and says to fetch" "$(grep -c 'run git fetch origin' "$T/nohead.err")" 1
+
+guard_rc() {
+    jq -cn --arg c "$1" --arg w "$R" '{tool_name:"Bash",tool_input:{command:$c},cwd:$w}' \
+        | (cd "$R" && bash "$HERE/hooks/block-write-into-main-checkout.sh" >/dev/null 2>&1)
+    echo $?
+}
+check "12. the brief's judge-dir.sh --head call passes the primary-checkout guard" "$(guard_rc "bash $R/scripts/judge-dir.sh 9820 --head $head")" 0
+check "12. a git archive pipe into the judge dir is refused" "$(guard_rc "git archive $head | tar -x -C $T/head")" 2
+check "12. a git archive pipe into the primary checkout stays refused" "$(guard_rc "git archive $head | tar -x -C $R")" 2
+
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

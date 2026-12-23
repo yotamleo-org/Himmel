@@ -146,10 +146,9 @@ then `git diff origin/main...<sha>` and `git show <sha>:<path>`, never FETCH_HEA
 
 Scratch copies follow the same rule the brief template states: never
 `rsync`/`cp -a` the whole repo into `/tmp` (about 6 GB,
-tmpfs). Copy only `scripts/` plus the PR's changed files that still exist at
-its head (`git archive` rejects a deleted path), taken at the PR's
-head with `git archive <head> scripts/ <changed files> | tar -x -C <dir>`, not
-the primary checkout's `main`, or put the tree on disk under
-`~/.cache/himmel/verdicts/<qid>/`. An evidence file inside the PR's own
+tmpfs). Take the tree at the PR's head, not the primary checkout's `main`:
+`bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix] --head <head>`
+unpacks it into the judge dir's `tree/` (your own `git archive` pipe from the
+primary checkout is refused). An evidence file inside the PR's own
 `claude-<uid>/j<PR>[a-z]/` dir is what releases that dir to the reaper
 once your verdict is written, so keep nothing there you still need after it.
