@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs listed shell suites of one exact git tree on a boat sandbox and judges the result on the station.
 # Usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]...
-# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts; 2 usage; 3 the operator's setting is off; 75 no verdict for any suite.
+# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage; 3 the operator's setting is off; 75 no run counts and <out> is empty.
 # shellcheck disable=SC2015
 set -uo pipefail
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-offbox.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi

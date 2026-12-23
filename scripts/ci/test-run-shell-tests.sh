@@ -3247,16 +3247,16 @@ pj_runner=scripts/ci/run-shell-tests.sh
 if pj_new 47; then
   pj_peers
   pj_case() {
-    local _label="$1" _want="$2" _said _rc _peak
+    local _label="$1" _want="$2" _said _rc _peak _run
     shift 2
     _said=$(pj_run "$@" bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); _rc=$?
     rm -f "$pj/peak/seen"
-    pj_run "$@" bash "$pj_runner" scripts/t > "$pj/out" 2>&1
+    pj_run "$@" bash "$pj_runner" scripts/t > "$pj/out" 2>&1; _run=$?
     _peak=$(sort -n "$pj/peak/seen" 2>/dev/null | tail -n 1)
-    if [ "$_rc" -eq 0 ] && [ "$_said" = "$_want" ] && [ "$_peak" = "$_want" ]; then
+    if [ "$_rc/$_run" = 0/0 ] && [ "$_said" = "$_want" ] && [ "$_peak" = "$_want" ]; then
       pass "47: --print-jobs says $_want and a real run peaks at $_want ($_label)"
     else
-      fail "47: $_label: want $_want, said '$_said' (rc=$_rc), peak '$_peak'; out: $(tail -n 5 "$pj/out")"
+      fail "47: $_label: want $_want, said '$_said' (rc=$_rc), peak '$_peak' (rc=$_run); out: $(tail -n 5 "$pj/out")"
     fi
   }
   pj_cpus=4 pj_case "4 CPUs" 1 env
