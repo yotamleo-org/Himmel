@@ -1,3 +1,4 @@
+// Promise: one slow or huge tool-health read blocks the config server, never answers, or drops data without saying so.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync,unlinkSync, writeFileSync, writeSync } from "node:fs";
