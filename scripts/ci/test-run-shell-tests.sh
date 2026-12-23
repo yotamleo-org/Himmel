@@ -3275,7 +3275,7 @@ if pj_new 48; then
   printf 'pid=%s\nidentity=\nlabel=held\nstarted=%s\n' "$$" "$(date +%s)" > "$pj/sem/slot-1/owner"
   pj_run SUITE_LOCK_DIR="$pj/scan.lock" bash "$pj_runner" scripts/t > "$pj/out" 2>&1; pj_scan_rc=$?
   pj_run HIMMEL_SUITE_SLOTS=1 bash "$pj_runner" scripts/t >> "$pj/out" 2>&1; pj_slot_rc=$?
-  pj_said=$(pj_run SUITE_LOCK_DIR="$pj/scan.lock" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=600 timeout 60 bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); pj_rc=$?
+  pj_said=$(pj_run SUITE_LOCK_DIR="$pj/scan.lock" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=2 bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); pj_rc=$?
   if [ "$pj_scan_rc/$pj_slot_rc" = 2/75 ] && [ "$pj_rc/$pj_said" = 0/1 ]; then
     pass "48: --print-jobs answers while the scan lock and every slot are held"
   else
