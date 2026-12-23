@@ -2,7 +2,7 @@
 # evidence: the worker launch suite runs as one more part — test-headed-arm-worker-e.sh takes later sections of the first part and the signal rows of part d, is listed on the PR tier and has a duration row.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/handover/chief-kit/test-headed-arm-worker-e.sh
-# not-shown: the CI time of each part, which only CI runs after the merge can measure (https://github.com/yotamleo-org/Himmel/actions/runs/51274661147)
+# not-shown: the CI time of each part, which only CI runs after the merge can measure (https://github.com/yotamleo-org/Himmel)
 set -u
 
 kit="scripts/handover/chief-kit"

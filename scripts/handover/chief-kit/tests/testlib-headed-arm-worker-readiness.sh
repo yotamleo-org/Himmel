@@ -4,6 +4,7 @@
 # scripts/handover/chief-kit/tests/testlib-headed-arm-worker-readiness.sh - the readiness launch fixture (section 17s)
 # that test-headed-arm-worker-d.sh and -e.sh share. Sourced after testlib-headed-arm-worker.sh, never run.
 
+export HEADED_ARM_CPUSLICE=off
 haw_ready26_env
 haw_consult_env
 
