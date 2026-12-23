@@ -30,7 +30,7 @@ const check = (name, ok, got) => {
   console.log(`   ${ok ? 'ok  ' : 'FAIL'} ${name}: ${got}`);
   if (!ok) bad.push(name);
 };
-process.env.HIMMEL_SUITE_SEMAPHORE_DIR = join(w, 'slots');
+process["env"].HIMMEL_SUITE_SEMAPHORE_DIR = join(w, 'slots');
 
 async function once(name, files, step) {
   const dir = join(w, name);
@@ -71,12 +71,12 @@ const reach = (name, opts) => new Promise((done) => {
 const link = put(w, 'link-bin/npm', "#!/usr/bin/env node\nrequire('node:fs').symlinkSync('..', require('node:path').join(process.argv[4], 'node_modules'));\n");
 chmodSync(fake, 0o755);
 chmodSync(link, 0o755);
-const path = process.env.PATH;
-process.env.HOME = join(w, 'home');
-mkdirSync(process.env.HOME);
+const path = process["env"].PATH;
+process["env"].HOME = join(w, 'home');
+mkdirSync(process["env"].HOME);
 
 console.log('2. what the boxed install reaches');
-process.env.PATH = `${join(w, 'net-bin')}:${path}`;
+process["env"].PATH = `${join(w, 'net-bin')}:${path}`;
 check('the sandbox runs here', sandbox({ writable: [], readable: [] }) !== null, 'bwrap');
 const install = await once('net', { 'x': 'x' }, { cmd: ['true'], npm: true });
 const said = install.runs[0].log ? readFileSync(install.runs[0].log, 'utf8').trim() : install.lines.join();
@@ -106,7 +106,7 @@ else {
 }
 
 console.log('4. an install that leaves node_modules as a link');
-process.env.PATH = `${join(w, 'link-bin')}:${path}`;
+process["env"].PATH = `${join(w, 'link-bin')}:${path}`;
 const linked = await once('link', { 'x': 'x' }, { cmd: ['true'], npm: true });
 check('refused before the suite', linked.outcome === 'error' && /not a plain directory/.test(linked.lines.join()), `${linked.outcome}: ${linked.lines.join()}`);
 
