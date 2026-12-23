@@ -11,7 +11,7 @@ tree="$PWD"
 [ -f "$tree/scripts/handover/arm-resume.sh" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${HOME:?}/ev-13036.XXXXXX")" || fail "no scratch directory" # prim-ok: must not be a temp path, arm-resume refuses one
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/bin" "$w/handovers" || fail "fixture directories"
+mkdir -p "$w/bin" "$w/notes" || fail "fixture directories"
 
 cat > "$w/bin/crontab" <<'STUB'
 #!/bin/sh
@@ -31,7 +31,7 @@ repo="$w/repo"
 mkdir -p "$repo/.claude" "$repo/scripts/hooks" || fail "fixture checkout"
 { cp "$tree/.claude/settings.json" "$repo/.claude/" && cp "$tree/scripts/hooks/wire-hook-bash.mjs" "$repo/scripts/hooks/" \
     && git init -q "$repo"; } || fail "fixture checkout"
-printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# fixture\n' "$repo" > "$w/handovers/handover.md"
+printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# fixture\n' "$repo" > "$w/notes/handover.md"
 
 export STUB_STORE="$w/cron" STUB_DENY="$w/deny" STUB_RUNS="$w/runs"
 export ARM_RUNNER_DIR="$w/runners" ARM_RESUME_LOG_DIR="$w/logs" HIMMEL_CONFIG_DIR="$w/config"
@@ -42,7 +42,7 @@ export HEADED_ARM_CPUSLICE=off
 echo "1. arm a resume on macOS"
 at="$(python3 -I -c 'import datetime; print((datetime.datetime.now() + datetime.timedelta(minutes=30)).strftime("%H:%M"))')"
 env PATH="$w/bin:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=none \
-    bash "$tree/scripts/handover/arm-resume.sh" --time "$at" --handover "$w/handovers/handover.md" > "$w/arm.out" 2>&1 \
+    bash "$tree/scripts/handover/arm-resume.sh" --time "$at" --handover "$w/notes/handover.md" > "$w/arm.out" 2>&1 \
     || { grep -E '^(ERR|arm-resume)' "$w/arm.out" | cut -c1-70; fail "the arm was refused"; }
 runner="$(find "$ARM_RUNNER_DIR" -name 'HIMMEL-Resume-*.sh' | head -n 1)"
 [ -n "$runner" ] || fail "no runner was generated"
