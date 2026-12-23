@@ -1,8 +1,9 @@
-import { cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { REPO, blobOf, cleanEnv, diffPaths, git, runBounded } from './qa-lib.mjs';
+import { SELF as PROXY, serveProxy } from './qa-install-proxy.mjs';
 
 const SLOT = '. "$1" || exit 70; shift; trap suite_sem_release EXIT; suite_sem_acquire suite "qa replay" || exit 75; "$@"';
 const HEADING = /^(✖ failing tests:|FAIL\W*\d+(\s*$|\s*(failed|failures?|of)\b|\/\d))/;
@@ -15,18 +16,19 @@ const keyOf = (line) => line.replace(RANDOM_NAME, '$1*').replace(/\b\d+(\.\d+)?\
 export const isConfirmed = (step) => step.outcome === 'breach' && step.base?.outcome === 'pass';
 export const shared = (a, b) => a.keys.filter((k) => b.keys.includes(k));
 
-export function sandbox({ writable, readable, network = false }) {
+export function sandbox({ writable, readable }) {
   const home = homedir();
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
-  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', home, ...see([...tools, ...readable, ...(network && existsSync('/etc/resolv.conf') ? [realpathSync('/etc/resolv.conf')] : [])]),
-    ...writable.flatMap((p) => ['--bind', p, p]), ...(network ? [] : ['--unshare-net']), '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
+  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', home, ...see([...tools, ...readable]),
+    ...writable.flatMap((p) => ['--bind', p, p]), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;
 }
 
-export function classifyReplay({ exit, timedOut, error, output }, breach, run = null) {
+export function classifyReplay({ exit, timedOut, error, logLimitHit, output }, breach, run = null) {
   if (error) return { outcome: 'error', infra: 'replay-error', lines: [`did not start (${error})`] };
+  if (logLimitHit) return { outcome: 'error', infra: 'replay-error', lines: ['hit the log limit'] };
   if (timedOut) return { outcome: 'error', infra: 'replay-timeout', lines: ['ran out of time'] };
   if (exit === 0) return { outcome: 'pass', lines: [] };
   if (exit === 75) return { outcome: 'error', infra: 'capacity', lines: ['no suite slot was free'] };
@@ -44,7 +46,7 @@ export function checkoutSide(repo, commit, dir) {
 
 const isPlainDir = (top, rel) => realpathSync(join(top, rel)) === join(realpathSync(top), rel);
 
-export function replayer({ repo, base, head, work, settings }) {
+export function replayer({ repo, base, head, work, settings, upstream }) {
   const breach = new RegExp(settings.breach);
   const installs = new Map();
   const cache = new Map();
@@ -77,9 +79,15 @@ export function replayer({ repo, base, head, work, settings }) {
     const log = join(work, `npm-${side}-${installs.size}.log`);
     if (!isPlainDir(top, step.cwd ?? '')) return { ok: false, log: null };
     rmSync(join(dir, '.npmrc'), { recursive: true, force: true });
-    const box = sandbox({ writable: [run], readable: [], network: true });
-    const r = await runBounded([...(box ?? []), 'npm', 'ci', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir, env, timeoutS: settings.timeout_s, log });
-    return { ok: r.exit === 0, modules: join(dir, 'node_modules'), log, boxed: box !== null };
+    const box = sandbox({ writable: [run], readable: [process.execPath, PROXY] });
+    const npm = ['npm', 'ci', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund'];
+    const proxy = box === null ? null : await serveProxy(run, upstream);
+    let r;
+    try {
+      const cmd = proxy === null ? npm : [...box, process.execPath, PROXY, 'forward', proxy.socket, ...npm];
+      r = await runBounded(cmd, { cwd: dir, env, timeoutS: settings.timeout_s, log });
+    } finally { proxy?.close(); }
+    return { ok: r.exit === 0, top, modules: join(dir, 'node_modules'), log, boxed: box !== null };
   }
 
   async function once(side, commit, step) {
@@ -98,6 +106,8 @@ export function replayer({ repo, base, head, work, settings }) {
       const got = installs.get(key);
       boxed = got.boxed;
       if (!got.ok) return { outcome: 'error', infra: 'replay-error', lines: ['npm ci failed'], log: got.log };
+      const modules = lstatSync(got.modules, { throwIfNoEntry: false });
+      if (modules && !(modules.isDirectory() && isPlainDir(got.top, join(step.cwd ?? '', 'node_modules')))) return { outcome: 'error', infra: 'replay-error', lines: ['node_modules is not a plain directory after the install'], log: got.log };
       rmSync(join(cwd, 'node_modules'), { recursive: true, force: true });
       if (existsSync(got.modules)) cpSync(got.modules, join(cwd, 'node_modules'), { recursive: true, verbatimSymlinks: true });
     }

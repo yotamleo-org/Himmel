@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +8,7 @@ export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = join(HERE, '..', '..');
 export const SHA40 = /^[0-9a-f]{40}$/;
 export const SHA256 = /^[0-9a-f]{64}$/;
+export const LOG_LIMIT = 16 * 1024 * 1024;
 
 export class QaError extends Error {}
 export const fail = (message) => { throw new QaError(message); };
@@ -72,13 +73,27 @@ export function diffPaths(repo, base, head) {
   return { base: from, head: commitOf(repo, head), changes };
 }
 
-export async function runBounded(cmd, { cwd, env, timeoutS, log }) {
+export async function runBounded(cmd, { cwd, env, timeoutS, log, logLimit = LOG_LIMIT }) {
   const started = Date.now();
-  const sink = createWriteStream(log, { mode: 0o600 });
-  await new Promise((ok, no) => sink.once('open', ok).once('error', no));
-  const child = spawn(cmd[0], cmd.slice(1), { cwd, env, detached: true, stdio: ['ignore', sink, sink] });
+  const sink = openSync(log, 'w', 0o600);
+  const child = spawn('bash', ['-c', 'exec "$@" 2>&1', 'bash', ...cmd], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   let timedOut = false;
+  let logLimitHit = false;
+  let written = 0;
+  let broken = null;
   const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; } };
+  const drained = new Promise((ok) => (child.stdout ? child.stdout.once('close', ok) : ok()));
+  child.stdout?.on('data', (chunk) => {
+    const part = chunk.subarray(0, logLimit - written);
+    try {
+      for (let at = 0; at < part.length;) at += writeSync(sink, part, at);
+    } catch (e) { broken = e; }
+    written += part.length;
+    if (part.length === chunk.length && !broken) return;
+    logLimitHit = !broken;
+    child.stdout.destroy();
+    killGroup();
+  });
   const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutS * 1000);
   const end = await new Promise((done) => {
     child.once('error', (e) => done({ exit: null, signal: null, error: e.code }));
@@ -86,8 +101,12 @@ export async function runBounded(cmd, { cwd, env, timeoutS, log }) {
   });
   clearTimeout(timer);
   if (child.pid !== undefined) killGroup();
-  await new Promise((ok) => sink.end(ok));
-  return { ...end, timedOut, wallS: (Date.now() - started) / 1000, output: readFileSync(log, 'utf8') };
+  const stuck = setTimeout(() => child.stdout?.destroy(), 2000);
+  await drained;
+  clearTimeout(stuck);
+  closeSync(sink);
+  if (broken) throw broken;
+  return { ...end, ...(logLimitHit ? { exit: null } : {}), timedOut, logLimitHit, wallS: (Date.now() - started) / 1000, output: readFileSync(log, 'utf8') };
 }
 
 export async function mapLimit(items, limit, fn) {
