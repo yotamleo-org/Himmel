@@ -9,10 +9,9 @@ tree=$PWD
 w="$(mktemp -d "${TMPDIR:?}/ev-13227.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" HIMMEL_IMPACTED_MEMO=0 HIMMEL_QUOTA_DIR="$w/quota" XDG_RUNTIME_DIR="$w/run"
-export HIMMEL_SECRETS_KEYRING=off GH_READ_ENV_ROOT="$w/envroot"
-unset GH_TOKEN GITHUB_TOKEN CREDENTIALS_DIRECTORY
+export GH_READ_ENV_ROOT="$w/envroot"
+unset GH_TOKEN GITHUB_TOKEN
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$w/bin" "$w/envroot"
-: > "$w/envroot/.env"
 
 [ -f "$tree/scripts/handover/chief-kit/pr-stall.sh" ] || { echo "EVIDENCE-CLAIM fails: run this driver from the repository root"; exit 1; }
 
