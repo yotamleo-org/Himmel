@@ -192,7 +192,27 @@ if [ -z "$LIVE_STATE" ]; then
     exit 0
 fi
 
-printf '%s\n\n' "$LIVE_STATE"
-[ -z "$COMPACT_INSTR" ] || printf '%s\n\n' "$COMPACT_INSTR"
+SAFE_HOOK_OUTPUT_BYTES=9000
+OUT="$LIVE_STATE"$'\n\n'
+[ -z "$COMPACT_INSTR" ] || OUT="$OUT$COMPACT_INSTR"$'\n\n'
+if [ "$(printf '%s' "$OUT" | wc -c)" -le "$SAFE_HOOK_OUTPUT_BYTES" ]; then
+    printf '%s' "$OUT"
+    # shellcheck disable=SC2016  # literal backtick-quoted token name, not an expansion
+    printf 'You have just compacted. Your first action is the `COMPACTED` bullet, copied from the Live state above.\n'
+    exit 0
+fi
+
+read_line() {
+    local heading="$1" text="$2" first count
+    [ -n "$text" ] || return 0
+    first="$(grep -nxF -m 1 -- "$heading" "$DOC" | cut -d: -f1)"
+    count="$(printf '%s\n' "$text" | wc -l)"
+    printf -- '- %s: offset %d, limit %d (%s, lines %d to %d)\n' "$DOC" "$first" "$count" "$heading" "$first" "$((first + count - 1))"
+}
+printf 'You have just compacted. Your Live state is too long for this message, so you do NOT have it yet: worker tokens, lock tokens, the held queue and the last GO are missing.\n'
+printf 'Before any other action, read these lines whole with the Read tool:\n'
+read_line "## Live state" "$LIVE_STATE"
+read_line "## Compact instructions" "$COMPACT_INSTR"
+printf 'If a read stops early, read on from the next line until you have the last one.\n'
 # shellcheck disable=SC2016  # literal backtick-quoted token name, not an expansion
-printf 'You have just compacted. Your first action is the `COMPACTED` bullet, copied from the Live state above.\n'
+printf 'Then your first action is the `COMPACTED` bullet, copied from the Live state.\n'

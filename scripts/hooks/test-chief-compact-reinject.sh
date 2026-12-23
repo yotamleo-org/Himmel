@@ -172,6 +172,46 @@ case "$out" in
     *) ok "output still stops at the real ## Results boundary" ;;
 esac
 
+echo "== a Live state over 10 KB is not cut: the short output names the lines of the doc that hold all of it =="
+DOC1G="$TMP/some-chief.md"
+long_doc() {
+    local filler_lines="$1"
+    printf '%s\n' "# Some Chief" "" "## Live state" "" "workers: N1 token-abc" '```text' "## Fenced heading" '```'
+    awk -v n="$filler_lines" 'BEGIN { for (i = 1; i <= n; i++) printf "queue-note-%03d: a line that only fills the section up to its size.\n", i }'
+    printf '%s\n' "LAST-LIVE-LINE lock-tok-END" "" "## Compact instructions" "" "Carry the queue forward." "" "## Results" "" "- LIVE 09:00"
+}
+doc_lines_named_for() {
+    local heading="$1" offset limit
+    offset="$(printf '%s\n' "$out" | sed -n "s/.*: offset \([0-9]*\), limit [0-9]* ($heading, .*/\1/p")"
+    limit="$(printf '%s\n' "$out" | sed -n "s/.*: offset [0-9]*, limit \([0-9]*\) ($heading, .*/\1/p")"
+    [ -n "$offset" ] && [ -n "$limit" ] || return 0
+    sed -n "${offset},$((offset + limit - 1))p" "$DOC1G"
+}
+for lines in 200 4000; do
+    long_doc "$lines" > "$DOC1G"
+    out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1G" bash "$HOOK")"; rc=$?
+    if [ "$rc" -eq 0 ]; then ok "a $lines-line Live state exits 0"; else bad "expected rc 0, got $rc"; fi
+    size="$(printf '%s' "$out" | wc -c | tr -d ' ')"
+    if [ "$size" -lt 2000 ]; then ok "a $lines-line Live state gives a short output"; else bad "a $lines-line Live state printed $size bytes, over the cap of a hook"; fi
+    case "$out" in
+        *'Read tool'*"- $DOC1G: "*) ok "the output names the Read tool and the doc" ;;
+        *) bad "output does not tell the chief to read its doc - got: $(printf '%.300s' "$out")" ;;
+    esac
+    want="$(sed -n '/^## Live state$/,/^LAST-LIVE-LINE/p' "$DOC1G")"
+    if [ "$(doc_lines_named_for '## Live state')" = "$want" ]; then ok "the named lines are the whole Live state, first to last"; else bad "the named lines are not the whole Live state"; fi
+    want="$(printf '%s\n' "## Compact instructions" "" "Carry the queue forward.")"
+    if [ "$(doc_lines_named_for '## Compact instructions')" = "$want" ]; then ok "the named lines are the whole Compact instructions"; else bad "the named lines are not the whole Compact instructions"; fi
+done
+
+echo "== control: a Live state under 10 KB still arrives whole =="
+long_doc 120 > "$DOC1G"
+out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1G" bash "$HOOK")"
+size="$(printf '%s' "$out" | wc -c | tr -d ' ')"
+case "$out" in
+    '## Live state'*'queue-note-120'*'LAST-LIVE-LINE'*'Carry the queue forward.'*COMPACTED*) ok "a Live state of $size bytes is printed whole" ;;
+    *) bad "a Live state under the cap was not printed whole" ;;
+esac
+
 echo "== doc has no ## Live state section -> one-line warning, still rc 0, no COMPACTED promise =="
 DOC2="$TMP/bare-chief.md"
 printf '# Bare Chief\n\n## Results\n\n- LIVE 09:00\n' > "$DOC2"
