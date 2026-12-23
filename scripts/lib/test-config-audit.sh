@@ -796,6 +796,7 @@ has "20j and says the record was not written" "the day record was not written" "
 eq "20j and does not write under the other pass" 1 "$(day 2026-03-01 '.runs')"
 true & dead=$!; wait "$dead"
 printf '%s\n' "$dead" > "$DAYS.lock.pid"
+touch "$DAYS.lock"
 at 2026-03-01T00:02:00Z
 eq "20j a lock just left by a killed pass is taken over" 2 "$(day 2026-03-01 '.runs')"
 eq "20j and released" absent "$([ -e "$DAYS.lock" ] && echo present || echo absent)"
