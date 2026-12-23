@@ -2,7 +2,7 @@
 # agent_type is the subagent's name inside a subagent call (code.claude.com/docs/en/hooks, "Common input fields": "For
 # subagents, the subagent's type takes precedence"; the sub-agents page: a subagent's name "is what hooks receive as
 # agent_type").
-# A security fence: fails closed for a judge-ro, closure-writer or closure-critic payload. Bypass (single run, launching shell): JUDGE_WRITE_SCOPE_OK=1.
+# A security fence: fails closed for a judge, judge-ro, closure-writer or closure-critic payload. Bypass (single run, launching shell): JUDGE_WRITE_SCOPE_OK=1.
 set -uo pipefail
 
 [ "${JUDGE_WRITE_SCOPE_OK:-0}" != "1" ] || exit 0
@@ -27,7 +27,7 @@ editable, and a closure-critic writes only the verdict paths it lists under verd
 Report a refused write in your reply; never re-spell it. Bypass (single run, set in the launching shell):
 JUDGE_WRITE_SCOPE_OK=1"
     else
-        msg="guard-judge-write-scope: $1. A judge-ro writes one evidence file and nothing else: make its dir with
+        msg="guard-judge-write-scope: $1. A judge or judge-ro writes one evidence file and nothing else: make its dir with
     bash $primary/scripts/judge-dir.sh $pr
 then Write <that dir>/evidence.md (one .md or .txt file directly in it), then run the write-verdict.sh line as its own
 command. Report a refused write in your reply; never re-spell it. Bypass (single run, set in the launching shell):
@@ -38,7 +38,7 @@ JUDGE_WRITE_SCOPE_OK=1"
     elif [ "$closure" = 1 ]; then
         reason='"guard-judge-write-scope: a closure helper write outside its scope record is refused. Bypass: JUDGE_WRITE_SCOPE_OK=1 in the launching shell"'
     else
-        reason='"guard-judge-write-scope: a judge-ro write outside a judge dir is refused. Bypass: JUDGE_WRITE_SCOPE_OK=1 in the launching shell"'
+        reason='"guard-judge-write-scope: a judge or judge-ro write outside a judge dir is refused. Bypass: JUDGE_WRITE_SCOPE_OK=1 in the launching shell"'
     fi
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     printf '%s\n' "$msg" >&2
@@ -53,15 +53,16 @@ else
 fi
 
 raw_names_judge() {
-    case "$input" in *closure-writer*|*closure-critic*) closure=1; return 0 ;; *judge-ro*) return 0 ;; esac
+    case "$input" in *closure-writer*|*closure-critic*) closure=1; return 0 ;; *judge-ro*|*'"judge"'*|*':judge"'*) return 0 ;; esac
     return 1
 }
 
-command -v jq >/dev/null 2>&1 || { raw_names_judge && deny "jq is not on PATH, so a payload naming judge-ro or a closure helper cannot be scoped"; exit 0; }
+command -v jq >/dev/null 2>&1 || { raw_names_judge && deny "jq is not on PATH, so a payload naming a judge or a closure helper cannot be scoped"; exit 0; }
 
 fields=$(printf '%s' "$input" | jq -r '
     [ "x" + (if (.agent_type | type) == "string" then .agent_type else "" end),
-      "x" + (if (.agent_id | type) == "string" and .agent_id != "" then "1" else "0" end),
+      "x" + (if (.agent_id | type) == "string" then .agent_id else "" end),
+      "x" + (if (.session_id | type) == "string" then .session_id else "" end),
       "x" + (if (.tool_name | type) == "string" then .tool_name else "" end),
       "x" + ((.tool_input.file_path // .tool_input.notebook_path // "") | if type == "string" then . else "" end)
     ] | @tsv' 2>/dev/null) || fields=""
@@ -69,14 +70,46 @@ case "$fields" in
     *$'\n'*) fields="" ;;
 esac
 case "$fields" in
-    x*$'\t'x*$'\t'x*$'\t'x*) ;;
-    *) raw_names_judge && deny "the payload names judge-ro or a closure helper but cannot be parsed"; exit 0 ;;
+    x*$'\t'x*$'\t'x*$'\t'x*$'\t'x*) ;;
+    *) raw_names_judge && deny "the payload names a judge or a closure helper but cannot be parsed"; exit 0 ;;
 esac
 agent_type=${fields%%$'\t'*}; rest=${fields#*$'\t'}
-has_aid=${rest%%$'\t'*}; rest=${rest#*$'\t'}
+aid=${rest%%$'\t'*}; rest=${rest#*$'\t'}
+sid=${rest%%$'\t'*}; rest=${rest#*$'\t'}
 tool=${rest%%$'\t'*}
 path=${rest#*$'\t'}
-agent_type=${agent_type#x}; has_aid=${has_aid#x}; tool=${tool#x}; path=${path#x}
+agent_type=${agent_type#x}; aid=${aid#x}; sid=${sid#x}; tool=${tool#x}; path=${path#x}
+
+bind_helper() {
+    local who=${aid:-$sid} dir bind held=""
+    [[ $who =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || deny "the payload carries no usable agent_id or session_id, so this closure helper cannot be bound to one ticket"
+    case "$who" in *.lock) deny "the helper id $who ends in .lock, which names a lock and not a helper" ;; esac
+    dir="$specs/ledgers/spec-rounds/.helper-keys"
+    bind="$dir/$who"
+    mkdir -p "$dir" 2>/dev/null  # swallow-ok: a dir that was not made leaves no binding to read, which is denied below
+    if [ -L "$dir" ] || [ -L "$bind" ]; then
+        deny "$bind is reached through a symlink"
+    fi
+    if [ -e "$bind" ] && [ ! -f "$bind" ]; then
+        deny "$bind is not a regular file"
+    fi
+    (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null  # swallow-ok: an existing binding refuses the create and is read next
+    IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
+    [ "$held" != "$key" ] || return 0
+    lock="$bind.lock"
+    # prim-ok: a try-lock that denies at once, so no wait or stale reclaim
+    mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write, and if none is running, remove that directory"  # swallow-ok: a failed lock is denied on this line
+    trap 'rmdir "$lock"' EXIT
+    IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
+    [ "$held" != "$key" ] || return 0
+    [[ $held =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || deny "$bind does not hold a ticket key"
+    [ ! -f "$specs/ledgers/spec-rounds/$held/closure-scope.json" ] \
+        || deny "helper $who is bound to $held, whose closure scope is live; it cannot write $key's files. Report the refused write so a fresh closure helper takes $key"
+    rm -f "$bind"
+    (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null  # swallow-ok: a lost create is caught by the read back
+    IFS= read -r held 2>/dev/null < "$bind" || held=""
+    [ "$held" = "$key" ] || deny "$bind could not be rebound to $key"
+}
 
 closure_scope() {
     local field=$1 name dir specs real key record listed links
@@ -110,21 +143,22 @@ closure_scope() {
         links=$(stat -c %h "$path" 2>/dev/null) || links=$(stat -f %l "$path" 2>/dev/null) || links=""  # swallow-ok: an unread link count is not 1, so the write is denied
         [ "$links" = 1 ] || deny "$path has a link count of '${links:-unreadable}', not 1: a hard link can alias a file outside the scope record"
     fi
+    bind_helper
     exit 0
 }
 
 case "$agent_type" in
-    judge-ro|*:judge-ro) ;;
+    judge-ro|*:judge-ro|judge|*:judge) ;;
     closure-writer|*:closure-writer) closure_scope editable ;;
     closure-critic|*:closure-critic) closure_scope verdicts ;;
     '')
-        [ "$has_aid" != 1 ] || deny "a subagent payload (agent_id set) with no agent_type cannot be scoped, so its $tool is refused"
+        [ -z "$aid" ] || deny "a subagent payload (agent_id set) with no agent_type cannot be scoped, so its $tool is refused"
         exit 0
         ;;
     *) exit 0 ;;
 esac
 
-[ "$tool" = Write ] || deny "judge-ro may use Write only, for its one evidence file; $tool is refused"
+[ "$tool" = Write ] || deny "$agent_type may use Write only, for its one evidence file; $tool is refused"
 
 uid=$(id -u 2>/dev/null) || uid=""  # swallow-ok: an empty uid is denied on the next line
 case "$uid" in ''|*[!0-9]*) deny "the hook cannot read this uid" ;; esac

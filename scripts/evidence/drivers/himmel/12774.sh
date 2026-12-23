@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: internal Himmel PRs get no App trigger, and a local adapter parses CLI findings but refuses a private corpus
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:239
+# mutate: scripts/cr/coderabbit-local.mjs:399
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a real App comment on a GitHub PR
 

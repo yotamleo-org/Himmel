@@ -64,7 +64,10 @@ what it means.
 
 The build and parked pool budget is computed by the read-only primitive
 `node scripts/lanes/pool-budget.mjs plan --state <file> [--ceiling <n>]`; the chief
-reads its decision JSON and acts on it.
+reads its decision JSON and acts on it. `next-dispatchable.sh --priority-pool-only`
+runs it on the live workers and the open PRs and prints `# pool-budget build=<n>/<cap>
+parked=<n>/<cap>` above its `# pool=` line, with `blocked=<reasons>` at or over a cap.
+The line is advice: it withholds no row.
 
 ## Trust rules
 

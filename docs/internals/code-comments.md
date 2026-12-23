@@ -76,7 +76,7 @@ nine digits makes the gate exit 2 (cannot evaluate), as does any lookup or compa
 that itself fails. The paths left out are the
 whole-file rows of `scripts/lint/ticket-ref-allow.tsv` and its `vendor` rows: verbatim
 upstream trees whose comments are upstream's, not ours (the claude-hud fork,
-lean-skills, the pstack skills, the i-have-adhd hooks), and fixtures, test data,
+lean-skills, the pstack skills), and fixtures, test data,
 archives and generated trees, whose comments are input a test reads or output a tool
 wrote. A `vendor` row leaves the new-comment gate only; the ticket-key refusal still
 reads the tree. A tree joins by a `vendor` row when `VENDORED.md` records it as copied unchanged

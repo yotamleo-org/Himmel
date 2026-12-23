@@ -276,7 +276,7 @@ function t3Stub(r: string, fail: boolean | "send" = false): string {
   db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT, active_provider_thread_id TEXT)");
   db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_chief', '{}', 'p1')", [T3_ID]);
   db.close();
-  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "t3"), `#!/usr/bin/env bash\ncase "$1 $2" in\n  "thread list") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `cat "${dir}/list.json"`} ;;\n  "thread show") ${fail === true ? "echo 'server unreachable' >&2; exit 1" : `echo '{"thread":{"threadId":"${T3_ID}","status":"idle","settled":false,"latestRunId":"run-1"},"messages":[]}'`} ;;\n  "thread send") ${fail === "send" ? `cat >/dev/null; printf 'x%.0s' $(seq 1 400) >&2; echo >&2; exit 1` : `echo "$3" >> "${dir}/ids"; cat >> "${dir}/sent"`} ;;\nesac\n`, { mode: 0o755 });
   return dir;
 }
 async function withT3<T>(r: string, fail: boolean | "send", fn: () => Promise<T>): Promise<T> {

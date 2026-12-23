@@ -271,12 +271,35 @@ cmd_status() {
     done
 }
 
+vm_busy() {
+    local i=1 d="${HIMMEL_VM_LOCK_DIR:-}"
+    # shellcheck source=../../vm/vm-lock.sh
+    [ -n "$d" ] || d="$(. "$REPO_ROOT/scripts/vm/vm-lock.sh" && printf '%s' "$HIMMEL_VM_LOCK_DIR")"
+    while [ "$i" -le "$MAX_VMS" ]; do
+        unit_active "$i" && return 0
+        [ ! -e "$d/himmel-vm-lock-himmel-ci-$i" ] || return 0
+        i=$((i + 1))
+    done
+    return 1
+}
+
 cmd_doctor() {
-    local vbm="${VBOXMANAGE_PATH:-/usr/bin/VBoxManage}" var tok policy i info
+    local vbm="${VBOXMANAGE_PATH:-/usr/bin/VBoxManage}"
     [ -x "$vbm" ] || command -v "$vbm" >/dev/null 2>&1 || { printf 'OK\tC64-vm-runner\tVirtualBox not installed (runner skipped)\n'; return; }
+    if vm_busy; then
+        doctor_vbox "$vbm" || return 0
+    else
+        printf 'OK\tC64-vm-runner\tno VM unit or lease active (VBoxManage not called)\n'
+        [ -e "$UNIT_DIR/$UNIT_PREFIX@.service" ] || return 0
+    fi
+    doctor_gh
+}
+
+doctor_vbox() {
+    local vbm="$1" i info
     if ! bounded "$vbm" showvminfo "$BASE_VM" --machinereadable >/dev/null 2>&1; then
         printf 'OK\tC64-vm-runner\t%s not registered (VM runner not set up — skipped)\n' "$BASE_VM"
-        return
+        return 1
     fi
     if bounded "$vbm" snapshot "$BASE_VM" list --machinereadable 2>/dev/null | grep -q "^SnapshotName.*=\"$SNAPSHOT\""; then
         printf 'OK\tC64-vm-runner\t%s@%s present\n' "$BASE_VM" "$SNAPSHOT"
@@ -291,6 +314,10 @@ cmd_doctor() {
         fi
         i=$((i + 1))
     done
+}
+
+doctor_gh() {
+    local policy tok
     policy="$(vmrun_policy)" || policy=""
     case "$policy" in
         all_external_contributors) printf 'OK\tC64-vm-runner\tfork-PR approval policy is all_external_contributors\n' ;;

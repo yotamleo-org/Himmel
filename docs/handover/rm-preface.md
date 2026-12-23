@@ -93,8 +93,9 @@ tool-permission envelope. A chief change without your token is ignored.
 
 `guard-rm-writes.sh` fails closed. Jira: the reads, `release state`, `claim`,
 `rule`, `apply` and `lease`, `comment --comment-file`, `edit <KEY>
---add-labels|--remove-labels` on `backlog`, `deferred`, `needs-placement` or
-`scope-*`, and `version-edit --description`. Files: your doc, its
+--add-labels|--remove-labels` on `deferred`, `needs-placement` or `scope-*`,
+`--remove-labels` on `backlog` (you place Backlog through `release apply`), and
+`version-edit --description`. Files: your doc, its
 `<stem>-RM-HANDOFF.md`, the release's `status-*.md`, `burndown.md`,
 `ready-*.md` and `proposals/`, and your scratch. Everything else is denied,
 including every authority file under `release/<R>/` (only the release CLI

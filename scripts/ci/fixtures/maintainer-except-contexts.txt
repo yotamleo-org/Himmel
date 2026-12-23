@@ -1,0 +1,7 @@
+# audience: internal
+# Contexts check-ci.sh --except-context may drop, honoured only in a checkout that holds
+# this file (scripts/lib/maintainer-except-contexts.sh reads it). Never copied or shipped
+# to adopters: where it is absent the flag is ignored with a note and the exit status is
+# unchanged. check-ci.sh takes one --except-context; callers pass the first name listed.
+# One name per line; blank lines and lines starting with # are ignored.
+codeowner-review-gate

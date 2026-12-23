@@ -127,6 +127,11 @@ describe('loopback: the real CLI through the bridge', () => {
         seen.push({ method: req.method ?? '', path, body: Buffer.concat(chunks).toString('utf8') });
         let reply: unknown = {};
         if (req.method === 'POST' && path === '/rest/api/3/issue') reply = { key: 'ACME-1', id: '1' };
+        else if (path.endsWith('/transitions')) reply = { transitions: [{ id: '4', name: 'Backlog', to: { name: 'Backlog' } }] };
+        else if (path.endsWith('/issue/ACME-1')) reply = { fields: {
+          status: { name: seen.some((r) => r.method === 'POST' && r.path.endsWith('/transitions')) ? 'Backlog' : 'To Do' },
+          labels: ['standalone'], fixVersions: [],
+        } };
         else if (path.endsWith('/versions')) reply = [{ id: '10', name: 'v1', released: false, archived: false }];
         else if (path.endsWith('/search/jql')) reply = { issues: [] };
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -189,7 +194,7 @@ describe('loopback: the real CLI through the bridge', () => {
     const out = await tool('create').handler({ type: 'Task', title: 'Loopback task', desc: FILLED, labels: 'standalone' }, deps());
     expect(out).toContain('Created ACME-1');
     expect(issuePosts()).toHaveLength(1);
-    expect((JSON.parse(issuePosts()[0].body) as { fields: { labels: string[] } }).fields.labels).toEqual(['standalone', 'backlog']);
+    expect((JSON.parse(issuePosts()[0].body) as { fields: { labels: string[] } }).fields.labels).toEqual(['standalone']);
   });
 
   it('control: the same Task with a placement files through the CLI', async () => {

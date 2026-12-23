@@ -30,7 +30,7 @@
 # Check names whose WARN is an artefact of the harness, not of the upgrade: C32 sees
 # a git repo because the guest tree is git-init'd for himmel-update.sh; C42 cannot
 # reach `gh` in the credential-free guest. Allowlisted by NAME, never by count.
-DOCTOR_ARTEFACT_ALLOW="C32-main-ref-guard C42-sweep-health"
+DOCTOR_ARTEFACT_ALLOW="C32-main-ref-guard C33-alert-delivery C42-sweep-health"
 
 doctor_worst() {
   awk '

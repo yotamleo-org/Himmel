@@ -23,4 +23,5 @@ node --test \
   tests/schema-catalog.test.mjs \
   tests/telemetry.test.mjs || rc=1
 node --test tests/ingest-t3.test.mjs || rc=1
+node --test ../observability/tests/registry-ingest-cli.test.mjs || rc=1
 exit "$rc"

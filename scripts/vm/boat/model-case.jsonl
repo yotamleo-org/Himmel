@@ -1,0 +1,1 @@
+{"id":"json-structured-output","kind":"json-output","max_tokens":64,"prompt":"Reply with ONLY a JSON object, no prose, no code fence: status is the string \"ok\" and count is the number 3.","expect":{"type":"json_subset","value":{"status":"ok","count":3}}}

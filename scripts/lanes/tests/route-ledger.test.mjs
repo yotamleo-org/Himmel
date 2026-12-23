@@ -23,8 +23,9 @@ const QUIET = { WORKER_SESSION_JIRA_STATUS: '0' };
 const dir = makeTmpDir('route-ledger-');
 let counter = 0;
 const fresh = () => join(dir, `ledger-${counter++}.jsonl`);
+const NO_STATION_POLICY = { HOME: bankHome, HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_LANE_POLICY_PATH: join(bankHome, 'no-lane-policy.json') };
 const run = (ledger, args, env = {}) => spawnSync(process.execPath, [ROUTE, '--table', FIXTURE_PATH, ...args], {
-  encoding: 'utf8', cwd: REPO, timeout: 30000, env: { ...process.env, HIMMEL_ROUTE_LEDGER: ledger, ...env },
+  encoding: 'utf8', cwd: REPO, timeout: 30000, env: { ...process.env, ...NO_STATION_POLICY, HIMMEL_ROUTE_LEDGER: ledger, ...env },
 });
 const rows = (ledger) => (existsSync(ledger) ? readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const ofEvent = (ledger, event) => rows(ledger).filter((r) => r.event === event);
@@ -113,7 +114,7 @@ test('verify --helper on an allowed plain judge line leaves one ask row carrying
   assert.deepEqual([got[0].event, got[0].session, got[0].tool_use_id, got[0].rule], ['ask', 'sess-1', 'toolu_judge1', 'F-J1']);
   assert.equal(got[0].route_id, JSON.parse(r.stdout).route.route_id);
   assert.equal(got[0].asked.head, HEAD);
-  assert.deepEqual([got[0].model, got[0].effort], ['claude-opus-5-5', 'high']);
+  assert.deepEqual([got[0].model, got[0].effort], ['claude-opus-5-6', 'high']);
 });
 
 test('a build ask row says whether an estimate came with it, and holds no estimate content', () => {

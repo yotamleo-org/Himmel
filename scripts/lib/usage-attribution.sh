@@ -106,11 +106,13 @@ def in_window($row):
        and (($until == "") or (norm_ts($row.timestamp) < norm_ts($until)))
   end;
 
-reduce inputs as $row (
+def main_init:
   {wake: "op", afterSkill: false, pendingEvent: false, seen: {}, name: null, aititle: null, named: false, account: null,
    main: {turns: 0, op: 0, cs: 0, mon: 0, input: 0, cache_read: 0, cache_create: 0, output: 0},
    firstResp: {op: 0, cs: 0, mon: 0},
    sub:  {turns: 0, input: 0, cache_read: 0, cache_create: 0, output: 0}};
+
+def main_step($row):
   if $row.type == "custom-title" then (.name = $row.customTitle | .named = true)
   elif $row.type == "ai-title" then (if .name == null then .aititle = $row.aiTitle else . end)
   elif $row.type == "bridge-session" then .account = $row.ownerAccountUuid
@@ -151,9 +153,10 @@ reduce inputs as $row (
               else . end
           end
       else . end
-  else . end
-)
-| {sessionId: $sid, slug: $slug,
+  else . end;
+
+def main_out($sid; $slug):
+  {sessionId: $sid, slug: $slug,
    name: (.name // .aititle // null), named: .named,
    account: (if .account then .account[0:8] else null end),
    turns: .main.turns, op: .main.op, cs: .main.cs, mon: .main.mon,
@@ -161,7 +164,7 @@ reduce inputs as $row (
    cache_create: .main.cache_create, output: .main.output,
    first_resp_op: .firstResp.op, first_resp_cs: .firstResp.cs, first_resp_mon: .firstResp.mon,
    sub_turns: .sub.turns, sub_input: .sub.input, sub_cache_read: .sub.cache_read,
-   sub_cache_create: .sub.cache_create, sub_output: .sub.output}
+   sub_cache_create: .sub.cache_create, sub_output: .sub.output};
 '
 
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
@@ -179,8 +182,10 @@ def in_window($row):
        and (($until == "") or (norm_ts($row.timestamp) < norm_ts($until)))
   end;
 
-reduce inputs as $row (
+def sub_init:
   {seen: {}, sub: {turns: 0, input: 0, cache_read: 0, cache_create: 0, output: 0}};
+
+def sub_step($row):
   if $row.type == "assistant" and (in_window($row)) and ($row.requestId != null)
      and ((.seen[$row.requestId] // false) | not) then
     (.seen[$row.requestId] = true)
@@ -190,44 +195,81 @@ reduce inputs as $row (
     | .sub.cache_read += ($u.cache_read_input_tokens // 0)
     | .sub.cache_create += ($u.cache_creation_input_tokens // 0)
     | .sub.output += ($u.output_tokens // 0)
-  else . end
-)
-| {sessionId: $sid, slug: $slug, name: null, named: false, account: null,
+  else . end;
+
+def sub_out($sid; $slug):
+  {sessionId: $sid, slug: $slug, name: null, named: false, account: null,
    turns: 0, op: 0, cs: 0, mon: 0, input: 0, cache_read: 0, cache_create: 0, output: 0,
    first_resp_op: 0, first_resp_cs: 0, first_resp_mon: 0,
    sub_turns: .sub.turns, sub_input: .sub.input, sub_cache_read: .sub.cache_read,
-   sub_cache_create: .sub.cache_create, sub_output: .sub.output}
+   sub_cache_create: .sub.cache_create, sub_output: .sub.output};
+'
+
+# shellcheck disable=SC2016  # jq's own $vars
+PASS1_BATCH_PROGRAM='
+def parts($f): $f | ltrimstr($root + "/") | split("/");
+def is_sub($f): (parts($f) | length) == 4;
+reduce (inputs as $row | [input_filename, $row]) as [$f, $row] ({__f: null, __done: []};
+  if .__f != $f then
+    . as $prev
+    | (if is_sub($f) then sub_init else main_init end)
+    + {__f: $f, __sub: is_sub($f), __done: ($prev.__done + (if $prev.__f == null then [] else [$prev | del(.__done)] end))}
+  else . end
+  | if .__sub then sub_step($row) else main_step($row) end)
+| (.__done + (if .__f == null then [] else [del(.__done)] end))[]
+| .__f as $f | parts($f) as $p
+| if .__sub then sub_out($p[1]; $p[0]) else main_out($p[1] | rtrimstr(".jsonl"); $p[0]) end
 '
 
 SKIPPED=0
+summarize_one() {
+  local f="$1" p slug sid program what="transcript"
+  program="$PASS1_MAIN_PROGRAM reduce inputs as \$row (main_init; main_step(\$row)) | main_out(\$sid; \$slug)"
+  p="${f#"$PROJECTS_ROOT"/}"; slug="${p%%/*}"; p="${p#*/}"
+  case "$p" in
+    */subagents/*)
+      sid="${p%%/*}"; what="subagent transcript"
+      program="$PASS1_SUB_PROGRAM reduce inputs as \$row (sub_init; sub_step(\$row)) | sub_out(\$sid; \$slug)" ;;
+    *) sid="${p%.jsonl}" ;;
+  esac
+  if ! jq -nc --arg sid "$sid" --arg slug "$slug" --arg since "$SINCE" --arg until "$UNTIL" "$program" "$f" >> "$SUMMARIES"; then
+    echo "bank-attribution: skipped unreadable $what (its whole contribution is dropped, not just the bad row): $f" >&2
+    SKIPPED=$((SKIPPED + 1))
+  fi
+}
+
+BATCH=()
+summarize_batch() {
+  local out f
+  [ "${#BATCH[@]}" -gt 0 ] || return 0
+  if out="$(jq -nc --arg root "$PROJECTS_ROOT" --arg since "$SINCE" --arg until "$UNTIL" \
+       "$PASS1_MAIN_PROGRAM $PASS1_SUB_PROGRAM $PASS1_BATCH_PROGRAM" "${BATCH[@]}" 2>/dev/null)"; then
+    [ -z "$out" ] || printf '%s\n' "$out" >> "$SUMMARIES"
+  else
+    for f in "${BATCH[@]}"; do summarize_one "$f"; done
+  fi
+  BATCH=()
+}
+queue() {
+  [ -e "$1" ] || return 0
+  if [ ! -s "$1" ]; then summarize_batch; summarize_one "$1"; return 0; fi
+  BATCH+=("$1")
+  [ "${#BATCH[@]}" -lt 200 ] || summarize_batch
+}
+
 for slug_dir in "$PROJECTS_ROOT"/*/; do
   [ -d "$slug_dir" ] || continue
-  slug="$(basename "$slug_dir")"
-  if [ -n "$PROJECT_FILTER" ] && [ "$slug" != "$PROJECT_FILTER" ]; then
-    continue
+  if [ -n "$PROJECT_FILTER" ]; then
+    slug="${slug_dir%/}"
+    [ "${slug##*/}" = "$PROJECT_FILTER" ] || continue
   fi
-  for f in "$slug_dir"*.jsonl; do
-    [ -e "$f" ] || continue
-    sid="$(basename "$f" .jsonl)"
-    if ! jq -nc --arg sid "$sid" --arg slug "$slug" --arg since "$SINCE" --arg until "$UNTIL" \
-         "$PASS1_MAIN_PROGRAM" "$f" >> "$SUMMARIES"; then
-      echo "bank-attribution: skipped unreadable transcript (its whole contribution is dropped, not just the bad row): $f" >&2
-      SKIPPED=$((SKIPPED + 1))
-    fi
-  done
+  for f in "$slug_dir"*.jsonl; do queue "$f"; done
   for sub_dir in "$slug_dir"*/subagents; do
     [ -d "$sub_dir" ] || continue
-    sid="$(basename "$(dirname "$sub_dir")")"
-    for sf in "$sub_dir"/*.jsonl; do
-      [ -e "$sf" ] || continue
-      if ! jq -nc --arg sid "$sid" --arg slug "$slug" --arg since "$SINCE" --arg until "$UNTIL" \
-           "$PASS1_SUB_PROGRAM" "$sf" >> "$SUMMARIES"; then
-        echo "bank-attribution: skipped unreadable subagent transcript (its whole contribution is dropped, not just the bad row): $sf" >&2
-        SKIPPED=$((SKIPPED + 1))
-      fi
-    done
+    for sf in "$sub_dir"/*.jsonl; do queue "$sf"; done
   done
 done
+summarize_batch
 
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS2_PROGRAM='

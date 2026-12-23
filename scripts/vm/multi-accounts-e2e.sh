@@ -74,7 +74,7 @@ check "valid: roles.json is mode 600" 600 "$(stat -c %a "$CREDIT/roles.json")" #
 stop_server
 
 state_up partial ok
-printf '{"version":1,"roles":{"judge":["D"],"graphify":["A"]}}' > "$CREDIT/roles.json"
+printf '{"version":1,"roles":{"judge":["Z"],"graphify":["A"]}}' > "$CREDIT/roles.json"
 check "partial: role map state" partial "$(api_get | field roleMap.state)"
 check "partial: auto routing still reads the valid entry" "A" "$(routed graphify)"
 stop_server

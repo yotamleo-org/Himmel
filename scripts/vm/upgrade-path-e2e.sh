@@ -40,7 +40,7 @@ fi
 # shellcheck source=lib/vm-clone.sh
 . "$REPO/scripts/vm/lib/vm-clone.sh" \
   || { echo "==> REFUSING: cannot load scripts/vm/lib/vm-clone.sh; nothing was copied" >&2; exit 1; }
-STAGE_PATHS=(scripts docs/setup marketplace/plugins/claude-hud/config/himmel-config.json .nvmrc)
+STAGE_PATHS=(scripts docs/setup marketplace/plugins/claude-hud/config/himmel-config.json marketplace/plugins/himmel-ops/scripts .nvmrc)
 vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
 
 OUT="$(mktemp "${TMPDIR:-/tmp}/upgrade-path-e2e.XXXXXX")" || exit 1

@@ -1,0 +1,8 @@
+# Check names generic enough that an adopter file may use them as plain words.
+# scripts/one-shot/no-himmel-check-names.sh skips these when it scans adopter files
+# for the names in ci-go-gate-required-contexts.txt. One name per line; blank lines
+# and lines starting with # are ignored.
+lint
+test
+build
+ci

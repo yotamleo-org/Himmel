@@ -1177,18 +1177,6 @@ reconcile_plugins() {
     return 0
 }
 
-enable_adhd_always() {
-    local mode="$1"
-    local script="$ROOT/scripts/machine-setup/enable-i-have-adhd-always.sh"
-    [ -f "$script" ] || return 0
-    if [ "$mode" = apply ]; then
-        bash "$script" || true
-    else
-        bash "$script" --check || true
-    fi
-    return 0
-}
-
 offer_retired_plugin_removal() {
     local mode="$1"
     local script="$ROOT/scripts/machine-setup/remove-retired-plugin.sh"
@@ -1581,6 +1569,7 @@ STATUS_agy_profiles="";               DETAIL_agy_profiles=""
 STATUS_harness_links="";              DETAIL_harness_links=""
 STATUS_tmp_reap="";                   DETAIL_tmp_reap=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
+STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 STATUS_telegram="";                  DETAIL_telegram=""
@@ -1716,6 +1705,39 @@ update_jira_cli() {
     fi
     STATUS_jira_cli="failed"
     DETAIL_jira_cli="build failed — (cd scripts/jira && $pm install && $pm run build)"
+    return 1
+}
+
+update_statechart_renderer() {
+    local mode="$1" site="$ROOT/site"
+    if [ ! -f "$site/package-lock.json" ]; then
+        STATUS_statechart="skipped"; DETAIL_statechart="site/package-lock.json not found"
+        return 0
+    fi
+    # shellcheck source=lib/statechart-renderer.sh
+    # shellcheck disable=SC1091
+    . "$ROOT/scripts/lib/statechart-renderer.sh"
+    if statechart_pele_state "$site"; then
+        STATUS_statechart="current"; DETAIL_statechart="Pele $PELE_INSTALLED matches the pin in site/package.json"
+        return 0
+    fi
+    local why="Pele not installed (pinned $PELE_PINNED)"
+    [ "$PELE_STATE" = "mismatch" ] && why="Pele $PELE_INSTALLED installed but site/package.json pins $PELE_PINNED"
+    if [ "$mode" = "check" ]; then
+        STATUS_statechart="drift"; DETAIL_statechart="$why — apply runs npm ci --ignore-scripts --include=dev in site/"
+        return 0
+    fi
+    if ! command -v npm >/dev/null 2>&1; then
+        STATUS_statechart="skipped"; DETAIL_statechart="$why — no npm on PATH; install Node.js, the next update retries"
+        return 0
+    fi
+    echo "==> statechart renderer (npm ci --ignore-scripts --include=dev in site/)"
+    if npm --prefix "$site" ci --ignore-scripts --include=dev --silent && statechart_pele_state "$site"; then
+        STATUS_statechart="updated"; DETAIL_statechart="Pele $PELE_INSTALLED installed in site/node_modules"
+        return 0
+    fi
+    STATUS_statechart="failed"
+    DETAIL_statechart="$why — npm ci failed; by hand: npm --prefix site ci --ignore-scripts --include=dev"
     return 1
 }
 
@@ -1871,7 +1893,7 @@ update_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticke
         "would restart"*)
             STATUS_bypass_daemon="skipped"; DETAIL_bypass_daemon="check mode — would restart the bypass daemon unit (its script changed)" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             return 0 ;;
-        not-enabled:*|inactive:*)
+        not-enabled:*|inactive:*|deferred:*)
             if [ "$mode" != "force" ] && [ ! -f "$HOME/.himmel/state/bypass-service/config" ]; then return 0; fi
             echo ""; echo "==> bypass launch daemon"; echo "    $line" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             STATUS_bypass_daemon="skipped"; DETAIL_bypass_daemon="${line#*: }" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -2265,6 +2287,9 @@ EOF
     fi
     if [ -n "$STATUS_config_ui" ]; then
         printf '    %-14s %-14s %s\n' "config_ui" "$STATUS_config_ui" "$DETAIL_config_ui"
+    fi
+    if [ -n "$STATUS_statechart" ]; then
+        printf '    %-14s %-14s %s\n' "statechart" "$STATUS_statechart" "$DETAIL_statechart"
     fi
     if [ -n "$STATUS_luna_mcp" ]; then
         printf '    %-14s %-14s %s\n' "luna_mcp" "$STATUS_luna_mcp" "$DETAIL_luna_mcp"
@@ -3666,7 +3691,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
                       luna_template graphify graph marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -4036,7 +4061,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -4057,6 +4082,7 @@ if [ "${1:-}" = "--only" ]; then
         marketplace)   update_marketplace apply || only_rc=1 ;;
         jira_cli)      update_jira_cli apply    || only_rc=1 ;;
         config_ui)     update_config_ui force   || only_rc=1 ;;
+        statechart)    update_statechart_renderer apply || only_rc=1 ;;
         bypass_daemon) update_bypass_daemon force || only_rc=1 ;; # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
@@ -4079,7 +4105,7 @@ if [ "${1:-}" = "--only" ]; then
         harness_links) sync_harness_links || only_rc=1 ;;
         tmp_reap)      sync_tmp_reap || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -4133,11 +4159,11 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     esac
     report_plugin_gap
     reconcile_plugins check
-    enable_adhd_always check
     offer_retired_plugin_removal check
     update_marketplace check || true
     update_jira_cli check || true
     update_config_ui check || true
+    update_statechart_renderer check || true
     update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     update_telegram_bridge check || true
     update_qmd_fork check || true
@@ -4252,6 +4278,34 @@ report_dependency_readiness() {
     return 0
 }
 
+CODEX_HOOKS_UNAPPROVED=0
+check_codex_hook_trust() {
+    local probe="$ROOT/scripts/codex/hook-trust-probe.mjs" out="" rc=0 why=""
+    if [ ! -f "$probe" ] || ! command -v node >/dev/null 2>&1; then
+        why="node or scripts/codex/hook-trust-probe.mjs is missing"
+    else
+        out="$(node "$probe" "$ROOT" 2>/dev/null)" || rc=$?
+        [ "$rc" -ne 10 ] || CODEX_HOOKS_UNAPPROVED="$(printf '%s\n' "$out" | grep -c '^off' || true)"
+        why="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "unchecked" {print $2; exit}')"
+        if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep '^trusted' >/dev/null; then return 0; fi
+        [ -n "$why" ] || [ "$rc" -eq 10 ] || why="the probe gave no result (exit $rc)"
+    fi
+    [ -n "$why" ] || return 0
+    echo ""
+    echo "==> attention: codex hook approval"
+    echo "    WARNING: codex hook approval not checked: $why"
+}
+
+report_codex_hook_trust() {
+    local primary
+    [ "$CODEX_HOOKS_UNAPPROVED" -gt 0 ] || return 0
+    primary="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && primary="${primary%/.git}" || primary="$ROOT"
+    echo ""
+    echo "==> attention: codex hook approval"
+    echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them."
+    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve."
+}
+
 # ─── bus state directories ────────────────────────────────────
 # himmel-bus's store.busRoot() creates $XDG_STATE_HOME/himmel and himmel/bus on
 # first use; this is the belt-and-braces so a station has the
@@ -4276,6 +4330,7 @@ wire_self_heartbeat
 sync_graphify
 sync_graph apply || true
 update_config_ui apply || true
+update_statechart_renderer apply || true
 update_luna_mcp || true
 update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 update_telegram_bridge apply || true
@@ -4285,7 +4340,6 @@ update_installed_plugins apply
 refresh_drifted_plugin_caches apply
 report_plugin_gap
 reconcile_plugins apply
-enable_adhd_always apply
 offer_retired_plugin_removal apply
 report_cadence_stale apply
 report_qmd_bun_missing
@@ -4314,7 +4368,9 @@ gap_audit_offer_safe() {
 
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
+    check_codex_hook_trust
     report_session_restart_required
+    report_codex_hook_trust
     exit 1
 fi
 
@@ -4342,5 +4398,7 @@ case "$STATUS_luna_template" in
         ;;
 esac
 gap_audit_offer_safe
+check_codex_hook_trust
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
+report_codex_hook_trust

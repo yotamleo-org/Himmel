@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join, resolve } from "node:path";
 import { boot, type Harness } from "./fixtures";
+import { openPage } from "./nav-helper";
 
 const GRAPH = JSON.parse(readFileSync(resolve(__dirname, "../../../../docs/guide/dev-graph/graph.json"), "utf8"));
 const w1 = GRAPH.walkthroughs.find((x: { id: string }) => x.id === "w1");
@@ -23,7 +24,7 @@ async function open(page: Page, hash = "") {
   });
   h = await boot();
   await page.goto(h.url);
-  await page.locator("#pages a", { hasText: "Workflow" }).click();
+  await openPage(page, "workflow");
   if (hash) await page.evaluate((x) => { location.hash = x; }, hash);
   await page.locator(".wf-map").waitFor({ state: "attached" });
 }
@@ -45,7 +46,7 @@ test("J-DG2. the rail shows Workflow, and the page draws the 7 phases and every 
   h = await boot();
   const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/dev-graph/graph.json");
   await page.goto(h.url);
-  await page.locator("#pages a", { hasText: "Workflow" }).click();
+  await openPage(page, "workflow");
   expect((await loaded).status()).toBe(200);
   await expect(page.locator("ol.wf-map > li.wf-ph")).toHaveCount(GRAPH.stages.length);
   await expect(page.locator(".wf-step")).toHaveCount(GRAPH.nodes.length);
@@ -98,9 +99,9 @@ test("J-DG2. a deep link to another walkthrough step restores it", async ({ page
 
 test("J-DG2. leaving the page and coming back does not stack a second story map", async ({ page }) => {
   await open(page);
-  await page.locator('#pages a[href="#/config"]').click();
+  await openPage(page, "config");
   await expect(page.locator(".wf-map")).toHaveCount(0);
-  await page.locator("#pages a", { hasText: "Workflow" }).click();
+  await openPage(page, "workflow");
   await page.locator(".wf-map").waitFor({ state: "attached" });
   await expect(page.locator(".wf-map")).toHaveCount(1);
 });

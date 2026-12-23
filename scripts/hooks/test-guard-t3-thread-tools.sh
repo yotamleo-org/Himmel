@@ -92,6 +92,7 @@ write_t3_settings() {
   "noDriver":{"enabled":true},
   "fakeInst":{"driver":"fake","enabled":true},
   "claudeBypass":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"AGENTS_MD_OK","value":"1"}],"config":{}},
+  "claudeAgent_worker-gcp":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"GCLOUD","value":"/opt/gcloud"},{"name":"GCP_WORKER_PROJECT","value":"demo-proj-123"}],"config":{}},
   "skipArgs":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/y.json --dangerously-skip-permissions"}},
   "skipCr":{"driver":"codex","enabled":true,"config":{"env":{"SKIP_CR":"1"}}},
   "lowerBypass":{"driver":"codex","enabled":true,"config":{"environment":[{"name":"guard_bypass_x","value":"1"}]}},
@@ -278,6 +279,8 @@ run "launch with a built-in instance: allowed" 0 - "$LAUNCH_OK"
 run "launch with no instance key: allowed" 0 - "$LAUNCH_PLAIN"
 run "create_threads with one good and one bad providerInstanceId: refused" 2 '"claudeBypass"' "$CREATE_MIXED"
 run "delegate_task with a bad providerInstanceId: refused" 2 '"claudeBypass"' "$DELEGATE_BAD"
+run "delegate_task onto worker-gcp (GCLOUD and GCP_WORKER_PROJECT, no *_OK flag): allowed" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"claudeAgent_worker-gcp"}}}'
 run "t3_thread_configure with a bad instance: refused" 2 '"claudeBypass"' "$CONFIGURE_BAD"
 run "an instance key in another spelling or depth: refused" 2 '"claudeBypass"' \
     '{"tool_name":"'$T'future_tool","tool_input":{"a":[{"b":{"provider_instance_id":"claudeBypass"}}]}}'
@@ -1287,5 +1290,19 @@ if [ "$AGY_LIVE" = 1 ]; then
 else
     echo "skip C16: needs Linux /proc and setsid"
 fi
+mk_nolib_tree() {
+    mkdir -p "$1" && (cd "$HOOKS/../.." && git ls-files -co --exclude-standard -z scripts | tar --null -T - -cf -) | tar -xf - -C "$1" \
+        && rm -f "$1/scripts/hooks/lib/t3-tool-call.sh"
+}
+NOLIB="$TMP/nolib"
+mk_nolib_tree "$NOLIB" || { echo "FAIL T-L setup: cannot build the temp tree"; FAIL=$((FAIL+1)); }
+HOOK_REAL="$HOOK"
+HOOK="$NOLIB/scripts/hooks/guard-t3-thread-tools.sh"
+run "T-L1: with the lib unreadable a wrapped T3 call is refused" 2 't3-tool-call-lib-missing' "$WR"
+run "T-L1b: with the lib unreadable a non-T3 MCP call exits 0" 0 - '{"tool_name":"mcp__context7__query-docs","tool_input":{"libraryId":"x"}}'
+run "T-L1c: with the lib unreadable a direct allowed T3 call keeps its verdict" 0 - "$(tc t3_thread_read '{"threadId":"T-maint"}')"
+run "T-L1c: with the lib unreadable a direct pull_request_merge keeps its t3-pr-route refusal" 2 't3-pr-route' "$(tc pull_request_merge '{"pullRequestUrl":"https://x/pull/1"}')"
+HOOK="$HOOK_REAL"
+
 echo "$((N-FAIL))/$N cases; failures=$FAIL"
 [ "$FAIL" = 0 ]

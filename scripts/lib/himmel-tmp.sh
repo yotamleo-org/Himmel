@@ -53,6 +53,18 @@ himmel_suite_lock_dir() {
     printf '%s\n' "$h/locks/himmel-shell-suite-$1.lock"
 }
 
+himmel_suite_host_lock() {
+    local _line _h=""
+    if _line=$(command -p getent passwd "${UID:-$(command -p id -u)}" 2>/dev/null); then
+        IFS=: read -r _ _ _ _ _ _h _ <<< "$_line"
+    elif _line=$(command -p dscl . -read "/Users/$(command -p id -un 2>/dev/null)" NFSHomeDirectory 2>/dev/null); then
+        _h=${_line#NFSHomeDirectory:}
+        _h=${_h#"${_h%%[![:space:]]*}"}
+    fi
+    [ -n "$_h" ] || return 1
+    printf '%s\n' "${_h%/}/himmel_tmp/locks/himmel-shell-suite-host"
+}
+
 himmel_tmp_root() {
     local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real
     if [ -z "$root" ]; then

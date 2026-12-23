@@ -301,6 +301,50 @@ contains "anchor: the relative refusal is the exact line" "$out" "ready-check: H
 rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$NOWHERE/gone" bash "$SCRIPT" --observe "$PR" "$SHA" 2>&1)" || rc=$?
 check "anchor: a HIMMEL_REPO that is not a directory is refused with exit 2" "$rc" "2"
 contains "anchor: the not-a-directory refusal is the exact line" "$out" "ready-check: the gated checkout HIMMEL_REPO ($NOWHERE/gone) is not a directory; nothing was judged"
+
+mkdir -p "$DECOY/sub"
+git -C "$DECOY" remote add origin git@github.com:Other/LUNA.git
+: > "$GH_LOG"; : > "$STUB_CWD_LOG"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside run 2>&1)" || rc=$?
+check "Q1 control: --outside with no --target exits 0" "$rc" "0"
+check "Q1 control: --outside with no --target reads HIMMEL_REPO's repo" "$(sort -u "$STUB_CWD_LOG")" "$(cd "$REPO" && pwd -P)"
+check "Q1 control: --outside with no --target names HIMMEL_REPO's slug to gh" "$([ "$(grep -c "$NWO" "$GH_LOG")" -ge 1 ] && echo yes)" "yes"
+: > "$GH_LOG"; : > "$STUB_CWD_LOG"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY/sub" run 2>&1)" || rc=$?
+check "Q1 --target <other repo> --outside: exit 0" "$rc" "0"
+contains "Q1 --target <other repo> --outside: prints the predicate" "$out" "outside-pr: "
+check "Q1 --target <other repo> --outside: gh repo view runs in the target's top level, not HIMMEL_REPO" "$(sort -u "$STUB_CWD_LOG")" "$(cd "$DECOY" && pwd -P)"
+check "Q1 --target <other repo> --outside: the PR read names the target's slug" "$([ "$(grep -c 'other/luna' "$GH_LOG")" -ge 1 ] && echo yes)" "yes"
+check "Q1 --target <other repo> --outside: no gh call names HIMMEL_REPO's slug" "$(grep -c "$NWO" "$GH_LOG")" "0"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $NOWHERE" run 2>&1)" || rc=$?
+check "Q1 --target outside any work tree: exit 2" "$rc" "2"
+contains "Q1 --target outside any work tree: the refusal names it" "$out" "ready-check: the target ($NOWHERE) is not inside a git work tree; nothing was judged"
+rc=0; out="$(RUN_CWD="$NOWHERE" RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY --target $REPO" run 2>&1)" || rc=$?
+check "Q1 a repeated --target: exit 2" "$rc" "2"
+contains "Q1 a repeated --target: the refusal names it" "$out" "ready-check: --target is given once"
+rc=0; out="$(cd "$NOWHERE" && HIMMEL_REPO="$REPO" bash "$SCRIPT" --target 2>&1)" || rc=$?
+check "Q1 --target with no directory: exit 2" "$rc" "2"
+contains "Q1 --target with no directory: the refusal names it" "$out" "ready-check: --target takes a directory"
+for url in ssh://git@github.com:2222/other/luna https://github.com/other/luna.git; do
+    git -C "$DECOY" remote set-url origin "$url"
+    rc=0; out="$(RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY" run 2>&1)" || rc=$?
+    check "Q1 --target accepts $url" "$rc" "0"
+done
+for url in https://github.com/other/fork.git "$tmp/repo-origin.git"; do
+    git -C "$DECOY" remote set-url origin "$url"
+    : > "$GH_LOG"
+    rc=0; out="$(RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY" run 2>&1)" || rc=$?
+    check "Q1 --target whose origin ($url) is not gh's repository: exit 2" "$rc" "2"
+    contains "Q1 --target rejects the origin" "$out" "is not other/luna, the repository gh resolves"
+    check "Q1 --target mismatched origin: no PR read" "$(grep -vc '^repo view ' "$GH_LOG")" "0"
+done
+git -C "$DECOY" config --add remote.origin.url https://github.com/other/luna.git
+: > "$GH_LOG"
+rc=0; out="$(RUN_MODE=outside RUN_OUTSIDE_FLAGS="--target $DECOY" run 2>&1)" || rc=$?
+contains "Q1 two origin URLs: the refusal names the count" "$out" "the target's origin has 2 URLs; exactly one is required"
+check "Q1 multiple origin URLs, last matches gh: exit 2" "$rc" "2"
+check "Q1 multiple origin URLs: no PR read" "$(grep -vc '^repo view ' "$GH_LOG")" "0"
+rmdir "$DECOY/sub"
 unset STUB_NWO_BY_CWD
 reset_stubs
 
@@ -326,6 +370,28 @@ or_reset() {
 or_go() { rc=0; out="$(RUN_MODE=owner run 2>/dev/null)" || rc=$?; }
 or_is() { check "$1: exit" "$rc" "$2"; contains "$1: the line" "$out" "$3"; }
 or_outside() { STUB_OR_PERM=read STUB_OR_AUTHOR=outsider; export STUB_OR_PERM STUB_OR_AUTHOR; }
+
+for mode in "--owner-review" "--only 7"; do
+    : > "$GH_LOG"
+    read -r -a mode_args <<< "$mode"
+    rc=0; out="$(HIMMEL_REPO="$REPO" GH_CMD="$tmp/bin/gh" bash "$SCRIPT" --target "$REPO" "${mode_args[@]}" "$PR" 2>&1)" || rc=$?
+    check "Q1 --target with $mode: exit 2" "$rc" "2"
+    check "Q1 --target with $mode: no gh call" "$(gh_log)" ""
+done
+printf '%s\n' 'import {writeFileSync} from "node:fs"; writeFileSync(process.env.GATE_CANARY, "ran");' > "$tmp/gate-canary.mjs"
+for mode in "no seam" canary; do
+    or_reset
+    if [ "$mode" = canary ]; then READY_CHECK_GATE_SCRIPT="$tmp/gate-canary.mjs"; else unset READY_CHECK_GATE_SCRIPT; fi
+    rc=0; out="$(GATE_CANARY="$tmp/ran" STUB_ROLLUP="$(or_rollup SKIPPED)" RUN_FLAGS="--target $REPO --observe" run 2>&1)" || rc=$?
+    contains "Q1 --target full READY, $mode: owner-review unknown" "$out" "owner-review: unknown (gate: not run for a --target repository)"
+    contains "Q1 --target full READY, $mode: the line is advisory" "$out" "READY-CHECK PASS"
+    check "Q1 --target full READY, $mode: exit 0" "$rc" "0"
+    if [ "$mode" = canary ]; then
+        check "Q1 --target full READY: the gate canary never runs" "$([ -f "$tmp/ran" ] && echo ran)" ""
+    else
+        check "Q1 --target full READY, no seam: no gate-program request" "$([ -s "$STUB_OR_DIR/gate-fetch.log" ] && echo fetched)" ""
+    fi
+done
 
 or_reset
 STUB_ROLLUP="$(or_rollup SKIPPED)" or_go

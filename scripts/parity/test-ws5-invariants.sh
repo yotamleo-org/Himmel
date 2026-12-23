@@ -135,7 +135,6 @@ if [ "$PROPAGATION_SNAPSHOT" -eq 1 ]; then
     echo "SKIP T13 no-always-on: $SNAPSHOT_REASON"
 else
     t13a_allow=(
-        "marketplace/plugins/i-have-adhd/hooks/hooks.json|SessionStart|operator always-on ruling 2026-10-11: flag-gated, prints SKILL.md, no network, no writes"
         "marketplace/plugins/himmel-guard/hooks/hooks.json|PreToolUse|operator ruling 2026-10-16 (adapter split option A): guard-only plugin, opt-in, one destructive-command denial hook, no network, no writes"
         ".agents/hooks.json|PreToolUse|operator ruling 2026-11-23 (decision 1249): Antigravity single-spec guard adapter, no network"
         ".agents/hooks.json|SessionStart|operator ruling 2026-11-23 (decision 1249): Antigravity integrity and primary baseline session start, no network"

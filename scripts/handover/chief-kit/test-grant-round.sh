@@ -41,6 +41,8 @@ scratch="/tmp/claude-$(id -u)"
 evd="$(mktemp -d "$scratch/grant-round-test.XXXXXX")" || { echo "FAIL: mktemp -d in $scratch failed" >&2; rm -rf "$tmp"; exit 1; }
 trap 'rm -rf "$tmp" "$evd"' EXIT
 tmp="$(cd "$tmp" && pwd -P)"
+. "$REPO/scripts/lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$REPO" "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
+SCRIPT="$tmp/np/scripts/handover/chief-kit/grant-round.sh"
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
 root="$tmp/root"
@@ -458,8 +460,11 @@ rem="$tmp/remote.git"; rem_old="$tmp/remote-old.git"; rem_none="$tmp/remote-none
 git init -q --bare "$rem" && git init -q --bare "$rem_old" && git init -q --bare "$rem_none" || { echo "FAIL: section 11 bare remotes"; exit 1; }
 git -C "$prim" push -q "$rem" "$NB" || { echo "FAIL: section 11 push"; exit 1; }
 git -C "$prim" push -q "$rem_old" "$nb_prev:refs/heads/$NB" || { echo "FAIL: section 11 old push"; exit 1; }
+nb_side="$(git -C "$prim" commit-tree -p "$nb_prev" -m side "$nb_prev^{tree}")" || { echo "FAIL: section 11 side commit"; exit 1; }
+rem_div="$tmp/remote-div.git"
+git init -q --bare "$rem_div" && git -C "$prim" push -q "$rem_div" "$nb_side:refs/heads/$NB" || { echo "FAIL: section 11 diverged push"; exit 1; }
 rem_suffix="$tmp/remote-suffix.git"
-git init -q --bare "$rem_suffix" && git -C "$prim" push -q "$rem_suffix" "$nb_tip:refs/heads/zz/refs/heads/$NB" || { echo "FAIL: section 11 suffix push"; exit 1; }
+git init -q --bare "$rem_suffix" && git -C "$prim" push -q "$rem_suffix" "$nb_side:refs/heads/zz/refs/heads/$NB" || { echo "FAIL: section 11 suffix push"; exit 1; }
 BRANCH=$NB
 nbrun() { run GRANT_ROUND_REMOTE="$rem" "$@"; }
 reset_state 3
@@ -495,12 +500,16 @@ rc=0; out=$(nbrun HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
 check "11 branch form: a worker caller refuses" "$rc" 3
 rc=0; out=$(nbrun HIMMEL_CONSOLE_RELAY=1 2>&1) || rc=$?
 check "11 branch form: a relay caller refuses" "$rc" 3
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_div" 2>&1) || rc=$?
+check "11 branch form: a pushed tip the head does not descend from refuses" "$rc" 15
+GR_ARGS=(--branch "$NB" "$nb_tip" qbnone)
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
-check "11 branch form: a pushed tip that is not the head refuses" "$rc" 15
+check "13148 branch form: a local tip on top of its pushed tip passes the tip check (no record: 4)" "$rc" 4
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_none" 2>&1) || rc=$?
-check "11 branch form: a branch that is not pushed refuses" "$rc" 15
+check "13148 branch form: a branch not pushed yet passes the tip check at its local tip (no record: 4)" "$rc" 4
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_suffix" 2>&1) || rc=$?
-check "11 branch form: another ref that only ends in the branch's ref name refuses" "$rc" 15
+check "11 branch form: a diverged ref that only ends in the branch's ref name is not its pushed tip (no record: 4)" "$rc" 4
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
 wvb qbtip "$nb_prev" operator
 GR_ARGS=(--branch "$NB" "$nb_prev" qbtip)
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
@@ -508,9 +517,9 @@ check "11 branch form: a local tip that is not the head refuses" "$rc" 15
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
 check "11 branch form: refusals change nothing" "$(snap_state)" "$before_nb"
 rem_race="$tmp/remote-race.git"
-git init -q --bare "$rem_race" && git -C "$prim" push -q "$rem_race" "$NB" || { echo "FAIL: section 11 race remote"; exit 1; }
+git init -q --bare "$rem_race" && git -C "$prim" push -q "$rem_race" "$NB" "$nb_side:refs/tags/side" || { echo "FAIL: section 11 race remote"; exit 1; }
 # shellcheck disable=SC2016  # the generated script's own expansions
-printf '#!/usr/bin/env bash\nn=$(cat "%s/race.count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/race.count"\n[ "$n" -ge 2 ] && git -C "%s" update-ref "refs/heads/%s" "%s"\nexec git-upload-pack "$@"\n' "$tmp" "$tmp" "$rem_race" "$NB" "$nb_prev" > "$tmp/race-upload-pack"
+printf '#!/usr/bin/env bash\nn=$(cat "%s/race.count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/race.count"\n[ "$n" -ge 2 ] && git -C "%s" update-ref "refs/heads/%s" "%s"\nexec git-upload-pack "$@"\n' "$tmp" "$tmp" "$rem_race" "$NB" "$nb_side" > "$tmp/race-upload-pack"
 chmod +x "$tmp/race-upload-pack"
 git -C "$prim" remote add racer "$rem_race" && git -C "$prim" config remote.racer.uploadpack "$tmp/race-upload-pack" || { echo "FAIL: section 11 race remote config"; exit 1; }
 rm -f "$tmp/race.count"
@@ -598,6 +607,64 @@ check "R5 .size0 names the granted head and record" "$(cat "$state/$BRANCH.size0
 check "R5 .round is unchanged" "$(cat "$state/$BRANCH.round")" 3
 check "R5 the consumption line has the all-zero first field" "$(tail -n 1 "$state/$BRANCH.verdicts")" "0000000000000000000000000000000000000000 $nb_tip qrb5/judge"
 contains "R5 the audit line carries pr=none" "$(tail -n 1 "$state/grant-round.audit")" "pr=none branch=$NB head=$nb_tip record=qrb5/judge rebaseline"
+
+(cd "$prim" && echo nopr3 >> g.txt && git commit -q -am nopr3) || { echo "FAIL: 13148 fixture commit"; exit 1; }
+nb_tip2="$(git -C "$prim" rev-parse HEAD)"
+wvb qrb7 "$nb_tip2" judge
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip2" qrb7)
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_div" 2>&1) || rc=$?
+check "13148 R6 a local tip that does not descend from the pushed tip refuses" "$rc" 15
+check "13148 R6 the refusal leaves the unconsumed re-baseline" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip qrb5/judge"
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "13148 R6 --rebaseline --branch at the unpushed local tip over an unconsumed re-baseline exits 0" "$rc" 0
+check "13148 R6 .size0 names the local tip" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip2 qrb7/judge"
+contains "13148 R6 the audit names the overwritten re-baseline" "$(tail -n 1 "$state/grant-round.audit")" "rebaseline size0=rebase:$nb_tip->$nb_tip2"
+printf 'rebase %s\n' "$nb_tip2" > "$state/$BRANCH.size0"
+wvb qrb8 "$nb_tip2" judge
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip2" qrb8)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "13148 R6 a rebase line without its record is not armed (12)" "$rc" 12
+printf '3\n' > "$state/$BRANCH.round"
+wvb qbok2 "$nb_tip2" operator
+GR_ARGS=(--branch "$NB" "$nb_tip2" qbok2)
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_none" 2>&1) || rc=$?
+check "13148 branch form: an operator record grants a round on a branch never pushed" "$rc" 0
+check "13148 branch form: the never-pushed grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
+
+gh_json "$nb_tip"
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+PATH="$tmp:$PATH" wv qp1 GO "$nb_tip2" --pr 502 --branch "$NB" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write qp1: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 502 "$nb_tip2" qp1)
+gh_json "$nb_side"
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a live head the local tip does not descend from refuses" "$rc" 15
+gh_json "$nb_tip" false CLOSED
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a closed PR refuses at the local tip" "$rc" 12
+gh_json "$nb_tip" true
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a fork PR refuses at the local tip" "$rc" 12
+printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"state":"OPEN"}\n' "$NB" "$nb_side" > "$tmp/pr2.json"
+gh_json "$nb_tip"
+rm -f "$tmp/ghc"
+rc=0; out=$(run GH_COUNT="$tmp/ghc" GH_JSON2="$tmp/pr2.json" 2>&1) || rc=$?
+check "13148 PR form: a live head that moves off the local tip's line under the lock refuses" "$rc" 15
+check "13148 PR form: the refusals leave .size0 armed" "$(cat "$state/$BRANCH.size0")" "100 $SHA_B"
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: --rebaseline at the unpushed local tip on top of the live head exits 0" "$rc" 0
+check "13148 PR form: .size0 names the local tip" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip2 qp1/judge"
+PATH="$tmp:$PATH" wv qp2 GO "$nb_tip" --pr 502 --branch "$NB" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write qp2: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+gh_json "$nb_prev"
+GR_ARGS=(--rebaseline 502 "$nb_tip" qp2)
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a descendant of the live head that is not the local tip refuses" "$rc" 15
+printf '3\n' > "$state/$BRANCH.round"
+PATH="$tmp:$PATH" wv qp3 NO-GO "$nb_tip2" --pr 502 --branch "$NB" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write qp3: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+gh_json "$nb_tip"
+GR_ARGS=(502 "$nb_tip2" qp3)
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a NO-GO record at the unpushed local tip grants a round" "$rc" 0
+check "13148 PR form: the local-tip grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi

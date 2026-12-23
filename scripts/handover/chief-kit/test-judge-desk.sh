@@ -25,7 +25,7 @@ NOW="$(python3 -I -c 'from datetime import datetime, timezone; print(int(datetim
 SINCE=2026-11-28T00:00:00+00:00
 cat > "$WORK/gh-stub.sh" <<'STUB'
 #!/usr/bin/env bash
-[ "$1 $2 $4 $5" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
+[ "$1 $2 $4 ${5%%,*}" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
 exit 1
 STUB
 chmod +x "$WORK/gh-stub.sh"
@@ -206,7 +206,7 @@ eq "row 4: run id is <pr>-<head7>-<n>" "$RUN" "6139-${H:0:7}-1"
 if [ -f "$B/judge-desk/runs/$RUN/spec.json" ] && [ -f "$DJ" ]; then pass "row 4: spec and dispatch copied into runs/<run>/"; else fail "row 4: runs/<run> files"; fi
 eq "row 4: the claim row's qid" "$(rowf "$(RUNS)" claim "$RUN" qid)" "dsk6139a"
 eq "row 4: the claim row's class" "$(rowf "$(RUNS)" claim "$RUN" class)" "first"
-eq "row 4: the claim row's model" "$(rowf "$(RUNS)" claim "$RUN" model)" "claude-opus-5-5"
+eq "row 4: the claim row's model" "$(rowf "$(RUNS)" claim "$RUN" model)" "claude-opus-5-6"
 eq "row 4: the claim row's route" "$(rowf "$(RUNS)" claim "$RUN" route)" "agent"
 eq "row 4: the claim row's desk session" "$(rowf "$(RUNS)" claim "$RUN" desk_session)" "$S1"
 eq "row 4: spec sha256" "$(rowf "$(RUNS)" claim "$RUN" spec_sha256)" "$(sha256sum "$B/judge-desk/runs/$RUN/spec.json" | cut -d' ' -f1)"

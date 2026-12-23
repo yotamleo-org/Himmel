@@ -26,7 +26,7 @@ for f in pr-check-outside.sh review-round.sh anchor-handoff.sh base-resolver.sh 
          known-findings.sh known-findings.json critic-pre-existing-tag.py panel-first-pass.sh; do
     cp "$HERE/$f" "$A/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
+for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
     cp "$HERE/../lib/$f" "$A/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$A/scripts/guardrails/lib.sh"
@@ -35,7 +35,8 @@ psha="$(sha256sum < "$A/scripts/cr/perspectives/outside-security.md" | cut -d' '
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/ran"
-[ "${1:-}" = "--outside" ] || exit 2
+printf '%s\n' "$*" > "$(dirname "$0")/argv"
+[ "$#" -eq 4 ] && [ "$1" = "--target" ] && [ "$3" = "--outside" ] || exit 2
 [ "${RC_FAIL:-0}" = 0 ] || exit 2
 printf 'outside-pr: %s\n' "${RC_ANSWER:-yes}"
 STUB
@@ -55,7 +56,13 @@ chmod +x "$A/scripts/handover/chief-kit/ready-check.sh" "$A/scripts/cr/critic-pa
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [ "${1:-}" = repo ] && [ "${2:-}" = view ]; then
+    if [ -n "${GH_REPO:-}" ]; then printf '{"owner":{"login":"%s"},"name":"%s"}\n' "${GH_REPO%%/*}" "${GH_REPO#*/}"
+    else printf '{"owner":{"login":"%s"},"name":"%s"}\n' "${STUB_REPO_OWNER-acme}" "${STUB_REPO_NAME-$(basename "$(git rev-parse --show-toplevel)")}"; fi
+    exit 0
+fi
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    [ -z "${GH_LOG:-}" ] || printf 'GH_REPO=%s %s\n' "${GH_REPO:-}" "$*" >> "$GH_LOG"
     printf '{"author":{"login":"%s","id":"%s"},"headRefName":"%s","headRefOid":"%s","baseRefName":"%s","state":"%s"}' \
         "${STUB_LOGIN:-Goomal}" "${STUB_ID:-U_goomal}" "${STUB_BRANCH:-feat/outside-thing}" "$STUB_OID" "${STUB_BASE-main}" "${STUB_STATE:-OPEN}" | { _q=""; for _a in "$@"; do [ "${_prev:-}" = "--jq" ] && _q="$_a"; _prev="$_a"; done; if [ -n "$_q" ]; then jq -r "$_q"; else cat; fi; }
     exit 0
@@ -98,6 +105,8 @@ H1="$(git -C "$W" rev-parse HEAD)"
 ) || { echo "FAIL: fixture second head" >&2; exit 1; }
 H2="$(git -C "$W" rev-parse HEAD)"
 git clone -q "$O" "$P"
+git -C "$P" config "url.$O.insteadOf" https://github.com/acme/primary.git
+git -C "$P" remote set-url origin https://github.com/acme/primary.git
 git -C "$P" config user.email t@t.test
 git -C "$P" config user.name tester
 git -C "$P" config commit.gpgsign false
@@ -180,6 +189,9 @@ eq "$rc" "2" "a linked worktree's copy, with HIMMEL_REPO naming that worktree, e
 has "$err" "the anchor's primary checkout" "a linked worktree's copy: the refusal names the anchor's primary checkout"
 if git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "a linked worktree's copy fetched the PR head"; else pass "a linked worktree's copy fetched nothing"; fi
 
+git -C "$A" config "url.$O.insteadOf" https://github.com/acme/anchor-wt.git
+git -C "$A" remote add origin https://github.com/acme/anchor-wt.git
+P="$AW"; GCD="$A/.git"
 reset
 route "$H1" Stranger U_stranger
 eq "$rc" "5" "T2.6 an unlisted author with no approval exits 5"
@@ -269,6 +281,8 @@ rm -f "$APPR"; approve 7 "$H1" ""
 route "$H1" Stranger U_stranger
 eq "$rc" "5" "T2.53 an approval with no stage exits 5"
 
+reset
+P="$tmp/primary"; GCD="$P/.git"
 reset; listed
 STUB_OID="$H2" route "$H1"
 eq "$rc" "2" "T2.14 a forge head that differs from --head exits 2"
@@ -333,6 +347,105 @@ reset; listed
 GIT_DIR="$tmp/not-a-repo" route "$H1"
 eq "$rc" "0" "a caller's poisoned GIT_DIR does not steer the route"
 eq "$(git -C "$P" rev-parse refs/himmel/outside/7)" "$H1" "and the ref still lands in the primary repository"
+
+target_route() {
+    local dir="$1"; shift
+    out="$(cd "$dir" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" GH_LOG="$tmp/gh-prview" \
+        bash "$ROUTE" --pr 7 --head "$H1" "$@" 2>"$tmp/err")"; rc=$?
+    err="$(cat "$tmp/err")"
+}
+reset; listed; rm -f "$tmp/gh-prview"
+target_route "$A" --target "$P"
+eq "$rc" "0" "Q1 --target names a repository other than the cwd (the anchor): the route exits 0"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --target: the PR head is fetched from the target's origin into the target"
+if git -C "$A" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "Q1 --target: the PR head landed in the anchor"; else pass "Q1 --target: nothing landed in the anchor"; fi
+eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 --target: both PR reads (the route's and the authorizer's) name the target's slug"
+eq "$(cat "$A/scripts/handover/chief-kit/argv" 2>/dev/null)" "--target $P --outside 7" "Q1 --target: ready-check --outside is pointed at the target, not the anchor"
+reset; audit_row "$H1"
+target_route "$A" --target "$P"
+eq "$rc" "5" "Q1 --target another repository: unlisted without approval"
+has "$err" "operator approvals cover the himmel repository only, so PR 7 of acme/primary needs an allowlisted author." "Q1 --target another repository: no inapplicable approval request"
+foreign_err="$err"
+approve 7 "$H1" review
+target_route "$A" --target "$P"
+eq "$rc" "5" "Q1 --target another repository: an approval and the target's audit pass do not authorize an unlisted author (exit 5)"
+eq "$err" "$foreign_err" "Q1 --target another repository: one refusal text with or without a matching approval"
+rm -f "$APPR"
+mkfifo "$APPR" || exit 1
+. "$HERE/../lib/timeout-bin.sh"
+rc=0
+(cd "$A" && HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" \
+    "$_TIMEOUT_BIN" -k 2 20 bash "$ROUTE" --pr 7 --head "$H1" --target "$P" >"$tmp/fifo-out" 2>"$tmp/err") || rc=$?
+eq "$rc" "5" "Q1 --target another repository: neither reader opens the approval file"
+reset; approve 7 "$H1" review
+target_route "$P" --target "$AW"
+eq "$rc" "5" "Q1 a target sharing the anchor's git common dir: an approval with no audit pass exits 5"
+has "$err" "no security-audit pass (stage 2)" "Q1 a target sharing the anchor's git common dir: names the missing audit"
+GCD="$A/.git" audit_row "$H1"
+target_route "$P" --target "$AW"
+eq "$rc" "0" "Q1 a target sharing the anchor's git common dir: the approval and its audit pass authorize"
+has "$out" "authorized=approval:77" "Q1 the anchor worktree reads the approval"
+reset; approve 7 "$H1" review; GCD="$A/.git" audit_row "$H1"
+target_route "$A" --target "$P"
+eq "$rc" "5" "Q1 --target: an audit pass only in the anchor's ledger does not authorize the target's PR"
+rm -f "$A/.git/cr-critic-scores.jsonl"
+reset; listed; rm -f "$tmp/gh-prview"
+target_route "$A" --target "$P" --fetch-only
+eq "$rc" "0" "Q1 --target before --fetch-only is accepted"
+has "$out" "authorized=fetch-only" "Q1 --target with --fetch-only stays fetch-only"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --target with --fetch-only fetches into the target"
+reset; listed; rm -f "$tmp/gh-prview"
+mkdir -p "$P/sub"
+target_route "$P/sub"
+eq "$rc" "0" "Q1 no --target from a subdirectory: the target is the cwd's top level"
+eq "$(cat "$A/scripts/handover/chief-kit/argv" 2>/dev/null)" "--target $P --outside 7" "Q1 no --target: ready-check --outside is pointed at the cwd's top level"
+eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 no --target: both PR reads name the cwd repository's slug"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 no --target: the PR head lands in the cwd repository"
+rmdir "$P/sub"
+reset; listed
+mkdir -p "$tmp/not-a-repo-dir"
+target_route "$P" --target "$tmp/not-a-repo-dir"
+eq "$rc" "2" "Q1 a --target outside any git work tree exits 2"
+has "$err" "not inside a git work tree" "Q1 a --target outside any git work tree: the refusal names it"
+if git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 >/dev/null; then fail "Q1 a bad --target fetched anyway"; else pass "Q1 a bad --target fetched nothing"; fi
+reset; listed; rm -f "$tmp/gh-prview"
+out="$(cd "$A" && GH_REPO=evil/elsewhere HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/bin:$PATH" STUB_OID="$H1" GH_LOG="$tmp/gh-prview" \
+    bash "$ROUTE" --pr 7 --head "$H1" --target "$P" 2>"$tmp/err")"; rc=$?
+eq "$rc" "0" "Q1 a caller's GH_REPO: the route still exits 0"
+eq "$(grep -c . "$tmp/gh-prview" 2>/dev/null)/$(grep -vc '^GH_REPO=acme/primary pr view 7 ' "$tmp/gh-prview" 2>/dev/null)" "2/0" "Q1 a caller's GH_REPO does not steer the PR reads off the target"
+refuse_target() {
+    local why="$1" reason="$2"
+    reset; listed; rm -f "$tmp/gh-prview" "$A/scripts/handover/chief-kit/ran"
+    target_route "$A" --target "$P"
+    eq "$rc" "2" "$why: exit 2"
+    has "$err" "$reason" "$why: the refusal names it"
+    eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7)" "" "$why: nothing fetched"
+    eq "$([ -e "$A/scripts/handover/chief-kit/ran" ] && echo ran)" "" "$why: ready-check not run"
+    eq "$([ -e "$tmp/gh-prview" ] && echo read)" "" "$why: no PR read"
+}
+git -C "$P" remote add upstream https://github.com/upstream/primary.git
+STUB_REPO_OWNER=upstream refuse_target "Q1 two remotes: gh's default is not origin, same head" "is not upstream/primary, the repository gh resolves"
+git -C "$P" remote remove upstream
+git -C "$P" config --add remote.origin.url https://github.com/acme/primary.git
+refuse_target "Q1 an origin with two URLs" "the target's origin has 2 URLs; exactly one is required"
+git -C "$P" config --replace-all remote.origin.url https://github.com/acme/primary.git
+for bad in 'ac me' 'acme;x' 'acme/x' ''; do
+    STUB_REPO_OWNER="$bad" refuse_target "Q1 an owner outside [A-Za-z0-9._-] ('$bad')" "cannot resolve the target's owner/repo"
+    STUB_REPO_NAME="$bad" refuse_target "Q1 a name outside [A-Za-z0-9._-] ('$bad')" "cannot resolve the target's owner/repo"
+done
+target_route "$P" --target
+eq "$rc" "2" "Q1 --target with no directory is a usage error"
+reset; listed
+target_route "$A" --fetch-only --target "$P"
+eq "$rc" "0" "Q1 --fetch-only before --target is accepted"
+has "$out" "authorized=fetch-only" "Q1 --fetch-only before --target stays fetch-only"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H1" "Q1 --fetch-only before --target fetches into the target"
+target_route "$P" --target "$P" --target "$P"
+eq "$rc" "2" "Q1 a repeated --target is a usage error"
+target_route "$P" --fetch-only --fetch-only
+eq "$rc" "2" "Q1 a repeated --fetch-only is a usage error"
+target_route "$P" --fetch-only --target
+eq "$rc" "2" "Q1 --fetch-only then a bare --target is a usage error"
 
 reset; listed
 before="$(git -C "$P" status --porcelain; git -C "$P" rev-parse HEAD; git -C "$P" config --list | cksum; find "$P/.git/hooks" | sort | cksum)"

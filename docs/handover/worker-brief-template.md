@@ -68,7 +68,7 @@ template_version: 3
 > Sonnet worker returned the work as above its tier), or `operator-ruling` (a
 > standing operator ruling on model choice — the free text names the ruling,
 > its date and where it was given), e.g. `design: two interacting hooks` or
-> `operator-ruling: run only Opus 5.5 (operator 2026-09-22, chief A)`.
+> `operator-ruling: run only Opus 5.6 (operator 2026-12-21, chief A)`.
 > <Omit this line entirely for a Sonnet or Haiku worker — `headed-arm-worker.sh`
 > refuses to launch an Opus or Fable
 > model without it.>
@@ -90,6 +90,11 @@ template_version: 3
 > deliberately NOT in scope. A worker that has to infer the why will widen the
 > scope.>
 
+> **Reproduce first (Bug or `needs-repro` ticket only; drop otherwise):** before
+> any fix, run the reproduction on the unchanged base and see it fail. If it does
+> not reproduce, stop, report `NOT-REPRODUCED` with the command and its output,
+> and write no fix.
+
 > **Sources:** <every file, ticket and doc the worker should read, with absolute
 > paths and what to take from each. Name what is private and must never reach
 > the tree.>
@@ -100,7 +105,7 @@ template_version: 3
 > `bash scripts/graphify/worker-graph.sh explain "<symbol>"` when code structure matters. If the search found nothing,
 > write `none found (<the query you ran>)`; a bare `none`, an empty line or this
 > placeholder is refused at arming by `brief-lint.sh`.>
-> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
+> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Batch independent searches and reads into one response. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
 
 > **Exemplar (optional):** <one in-repo path — a gate, a suite, a script — that
 > shows the paved path for this change, and what to copy from it. Omit the line
@@ -447,10 +452,12 @@ Edit both together.
 - (a) One plan task per worker, plus the stage-worker rule: run the context-fill
   probe after every completed step (ruling A1). The worker context guard
   (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. A native Sonnet 5.5 launch on
-  `worker-impl` or `worker-eval` turns it on by default in compaction mode, at an
-  850000 ceiling; so does a native Opus 5.5 launch on any `worker-*` profile (compaction),
-  at an 850000 ceiling with the deny at 740000 tokens. An explicit `--context-guard` (including `none`) or
+  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.6 on
+  `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
+  default to compaction with a 400000 ceiling and a deny at 280000 tokens.
+  If the handover root is unavailable or contains `.context-defaults-off`,
+  the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
+  An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
   75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
   fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its
@@ -482,7 +489,9 @@ Edit both together.
   child, effort raised before tier): `codex-exec` is dormant in
   `scripts/lanes/lanes.json` and runs only on a dispatch that opts in with
   `CODEX_EXEC_LANE_OK`. Put the routing in the brief's Contract so the worker
-  does not have to infer it; the limits of an opted-in codex-exec dispatch live in
+  does not have to infer it, and point it at
+  [`worker-sections/subagents.md`](worker-sections/subagents.md) for the call shape (a `model`, a
+  `ROUTE:` line); the limits of an opted-in codex-exec dispatch live in
   [`../internals/lane-calibration.md`](../internals/lane-calibration.md#bank-scarcity-routing-rule).
 - (g) **Surface tickets route through minerva.** Before briefing a
   worker on a ticket that adds or aggregates a status, report, doctor, health,

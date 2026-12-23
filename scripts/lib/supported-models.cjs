@@ -10,7 +10,7 @@ const DEFAULT_LIST_PATH = path.join(REPO_ROOT, 'scripts', 'models', 'supported-m
 const DEFAULT_ALIASES_PATH = path.join(REPO_ROOT, 'scripts', 'lanes', 'routing-table.json');
 
 const TOP_KEYS = new Set(['version', 'updated', 'family_defaults', 'models', 'bands', 'lines', 'family_patterns']);
-const MODEL_KEYS = new Set(['id', 'family', 'line', 'version', 'status', 'lanes', 'provider_slugs', 'priced', 'rank']);
+const MODEL_KEYS = new Set(['id', 'family', 'line', 'version', 'status', 'lanes', 'provider_slugs', 'context_window', 'priced', 'rank']);
 const BAND_KEYS = new Set(['name', 'from', 'efforts']);
 const LINE_KEYS = new Set(['rank', 'provisional', 'why']);
 const LINE_KEY_RE = /^[a-z][a-z0-9]*:[a-z0-9][a-z0-9-]*$/;
@@ -178,6 +178,7 @@ function validateSchema(data) {
       }
     }
 
+    if (entry.context_window !== undefined && !(Number.isInteger(entry.context_window) && entry.context_window > 0)) return 'is malformed';
     if (entry.priced !== undefined && typeof entry.priced !== 'boolean') return 'is malformed';
     if (entry.rank !== undefined && !isRank(entry.rank)) return 'is malformed';
 

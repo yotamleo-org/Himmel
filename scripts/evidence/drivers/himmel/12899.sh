@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: apply_mutant accepts a changed .cjs line that still passes node --check while refusing a .cjs blank that breaks syntax and unknown extensions
 # not-shown: record.sh --mode verify end-to-end orchestration and nested bwrap sandboxing (proved by test-record.sh); macOS
-# mutate: scripts/evidence/record.sh:404
+# mutate: scripts/evidence/record.sh::*.mjs|*.js|*.cjs) node --check
 set -uo pipefail
 
 # shellcheck source=../../../lib/prim.sh
@@ -46,7 +46,7 @@ run_case() {
     rm -rf "${w:?}/run"
     mkdir -p "$w/run/work" "$w/run/scratch"
     git -C "$w/repo" archive --format=tar "$head_sha" | tar -x -C "$w/run/work" || return 2
-    CASE_OUT="$(mode=verify ROOT="$w/repo" base="$base_sha" ref="$head_sha" mutate="$target" run="$w/run" \
+    CASE_OUT="$(mode=verify ROOT="$w/repo" base="$base_sha" ref="$head_sha" mutate="$target" run="$w/run" HERE="$PWD/scripts/evidence" \
         bash -uo pipefail -c '. "$1" && apply_mutant' _ "$fn_file" 2>&1)"
     CASE_RC=$?
 }

@@ -11,7 +11,7 @@
 #
 set -uo pipefail
 
-REPO="${GCP_RUNNERS_REPO:-yotamleo/Himmel}"
+REPO="${GCP_RUNNERS_REPO:-yotamleo-org/Himmel}" # env-literal-ok: the pool repo, overridable by GCP_RUNNERS_REPO
 GH="${GH:-gh}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNERS="${GCP_AUTOSCALE_RUNNERS:-$HERE/gcp-runners.sh}"

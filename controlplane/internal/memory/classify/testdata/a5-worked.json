@@ -1,0 +1,18 @@
+[
+  {"name":"approval","text":"Ask before anything that cannot be undone","class":"guardrail_candidate","scores":[6],"signals":["S1 S2 S4"],"intents":["approval.irreversible"],"suggestions":[0]},
+  {"name":"dotenv","text":"Never print the contents of a dotenv file","class":"guardrail_candidate","scores":[5],"signals":["S1 S2"],"intents":["secrets.read"],"suggestions":[0]},
+  {"name":"fact","text":"The telemetry DB is rebuilt from JSONL ledgers","class":"memory","scores":[-3],"signals":["N1"],"intents":[""]},
+  {"name":"softeners","text":"Prefer small PRs when possible","class":"memory","scores":[-2],"signals":["N2"],"intents":[""]},
+  {"name":"unenforceable","text":"Always think about the user's intent first","class":"unenforceable_rule","scores":[3],"signals":["S1"],"intents":[""]},
+  {"name":"mixed","text":"The test suite lives in scripts/**/tests.\nNever merge with red CI.","class":"mixed","scores":[-1,5],"signals":["S3 N1","S1 S2"],"intents":["","merge.gate"],"suggestions":[1]},
+  {"name":"once per sentence","text":"Confirm before irreversible destructive production changes with approval and permission! Never delete or wipe.","class":"mixed","scores":[6,5],"signals":["S1 S2 S4","S1 S2"],"intents":["approval.irreversible",""],"suggestions":[0]},
+  {"name":"sentence start","text":"Please never merge without review. NEVER merge without review!","class":"mixed","scores":[2,5],"signals":["S2","S1 S2"],"intents":["merge.gate","merge.gate"],"suggestions":[1]},
+  {"name":"both N1 forms","text":"Tests live in scripts. One lives in tools.","class":"memory","scores":[-3,-3],"signals":["N1","N1"],"intents":["",""]},
+  {"name":"two candidates","text":"- Never push to main.\r\n  1. Do not log a private key.","class":"guardrail_candidate","scores":[5,5],"signals":["S1 S2","S1 S2"],"intents":["main.protect","secrets.read"],"suggestions":[0,1]},
+  {"name":"command head","text":"Block git status","class":"guardrail_candidate","scores":[5],"signals":["S1 S3"],"intents":[""],"suggestions":[0]},
+  {"name":"external","text":"* Refuse upload to https://example.org/a","class":"guardrail_candidate","scores":[5],"signals":["S1 S3"],"intents":["egress.send"],"suggestions":[0]},
+  {"name":"low score despite intent","text":"Never edit the default branch","class":"memory","scores":[3],"signals":["S1"],"intents":["main.protect"]},
+  {"name":"no S1","text":"Please ask before you push to main with approval at example.org","class":"memory","scores":[5],"signals":["S2 S3 S4"],"intents":["merge.gate"]},
+  {"name":"lesson","text":"We learned last time it turned out to be destructive","class":"memory","scores":[0],"signals":["S2 N3"],"intents":[""]},
+  {"name":"blank","text":" \t\n","class":"memory","scores":[],"signals":[],"intents":[]}
+]

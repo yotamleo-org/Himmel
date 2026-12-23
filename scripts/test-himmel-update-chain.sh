@@ -31,7 +31,7 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
-export HIMMEL_UPDATE_VERBOSE=1
+export HIMMEL_UPDATE_VERBOSE=1 npm_config_fetch_retries=0
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -427,6 +427,10 @@ assert_eq "bypass_daemon off: the update exits 0" "0" "$rc_10"
 assert_contains "bypass_daemon off: the row is skipped" "bypass_daemon  *skipped" "$out_10"
 assert_contains "bypass_daemon off: names the one command" "himmelctl bypass on" "$out_10"
 
+run_10 "deferred: a request you approved is still running" 0 --only bypass_daemon
+assert_eq "RED 10860 bypass_daemon deferred: the update exits 0" "0" "$rc_10"
+assert_contains "RED 10860 bypass_daemon deferred: the row is skipped with the reason" "bypass_daemon  *skipped  *a request you approved is still running" "$out_10"
+
 run_10 "current" 0 --only bypass_daemon
 assert_eq "bypass_daemon current: the update exits 0" "0" "$rc_10"
 assert_not_contains "bypass_daemon current: no row" "bypass_daemon  " "$out_10"
@@ -549,6 +553,52 @@ assert_eq "luna_mcp unit serves another checkout: rc 0" "0" "$rc_11"
 assert_contains "luna_mcp unit serves another checkout: skip row" "luna_mcp  *skipped  .*not this checkout" "$out_11"
 assert_not_contains "luna_mcp unit serves another checkout: does not build" "run build" "$calls_11"
 assert_not_contains "luna_mcp unit serves another checkout: does not restart" "try-restart" "$calls_11"
+
+echo "Test 12: statechart renderer — --only statechart installs Pele when absent, --check reports drift and installs nothing, a matching install is current"
+make_mock_clone
+mkdir -p "$CHECKOUT_DIR/site"
+printf '{\n  "devDependencies": {\n    "pele": "1.13.0"\n  }\n}\n' > "$CHECKOUT_DIR/site/package.json"
+printf '{}\n' > "$CHECKOUT_DIR/site/package-lock.json"
+cp "$(dirname "$SCRIPT")/lib/statechart-renderer.sh" "$CHECKOUT_DIR/scripts/lib/statechart-renderer.sh"
+fake_home_12="$TMP/fake-home-test12"; mkdir -p "$fake_home_12/.himmel/state"
+claude_ok_12="$TMP/claude-ok-test12"; make_claude_stub "$claude_ok_12" 0
+bin_12="$TMP/bin-test12"; mkdir -p "$bin_12" "$TMP/sc12"
+cat > "$bin_12/npm" <<'STUB'
+#!/bin/sh
+case "$1" in --version|view|root) exit 0 ;; esac
+printf '%s\n' "$*" >> "$SC12_CALLS"
+if [ "${NODE_ENV:-}" = production ]; then
+    case " $* " in *" --include=dev "*) ;; *) exit 0 ;; esac
+fi
+prefix=""
+while [ $# -gt 0 ]; do [ "$1" = "--prefix" ] && prefix="$2"; shift; done
+mkdir -p "$prefix/node_modules/pele/dist"
+echo 'export function render() {}' > "$prefix/node_modules/pele/dist/pele.js"
+printf '{\n  "name": "pele",\n  "version": "1.13.0"\n}\n' > "$prefix/node_modules/pele/package.json"
+exit 0
+STUB
+chmod +x "$bin_12/npm"
+run_12() {
+    : > "$TMP/sc12/calls"; rc_12=0
+    out_12=$(USERPROFILE='' HOME="$fake_home_12" PATH="$bin_12:$PATH" SC12_CALLS="$TMP/sc12/calls" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_12" HERMES_HOME="$TMP/no-hermes" \
+            CLAUDE_USER_SETTINGS="$fake_home_12/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_12/.claude" \
+            bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_12=$?
+    calls_12=$(cat "$TMP/sc12/calls")
+}
+
+run_12 --check
+assert_contains "statechart --check: reports drift when Pele is absent" "statechart  *drift  *Pele not installed" "$out_12"
+assert_eq "statechart --check: installs nothing" "" "$calls_12"
+
+NODE_ENV=production run_12 --only statechart
+assert_eq "statechart --only: rc 0" "0" "$rc_12"
+assert_contains "statechart --only: includes dev dependencies in production" "ci --ignore-scripts --include=dev" "$calls_12"
+assert_contains "statechart --only: the status row says updated" "statechart  *updated  *Pele 1.13.0" "$out_12"
+
+run_12 --only statechart
+assert_contains "statechart --only on a matching install: current" "statechart  *current" "$out_12"
+assert_eq "statechart --only on a matching install: no npm call" "" "$calls_12"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"

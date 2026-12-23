@@ -8,7 +8,7 @@ export declare const SECTIONS: readonly ['Impact', 'What', 'Why', 'Plan', 'DoD',
 export declare const METRIC_LABEL: RegExp;
 export declare const PHASES: readonly ['design', 'ready', 'build', 'sliced', 'last-step'];
 export declare function isPhaseLabel(l: unknown): boolean;
-export declare function renderTicketSkeleton(): string;
+export declare function renderTicketSkeleton(type?: string): string;
 export declare function isWarnOnlyType(type: string | undefined): boolean;
 export declare function needsMetric(labels: readonly string[] | undefined): boolean;
 export declare function isPlaceholder(value: string | undefined): boolean;
@@ -16,6 +16,7 @@ export declare function normalizeMarkdown(md: string | undefined): Block[];
 export declare function normalizeAdf(doc: unknown): Block[];
 export declare function normalizeBody(input: BodyInput): Block[];
 export declare function validateTicketBody(input: BodyInput, context?: BodyContext): Validation;
+export declare function reproVerdict(input: BodyInput): 'reproduced' | 'unverified' | undefined;
 export declare function sectionTexts(md: string, names: readonly string[]): Record<string, string>;
 export declare function shortName(d: Diagnostic): string;
 export declare function labelsMismatch(given: readonly string[] | undefined, draftLine: readonly string[] | undefined, issueType?: string): Diagnostic | undefined;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A saved driver with a secret path is rejected, and a test-only Git change gets a verified rehearsal receipt.
 # not-shown: Nested sandbox recording and publication on a pull request.
-# mutate: scripts/ci/verify-pr-evidence.sh:190
+# mutate: scripts/ci/verify-pr-evidence.sh:163
 set -uo pipefail
 umask 077
 
