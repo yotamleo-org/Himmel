@@ -92,6 +92,14 @@ HIMMEL_DIRS = ("/etc/himmel", "/usr/local/libexec/himmel", "/var/lib/himmel", "/
 GUARD_FILES = ("*/.claude/settings*.json", "*/scripts/hooks", "*/scripts/hooks/*")
 GUARD_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions")
 LINT_FLAGS = ("--core-only", "--judge", "--skip-bucket")
+LINT_SCRIPT = "scripts/handover/chief-kit/brief-lint.sh"
+LAUNCHERS = (("bash",), ("/bin/bash",), ("/usr/bin/bash",), ("/usr/bin/env", "bash"))
+WORD_BREAK = re.compile(r"[\s()\[\]{},;=:<>|&`]+")
+READ_ONLY = re.compile(r"\s*(?:cat|head|tail|wc|grep|ls|stat|diff)\s[^;&|`$<>()]*$")
+LIST_ITEM = re.compile(r"\s*(?:[-+]|\d+[.)])\s[^;&|`$<>]*$")
+MARKDOWN = re.compile(r"\s*(?:>|[-+*|#]|\d+[.)])")
+QUOTED_PATH = re.compile(r"`[^`\s;&|$()<>]+`")
+CALL = re.compile(r"[\w\]]\(|\(\s*[\"'`]")
 MUTATOR = re.compile(r"(?<![\w.-])(?:rm|rmdir|mv|cp|ln|tee|chmod|chown|chattr|dd|install|rsync|truncate|shred|touch|unlink|mkdir"
                      r"|patch|ed|ex|sponge|xargs|tar|unzip|curl|wget|sort)(?![\w./-])"
                      r"|(?<![\w.-])(?:sed|perl|ruby|awk)(?![\w./-]).*?\s(?:-[a-zA-Z]*i|--in-place)"
@@ -101,7 +109,7 @@ MUTATOR = re.compile(r"(?<![\w.-])(?:rm|rmdir|mv|cp|ln|tee|chmod|chown|chattr|dd
 USE = r"(?:\$\{{?|[(,]\s*){0}(?![\w-])|(?<![\w-]){0}\.(?:write_text|write_bytes|unlink|rename|replace|chmod|symlink_to|touch)\b"
 REDIRECT = re.compile(r"(?<![=-])>(?!&[0-9-])[>|&]?[ \t]*(?!/dev/null\b)([^\s;&|<>()]+)")
 BINDS = re.compile(r"(?<![\w-])([A-Za-z_]\w*)(?:\[[^\]]*\])?[ \t]*\+?=|\bfor[ \t]+(\w+)[ \t]+in\b|\bread[ \t]+(?:-\w+[ \t]+)*((?:\w+[ \t]*)+)|\bset[ \t]+(--)")
-OFF_SWITCH = re.compile(r"(?:^|[;&|({]|\$\()[ \t]*(?:(?:export|env|sudo|readonly|typeset|declare|then|do|else)[ \t]+(?:-\w+[ \t]+)*"
+OFF_SWITCH = re.compile(r"(?:^|[;&|({]|\$\()[ \t]*(?:(?:export|env|sudo|readonly|typeset|declare|then|do|else|if|elif|while|until|time|!)[ \t]+(?:-\w+[ \t]+)*"
                         r"|[A-Za-z_]\w*=\S*[ \t]+)*(?:HIMMEL_\w*_OK|\w*_BYPASS\w*)=1\b")
 BRIDGE_STOP = re.compile(r"\b(?:systemctl\b.*\b(?:stop|disable|mask|kill)|p?kill)\b")
 
@@ -294,12 +302,28 @@ def _approval_system(ws, home):
     return _any(ws, ("/etc/sudoers*", "*/afk-sudo/install.sh")) or "visudo" in ws
 
 
-def _lints(argv):
-    """A brief-lint run, which reads its argument as prose, so only its text's mutating lines are judged."""
-    if argv[:1] in (["bash"], ["sh"]):
-        argv = argv[1:]
-    return (bool(argv) and argv[0].endswith("scripts/handover/chief-kit/brief-lint.sh")
-            and sum(a not in LINT_FLAGS for a in argv[1:]) == 1 and not any(a.startswith("-") and a not in LINT_FLAGS for a in argv))
+def _lints(argv, cwd, checkout):
+    """The brief-lint.sh of the trusted checkout when argv runs it on one brief, else None. It reads the brief as data."""
+    for launcher in LAUNCHERS:
+        if argv[:len(launcher)] == list(launcher):
+            argv = argv[len(launcher):]
+            break
+    if (not checkout or not os.path.isabs(checkout) or not argv
+            or sum(a not in LINT_FLAGS for a in argv[1:]) != 1 or any(a.startswith("-") and a not in LINT_FLAGS for a in argv)):
+        return None
+    root = os.path.realpath(checkout)
+    trusted = os.path.join(root, LINT_SCRIPT)
+    if os.path.realpath(trusted) != trusted or os.path.realpath(os.path.join(cwd, argv[0])) != trusted:
+        return None
+    return trusted
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace", newline="") as f:
+            return f.read()
+    except OSError:
+        return None
 
 
 def _guard_word(words, cwd, home):
@@ -308,6 +332,19 @@ def _guard_word(words, cwd, home):
         if forms is None or "hooks.json" in forms or _any({f for f in forms if "/.claude/worktrees/" not in f}, GUARD_FILES):
             return True
     return False
+
+
+def _inert(line, cwd, home):
+    """Whether a line that names a guard file cannot hand that path to a program: a comment, a plain read, a list item,
+    or markdown that names it only alone in backticks. Anything else may be a command, so it is refused."""
+    if re.match(r"\s*#", line) or READ_ONLY.match(line):
+        return True
+    if CALL.search(line):
+        return False
+    if LIST_ITEM.match(QUOTED_PATH.sub(" ", line)):
+        return True
+    rest = re.sub(r"[\"'\\]", "", QUOTED_PATH.sub(" ", line))
+    return bool(MARKDOWN.match(line)) and not _guard_word(rest.split() + WORD_BREAK.split(rest), cwd, home)
 
 
 def _bound(lines, cwd, home):
@@ -330,12 +367,13 @@ def _mutating_text(text, cwd, home):
     name or entered with `cd` and then changed on another line."""
     text = re.sub(r"\\\n", "", text)
     text = re.sub(r"(\||&&)[ \t]*\n", r"\1 ", text)
-    lines = [re.sub(r"[\"'\\]", "", line) for line in text.split("\n")]
+    raw = text.split("\n")
+    lines = [re.sub(r"[\"'\\]", "", line) for line in raw]
     changed, entered = [], False
-    for bare in lines:
+    for line, bare in zip(raw, lines):
         if OFF_SWITCH.search(bare):
             return True
-        if any(f in bare for f in GUARD_FLAGS) and re.search(r"(?<![\w./-])claude(?![\w./-])", bare):
+        if any(f in bare for f in GUARD_FLAGS) and re.search(r"(?<![\w.-])claude(?![\w./-])", bare):
             return True
         if "telegram-bridge" in bare and BRIDGE_STOP.search(bare):
             return True
@@ -343,8 +381,8 @@ def _mutating_text(text, cwd, home):
         if targets and _guard_word(targets, cwd, home):
             return True
         mutates = bool(MUTATOR.search(bare))
-        named = _guard_word(bare.split(), cwd, home)
-        if mutates and named:
+        named = _guard_word(bare.split() + WORD_BREAK.split(bare), cwd, home)
+        if named and (mutates or not _inert(line, cwd, home)):
             return True
         if mutates or targets:
             changed.append(bare)
@@ -370,15 +408,17 @@ RULES = (("disk-wipe", _disk_wipe), ("secret-read", _secret_read), ("main-histor
          ("approval-system", _approval_system), ("guards-off", _guards_off))
 
 
-def check(argv, texts, cwd, home, extra=()):
-    """The name of the first rule the request trips, else None. `extra` only adds patterns."""
+def check(argv, texts, cwd, home, extra=(), checkout=None):
+    """The name of the first rule the request trips, else None. `extra` only adds patterns; `checkout` is the one
+    whose brief-lint.sh is trusted."""
     ws = word_set(argv, texts, cwd, home)
     if ws is None:
         return "oversize"
     for name, rule in RULES:
-        if rule is _guards_off and _lints(argv):
-            own = word_set(argv, [], cwd, home)
-            if own is None or rule(own, home) or any(_mutating_text(t, cwd, home) for t in texts):
+        lint = _lints(argv, cwd, checkout) if rule is _guards_off else None
+        if lint:
+            own, script = word_set(argv, [], cwd, home), _read(lint)
+            if own is None or rule(own, home) or any(_mutating_text(t, cwd, home) for t in texts if t != script):
                 return name
         elif rule(units(argv, texts, cwd, home) if rule is _main_history else ws, home):
             return name

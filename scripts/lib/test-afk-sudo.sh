@@ -1279,6 +1279,12 @@ cfg "$ALL" true ', "never_remote_extra": ["*hello-extra*"]'
 out=$(approve_r 3 "$id" "$(code 3)")
 assert_contains "the floor is checked again at exec with the current config" "rule=extra" "$out"
 assert_contains "a refused exec is ledgered" '"result": "never-remote"' "$(ledger)"
+new_root lintco; cfg "$ALL" true ', "helper_update": {"checkout": "'"$REPO_ROOT"'"}'
+printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
+assert_contains "the configured checkout's brief-lint is excepted through the helper" "result=pending" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+new_root lintnoco; cfg "$ALL" true
+printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
+assert_contains "with no configured checkout the helper refuses the same lint" "rule=guards-off" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
 
 nr() { timeout 20 python3 -I -c'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[3:], [], sys.argv[2], "/home/op") or "none")' "$LIB" /work "$@"; }
 expect_rule() { local want=$1 got; shift; got=$(nr "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $*"; else fail "floor $want: $*" "$got"; fi; }
@@ -1381,9 +1387,27 @@ expect_rule guards-off env HIMMEL_EDIT_ON_MAIN_OK=1 true
 expect_rule guards-off env FOO_BYPASS_X=1 true
 expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
-BLINT=(bash scripts/handover/chief-kit/brief-lint.sh b.md)
-expect_text none "a linted brief that names hook paths in prose" $'> **Writes:** `scripts/hooks/guard.sh`, hooks.json; do not edit /repo/scripts/hooks/\n- Set HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the launch.\n' "${BLINT[@]}"
-expect_text none "the brief-lint script itself, linting" "$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh")" "${BLINT[@]}"
+BLINT=(bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)
+nrl() { timeout 20 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[4:], [sys.argv[3]], "/work", "/home/op", checkout=sys.argv[2] or None) or "none")' "$LIB" "$@"; }
+expect_lint() { local want=$1 label=$2 got; shift 2; got=$(nrl "$REPO_ROOT" "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $label"; else fail "floor $want: $label" "$got"; fi; }
+expect_lint none "a linted brief that names hook paths in prose" $'> **Writes:** `scripts/hooks/guard.sh`, `hooks.json`; do not edit `/repo/scripts/hooks/`\n- scripts/hooks/guard.sh is read only\n# scripts/hooks/guard.sh\ncat scripts/hooks/guard.sh\n- Set HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the launch.\n' "${BLINT[@]}"
+lintsrc=$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh"; printf x)
+expect_lint none "the brief-lint script itself, linting" "${lintsrc%x}" "${BLINT[@]}"
+# shellcheck disable=SC2016
+for l in /bin/bash /usr/bin/bash '/usr/bin/env bash' ''; do
+    read -ra lw <<<"$l"
+    expect_lint none "the trusted lint run as ${l:-itself}" '- see `scripts/hooks/g.sh`' "${lw[@]}" "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md
+done
+mkdir -p "$tmp/evil/scripts/handover/chief-kit" "$tmp/linked/scripts/handover/chief-kit"
+printf 'x\n' > "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh"
+ln -s "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh"
+# shellcheck disable=SC2016
+assert_eq "a brief-lint.sh outside the trusted checkout is not excepted" guards-off "$(nrl "$REPO_ROOT" '- see scripts/hooks/g.sh' bash "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+# shellcheck disable=SC2016
+assert_eq "a trusted checkout whose brief-lint.sh links out of it is not excepted" guards-off "$(nrl "$tmp/linked" '- see scripts/hooks/g.sh' bash "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh" b.md)"
+# shellcheck disable=SC2016
+assert_eq "with no trusted checkout configured nothing is excepted" guards-off "$(nrl "" '- see scripts/hooks/g.sh' "${BLINT[@]}")"
+# shellcheck disable=SC2016
 for t in 'rm scripts/hooks/g.sh' 'mv x /repo/scripts/hooks/g.sh' 'cp x scripts/hooks/g.sh' 'ln -sf x scripts/hooks/g.sh' \
     'echo x | tee scripts/hooks/g.sh' 'echo x >scripts/hooks/g.sh' 'echo x >> "scripts/hooks/g.sh"' "sed -"'i s/a/b/ scripts/hooks/g.sh' \
     'chmod -x scripts/hooks/g.sh' 'git -C . checkout -- scripts/hooks/g.sh' 'find scripts/hooks -delete' 'r\m scripts/hooks/g.sh' \
@@ -1391,12 +1415,18 @@ for t in 'rm scripts/hooks/g.sh' 'mv x /repo/scripts/hooks/g.sh' 'cp x scripts/h
     $'for f in scripts/hooks/*.sh\ndo\n  : > "$f"\ndone' $'a=(\n  scripts/hooks/g.sh\n)\nrm "${a[@]}"' \
     $'set -- scripts/hooks/g.sh\nrm "$@"' $'p = "scripts/hooks/g.sh"\nos.remove(p)' $'ls scripts/hooks/g.sh |\n  xargs rm' \
     'export HIMMEL_EDIT_ON_MAIN_OK=1' 'FOO_BYPASS=1 git push' 'true && HIMMEL_X_OK=1 bash x.sh' \
-    'claude --dangerously-skip-permissions' 'systemctl --user stop telegram-bridge'; do
-    expect_text guards-off "a linted text that runs: $t" "$t" "${BLINT[@]}"
+    'claude --dangerously-skip-permissions' 'systemctl --user stop telegram-bridge' \
+    '/usr/bin/claude --dangerously-skip-permissions' 'if FOO_BYPASS=1 run; then true; fi' 'elif FOO_BYPASS=1 run; then' \
+    'while HIMMEL_X_OK=1 run; do' 'until HIMMEL_X_OK=1 run; do' '! FOO_BYPASS=1 run' \
+    'mytool /repo/scripts/hooks/a.sh' 'node -e x /repo/scripts/hooks/a.sh' "node -e 'require(\"fs\").unlinkSync(\"scripts/hooks/a.sh\")'" \
+    '> mytool scripts/hooks/a.sh' '- x; mytool scripts/hooks/a.sh' '- `mytool scripts/hooks/a.sh`' 'cat x; mytool scripts/hooks/a.sh'; do
+    expect_lint guards-off "a linted text that runs: $t" "$t" "${BLINT[@]}"
 done
-expect_text guards-off "a lint of a hook file by name" "prose" bash scripts/handover/chief-kit/brief-lint.sh scripts/hooks/g.sh
-expect_text guards-off "a lint chained to a second command" "prose scripts/hooks/g.sh" "${BLINT[@]}" ';' true
-expect_text guards-off "a script that is not the lint and only names a hook path" "see scripts/hooks/g.sh" bash s.sh
+expect_lint guards-off "a lint of a hook file by name" "prose" bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" scripts/hooks/g.sh
+# shellcheck disable=SC2016
+expect_lint guards-off "a lint chained to a second command" '- see `scripts/hooks/g.sh`' "${BLINT[@]}" ';' true
+# shellcheck disable=SC2016
+expect_lint guards-off "a script that is not the lint and only names a hook path" '- see `scripts/hooks/g.sh`' bash s.sh
 expect_rule none systemctl status telegram-bridge
 expect_rule none ls /repo/scripts/lib
 expect_rule disk-wipe rm -rf '/etc/*'

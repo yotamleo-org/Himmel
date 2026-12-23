@@ -150,6 +150,13 @@ def grant_ttl(config):
     return cfg_int(grant_block(config), "ttl_s", 900, 30, 3600)
 
 
+def trusted_checkout(config):
+    """The station checkout the root-owned config names, or "" when it names none."""
+    hu = config.get("helper_update")
+    path = hu.get("checkout") if isinstance(hu, dict) else None
+    return path if isinstance(path, str) else ""
+
+
 def match_class(config, argv):
     """(class name, argv to run) for the one class argv matches exactly, else None."""
     classes = config.get("classes")
@@ -536,7 +543,7 @@ def execute_run(payload, config):
         if run_pw is None or op_pw is None or run_pw.pw_uid != rec["uid"]:
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
-        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [])
+        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], trusted_checkout(config))
         if rule:
             return {"result": "never-remote", "rule": rule}
         if rec["run_as"] not in ("root", config.get("operator_user")):
@@ -797,7 +804,7 @@ def verify_grant(g, config):
         return "changed"
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [g["cmd"]]
     extra = config.get("never_remote_extra")
-    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], trusted_checkout(config))
     return f"never-remote rule={rule}" if rule else "granted"
 
 
@@ -1343,7 +1350,7 @@ def run_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
     extra = config.get("never_remote_extra")
-    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], trusted_checkout(config))
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
@@ -1427,7 +1434,7 @@ def grant_request(broker, config, args):
         files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
     extra = config.get("never_remote_extra")
-    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], trusted_checkout(config))
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
