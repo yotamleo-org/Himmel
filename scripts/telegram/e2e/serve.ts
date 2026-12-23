@@ -26,7 +26,7 @@ const record = resolve(flag("--record") ?? stop(USAGE));
 const token = flag("--token") ?? "1:e2e-fake-token";
 const server = makeFakeTelegram(token, record).serve();
 const parent = process.ppid;
-setInterval(() => {
+setInterval(() => { // t13b-ok: a test helper's own check that its parent still lives, no service; it ends with the parent
   try { process.kill(parent, 0); } catch { process.exit(0); }
 }, 500);
 process.stdout.write(JSON.stringify({ url: `http://127.0.0.1:${server.port}`, token, record }) + "\n");
