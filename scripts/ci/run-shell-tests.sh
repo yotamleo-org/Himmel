@@ -384,9 +384,6 @@ SUITE_ROTATE="${SUITE_ROTATE:-1}"
 SUITE_LOCK="${SUITE_LOCK:-1}"
 SUITE_LOCK_TTL=$(_suite_num SUITE_LOCK_TTL "${SUITE_LOCK_TTL:-14400}" 14400)
 SUITE_LOCK_DIR="${SUITE_LOCK_DIR:-}"
-sem_rank=5
-[ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
-unset SUITE_FINAL_CHECK
 
 SUITE_QUEUE_TTL=$(_suite_num SUITE_QUEUE_TTL "${SUITE_QUEUE_TTL:-$SUITE_LOCK_TTL}" "$SUITE_LOCK_TTL")
 
@@ -3381,6 +3378,9 @@ if [ "$list_only" -eq 0 ]; then
   # shellcheck disable=SC1091
   . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
   sem_rc=0
+  sem_rank=5
+  [ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
+  unset SUITE_FINAL_CHECK
   export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
   sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
   if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
