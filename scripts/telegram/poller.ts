@@ -203,11 +203,8 @@ export const SEEN_NOTE = "👀 received";
 export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
 
 export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<boolean>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
-  const noReactions = new Set<number>();
   const seen = async (chat: number, id: number) => {
-    if (await d.react(chat, id, SEEN_REACTION) || noReactions.has(chat)) return;
-    noReactions.add(chat);
-    if (typeof await d.say(chat, SEEN_NOTE, id) !== "number") noReactions.delete(chat);
+    if (!await d.react(chat, id, SEEN_REACTION)) await d.say(chat, SEEN_NOTE, id);
   };
   return (m) => {
     const chat = m?.chat?.id, id = m?.message_id, from = m?.from?.id;

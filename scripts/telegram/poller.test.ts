@@ -4300,37 +4300,18 @@ test("a kind of message the bridge cannot pass on gets one plain line, never sil
   expect(reacted).toEqual([]);
 });
 
-test("a chat that refuses the first mark is told once, in words, that the message arrived", async () => {
-  const said: string[] = [];
-  let both = () => {};
-  const refusals = new Promise<void>((done) => { both = done; });
-  let calls = 0;
-  const mark = makeMark({
-    allow: () => true, operator: () => 7, chiefChat: () => true,
-    react: async () => { if (++calls === 2) both(); return false; },
-    say: async (_chat, text) => { said.push(text); },
-  });
-  mark(fromOp({ text: "a" }));
-  mark(fromOp({ text: "b", message_id: 6 }));
-  await refusals;
-  await Promise.resolve();
-  expect(said).toEqual([SEEN_NOTE]);
-});
-
-test("a chat whose words could not be delivered either is told again on its next message", async () => {
-  const said: string[] = [];
-  let twice = () => {};
-  const both = new Promise<void>((done) => { twice = done; });
+test("a refused mark is replaced by one short line on that same message", async () => {
+  const said: [string, number][] = [];
+  let answered = () => {};
+  const line = new Promise<void>((done) => { answered = done; });
   const mark = makeMark({
     allow: () => true, operator: () => 7, chiefChat: () => true,
     react: async () => false,
-    say: async (_chat, text) => { if (said.push(text) === 2) twice(); return undefined; },
+    say: async (_chat, text, replyTo) => { said.push([text, replyTo]); answered(); },
   });
   mark(fromOp({ text: "a" }));
-  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
-  mark(fromOp({ text: "b", message_id: 6 }));
-  await both;
-  expect(said).toEqual([SEEN_NOTE, SEEN_NOTE]);
+  await line;
+  expect(said).toEqual([[SEEN_NOTE, 5]]);
 });
 
 test("every message of a batch is marked before the first transcription starts", async () => {
