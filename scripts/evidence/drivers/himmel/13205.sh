@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the bypass daemon's request check accepts claude-sonnet-5-6 and claude-opus-5-6, still accepts claude-sonnet-5-5, and refuses an unlisted model.
 # verify: fix
-# mutate: scripts/station-ops/bypass-launchd.sh::["haiku", "sonnet", "opus"].includes(e.family)
+# mutate: scripts/station-ops/bypass-launchd.sh::model_ok() {
 # not-shown: a live launch after a Telegram go code (https://core.telegram.org/bots/api), the t3-maintainer-launch kind, which calls the same model_ok, and a restart of the running daemon
 set -u
 
