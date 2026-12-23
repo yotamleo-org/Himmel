@@ -304,10 +304,11 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   tmpd=$(cd "$RR" && TMPDIR=/host/only/tmp REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c '[ -d "$TMPDIR" ] && echo present || echo missing' 2>/dev/null)
   eq "tmpdir-exists-inside-real" "$tmpd" "present"
   chief_check=$(sed -n '/^_console_dir_component_unsafe() {/,/^}/p; /^_console_ancestor_unsafe() {/,/^}/p' "$REPO_ROOT/scripts/handover/chief/chief.sh")
-  own=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c "$chief_check"'
+  pw_home=$(getent passwd "$(id -u)" | cut -d: -f6)
+  own=$(cd "$RR" && HOME="$pw_home" REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c "$chief_check"'
     if _console_ancestor_unsafe "$HOME"; then echo refused; else echo "accepted rc=$?"; fi' 2>/dev/null)
   eq "chief-accepts-the-sandbox-home-real" "$own" "accepted rc=1"
-  wr=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'for d in / /home /home/* /usr /etc /opt /var /mnt /srv /sys; do [ "$d" = "$HOME" ] || [ ! -w "$d" ] || echo "$d"; done; [ -w "$HOME" ] && echo home-writable' 2>/dev/null)
+  wr=$(cd "$RR" && HOME="$pw_home" REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'for d in / /home /home/* /usr /etc /opt /var /mnt /srv /sys; do [ "$d" = "$HOME" ] || [ ! -w "$d" ] || echo "$d"; done; [ -w "$HOME" ] && echo home-writable' 2>/dev/null)
   eq "host-folders-and-the-new-root-read-only-real" "$wr" "home-writable"
   new=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'ls -A / /home' 2>/dev/null | LC_ALL=C sort -u)
   has "root-still-shows-usr-real" "$new" "usr"
