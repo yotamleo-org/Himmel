@@ -694,7 +694,7 @@ VOL="$HERE/fixtures/backfill-volume.py"
 D="$TMP/vol1"; mkdir -p "$D"
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 300 >"$D/out" 2>&1 || bad "a 300-session backfill exits 0: $(head -c 300 "$D/out")"
 check "300 sessions are all recorded and the eval ledger is never rescanned per session" 'grep -q "^rc=0 scans=[01] marks=300 " "$D/out" && [ "$(lines "$D/e.jsonl")" = 300 ]'
-check "the run finishes inside a one-minute budget" 'awk -F"seconds=" "/seconds=/{exit !(\$2 < 60)}" "$D/out"'
+check "the run finishes inside a one-minute budget" 'awk -F"seconds=" "/seconds=/{f = 1; if (\$2 >= 60) slow = 1} END {exit !f || slow}" "$D/out"'
 D="$TMP/vol2"; mkdir -p "$D"
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 1 0.3 >"$D/out1" 2>&1 || bad "the budgeted backfill fixture runs: $(head -c 300 "$D/out1")"
 check "a spent budget defers the rest and exits 3, never a complete success" 'grep -q "^rc=3 " "$D/out1" && grep -q "deferred=[1-9]" "$D/out1" && ! grep -q "marks=20 " "$D/out1" && jq -e ".attempt.state == \"partial\" and .attempt.deferred > 0 and .last_success_ts == null and .latest_event_ts == null" "$D/s/backfill.status" >/dev/null'
@@ -738,6 +738,22 @@ if [ "$(id -u)" -eq 0 ]; then echo "  skip unreadable journal: chmod 000 takes n
   chmod 644 "$d/p/proj/$F1.jsonl"
   check "an unreadable journal is counted as failed, not a traceback" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out" && ! grep -q Traceback "$d/out"'
 fi
+
+d="$FD/vanished"; fjournal "$d"; FV=4670b000-0000-4000-8000-0000000000a9
+ln -s "$d/gone.jsonl" "$d/p/proj/$FV.jsonl"
+fbf "$d" real >"$d/out" 2>&1; rc=$?
+check "a journal deleted after the listing is skipped, not failed: exit 0, the rest settled" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out" && ! grep -q "unreadable" "$d/out" && ! grep -q Traceback "$d/out"'
+d="$FD/vanished-mid"; fjournal "$d"
+printf '#!/bin/sh\nrm -f "%s"\nexit 3\n' "$d/p/proj/$F1.jsonl" >"$FD/bin/delete"; chmod +x "$FD/bin/delete"
+fbf "$d" delete >"$d/out" 2>&1; rc=$?
+check "a journal deleted while it is digested is skipped: exit 0 and no row or marker" '[ "$rc" = 0 ] && grep -q "settled=0 failed=0" "$d/out" && [ ! -e "$d/s/$F1.json" ] && [ ! -s "$d/e.jsonl" ]'
+d="$FD/norestamp"; fjournal "$d"
+fbf "$d" real >"$d/out" 2>&1 || bad "the first run exits 0: $(head -c 300 "$d/out")"
+mkdir -p "$d/stub" "$d/nocache"
+printf '#!/bin/sh\necho x >>"%s"\nexit 1\n' "$d/git.calls" >"$d/stub/git"; chmod +x "$d/stub/git"
+fargs "$d"
+env PATH="$d/stub:$PATH" HIMMELCTL_CACHE_DIR="$d/nocache" "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
+check "a recorded session with no launch record to gain is not rebuilt on the next run" '[ "$rc" = 0 ] && grep -q "already=1 .*settled=1 failed=0" "$d/out" && [ ! -e "$d/git.calls" ]'
 
 echo "21. freshness: only a complete run moves the watermarks, and only a settled session counts"
 d="$FD/fresh"; fjournal "$d"

@@ -65,7 +65,8 @@ is not read again for it; a salus-rooted or cwd-less one gets no such file and i
 and "budget spent" checks come before any read: a spent budget defers a session without opening its journal (a
 --refresh of a session already recorded ok is not budgeted and reads as before).
 
-OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal, refused row, or a
+OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal (one deleted since
+the listing is skipped, not counted), refused row, or a
 digest that came back inconclusive: no bun, crash, timeout, bad JSON) and live=/deferred=. It exits 1 when failed
 is above zero, else 3 when the budget deferred any session, else 0. A failed digest never writes an ok marker, so
 the next run digests that session again. A partial digest is neither settled nor failed.
@@ -1012,9 +1013,11 @@ def _backfill(a):
         if isinstance(ts, (int, float)):
             covered = ts if covered is None else max(covered, ts)
 
-    def fresh_digest(path, sid):
-        upto = journal_last_ts(path)
+    def fresh_digest(path, sid, upto):
         return dict(run_digest(path, sid, a.denials_ledger), covered_ts=upto)
+
+    def gone(path, digest):
+        return digest.get("status") == "inconclusive" and not os.path.exists(path)
 
     def spent():
         return stop_at is not None and time.monotonic() > stop_at
@@ -1045,6 +1048,8 @@ def _backfill(a):
                 if not salus_rooted(head[2], roots):
                     _save_head(cache, key, head)
             title, ts, cwd = head
+        except FileNotFoundError:
+            continue
         except OSError as err:
             failed += 1
             print("backfill: %s unreadable: %s" % (session, err.strerror), file=sys.stderr)
@@ -1067,7 +1072,18 @@ def _backfill(a):
         if not done_ok and spent():
             deferred += 1
             continue
-        if not done_ok and journal_last_ts(j) > live_cut:
+        refreshing = done_ok and getattr(a, "refresh", False)
+        last = None
+        if not done_ok or refreshing:
+            try:
+                last = journal_last_ts(j)
+            except FileNotFoundError:
+                continue
+            except OSError as err:
+                failed += 1
+                print("backfill: %s unreadable: %s" % (session, err.strerror), file=sys.stderr)
+                continue
+        if not done_ok and last > live_cut:
             live += 1
             continue
         if not done_ok and spent():
@@ -1075,15 +1091,17 @@ def _backfill(a):
             continue
         health = saved.get("tool_health") if done_ok else None
         no_profile = isinstance(health, list) and bool(health) and not any(isinstance(r, dict) and r.get("profile") not in (None, "unknown") for r in health)
-        if done_ok and getattr(a, "refresh", False):
-            if journal_last_ts(j) > live_cut:
+        if refreshing:
+            if last > live_cut:
                 live += 1
                 continue
             who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                    "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                    "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
             try:
-                digest = fresh_digest(j, session)
+                digest = fresh_digest(j, session, last)
+                if gone(j, digest):
+                    continue
                 word = refresh(digest, who, a.failures_ledger, a.eval_ledger, index)
             except ValueError as err:
                 failed += 1
@@ -1102,8 +1120,16 @@ def _backfill(a):
         who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
+        if done_ok:
+            stamp = dict(who, session=session)
+            if launch_profile(stamp) is None and launch_lane(saved, stamp) == "unknown":
+                done += 1
+                settle(saved)
+                continue
         try:
-            digest = saved if done_ok else fresh_digest(j, session)
+            digest = saved if done_ok else fresh_digest(j, session, last)
+            if not done_ok and gone(j, digest):
+                continue
             f, e = record(digest, who, a.failures_ledger, a.eval_ledger)
         except ValueError as err:
             failed += 1
