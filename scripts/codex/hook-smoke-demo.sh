@@ -65,6 +65,9 @@ Usage: hook-smoke-demo.sh [--from <repo-or-worktree>] [--keep] [--timeout <sec>]
 
   --from PATH     Clone this checkout instead of the primary (smoke a branch
                   before it merges). Default: the repo this script lives in.
+                  WARNING: this runs hook code from that checkout, unsandboxed,
+                  with your permissions, and loads that checkout's own Codex
+                  settings: name only a checkout you would open yourself.
   --keep          Keep the demo dir for post-mortem (default: remove it).
   --timeout SEC   Per-agent-worker timeout (default 180).
   --codex-only    Skip the two Claude workers.

@@ -439,6 +439,11 @@ set +e
 OUT="$(bash "$SMOKE" --help 2>&1)"
 set -e
 case "$OUT" in *"project hook fired"*) pass "--help describes the hook-fired check" ;; *) fail "--help does not describe the hook-fired check" ;; esac
+FLAT="$(tr -s '[:space:]' ' ' <<<"$OUT")"
+if grep -q 'runs hook code from that checkout, unsandboxed, with your permissions' <<<"$FLAT" \
+    && grep -q "loads that checkout's own Codex settings" <<<"$FLAT" \
+    && grep -q 'name only a checkout you would open yourself' <<<"$FLAT"
+then pass "--help names the risk of --from"; else fail "--help does not name the risk of --from: $OUT"; fi
 
 mkdir -p "$FIX/nested" "$FIX/.claude/rules"
 for f in AGENTS.md CLAUDE.md CLAUDE.local.md nested/CLAUDE.md .claude/rules/house.md; do

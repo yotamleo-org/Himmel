@@ -114,6 +114,10 @@ bash scripts/codex/hook-smoke-demo.sh --from <worktree>     # smoke a branch BEF
 bash scripts/codex/hook-smoke-demo.sh --codex-only --keep   # one harness, keep the demo dir
 ```
 
+`--from` runs hook code from that checkout, unsandboxed, with your permissions,
+and Codex also loads that checkout's own Codex settings. Name only a checkout you
+would open yourself.
+
 It clones the checkout under test into a throwaway dir under the scratch root —
 so a broken hook set can never touch the real checkout — and runs three checks:
 
