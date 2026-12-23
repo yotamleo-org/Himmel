@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The weekly dependency reader prints a count line with the ended wait and its hours and a fail line naming the link whose blocker closed unbuilt, from a mirror, a chain registry and an event ledger, and changes none of them.
 # verify: feature
-# mutate: scripts/eval/deps/deps.py::false_blocks.setdefault((key, on), blocker["resolution"])
+# mutate: scripts/eval/deps/deps.py::fails += ["%s false-block on %s (%s)"
 # not-shown: the station's own mirror and ledger, and the out-of-order and found-late items, which the dependency suite covers (https://github.com/yotamleo-org/Himmel)
 set -u
 
