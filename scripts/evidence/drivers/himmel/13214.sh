@@ -27,7 +27,7 @@ const { env, truth } = JSON.parse(readFileSync(built, "utf8"));
 Object.assign(process["env"], env);
 const { startServer } = await import(join(repo, "scripts/config-ui/server.ts"));
 const token = "e".repeat(64);
-const s = startServer({ onIdle: () => {}, port: 0, token, env: Object.assign({ PATH: process["env"].PATH, CONFIG_UI_IDLE_MS: "60000", GH_CMD: join(built, "..", "no-gh") }, env) });
+const s = startServer({ onIdle: () => {}, port: 0, token, env: Object.assign({ PATH: process["env"].PATH, NODE_ENV: "test", CONFIG_UI_IDLE_MS: "60000", GH_CMD: join(built, "..", "no-gh") }, env) });
 let bad = 0;
 const check = (name: string, got: unknown, want: unknown) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
