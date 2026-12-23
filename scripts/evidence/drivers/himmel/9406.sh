@@ -28,8 +28,8 @@ for suite in "$e" "$b"; do
 done
 
 echo "== each wrapper runs its part and the parent refuses an unknown part"
-grep -qE 'test-auto-go\.sh" --part e$' "$e" || bad="$bad auto-go-e-wrapper"
-grep -qE 'test-impacted-suites\.sh" --part b$' "$b" || bad="$bad impacted-b-wrapper"
+grep -qE '^exec bash .*test-auto-go\.sh" --part e$' "$e" || bad="$bad auto-go-e-wrapper"
+grep -qE '^exec bash .*test-impacted-suites\.sh" --part b$' "$b" || bad="$bad impacted-b-wrapper"
 for suite in "$kit/test-auto-go.sh" scripts/cr/test-impacted-suites.sh; do
     bash "$suite" --part z >"$w/z.out" 2>&1
     rc=$?
