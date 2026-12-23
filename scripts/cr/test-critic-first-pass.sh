@@ -224,6 +224,8 @@ chmod +x "$tmp/py_long429.sh"
 errlong="$tmp/errlong"
 printf '%s' "$DIFF" | HERMES_PY="$tmp/py_long429.sh" bash "$CFP" --model x/y --slug s >/dev/null 2>"$errlong"
 check "long 429 body exits 1" "$?" "1"
+check "long 429 body: the quota signal outside the tail stays on stderr" \
+    "$(grepq "$(cat "$errlong")" -F 'HTTP 429: The usage limit has been reached' && echo yes || echo no)" "yes"
 check "short 403 body: signal already in the tail, NOT duplicated" \
     "$(grep -c 'raw signal:' "$err403")" "0"
 

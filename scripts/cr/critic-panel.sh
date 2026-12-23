@@ -1050,7 +1050,11 @@ if [ "$CHECK_MODE" = "1" ]; then
     while IFS="	" read -r slug model tier row_provider; do
         [ -n "$slug" ] || continue
         [ "$row_provider" = "-" ] && row_provider=""
-        if [ "$tier" = "paid" ] && [ "$CHECK_ALL_TIERS" != "1" ]; then
+        case "$row_provider" in
+            openai-codex|claude-api|api|claude-subscription|subscription|gemini-api) _ck_launchable=1 ;;
+            *) _ck_launchable=0 ;;
+        esac
+        if [ "$tier" = "paid" ] && [ "$CHECK_ALL_TIERS" != "1" ] && [ "$_ck_launchable" = 1 ]; then
             echo "row $slug: skipped (paid)"
             continue
         fi
@@ -1066,6 +1070,7 @@ if [ "$CHECK_MODE" = "1" ]; then
                     | CR_LEDGER="$_ck_ws/ledger.jsonl" CRITIC_MEMBER_BUDGET_SECS=120 bash "$CFP" --model "$model" --slug "$slug" --provider "$row_provider" >/dev/null 2>&1
                 rc=$?
                 rm -rf "$_ck_ws"
+                [ "$rc" -ne 4 ] || rc=0
                 if [ "$rc" -eq 5 ]; then
                     echo "row $slug: skipped (its launcher declined, exit 5)"
                     continue

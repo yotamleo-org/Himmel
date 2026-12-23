@@ -17,7 +17,7 @@ while [ "$i" -lt "${#args[@]}" ]; do
 done
 if [ "$skip" -eq 0 ]; then
     case "$prov" in
-        claude-api|claude-subscription|gemini-api|openai-codex) ;;
+        claude-api|api|claude-subscription|subscription|gemini-api|openai-codex) ;;
         '') if [ "$pi" -ge 0 ]; then args[pi + 1]=openai-codex; else args+=(--provider openai-codex); fi ;;
         *) args[pi + 1]=openai-codex ;;
     esac

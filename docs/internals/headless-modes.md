@@ -142,8 +142,7 @@ any other repo is unclassified and refused (the matrix default for an
 unclassified corpus is deny). A `HANDOVER_DIR`, `LUNA_VAULT` or `LUNA_VAULT_PATH`
 set from any source that does not resolve also refuses. Native is
 untouched. Vault content stays native. Wired today: the `claude-headless.sh` chokepoint (used by the automated review
-floor reviewer; `HIMMEL_CLAUDE_BIN` still wins, for tests) and the
-retired `hermes-critic.sh --route claude` pass (removed; historical). Other sites are follow-up.
+floor reviewer; `HIMMEL_CLAUDE_BIN` still wins, for tests). Other sites are follow-up.
 
 ## Audit: headless call sites
 

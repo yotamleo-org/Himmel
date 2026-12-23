@@ -1854,6 +1854,11 @@ check_contains "H8: the GitHub app row is skipped" "$h8_out" "row apprw: skipped
 check "H8: exit 0" "$h8_rc" "0"
 check_contains "H8: a launcher that declines is skipped" "$(h8 5)" "row clrow: skipped (its launcher declined"
 check_contains "H8: a failing launcher is dead" "$(h8 1)" "row clrow: dead (rc=1)"
+check_contains "H8: a completed review with every citation dropped is alive" "$(h8 4)" "row clrow: ok"
+printf '%s' '{"panel":[{"slug":"paidgone","model":"vendor/x","provider":"openrouter","tier":"paid"}]}' > "$tmp/h10.json"
+h10_out="$(CRITICS_JSON="$tmp/h10.json" bash "$PANEL" --check </dev/null 2>&1)"; h10_rc=$?
+check_contains "H10: a paid row with no launcher is dead without --all-tiers" "$h10_out" "row paidgone: dead (no launcher"
+check "H10: and fails --check" "$h10_rc" "1"
 printf '%s' '{"panel":[{"slug":"openrow","model":"vendor/openmodel","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium"}]}' > "$tmp/h9.json"
 h9_out="$(printf '%s' "$DIFF" | CRITICS_JSON="$tmp/h9.json" bash "$PANEL" 2>/dev/null)"; h9_rc=$?
 check_contains "H9: a panel with no usable critic says so" "$h9_out" "REVIEW NOT PERFORMED"

@@ -962,7 +962,8 @@ hermes. A row in your `critics.local.json` whose `provider` is not one of `opena
 `claude-api`, `claude-subscription` or `gemini-api` (for example an `openrouter` free row
 that used to run via hermes) now makes `critic-first-pass.sh` skip that critic with exit 5
 and the line `no launcher for it`; the panel carries on with its remaining critics. Drop the
-row (`"drop": true`) or give it a supported provider. `critic-panel.sh --check` reports such a
+row (`"drop": true`) or give it a supported provider; a `route_provider` on the row wins over
+`provider`, so change it too. `critic-panel.sh --check` reports such a
 row as `dead` and exits 1.
 
 A repo with no code review at all says so explicitly:
