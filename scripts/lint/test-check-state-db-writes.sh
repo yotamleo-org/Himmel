@@ -1018,6 +1018,11 @@ moved_refused 'node lib/a.mjs' "$CP const cwd = process.argv[2]; spawnSync('bash
 moved_refused 'node lib/a.mjs' "$CP const o = { cwd: 'lib' }; spawnSync('bash', ['./child.sh'], o);" mjs "an options variable with cwd"
 moved_refused 'node lib/a.mjs' "$CP const o = {}; o.cwd = 'lib'; spawnSync('bash', ['./child.sh'], o);" mjs "an options variable given a cwd later"
 moved_refused 'node lib/a.mjs' "$CP const o = { cwd: 'lib' }; spawnSync('bash', ['./child.sh'], { ...o });" mjs "a spread options object with cwd"
+moved_refused 'node lib/a.mjs' "$CP spawnSync('bash', ['-c', 'bash ./child.sh go', '_', process.argv[2]], { cwd: 'lib' });" mjs "a cwd option on a bash -c body before a dynamic argument"
+moved_refused 'python3 -I lib/a.py' "import subprocess, sys
+subprocess.run(['bash', '-c', 'bash ./child.sh go', '_', sys.argv[1]], cwd='lib')" py "a Python cwd on a bash -c body before a dynamic argument"
+js_spawn_refused "the first of two constant fallbacks" "$CP const S = './child.sh' || './ok.sh'; spawnSync('bash', [S]);" "$CK/lib/child.sh:1"
+js_spawn_refused "a constant after an unknown value" "$CP const S = given ?? './child.sh'; spawnSync('bash', [S]);" "$CK/lib/child.sh:1"
 join_refused() {
     gates
     put "$GO" "$1"
@@ -1037,6 +1042,11 @@ js_spawn_ok "a {cwd} shorthand on a plain git call" "$CP const cwd = process.arg
 js_spawn_ok "an options variable without cwd" "$CP const o = { encoding: 'utf8' }; spawnSync('bash', ['./ok.sh'], o);"
 py_spawn_refused "a named script path" "import subprocess
 S = './child.sh'
+subprocess.run(['bash', S])"
+py_spawn_refused "a shell command joined from two strings" "import subprocess
+subprocess.run('echo ready' + ' && bash ./child.sh', shell=True)"
+py_spawn_refused "the first of two constant fallbacks" "import subprocess
+S = './child.sh' or './ok.sh'
 subprocess.run(['bash', S])"
 py_spawn_refused "a Path(__file__) child" "import subprocess
 from pathlib import Path

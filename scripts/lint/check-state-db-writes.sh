@@ -1268,7 +1268,8 @@ class JsValues:
                 right, i = self.primary(i + 1)
                 value = ("s", value[1] + right[1], value[2]) if value and right and value[0] == right[0] == "s" and not right[2] else None
             elif self.mark(i) in ("|", "?") and self.mark(i + 1) == self.mark(i):
-                value, i = self.expr(i + 2)
+                right, i = self.expr(i + 2)
+                value = value if value and value[1] else right
             elif self.mark(i) in (".", "(", "[", "?"):
                 return None, i
             else:
@@ -1390,7 +1391,7 @@ class PyValues:
             self.busy.discard(node.id)
             return found[0] if all(f == found[0] for f in found) else None
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-            return self.value(node.values[-1])
+            return next((v for v in map(self.value, node.values) if v and v[1]), None)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             return joined(self.here, [self.value(node.left), self.value(node.right)])
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
@@ -1982,7 +1983,7 @@ class Closure:
                 argv.append(value[1])
         return argv
 
-    def body_edges(self, rel, line, argv):
+    def body_edges(self, rel, line, argv, moved):
         """Literal targets of a `bash -c` body whose later arguments are dynamic."""
         for k, word in enumerate(argv):
             if word is None:
@@ -1993,16 +1994,16 @@ class Closure:
                 if argv[j] is None or not argv[j].startswith("-"):
                     return
                 if re.match(r"^-[a-z]*c$", argv[j]) and argv[j + 1] is not None:
-                    outer, self.lenient = self.lenient, True
+                    outer, self.lenient = self.lenient, not moved
                     try:
-                        self.child_command(rel, line, argv[j + 1])
+                        self.child_command(rel, line, argv[j + 1], moved)
                     finally:
                         self.lenient = outer
                     return
 
     def child_argv(self, rel, line, argv, call, as_shell=False, moved=False):
         if None in argv:
-            self.body_edges(rel, line, argv)
+            self.body_edges(rel, line, argv, moved)
             known = argv[: argv.index(None)]
             self.child_dynamic(rel, line, call)
             if not any(w.endswith(SCRIPT_SUFFIX) for w in known):
@@ -2164,6 +2165,9 @@ class Closure:
 
         def sequence(expr):
             if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+                text = values.value(expr)
+                if text and text[0] == "s":
+                    return self.constant_argv(rel, [text])
                 return sequence(expr.left) + sequence(expr.right)
             if isinstance(expr, (ast.List, ast.Tuple)):
                 out = []
