@@ -2,7 +2,7 @@
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
 #
 # Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
-# A threadId (any project) is read alone, with no `thread list`; else the title must match one thread of this project exactly
+# A threadId of this project is read alone, with no `thread list`; else the id or title must match one listed thread of it
 # (after trimming). Sends with `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
 # rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
 # rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
@@ -28,7 +28,7 @@
 # ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
 # T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
 # (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (cap on the lookup and the send, whole seconds, default 20; 5 for the read-back).
-# Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
+# Platform: POSIX bash 3.2+, jq, sqlite3 (project check, else the list is read; failed-send verify), sha256sum or shasum.
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -58,6 +58,7 @@ case "$SEND_TIMEOUT" in ''|*[!0-9]*) SEND_TIMEOUT=20 ;; *) SEND_TIMEOUT=$((10#$S
 [ "$SEND_TIMEOUT" -gt 0 ] || SEND_TIMEOUT=20
 WINDOW=600
 CAP=""
+LISTED=0
 die() { echo "t3-send: $2" >&2; exit "$1"; }
 
 # shellcheck source=../lib/prim.sh
@@ -134,10 +135,22 @@ parse_thread() {
     TITLE="$(jq -r '.thread.title // ""' "$TMP/show" 2>/dev/null)" || return 1
 }
 
-resolve_title() {
+same_project() {
+    local here theirs esc
+    [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1 || return 1
+    esc="$(printf '%s' "$PROJECT" | sed "s/'/''/g")"
+    here="$(sqlite3 -readonly -cmd ".timeout 2000" "$DB" \
+        "SELECT project_id FROM projection_projects WHERE deleted_at IS NULL AND (workspace_root = '$esc' OR project_id = '$esc')" 2>/dev/null)" || return 1
+    theirs="$(jq -r '.thread.projectId // ""' "$TMP/show" 2>/dev/null)" || return 1
+    [ -n "$here" ] && [ "$here" = "$theirs" ]
+}
+
+resolve_key() {
     capped "${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
         || { warn "$(cat "$TMP/err")"; die 1 "thread list failed"; }
     jq -e 'type == "array"' "$TMP/list" >/dev/null 2>&1 || die 1 "thread list did not print a JSON array"
+    ID="$(jq -r --arg k "$KEY" '[.[] | select(.threadId == $k)] | first | .threadId // empty' "$TMP/list")" || die 1 "could not read the thread list"
+    [ -z "$ID" ] || return 0
     jq -r --arg k "$KEY" '.[] | select((.title // "") | gsub("^\\s+|\\s+$"; "") == $k)
         | [.threadId, .status, .title] | @tsv' "$TMP/list" > "$TMP/matches" || die 1 "could not read the thread list"
     N="$(grep -c . "$TMP/matches")"
@@ -241,6 +254,7 @@ locked_send() {
     [ "$rc" != 3 ] || return 44
     if [ "$rc" != 0 ]; then warn "$(cat "$TMP/show-err")"; die 1 "thread show failed"; fi
     parse_thread || die 1 "could not read the thread"
+    [ "$LISTED" = 1 ] || same_project || return 44
     maintainer_gate
     PRE_RUN="$RUN"; PRE_ACTIVE="$ACTIVE"
     PRE_TS="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
@@ -286,7 +300,8 @@ if t3_id_shaped "$KEY"; then
     rc=$?
     [ "$rc" = 44 ] || exit "$rc"
 fi
-resolve_title
+resolve_key
+LISTED=1
 send_locked
 rc=$?
 [ "$rc" != 44 ] || die 1 "thread $ID cannot be read"

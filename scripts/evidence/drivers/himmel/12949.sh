@@ -23,6 +23,8 @@ cat > "$W/t3" <<'EOF'
 case "$1 $2" in
     "thread list") [ -z "${LIST_SLEEP:-}" ] || exec sleep "$LIST_SLEEP"
         printf '[{"threadId":"id-a","title":"alpha","status":"idle","settled":false}]\n' ;;
+    "thread show") [ -z "${LIST_SLEEP:-}" ] || exec sleep "$LIST_SLEEP"
+        printf '{"thread":{"threadId":"id-a","title":"alpha","status":"idle","settled":false},"messages":[]}\n' ;;
     "thread send") cat > /dev/null; echo sent >> "$SENDS"
         [ -z "${SEND_SLEEP:-}" ] || exec sleep "$SEND_SLEEP" ;;
 esac

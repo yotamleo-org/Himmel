@@ -18,7 +18,7 @@ cat > "$W/t3" <<'EOF'
 echo "$1 $2" >> "$CALLS"
 case "$1 $2" in
     "thread list") printf '[{"threadId":"id-a","title":"alpha","status":"idle","settled":%s}]\n' "$SETTLED" ;;
-    "thread show") printf '{"thread":{"threadId":"id-a","title":"alpha","status":"idle","settled":%s},"messages":[]}\n' "$SETTLED" ;;
+    "thread show") printf '{"thread":{"threadId":"id-a","projectId":"p1","title":"alpha","status":"idle","settled":%s},"messages":[]}\n' "$SETTLED" ;;
     "thread send") cat > /dev/null ;;
 esac
 EOF
@@ -26,12 +26,14 @@ chmod +x "$W/t3"
 mkdir -p "$W/t3home/userdata"
 printf '{"providerInstances":{}}\n' > "$W/t3home/userdata/settings.json"
 printf 'wake\n' > "$W/msg"
+sqlite3 "$W/db.sqlite" 'CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);' \
+    "INSERT INTO projection_projects VALUES ('p1','$W',NULL);" || fail "no fixture database"
 
 send() {
     : > "$W/calls"
     rm -f "$W/ledger"
     env -u T3M_DB T3_SEND_BIN="$W/t3" T3_SEND_PROJECT="$W" T3CODE_HOME="$W/t3home" \
-        T3_SEND_LEDGER="$W/ledger" T3_SEND_LOCKDIR="$W/locks" T3_SEND_DB="$W/none.sqlite" CALLS="$W/calls" SETTLED="$1" \
+        T3_SEND_LEDGER="$W/ledger" T3_SEND_LOCKDIR="$W/locks" T3_SEND_DB="$W/db.sqlite" CALLS="$W/calls" SETTLED="$1" \
         bash "$REPO/scripts/t3/t3-send.sh" "${@:2}" id-a "$W/msg" > "$W/out" 2>&1
 }
 

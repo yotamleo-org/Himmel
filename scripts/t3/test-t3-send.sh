@@ -341,7 +341,10 @@ rm -f "$T/ledger.jsonl"
 expect_rc "T7 a chief-shaped environment gets no allow: still rc 5" 5 env HIMMEL_CONSOLE=1 bash "$SEND" T-maint "$T/wake"
 
 echo "-- fast send (13240)"
-export STUB_LIST="$T/list.json" T3_SEND_DB="$T/none.sqlite" T3CODE_HOME="$T/t3home" STUB_CALLS="$T/calls"
+sqlite3 "$T/proj.sqlite" 'CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);' \
+    "INSERT INTO projection_projects VALUES ('p-here','$T',NULL);" || exit 1
+printf '[{"threadId":"id-a","projectId":"p-here","title":"alpha-chief","status":"idle","settled":false}]\n' > "$T/list-here.json"
+export STUB_LIST="$T/list-here.json" T3_SEND_DB="$T/proj.sqlite" T3CODE_HOME="$T/t3home" STUB_CALLS="$T/calls"
 lists() { grep -c '^thread list' "$T/calls"; }
 rm -f "$T/ledger.jsonl"; : > "$T/calls"
 expect_rc "F1 a send to a thread id succeeds" 0 bash "$SEND" id-a "$T/wake"
@@ -351,7 +354,7 @@ rm -f "$T/ledger.jsonl"; : > "$T/calls"
 expect_rc "F2 a send by title succeeds" 0 bash "$SEND" alpha-chief "$T/wake"
 expect_eq "F2 the title is looked up with one list" "$(lists)" 1
 
-printf '[{"threadId":"id-a","title":"alpha-chief","status":"idle","settled":true,"latestRunId":"run-1"}]\n' > "$T/list-settled.json"
+printf '[{"threadId":"id-a","projectId":"p-here","title":"alpha-chief","status":"idle","settled":true,"latestRunId":"run-1"}]\n' > "$T/list-settled.json"
 export STUB_LIST="$T/list-settled.json"
 rm -f "$T/ledger.jsonl"; : > "$T/log"
 expect_rc "S1 --refuse-settled on a settled target exits 6" 6 bash "$SEND" --refuse-settled id-a "$T/wake"
@@ -361,7 +364,7 @@ expect_rc "S2 without the flag a settled target is still sent to" 0 bash "$SEND"
 expect_eq "S2 it sent" "$(count_sends)" 1
 expect_rc "S3 a repeat of a delivered send stays ALREADY_SENT on a settled target" 0 bash "$SEND" --refuse-settled id-a "$T/wake"
 expect_in "S3 prints ALREADY_SENT" "^ALREADY_SENT id-a" "$T/out"
-export STUB_LIST="$T/list.json"
+export STUB_LIST="$T/list-here.json"
 rm -f "$T/ledger.jsonl"
 expect_rc "S4 --refuse-settled on a live target sends" 0 bash "$SEND" --refuse-settled id-a "$T/wake"
 
@@ -387,6 +390,17 @@ wait "$bg"
 rm -f "$T/ledger.jsonl"; : > "$T/log"; start_s=$SECONDS
 expect_rc "F7 an inherited CAP does not lift the deadline" 1 env CAP=0 STUB_LIST_SLEEP=8 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
 if [ $((SECONDS - start_s)) -lt 7 ]; then ok "F7 the stuck read was cut off"; else bad "F7 waited $((SECONDS - start_s))s"; fi
+
+# shellcheck disable=SC2016 # the stub expands these when it runs
+printf '#!/bin/sh\necho "$1 $2" >> "%s/calls"\ncase "$1 $2" in\n"thread list") echo "[]" ;;\n"thread show") echo %s ;;\nesac\n' "$T" \
+    "'{\"thread\":{\"threadId\":\"id-x\",\"projectId\":\"p-other\",\"status\":\"idle\"},\"messages\":[]}'" > "$T/t3-other"
+chmod +x "$T/t3-other"
+rm -f "$T/ledger.jsonl"; : > "$T/calls"
+expect_rc "X1 a thread id of another project is refused, rc 4" 4 env T3_SEND_BIN="$T/t3-other" bash "$SEND" id-x "$T/wake"
+expect_eq "X1 nothing was sent" "$(grep -c '^thread send' "$T/calls")" 0
+rm -f "$T/ledger.jsonl"; : > "$T/calls"; : > "$T/log"
+expect_rc "X2 with no readable project table the id is confirmed in the list and sent" 0 env T3_SEND_DB="$T/none.sqlite" bash "$SEND" id-a "$T/wake"
+expect_eq "X2 one list, one send" "$(lists) $(count_sends)" "1 1"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]
