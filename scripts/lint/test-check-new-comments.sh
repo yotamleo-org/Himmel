@@ -854,6 +854,8 @@ added q.sql 'SELECT 1;\n/* restates\n   the query */\n' "a block comment in SQL 
 added q.sql "SELECT 'a -- b', 'c /* d', 'it''s # e', \"f--g\";\\n" "comment marks inside SQL strings pass" 0
 added q.sql "SELECT 'a\\0134' AS x; -- note\\n" "a backslash in a SQL string escapes nothing" 1
 added q.sql '-- https://example.invalid/x\nSELECT 1;\n' "a link line in SQL passes" 0
+added q.sql "SELECT \$\$-- generated output\$\$, \$q\$/* x \$q\$;\\n" "comment marks inside SQL dollar quotes pass" 0
+added q.sql "SELECT \$\$x\$\$; -- note\\n" "a comment after a SQL dollar quote is refused" 1
 added s.css 'a { color: red; }\n/* restates */\n' "a block comment in CSS is refused" 1
 added s.css 'a { color: red; } /* restates */\n' "a trailing comment in CSS is refused" 1
 added s.css 'a::after { content: "/* # -- //"; }\nb { background: url(//x/y.png); }\n' "comment marks inside CSS strings and urls pass" 0

@@ -624,6 +624,9 @@ expect_block "trailing review round in YAML" x.yaml "+  foo: bar  # review round
 expect_block "PR number" scripts/a.sh "+# fixed in PR #1234"
 expect_block "bare PR number" scripts/a.sh "+# PR 1234 moved the guard"
 expect_block "issue number" scripts/a.sh "+# see #1234 for why"
+expect_block "a two-digit issue number" scripts/a.sh "+# see #42 for why"
+expect_block "a one-digit PR number" scripts/a.sh "+# fixed in PR #9"
+expect_allow "a one-digit ordinal" scripts/a.sh "+# cause #1 is a stale lock"
 expect_block "trailing PR number" scripts/a.sh "+echo ok # PR #1234"
 expect_block "PR number in YAML" x.yaml "+# fixed in PR #1234"
 expect_block "PR number in JS" scripts/a.mjs "+// fixed in PR #1234"
@@ -682,6 +685,8 @@ rel_block "a release ending a sentence" scripts/a.sh "+# shipped in v1.1.0."
 rel_allow "an action pin tag" .github/workflows/x.yml "+      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v1.0.2"
 rel_allow "a newer action pin tag" .github/workflows/x.yml "+      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v7.2.0"
 rel_allow "a pre-commit rev" .pre-commit-config.yaml "+    rev: v1.1.0"
+rel_block "a rev outside a pre-commit config" deploy.yaml "+rev: v1.1.2"
+rel_block "a release beside an action pin tag" .github/workflows/x.yml "+      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v7.2.0, needed since v1.1.2"
 rel_allow "a third-party tool pin" scripts/a.sh '+TLA=v1.7.4'
 rel_allow "bash version" scripts/a.sh "+# bash 3.2.57 lacks it"
 rel_allow "a bare 1.0.0" scripts/a.sh '+v=1.0.0'

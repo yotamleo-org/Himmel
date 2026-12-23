@@ -97,7 +97,7 @@ function regex_end(s, i, n,   before, j, c, cls) {
     return 0
 }
 
-function comment_start(s, kind,   i, c, q, n, prev, js, j) {
+function comment_start(s, kind,   i, c, q, n, prev, js, j, n2) {
     js = (kind == "js")
     n = length(s)
     for (i = 1; i <= n; i++) {
@@ -111,6 +111,11 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
         if (kind == "yaml" && c == sq && i > 1 && substr(s, i - 1, 1) !~ /[ \t:,\[{-]/) continue
         if ((c == sq && kind != "awk") || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
+        if (kind == "sql" && c == "$" && match(substr(s, i), /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)) {
+            n2 = RLENGTH
+            j = index(substr(s, i + n2), substr(s, i, n2))
+            if (j) { i += 2 * n2 + j - 2; continue }
+        }
         if (kind == "sql" || kind == "css") {
             if (substr(s, i, 2) == "/*" || (kind == "sql" && substr(s, i, 2) == "--")) return i
             if (kind == "css" && tolower(substr(s, i, 4)) == "url(") { j = index(substr(s, i + 4), ")"); if (j && substr(s, i + 4) !~ /^[ \t]*["']/) i += 3 + j }

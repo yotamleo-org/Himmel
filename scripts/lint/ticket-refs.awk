@@ -170,8 +170,8 @@ function why(t,   l) {
 }
 
 function history(t,   l) {
-    if (t ~ /(^|[^A-Za-z0-9])PR ?#?[0-9][0-9][0-9]?[0-9]?[0-9]?([^0-9]|$)/) return "PR number"
-    if (t ~ /(^|[ (])#[0-9][0-9][0-9][0-9]?[0-9]?([^A-Za-z0-9]|$)/) return "issue number"
+    if (t ~ /(^|[^A-Za-z0-9])PR ?(#[0-9]+|[0-9][0-9]+)([^0-9]|$)/) return "PR number"
+    if (t ~ /(^|[ (])#[0-9][0-9]+([^A-Za-z0-9]|$)/) return "issue number"
     l = tolower(t)
     if (l ~ /(^(#+|\/\/+|\/\*+)[ \t]*|\(|(^|[^a-z0-9])(on|since|as of|until|before|after|ruling|ruled) )20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]([^0-9]|$)/) return "date"
     gsub(/(^|[^a-z0-9])(am|is|are|was|were|be|being|been|get|gets|got|getting|s|re)( (not|also|only|then|still|[a-z]+ly))? used to([^a-z0-9]|$)/, " ", l)
@@ -188,9 +188,10 @@ function comment_of(p, t,   s, i) {
     return substr(t, i)
 }
 
-function release_number(t,   rest, prev, tok, next2, v, maj, min) {
-    if (rmaj == "" || t ~ /@[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+[ \t]+#/ || t ~ /^[ \t]*(-[ \t]+)?rev:/) return 0
+function release_number(p, t,   rest, prev, tok, next2, v, maj, min) {
+    if (rmaj == "" || (p ~ /(^|\/)\.?pre-commit-config[^\/]*\.ya?ml$/ && t ~ /^[ \t]*(-[ \t]+)?rev:/)) return 0
     rest = " " t
+    gsub(/@[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+[ \t]+#[ \t]*v[0-9]+(\.[0-9]+)*/, "", rest)
     while (match(rest, /v[0-9]+\.[0-9]+\.[0-9]+/)) {
         prev = substr(rest, RSTART - 1, 1)
         tok = substr(rest, RSTART + 1, RLENGTH - 1)
@@ -220,7 +221,7 @@ function judge(p, t,   c, r) {
         if (r == "" && !row_covers(p, t)) r = history(c)
         if (r != "") return r
     }
-    if (!is_test(p) && !unversioned(p) && !row_covers(p, t) && release_number(t)) return "release number"
+    if (!is_test(p) && !unversioned(p) && !row_covers(p, t) && release_number(p, t)) return "release number"
     return ""
 }
 

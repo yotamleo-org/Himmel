@@ -161,7 +161,8 @@ is a key built at runtime.
 
 **History wording** is refused in an added comment, whole-line or trailing, of a
 code or YAML file (test files included): review rounds, "CR fix" notes, judge
-qids, PR and issue numbers, an ISO date framed as history (opening the comment, in
+qids, PR numbers (`PR #9`, or two digits or more), issue numbers (`#42`; a lone
+`#1` is an ordinal), an ISO date framed as history (opening the comment, in
 parentheses, or after "on", "since", "as of", "until", "before", "after",
 "ruling" or "ruled"), "used to", "formerly", "previously", "was renamed / moved /
 removed / replaced", "operator ruling" and a framed incident. "No longer" is not
@@ -175,7 +176,7 @@ than the release. The series is told from the `VERSION` file, not from git tags:
 the current major up to the next minor (prereleases included), plus the 0.1 to
 0.3 releases. Test files, `vendor` trees, `unversioned` rows (evidence drivers and
 the site sidebar), Markdown, JSON and other non-code files pass, as do action pin
-tags after `@<sha>` and pre-commit `rev:` lines. The accepted limits: a third-party
+tags after `@<sha>` and the `rev:` lines of a pre-commit config. The accepted limits: a third-party
 version that falls inside that series is refused unless it has one of those pin
 shapes (write it without the `v`), a release of an earlier major after the first is
 not recognised, and a repository without a `VERSION` file has no such rule.
