@@ -67,7 +67,8 @@
     "asks": [
       {"id":"ask-1","key":"PROJ-7","title":"Keep reports for a year","text":"Confirm that a report from last January still opens","due":"2026-01-12","todo":"Open the report from last January.","why":"Only your own account can do it.","covers":[],"also":[]}
     ],
-    "notReady": []
+    "notReady": [],
+    "owed": {"state":"ok"}
   },
   "closed": {
     "tag": "closed-1",

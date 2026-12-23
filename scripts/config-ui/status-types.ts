@@ -29,4 +29,6 @@ export type StatusModel = {
   counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   promises: { n: number; part: string; text: string; shown: boolean }[];
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
+  /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete. */
+  owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true };
 };

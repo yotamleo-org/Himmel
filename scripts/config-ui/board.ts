@@ -5,7 +5,7 @@
 // <HANDOVER_DIR>/<slug>/himmel/. A test therefore reaches only the paths it sets: with none of these nothing is spawned and
 // the page shows both as absent, with the reason, never as a count.
 import { execFile, execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { runChild } from "./lock";
@@ -133,7 +133,7 @@ export async function refreshDrift(env: Env, cwd: string, timeoutMs = DRIFT_REFR
 
 export type OwedActor = "chief" | "operator" | "worker" | "external" | "unknown";
 export type OwedItem = { actor: OwedActor; source: "unsigned spec" | "operator-critical finding" | "chief doc" | "handoff" | "owed undelivered" | "unclosed worker" | "pool hold" | "owed ledger"; key: string | null; title: string; ctx: string; act: string; label?: string; since?: number };
-export type Owed = { state: "ok"; items: OwedItem[]; unread: string[]; skipped?: string[] } | Absent;
+export type Owed = { state: "ok"; items: OwedItem[]; unread: string[]; skipped?: string[]; failed: string[] } | Absent;
 const OWED_SOURCES = ["unsigned specs", "handoff items", "chief doc lines", "owed ledger"];
 type RoundKey = { spec?: unknown; critical_open?: { id: string; class: string; kind: string; round: number; verdict_path: string }[]; error?: string };
 type RoundStatus = { cap: number; classes: string[]; keys: Record<string, RoundKey> };
@@ -174,7 +174,7 @@ const specId = (p: string) => {
   try { r = realpathSync(p); } catch { try { r = join(realpathSync(dirname(p)), basename(p)); } catch { r = resolve(p); } }
   return r.replace(/\.md$/, "");
 };
-function specItems(bucket: string, version: string, open: Map<string, string>, unknown: Set<string>, skipped: string[], unread: string[], env: Env): OwedItem[] {
+function specItems(bucket: string, version: string, open: Map<string, string>, unknown: Set<string>, skipped: string[], unread: string[], failed: string[], env: Env): OwedItem[] {
   const signed = new Set<string>();
   let ledger = "";
   try { ledger = readText(join(bucket, "release", version, "operator.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
@@ -187,21 +187,25 @@ function specItems(bucket: string, version: string, open: Map<string, string>, u
     if (m && (!latest.has(m[1]) || Number(m[2]) > latest.get(m[1])!.n)) latest.set(m[1], { n: Number(m[2]), f });
   }
   const status = roundStatusAll(bucket, env), items: OwedItem[] = [];
-  if (!status) unread.push(ROUND_LEDGER);
+  if (!status) {
+    unread.push(ROUND_LEDGER);
+    if (existsSync(join(bucket, "specs", "ledgers", "spec-rounds"))) failed.push(ROUND_LEDGER);
+  }
+  const skip = (f: string) => { skipped.push(f); if (status) failed.push(f); };
   const critical = status ? new RegExp(`^OPERATOR-CRITICAL:[ \\t]*(${status.classes.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "m") : undefined;
   for (const [spec, { f }] of [...latest].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     const key = spec.match(/[A-Z][A-Z0-9]*-\d+/)?.[0];
     const st = status && key ? status.keys[key] : undefined;
-    if (!status || st?.error !== undefined) { skipped.push(f); continue; }
+    if (!status || st?.error !== undefined) { skip(f); continue; }
     const n = Number.isInteger(st?.spec) ? Number(st!.spec) : 0;
     let last: string | undefined;
     try { last = utf8(join(dir, f)).split("\n").map((x) => x.trim()).filter(Boolean).pop(); } catch { }
-    if (last === undefined) { skipped.push(f); continue; }
+    if (last === undefined) { skip(f); continue; }
     if (!key || !open.has(key) || signed.has(specId(join(dir, spec))) || !(last === "SPEC CLEAN" || n >= status.cap)) continue;
     let actor: OwedActor = "chief";
     for (const path of [join(dir, spec.endsWith(".md") ? spec : `${spec}.md`), join(dir, f)]) {
       try { if (critical?.test(utf8(path))) actor = "operator"; } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") { skipped.push(basename(path)); if (actor !== "operator") actor = "unknown"; }
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") { skip(basename(path)); if (actor !== "operator") actor = "unknown"; }
       }
     }
     if (unknown.has(key)) actor = "unknown";
@@ -209,6 +213,7 @@ function specItems(bucket: string, version: string, open: Map<string, string>, u
       ctx: `${spec}: latest critic round ${n} reads ${/^SPEC (?:CLEAN|FINDINGS \d+)$/.test(last) ? last : "no verdict line"}, no spec row in operator.jsonl` });
   }
   for (const [key, st] of Object.entries(status?.keys ?? {}).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    if (open.has(key) && st.error !== undefined) failed.push(`${key} ${ROUND_LEDGER}`);
     if (!open.has(key) || !Array.isArray(st.critical_open) || !st.critical_open.length) continue;
     const unreadStatus = unknown.has(key);
     items.push({ actor: unreadStatus ? "unknown" : "operator", source: "operator-critical finding", key, title: open.get(key)!, act: unreadStatus ? "reconcile the ticket status and responsible actor" : "rule on each finding; the chief records the ruling with chief-route.ts round-critical",
@@ -250,7 +255,7 @@ function handoffItems(bucket: string, terminal: Set<string>): OwedItem[] | undef
     const t = statSync(join(bucket, f)).mtimeMs;
     if (!best || t > best.t) best = { f, t };
   }
-  const sec = best ? mdSection(readText(join(bucket, best.f)), "Open operator items") : undefined;
+  const sec = best ? mdSection(utf8(join(bucket, best.f)), "Open operator items") : undefined;
   return sec && handoffAsks(sec).filter((l) => {
     if (NO_ASK_RE.test(l)) return false;
     const keys = l.match(/\b[A-Z][A-Z0-9]*-\d+\b/g);
@@ -425,7 +430,10 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
   const mirror = jiraMirrorDir(env), proj = env.JIRA_PROJECT_KEY || "HIMMEL";
   const doc = newestChiefDoc(env), bucket = env.HIMMEL_BUCKET_DIR || (doc ? dirname(doc) : undefined);
   const items: OwedItem[] = [], unread: string[] = [], why: string[] = [], skipped: string[] = [];
+  const failed: string[] = [];
   const miss = (what: string, reason: string) => { unread.push(what); why.push(`${what}: ${reason}`); };
+  const broke = (what: string, e: unknown) => { miss(what, (e as Error).message); if ((e as NodeJS.ErrnoException).code !== "ENOENT") failed.push(what); };
+  const unsure = (what: string, reason: string) => { miss(what, reason); failed.push(what); };
   let running: string | undefined;
   const open = new Map<string, string>();
   const allOpen = new Map<string, string>();
@@ -440,7 +448,7 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
       if (!["todo", "prog", "rev", "ci"].includes(t.b)) continue;
       let head = "";
       try { head = readText(join(mirror, `${key}.md`)).split("\n---")[0]; } catch (e) {
-        unknownKeys.add(key); miss(`${key} status`, (e as Error).message);
+        unknownKeys.add(key); unsure(`${key} status`, (e as Error).message);
       }
       const category = head.match(/^statusCategory: (.*)$/m)?.[1];
       if (category !== undefined) {
@@ -448,25 +456,25 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
         try { parsed = JSON.parse(category); } catch {
           parsed = category.trim();
           if (!terminal.test(String(parsed)) && !/^(to do|in progress)$/i.test(String(parsed))) {
-            unknownKeys.add(key); miss(`${key} category`, "unrecognized raw category");
+            unknownKeys.add(key); unsure(`${key} category`, "unrecognized raw category");
           }
         }
-        if (typeof parsed !== "string") { unknownKeys.add(key); miss(`${key} category`, "category is not text"); }
+        if (typeof parsed !== "string") { unknownKeys.add(key); unsure(`${key} category`, "category is not text"); }
         else if (terminal.test(parsed.trim())) { terminalKeys.add(key); continue; }
       }
       allOpen.set(key, t.t);
       if (t.v === r.cur) open.set(key, t.t);
     }
-  } catch (e) { miss("open tickets", (e as Error).message); }
+  } catch (e) { broke("open tickets", e); }
   const tryRead = (what: string, f: () => OwedItem[] | undefined, none: string) => {
-    try { const got = f(); if (got) items.push(...got); else miss(what, none); } catch (e) { miss(what, (e as Error).message); }
+    try { const got = f(); if (got) items.push(...got); else miss(what, none); } catch (e) { broke(what, e); }
   };
   if (!bucket) { miss("unsigned specs", "no bucket: no chief doc under the handover root, and HIMMEL_BUCKET_DIR is not set"); miss("handoff items", "no bucket"); miss("owed ledger", "no bucket"); }
   else {
     if (!running) miss("unsigned specs", "no running version");
-    else tryRead("unsigned specs", () => specItems(bucket, running!, open, unknownKeys, skipped, unread, env), "none");
+    else tryRead("unsigned specs", () => specItems(bucket, running!, open, unknownKeys, skipped, unread, failed, env), "none");
     tryRead("handoff items", () => handoffItems(bucket, terminalKeys), `no Open operator items section in the newest HANDOFF under ${bucket}`);
-    try { items.push(...ledgerItems(openLedger(bucket)).map(({ id: _id, text: _text, ...i }) => i)); } catch (e) { miss("owed ledger", (e as Error).message); }
+    try { items.push(...ledgerItems(openLedger(bucket)).map(({ id: _id, text: _text, ...i }) => i)); } catch (e) { broke("owed ledger", e); }
   }
   if (!doc) miss("chief doc lines", "no chief doc: none found under the handover root, and HIMMEL_CHIEF_DOC is not set");
   else tryRead("chief doc lines", () => {
@@ -477,7 +485,7 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
     if (live === undefined) miss("chief doc lines", "the chief doc has no Live state section");
     return [...(held ?? []), ...(live ?? []), ...more];
   }, "");
-  return OWED_SOURCES.every((u) => unread.includes(u)) ? absent(why.join("; ")) : { state: "ok", items, unread, skipped };
+  return OWED_SOURCES.every((u) => unread.includes(u)) ? absent(why.join("; ")) : { state: "ok", items, unread, skipped, failed: [...failed, ...unread.filter((u) => /^chief doc \S+ status$/.test(u))] };
 }
 
 export async function readBoardExtras(env: Env, read: typeof readRoadmap = readRoadmap, asked?: string): Promise<BoardExtras> {

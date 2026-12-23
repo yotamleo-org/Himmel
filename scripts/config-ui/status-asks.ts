@@ -104,5 +104,5 @@ export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, t
 if (import.meta.main) {
   const owed = readOwed(process.env);
   if (owed.state !== "ok") { console.error(owed.reason); process.exit(1); }
-  console.log(JSON.stringify(owed.items.filter(isOutsideAsk)));
+  console.log(JSON.stringify({ items: owed.items.filter(isOutsideAsk), missing: owed.failed }));
 }
