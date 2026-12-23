@@ -6,7 +6,7 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **By hand.** The worker page asks for the replay before a freeze, and `model-check-report.sh` runs it for a registered model id. The prepublish check and the Minerva skill do not call it | Exit 1 is a confirmed defect |
+| TLA+ registry and real-code replay | Q2 | **By hand.** [`worker-sections/shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md) asks workers for the replay before a freeze, and `model-check-report.sh` runs it for a registered model id. The prepublish check and the Minerva skill do not call it | Exit 1 is a confirmed defect |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
@@ -58,7 +58,7 @@ Before a fix starts, run the reported failure on unpatched code.
 node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
 ```
 
-The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug.
+The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line.
 
 | Exit | Verdict | What the worker does |
 |---|---|---|
