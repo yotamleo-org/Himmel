@@ -414,8 +414,8 @@ test("an approve line that is a caption is refused out loud and stores nothing",
 
 test("a photo captioned with a path is delivered, and one captioned with a command is still refused", async () => {
   const media = { caption: true, image_path: "/att/2.jpg" };
-  for (const x of await bothChiefChats(media, "/tmp/report.pdf looks wrong")) {
-    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /tmp/report.pdf looks wrong\n");
+  for (const x of await bothChiefChats(media, "/srv/report.pdf looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /srv/report.pdf looks wrong\n");
   }
   const r = bridge();
   const { replies } = await deliver(r, msg("/halt", media));

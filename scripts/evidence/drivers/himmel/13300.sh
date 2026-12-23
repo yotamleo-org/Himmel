@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: the poller marks every message of a batch before the first transcription, hands the chief voice, photo and file lines with path, message id and reply-to, runs /chief in a reply chat, and turns a reaction row into a reaction with no text
-# not-shown: a real Telegram chat, the live bridge, a real T3 thread, and how long a real reaction takes to appear (https://core.telegram.org/bots/api#setmessagereaction)
+# verify: feature
 # mutate: scripts/telegram/poller.ts::if (mark) for (const u of fresh) mark(u.message ?? u.channel_post);
 # tools: bun
+# evidence: the poller marks every message of a batch before the first transcription, hands the chief voice, photo and file lines with path, message id and reply-to, runs /chief in a reply chat, and turns a reaction row into a reaction with no text (https://core.telegram.org/bots/api#setmessagereaction)
+# not-shown: a real Telegram chat, the live bridge, a real T3 thread, and how long a real reaction takes to appear (https://core.telegram.org/bots/api#setmessagereaction)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
