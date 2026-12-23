@@ -11,7 +11,7 @@
 #   worker    a fleet-manifest row whose doc names the ticket (attempt keys or the doc's own HIMMEL-<n> prefix) and
 #             whose session id is proven by a live pid (session-pid.sh pid_proven_by_id: a recycled pid fails)
 #   t3        that fleet row is bound to a T3 thread (`fleet-manifest.sh t3 set`; a `pending` thread binds nothing)
-#   cloud     cloud-sessions.tsv holds a row for the ticket launched in the last 48 h
+#   cloud     a cloud-sessions.tsv session of any age: no cloud-takeover done row, PR neither merged nor closed
 #   peer      that fleet row is of lane `peer` (the peer session's own row)
 #   chief-go  a chief doc (*chief*.md in the bucket) carries a READY bullet naming the ticket: the PR waits for that
 #             chief's go
@@ -19,14 +19,14 @@
 # mirror_age_s is the age of the mirror's last sync (.cursor.json lastSync beside or above the mirror dir, else the
 # newest ticket file); stale is true past 15 minutes: a stale sample counts neither for nor against a sentence.
 #
-# An unreadable source prints `UNKNOWN <what>` (mirror, manifests, cloud-sessions, sessions) and exits 3 with no
-# row at all, never a partial list that would call a held ticket UNOWNED. Exit 2 usage.
+# An unreadable source (cloud PRs and status-events too) prints `UNKNOWN <what>` and exits 3 with no row at all,
+# never a partial list that would call a held ticket UNOWNED, nor a dispatcher-style hold counted as an owner. Exit 2 usage.
 #
 # Defaults: --mirror the jira mirror dir; --bucket the handover bucket (handover_root, user_slug and the primary checkout name) (the fleet manifests,
 # chief docs and cloud-sessions.tsv live there); --config-dir ~/.claude and ~/.claude-codex (the sessions/<pid>.json
-# registries; at least one must be readable). Test seam: CLAUDE_SESSIONS_PROC (the /proc the pid proof reads).
+# registries; at least one must be readable). Test seams: CLAUDE_SESSIONS_PROC (the pid proof's /proc), TRUST_OWNER_GH_CMD (gh).
 #
-# PLATFORM GUARD: the chief kit is Linux-only (the pid proof reads /proc). Needs jq and python3.
+# PLATFORM GUARD: the chief kit is Linux-only (the pid proof reads /proc). Needs jq, python3, node and gh.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -145,14 +145,31 @@ $hits
 EOF
 fi
 
+gh_cmd="${TRUST_OWNER_GH_CMD:-}"
+if [ -z "$gh_cmd" ]; then
+    gh_cmd="$HERE/../../lib/gh-read.sh"
+    [ -f "$gh_cmd" ] || gh_cmd=gh
+fi
+
 read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' exits 1 at the end of the heredoc
-import datetime, glob, json, os, re, sys
+import datetime, glob, json, os, re, subprocess, sys
 
 IN_WORK = ('In Progress', 'In Review', 'IN CI')
 STALE_AFTER = 15 * 60
-CLOUD_LIVE = 48 * 3600
 KEY = re.compile(r'[A-Z][A-Z0-9_]*-\d+')
 DOC_KEY = re.compile(r'^[A-Z][A-Z0-9_]*-\d+(?![\w])')
+CLOUD_NODE = """import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const { evaluate, defaults } = await import(pathToFileURL(process.env.CL_MJS).href);
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const cfg = { ...defaults(), windowH: Infinity };
+console.log(JSON.stringify(input.keys.map((e) => evaluate({ sessions: e.sessions, prs: e.prs, heads: null, legDocs: [], now: input.now, cfg }))));
+"""
+
+
+def unread(what):
+    print('UNKNOWN %s' % what)
+    sys.exit(3)
 
 
 def utc(s):
@@ -224,17 +241,77 @@ for mf in sorted(glob.glob(os.path.join(bucket, '*.fleet.json'))):
             if w.get('lane') == 'peer':
                 own(k, 'peer', label, 'fleet row %s lane=peer' % os.path.basename(mf))
 
-with open(os.path.join(bucket, 'cloud-sessions.tsv'), encoding='utf-8') as fh:
-    for ln in fh.read().split('\n'):
-        cols = ln.split('\t')
-        if len(cols) < 3 or not KEY.fullmatch(cols[1]):
-            continue
-        try:
-            launched = datetime.datetime.fromisoformat(cols[0]).astimezone(datetime.timezone.utc)
-        except ValueError:
-            continue
-        if 0 <= (now - launched).total_seconds() <= CLOUD_LIVE:
-            own(cols[1], 'cloud', cols[2], 'cloud-sessions.tsv row of %s' % cols[0])
+def cloud_prs(key):
+    try:
+        out = subprocess.run([os.environ['SO_GH'], 'pr', 'list', '--repo', 'yotamleo-org/Himmel',  # env-literal-ok: the dispatcher's canonical slug
+                              '--state', 'all', '--search', key, '--limit', '100', '--json',
+                              'number,title,body,state,headRefName,createdAt,mergedAt,closedAt,comments'],
+                             capture_output=True, text=True, timeout=20, check=True, env=dict(os.environ, GH_READ_TIMEOUT='19')).stdout
+        prs = json.loads(out)
+        if not isinstance(prs, list) or len(prs) >= 100:
+            unread('cloud-prs')
+        for p in prs:
+            utc(p['createdAt'])
+        return prs
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        unread('cloud-prs')
+
+
+def cloud_own():
+    rows = {}
+    with open(os.path.join(bucket, 'cloud-sessions.tsv'), encoding='utf-8', errors='replace') as fh:
+        for ln in fh.read().split('\n'):
+            cols = ln.split('\t')
+            key = cols[1].strip().upper() if len(cols) >= 2 else ''
+            if key in started:
+                rows.setdefault(key, []).append((cols[2].strip() if len(cols) > 2 else '', cols[0].strip()))
+    if not rows:
+        return
+    taken = set()
+    try:
+        with open(os.environ['SO_EVENTS'], encoding='utf-8', errors='replace') as fh:
+            for ln in fh:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get('event') == 'cloud-takeover' and r.get('result') == 'done':
+                    taken.add((str(r.get('key', '')).upper(), str(r.get('session', ''))))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        unread('status-events')
+    keys, stamps = [], {}
+    for key, sessions in sorted(rows.items()):
+        live = []
+        for sn, stamp in sessions:
+            if (key, sn) in taken:
+                continue
+            try:
+                at = datetime.datetime.fromisoformat(stamp.replace('Z', '+00:00')).timestamp() * 1000
+            except (ValueError, OverflowError):
+                unread('cloud-launch-time')
+            stamps[(key, sn, at)] = stamp
+            live.append(dict(ticket=key, session=sn, launched=at))
+        if live:
+            keys.append(dict(sessions=live, prs=cloud_prs(key)))
+    if not keys:
+        return
+    try:
+        got = subprocess.run(['node', '--input-type=module', '-e', CLOUD_NODE], input=json.dumps(dict(now=now.timestamp() * 1000, keys=keys)),
+                             capture_output=True, text=True, timeout=30, check=True, env=dict(os.environ, CL_MJS=os.environ['SO_CL_MJS'])).stdout
+        open_rows = [r for states in json.loads(got) for r in states]
+        if len(open_rows) != sum(len(k['sessions']) for k in keys):
+            unread('cloud-liveness')
+        open_rows = [r for r in open_rows if r['state'] not in ('merged', 'closed')]
+        for r in open_rows:
+            own(r['ticket'], 'cloud', r['session'],
+                'cloud-sessions.tsv row of %s, state %s' % (stamps[(r['ticket'], r['session'], r['launched'])], r['state']))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        unread('cloud-liveness')
+
+
+cloud_own()
 
 READY = re.compile(r'^\s*-\s+(?:\d{1,2}:\d{2}Z?\s+)?READY\b')
 for cd in sorted(glob.glob(os.path.join(bucket, '*chief*.md'))):
@@ -261,7 +338,9 @@ for key in sorted(started, key=order):
                           mirror_age_s=age, stale=age > STALE_AFTER)))
 PYEOF
 
-SO_NOW="$now" SO_MIRROR="$mirror" SO_BUCKET="$bucket" SO_PROOFS="$proofs" python3 -I -c "$PY" || {
-    printf 'UNKNOWN sampler-error\n'
-    exit 3
-}
+SO_NOW="$now" SO_MIRROR="$mirror" SO_BUCKET="$bucket" SO_PROOFS="$proofs" SO_GH="$gh_cmd" \
+    SO_EVENTS="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/status-events.jsonl" \
+    SO_CL_MJS="$HERE/cloud-liveness.mjs" python3 -I -c "$PY"
+rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || printf 'UNKNOWN sampler-error\n'
+[ "$rc" -eq 0 ] || exit 3
