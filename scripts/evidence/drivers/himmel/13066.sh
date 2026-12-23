@@ -50,6 +50,7 @@ git checkout -qb feat/acme-1-x
 echo change >> core/loop.sh
 git commit -qam change
 git push -q -u origin feat/acme-1-x
+printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git rev-parse HEAD)" > .git/cr-critic-scores.jsonl
 printf 'fix(x): [ACME-1] change the loop\n' > "$w/title"
 printf '## User summary\nWorkers see the loop change.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body"
 export ARGV_LOG="$w/argv"
