@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# evidence: The harness runs the real bridge poller against a fake Telegram and a stub T3 command, prints one row per Telegram path with no failing row, shows a reply-group approval stored and a chief command delivered to the thread, and reports unbuilt slices as not built.
-# not-shown: a real Telegram chat, a real T3 thread (the --throwaway-thread flag), and the model runs behind the private chat and the front desk
+# evidence: The harness runs the real bridge poller against a fake of the Bot API (https://core.telegram.org/bots/api) and a stub T3 command, prints one row per Telegram path with no failing row, shows a reply-group approval stored and a chief command delivered to the thread, and reports unbuilt slices as not built.
+# verify: feature
+# not-shown: a real chat on the Bot API (https://core.telegram.org/bots/api), a real T3 thread (the --throwaway-thread flag), and the model runs behind the private chat and the front desk
 # mutate: scripts/telegram/chief-route.ts::const sent = await t3Send(
+# tools: bun
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
