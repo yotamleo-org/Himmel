@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { jiraRecords, prRecords, gitRecords } from './lib/collect.mjs';
 import { branchToKey } from './lib/query.mjs';
-import { appendRecords } from './lib/append.mjs';
+import { appendRecords, compactLedger, LEDGER_BOUND_BYTES } from './lib/append.mjs';
 import { readRecords } from './lib/ledger.mjs';
 import { fold, inFlight } from './lib/fold.mjs';
 import { UsageError } from './lib/errors.mjs';
@@ -60,7 +60,9 @@ export function readJira(activeKeys = [], options = {}) {
   const diagnostics = new Diagnostics();
   const query = (args, keys) => {
     let nextPageToken;
+    let failed = false;
     const seen = new Set();
+    const found = [];
     try {
       for (let pageNumber = 0; ; pageNumber++) {
         if (pageNumber >= MAX_JIRA_PAGES) throw new Error('Jira page budget exhausted');
@@ -74,7 +76,7 @@ export function readJira(activeKeys = [], options = {}) {
             diagnostics.add(`invalid Jira observation: ${issue.key ?? 'missing key'}`);
             continue;
           }
-          rows.push({ key: issue.key, status: status.name, statusCategory: status.statusCategory?.key ?? status.statusCategory?.name });
+          found.push({ key: issue.key, status: status.name, statusCategory: status.statusCategory?.key ?? status.statusCategory?.name });
         }
         nextPageToken = page.nextPageToken;
         if (!nextPageToken) {
@@ -85,11 +87,20 @@ export function readJira(activeKeys = [], options = {}) {
         seen.add(nextPageToken);
       }
     } catch (err) {
+      failed = true;
       if (!nextPageToken && keys?.length > 1 && err.identityFailure === true && [400, 404].includes(err.httpStatus)) {
         const middle = Math.ceil(keys.length / 2);
         for (const half of [keys.slice(0, middle), keys.slice(middle)]) query(['list', '--jql', `key in (${half.join(',')})`], half);
       } else diagnostics.add(err);
     }
+    if (!keys) { rows.push(...found); return; }
+    const asked = new Set(keys);
+    rows.push(...found.filter((row) => asked.has(row.key)));
+    const foreign = found.filter((row) => !asked.has(row.key));
+    const unmatched = keys.filter((key) => !found.some((row) => row.key === key));
+    if (failed || !found.length || !unmatched.length) return;
+    if (keys.length === 1) rows.push({ key: keys[0], status: `Moved to ${foreign[0].key}`, statusCategory: 'done' });
+    else for (const key of unmatched) query(['list', '--jql', `key in (${key})`], [key]);
   };
   for (const args of jiraQueries(activeKeys)) query(args, args.includes('--jql') ? args[args.indexOf('--jql') + 1].match(/[A-Z][A-Z0-9]+-\d+/g) : undefined);
   return { rows, errors: diagnostics.errors, error_count: diagnostics.error_count };
@@ -261,17 +272,17 @@ function parseArgs(argv) {
   return a;
 }
 
-export function main(argv, { readers, strict = false, ...limits } = {}) {
+export function main(argv, { readers, strict = false, ledgerBound = LEDGER_BOUND_BYTES, ...limits } = {}) {
   const a = parseArgs(argv);
   if (!a.ledger) throw new UsageError('--ledger <path> is required');
   const lock = collectionLock(a.ledger, limits.outerDeadlineAt);
   try {
     const budget = createBudget({ ...limits, lockFd: lock.fd });
-    return collectLocked(a, { readers, strict, budget });
+    return collectLocked(a, { readers, strict, budget, ledgerBound });
   } finally { lock.release(); }
 }
 
-function collectLocked(a, { readers, strict, budget }) {
+function collectLocked(a, { readers, strict, budget, ledgerBound }) {
   const now = a.now ?? new Date().toISOString();
   const effectiveReaders = readers ?? liveReaders(budget);
 
@@ -312,6 +323,12 @@ function collectLocked(a, { readers, strict, budget }) {
       } finally { try { unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     }
   }
+  try {
+    if (statSync(a.ledger).size > ledgerBound) {
+      budget.remaining();
+      compactLedger(a.ledger, { held: true });
+    }
+  } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {
     throw new Error('collection incomplete; evidence persisted, freshness unchanged');
   }

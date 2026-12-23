@@ -1,0 +1,6 @@
+{
+  "lanes": [
+    { "id": "agy-lane", "models": [{ "id": "agy-model" }, { "id": "agy-other" }] },
+    { "id": "cdx-lane", "models": [{ "id": "cdx-model" }] }
+  ]
+}

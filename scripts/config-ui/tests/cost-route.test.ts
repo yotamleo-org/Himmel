@@ -145,7 +145,7 @@ test("cost route: a default-day answer is the same on a second call and with ?da
 test("cost nav: the rail lists Cost on both documents and the chief's landing opens it", () => {
   expect(PAGES.map((p: { id: string }) => p.id)).toContain("cost");
   for (const here of ["console", "agui"] as const)
-    expect(navLinks({ here, token: TOKEN, current: "cost" }).filter((l: { current: boolean }) => l.current).map((l: { label: string }) => l.label)).toEqual(["Cost"]);
+    expect(navLinks({ here, token: TOKEN, current: "cost", layers: { cost: true } }).filter((l: { current: boolean }) => l.current).map((l: { label: string }) => l.label)).toEqual(["Cost"]);
   expect(parseLanding(`#t=${"a".repeat(8)}&page=cost`)).toEqual({ token: "a".repeat(8), page: "cost" });
 });
 

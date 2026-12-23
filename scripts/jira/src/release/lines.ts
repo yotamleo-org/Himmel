@@ -1,3 +1,4 @@
+import { isBacklog } from './filing-rules.js';
 import type { Chain } from './ledger.js';
 import { effectOn, terminalOf, type KeyRecord } from './reducer.js';
 import { isSerious } from './operator-work.js';
@@ -164,7 +165,7 @@ function oldestOf(openKeys: string[], cameDay: Map<string, string>, issues: Map<
   for (const k of openKeys) {
     const i = issues.get(k);
     const since = cameDay.get(k) as string;
-    if (!i || (i.statusCategory ?? i.status) !== 'To Do' || (oldest && oldest.since <= since)) continue;
+    if (!i || isBacklog(i.status, i.labels ?? []) || (i.statusCategory ?? i.status) !== 'To Do' || (oldest && oldest.since <= since)) continue;
     oldest = { key: k, since, days: Math.round((Date.parse(asOf) - Date.parse(since)) / DAY_MS) };
   }
   return oldest;

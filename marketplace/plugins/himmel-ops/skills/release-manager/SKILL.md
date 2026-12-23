@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: Rule version intake, reversion, discharge; status, burn-down, READY. Use when placing a ticket in a release or asking how a version stands.
+description: Rule version intake, reversion, discharge; status, burn-down, READY. Use when running as release manager, or asked how a version stands.
 ---
 
 # release-manager — every placement into a release is a reasoned ruling
@@ -70,6 +70,10 @@ chain (decision 100), and names its ground.
   sector; only an operator record moves it out.
 
 ## INTAKE / REVERSION / DISCHARGE — one procedure for every request
+
+Reference only: these steps are the parked judge's text, and `release claim`
+and `release rule` refuse. To place requests, run
+`node <repo>/scripts/jira/dist/index.js release rm-run <R>`.
 
 The chief writes the request and sends `REQ <id>`. Then:
 

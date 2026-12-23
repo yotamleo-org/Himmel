@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "utilization_min": 0,
+  "utilization_max": 100,
+  "max_body_bytes": 1048576,
+  "providers": {
+    "claude-statusline": {
+      "bank": "claude",
+      "transport": "stream",
+      "timeout_ms": 5000
+    },
+    "claude-usage": {
+      "bank": "claude",
+      "transport": "http",
+      "url": "https://api.anthropic.com/api/oauth/usage",
+      "timeout_ms": 15000
+    },
+    "codex": {
+      "bank": "codex",
+      "transport": "stream",
+      "timeout_ms": 15000
+    },
+    "openrouter": {
+      "bank": "openrouter",
+      "transport": "http",
+      "url": "https://openrouter.ai/api/v1/credits",
+      "timeout_ms": 10000
+    },
+    "gemini": {
+      "bank": "antigravity-gemini",
+      "transport": "http",
+      "url": "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
+      "method": "POST",
+      "body": {},
+      "timeout_ms": 15000
+    }
+  }
+}

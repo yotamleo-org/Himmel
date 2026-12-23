@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: taking the review lock removes a dead-PID CodeRabbit snapshot worktree, its branch and an unregistered husk, and keeps a live-PID snapshot
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:384
+# mutate: scripts/cr/coderabbit-local.mjs:417
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md); the CLI is stubbed. Also not shown: macOS, and a snapshot a process still holds open
 

@@ -13,5 +13,6 @@
   "token_paths": ["~/.fake/session.json"],
   "egress_provider": null,
   "lane": null,
-  "quota_source": null
+  "quota_source": null,
+  "plugins": { "superpowers": "native @ 7.0.2", "qmd": "himmel copy" }
 }

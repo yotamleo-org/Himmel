@@ -24,7 +24,7 @@ trap 'rm -rf "$FIX"' EXIT
 
 SUBJECT=scripts/cr/clear-review-marker.sh
 LIBRARY=scripts/lib/merge-block-alert.sh
-CLOSURE=(scripts/cr/anchor-handoff.sh scripts/lib/chokepoint-seam-guard.sh scripts/lib/timeout-bin.sh "$LIBRARY" scripts/lib/review-default-base.sh scripts/lib/gh-graphql-budget.sh scripts/lib/load-dotenv.sh)
+CLOSURE=(scripts/cr/anchor-handoff.sh scripts/lib/chokepoint-seam-guard.sh scripts/lib/timeout-bin.sh "$LIBRARY" scripts/lib/review-default-base.sh scripts/lib/gh-graphql-budget.sh scripts/lib/gh-quota.sh scripts/lib/prim.sh scripts/lib/load-dotenv.sh)
 
 must() {
     "$@" || { echo "FAIL: setup step failed: $*" >&2; exit 1; }

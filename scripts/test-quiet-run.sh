@@ -19,16 +19,10 @@ QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 
 FAILED=0
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-quiet-run.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-UNTRACKED_ABS=""
-GLOB_UNTRACKED_ABS=""
-GLOB_CREATED=0
-KEYRING_ABS=""
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/slots"
 # shellcheck disable=SC2329,SC2317
 cleanup() {
     rm -rf "$SCRATCH"
-    [ -n "$KEYRING_ABS" ] && rm -f "$KEYRING_ABS"
-    [ -n "$UNTRACKED_ABS" ] && rm -f "$UNTRACKED_ABS"
-    [ "$GLOB_CREATED" -eq 1 ] && rm -f "$GLOB_UNTRACKED_ABS"
 }
 trap cleanup EXIT
 
@@ -126,13 +120,6 @@ OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- printf 'a..b' 2>&1)
 RC=$?
 assert_rc "'a..b' filename-shaped element accepted" 0 "$RC"
 
-UNTRACKED_REL="scripts/hooks/test-untracked-quiet-run-2967-$$.sh"
-UNTRACKED_ABS="$REPO_ROOT/$UNTRACKED_REL"
-printf '#!/usr/bin/env bash\necho hi\n' > "$UNTRACKED_ABS"
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$UNTRACKED_REL" 2>&1)
-RC=$?
-assert_rc "suite with untracked in-worktree test-*.sh" 0 "$RC"
-
 NEWREPO="$SCRATCH/newrepo"
 mkdir -p "$NEWREPO/lib" "$NEWREPO/sub" "$SCRATCH/outside"
 git -C "$NEWREPO" init -q
@@ -207,24 +194,24 @@ exit 0
 GLOB_VULN_EOF
 chmod +x "$GLOB_VULN"
 
-GLOB_UNTRACKED_REL="scripts/hooks/test-*.sh"
-GLOB_UNTRACKED_ABS="$REPO_ROOT/$GLOB_UNTRACKED_REL"
-if [ -e "$GLOB_UNTRACKED_ABS" ]; then
-    echo "FAIL: $GLOB_UNTRACKED_ABS already exists - refusing to clobber a pre-existing file for this test" >&2
+GLOB_UNTRACKED_REL="glob/test-*.sh"
+GLOB_UNTRACKED_ABS="$NEWREPO/$GLOB_UNTRACKED_REL"
+if ! { mkdir -p "$NEWREPO/glob" \
+    && printf '#!/usr/bin/env bash\necho hi\n' > "$NEWREPO/glob/test-tracked.sh" \
+    && git -C "$NEWREPO" add -f glob/test-tracked.sh; }; then
+    echo "FAIL glob-pathspec fixture: cannot stage the tracked control"
     FAILED=$((FAILED + 1))
 elif ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
     echo "SKIP: filesystem rejects a literal '*' in a filename (e.g. Windows/NTFS) - glob-pathspec bypass fixture not applicable here" >&2
 else
     chmod +x "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=1
 
-    OUT=$(cd "$REPO_ROOT" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(cd "$NEWREPO" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
     RC=$?
     assert_rc "RED: glob-pathspec bypass executes against pre-fix guard" 0 "$RC"
 
     rm -f "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=0
-    OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(nr "$GLOB_UNTRACKED_REL")
     RC=$?
     assert_rc "GREEN: glob-pathspec bypass refused by --literal-pathspecs fix" 2 "$RC"
     assert_contains "GREEN: glob-pathspec refusal message" "requires a tracked test-*.sh" "$OUT"
@@ -468,7 +455,7 @@ else
     echo "SKIP 17: python3 not found"
 fi
 
-KEYRING_ABS="$REPO_ROOT/test-quiet-run-keyring-$$.sh"
+KEYRING_ABS="$NEWREPO/test-keyring.sh"
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=${HIMMEL_SECRETS_KEYRING-unset}"\n' > "$KEYRING_ABS"
 chmod +x "$KEYRING_ABS"
@@ -477,7 +464,7 @@ KEYRING_RC=0
 run_keyring() {
     local label="$1"
     KEYRING_RC=0
-    (cd "$REPO_ROOT" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
+    (cd "$NEWREPO" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
     KEYRING_OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-"$label"-*.log)
 }
 run_keyring suite
@@ -492,18 +479,18 @@ assert_eq "negative control: a non-suite label leaves it unset" "keyring=unset" 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=cpuslice=${HEADED_ARM_CPUSLICE-unset}"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-*.log
-(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "suite label exports HEADED_ARM_CPUSLICE=off to the suite" "keyring=cpuslice=off" "$OUT"
 rm -f "$SCRATCH"/quiet-run-*.log
-(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-other-*.log)
 assert_eq "negative control: a non-suite label leaves HEADED_ARM_CPUSLICE unset" "keyring=cpuslice=unset" "$OUT"
 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=quota=${HIMMEL_QUOTA_DIR-unset} dir=$([ -d "${HIMMEL_QUOTA_DIR:-/nonexistent}" ] && echo yes)"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 QDIR=$(printf '%s' "$OUT" | sed -n 's/^keyring=quota=\([^ ]*\) .*/\1/p')
 case "$QDIR" in
@@ -512,7 +499,7 @@ case "$QDIR" in
 esac
 assert_eq "the scratch quota dir is removed after the run" "gone" "$([ -n "$QDIR" ] && [ ! -e "$QDIR" ] && echo gone)"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "a caller's own HIMMEL_QUOTA_DIR is kept" "keyring=quota=$SCRATCH/mine dir=" "$OUT"
 
@@ -742,6 +729,63 @@ assert_rc "suite already in a batch scope: exit code" 7 "$RC"
 assert_eq "suite already in a batch scope: no second wrap" "" "$(cat "$SCRATCH/cg.calls")"
 cg_run env STUB_ARMED=1 bash quiet-run.sh other -- bash test-scope.sh
 assert_eq "another label: no wrap" "" "$(cat "$SCRATCH/cg.calls")"
+
+CAPDIR="$SCRATCH/cap"
+mkdir -p "$CAPDIR"
+cat > "$CAPDIR/noisy.sh" <<'NOISY'
+#!/usr/bin/env bash
+i=0
+while [ "$i" -lt 1000 ]; do
+    printf 'noise line %05d padding padding padding padding padding padding padding padding padding\n' "$i"
+    i=$((i + 1))
+    [ "$i" -eq 500 ] && echo "FAIL: widget frobnicate broke at step 500"
+done
+echo "AssertionError: expected 1 got 2" >&2
+exit 7
+NOISY
+cap_run() { OUT=$(cd "$REPO_ROOT" && env -u QUIET_RUN_UNCUT -u QUIET_RUN_MAX_BYTES HIMMEL_TMP_ROOT="$CAPDIR" TMPDIR="$CAPDIR" "$@" 2>&1); RC=$?; BYTES=$(printf '%s' "$OUT" | wc -c | tr -d ' '); }
+assert_le() {
+    local label="$1" max="$2" actual="$3"
+    if [ "$actual" -le "$max" ]; then
+        echo "PASS $label ($actual <= $max bytes)"
+    else
+        echo "FAIL $label - $actual bytes > $max"
+        FAILED=$((FAILED + 1))
+    fi
+}
+
+cap_run bash "$QUIET_RUN" noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "cap default: exit code preserved" 7 "$RC"
+assert_le "cap default: output within the byte cap" 16384 "$BYTES"
+assert_contains "cap default: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+assert_contains "cap default: stderr diagnostic kept" "AssertionError: expected 1 got 2" "$OUT"
+assert_contains "cap default: log path named" "log: " "$OUT"
+
+cap_run bash "$QUIET_RUN" --max-bytes 2048 noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "cap 2048: exit code preserved" 7 "$RC"
+assert_le "cap 2048: output within the byte cap" 2048 "$BYTES"
+assert_contains "cap 2048: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+
+cap_run env QUIET_RUN_MAX_BYTES=3000 bash "$QUIET_RUN" noisy -- bash "$CAPDIR/noisy.sh"
+assert_le "cap env: output within the byte cap" 3000 "$BYTES"
+assert_contains "cap env: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+
+cap_run bash "$QUIET_RUN" --uncut noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "uncut: exit code preserved" 7 "$RC"
+assert_contains "uncut: first noise line present" "noise line 00000" "$OUT"
+assert_contains "uncut: last noise line present" "noise line 00999" "$OUT"
+if [ "$BYTES" -gt 60000 ]; then echo "PASS uncut: full output ($BYTES bytes)"; else echo "FAIL uncut: only $BYTES bytes"; FAILED=$((FAILED + 1)); fi
+
+cap_run bash "$QUIET_RUN" okrun -- true
+assert_rc "cap: success exit 0" 0 "$RC"
+case "$OUT" in "OK quiet-run okrun "*) echo "PASS cap: success stays one OK line" ;; *) echo "FAIL cap: success line: $OUT"; FAILED=$((FAILED + 1)) ;; esac
+
+for BADCAP in abc 0 -5 12x ""; do
+    cap_run bash "$QUIET_RUN" --max-bytes "$BADCAP" noisy -- true
+    assert_rc "invalid --max-bytes '$BADCAP' fails closed" 2 "$RC"
+done
+cap_run env QUIET_RUN_MAX_BYTES=abc bash "$QUIET_RUN" noisy -- true
+assert_rc "invalid QUIET_RUN_MAX_BYTES fails closed" 2 "$RC"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

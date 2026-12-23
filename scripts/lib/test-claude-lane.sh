@@ -73,6 +73,7 @@ case "$r" in *handover*fail\ closed*) r=ok;; esac
 check "configured but unresolvable handover root refused" ok "$r"
 mkdir -p "$W/tree/scripts/lib"
 cp "$REPO/scripts/lib/claude-lane.sh" "$REPO/scripts/lib/load-dotenv.sh" "$REPO/scripts/lib/handover-path.sh" "$W/tree/scripts/lib/"
+mkdir -p "$W/tree/scripts/guardrails" && cp "$REPO/scripts/guardrails/phi-egress-lib.sh" "$W/tree/scripts/guardrails/"
 envonly() {
   printf '%s\n' "$1" > "$W/tree/.env"
   # shellcheck disable=SC2031 # the vars are set in a subshell on purpose

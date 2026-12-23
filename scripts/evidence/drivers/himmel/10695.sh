@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The bypass daemon's go code is drawn from bounded /dev/urandom input, so go-code generation finishes with 6 characters of [A-Z2-9] even when SIGPIPE is ignored and tr reads its stdin to EOF, as BSD tr on macOS does.
 # not-shown: a real macOS BSD tr run, which the Mac Mini suite run covers; this driver uses a stand-in tr that drains stdin to EOF
-# mutate: scripts/station-ops/bypass-launchd.sh:1166
+# mutate: scripts/station-ops/bypass-launchd.sh::code=$(head -c 1024 /dev/urandom
 set -uo pipefail
 umask 077
 

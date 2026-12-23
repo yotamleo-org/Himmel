@@ -64,7 +64,13 @@ if [ "$OP" = "cr-grant-delta" ]; then
     git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || exit 1
     case "$PR_HEAD" in ''|*[!0-9a-f]*) exit 13 ;; esac
     [ "${#PR_HEAD}" -eq 40 ] || exit 13
-    if [ "$TIME" = "$PR_HEAD" ] || ! git merge-base --is-ancestor "$TIME" "$PR_HEAD" 2>/dev/null; then
+    if [ "$TIME" = "$PR_HEAD" ]; then
+        LOCAL_TIP=$(git rev-parse --verify -q "refs/heads/$BRANCH^{commit}" 2>/dev/null) || LOCAL_TIP=""
+        if [ -z "$LOCAL_TIP" ] || [ "$LOCAL_TIP" = "$TIME" ] || ! git merge-base --is-ancestor "$TIME" "$LOCAL_TIP" 2>/dev/null; then
+            echo "ERR auto-action: reviewed SHA is the PR head and no unpushed local tip of $BRANCH descends from it" >&2
+            exit 15
+        fi
+    elif ! git merge-base --is-ancestor "$TIME" "$PR_HEAD" 2>/dev/null; then
         echo "ERR auto-action: reviewed SHA is not a prior ancestor of the PR head" >&2
         exit 15
     fi

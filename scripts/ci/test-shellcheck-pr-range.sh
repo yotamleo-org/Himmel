@@ -15,6 +15,7 @@
 # SC2015: `|| bad` only reports; a failed commit still reaches the verdict check.
 # shellcheck disable=SC2016,SC2015
 set -uo pipefail
+export SHELLCHECK_RANGE_JOBS=2
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SPR="${1:-${SPR:-$ROOT/scripts/ci/shellcheck-pr-range.sh}}"
@@ -1095,11 +1096,29 @@ awk 'NR == 1 { exit ($0 != "shellcheck-result-cache v1") } length($0) != 64 || $
 nbins() { local P="$T/plan.jobs"; rm -rf "$P"; SHELLCHECK_RANGE_KEEP_PLAN="$P" "$@" > /dev/null 2>&1 || :; local n=0 b; for b in "$P"/bin.[0-9]*; do case "$b" in *.out | *.rc) ;; *) [ -f "$b" ] && n=$((n + 1)) ;; esac; done; echo "$n"; }
 cache_fixture; git ls-files '*.sh' > "$T/clist"
 rm -rf "$CACHE"
+unset SHELLCHECK_RANGE_JOBS
+mkdir -p "$T/peak"; cat > "$T/peak/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+: > "$PEAK/in.$$"
+for ((i = 0; i < 20; i++)); do
+  set -- "$PEAK"/in.*
+  [ $# -lt 2 ] || { : > "$PEAK/overlap"; break; }
+  [ -e "$PEAK/overlap" ] && break
+  sleep 0.1
+done
+rm -f "$PEAK/in.$$"
+STUB
+chmod +x "$T/peak/pre-commit"
+peak() { rm -rf "$T/pk"; mkdir -p "$T/pk"; PEAK="$T/pk" PATH="$T/peak:$T/n4:$PATH" bash "$SPR" --sweep "$T/clist" > /dev/null 2>&1; if [ -e "$T/pk/overlap" ]; then echo 2; else echo 1; fi; }
 c_default=$(STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
+p_default=$(peak)
+p_one=$(SHELLCHECK_RANGE_JOBS=1 peak)
+p_junk=$(SHELLCHECK_RANGE_JOBS=bogus peak)
+p_ci=$(GITHUB_ACTIONS=true peak)
 c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
-c_junk=$(SHELLCHECK_RANGE_JOBS=bogus STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
-[ "$c_default" -le 2 ] && [ "$c_four" -gt "$c_default" ] && [ "$c_junk" -eq "$c_default" ] \
-  && ok "jobs_cap: SHELLCHECK_RANGE_JOBS raises the bin cap, a junk value keeps 2 ($c_default/$c_four/$c_junk)" || bad "jobs_cap: bins default=$c_default four=$c_four junk=$c_junk"
+[ "$c_default" -eq 2 ] && [ "$c_four" -gt 2 ] && [ "$p_default" = 1 ] && [ "$p_one" = 1 ] && [ "$p_junk" = 1 ] && [ "$p_ci" = 2 ] \
+  && ok "jobs_cap: two bins run one at a time locally and together under CI; SHELLCHECK_RANGE_JOBS raises the bin cap" || bad "jobs_cap: bins default=$c_default four=$c_four peak default=$p_default one=$p_one junk=$p_junk ci=$p_ci"
+export SHELLCHECK_RANGE_JOBS=2
 
 step=$(awk '/^      - name: shellcheck \(PR range\)$/ { f = 1; print; next } f && /^      - / { exit } f' "$ROOT/.github/workflows/ci.yml")
 printf '%s\n' "$step" | grep -Fxq '          PREPUBLISH_SHELLCHECK_SCOPE: closure' && ! printf '%s\n' "$step" | grep -q -e '--touched' \

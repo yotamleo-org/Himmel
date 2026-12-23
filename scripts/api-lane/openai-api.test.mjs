@@ -1,7 +1,9 @@
 // OpenAI API launcher fixtures: a local stub server, dummy keys and a temp roster. No live call.
 // Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage,
 // a key in any output, an ambient OPENAI_API_KEY used, a rejected key or empty credit left unmarked.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn } from 'node:child_process';
@@ -11,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as budget from '../verify/llm-health-budget.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 
 const SUT = join(dirname(fileURLToPath(import.meta.url)), 'openai-api.mjs');
 const KEY = 'sk-test-dummy-00000000000000000000';
@@ -67,8 +70,8 @@ function completed(text = 'hello from the stub', usage) {
       output_tokens_details: { reasoning_tokens: 120 } },
   };
 }
-const PRICES = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'), 'utf8')).models[MODEL];
-const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, output: PRICES.output * 1000 };
+const PRICES = apiPriceFor('openai', MODEL, loadPrices());
+const NANO = { input: PRICES.input * 1000, cached: PRICES.cacheRead * 1000, output: PRICES.output * 1000 };
 const COST = `0.${String(Math.ceil((800 * NANO.input + 200 * NANO.cached + 500 * NANO.output) / 1000)).padStart(6, '0')}`;
 
 const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', ...extra];
@@ -433,18 +436,6 @@ test('no key file and no named .env key refuses before any request', () => withF
   assert.match(r.stderr, /refused: no key file/);
   assert.equal(f.requests.length, 0);
 }));
-
-test('prices file: every model it lists is priced by the lanes table at the same rates', async () => {
-  const { loadPrices, priceFor } = await import('../lanes/model-price.mjs');
-  const rows = loadPrices();
-  const file = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'), 'utf8'));
-  assert.ok('gpt-daybreak-blue-latest' in file.models, 'gpt-daybreak-blue-latest is listed');
-  for (const [id, p] of Object.entries(file.models)) {
-    const row = priceFor(id, rows);
-    assert.ok(row, `${id} is not priced by model-prices.tsv`);
-    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
-  }
-});
 
 const PROBE_HEAD = 'a'.repeat(40);
 const PROBE_NOW = Date.parse('2026-12-13T12:00:00Z');

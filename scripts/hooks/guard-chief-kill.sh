@@ -96,6 +96,7 @@ CLAUDES_STATE=""
 PROC_ROOT="${CLAUDE_SESSIONS_PROC:-/proc}"
 OWN_TARGETS=0
 KILL_CMDS=0
+OTHER_CMDS=0
 
 refuse() {
     REASONS="$REASONS- $1
@@ -253,17 +254,20 @@ else
         read -r -a idx <<<"${GU_SW[s]:-}"
         core=${GU_CORE[s]:-0}
         sep=${ST_SEP[s]:-}
+        counted=0
         if [ "$depth" = 0 ] && [ "${#idx[@]}" -gt "$core" ]; then
             k=${idx[core]}
             case "${ST_W[k]}" in
                 kill|/bin/kill|/usr/bin/kill)
                     if [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] && [ -z "${GU_XA[s]:-}" ] && [ "$sep" != '(' ]; then
                         KILL_CMDS=$((KILL_CMDS + 1))
+                        counted=1
                         check_kill_args "${idx[@]:core+1}"
                     fi
                     ;;
             esac
         fi
+        if [ "$counted" = 0 ] && [ "${#idx[@]}" -gt "$core" ]; then OTHER_CMDS=$((OTHER_CMDS + 1)); fi
         case "$sep" in
             '$('|'('|'<('|'>(') depth=$((depth + 1)) ;;
             ')') [ "$depth" -le 0 ] || depth=$((depth - 1)) ;;
@@ -277,6 +281,15 @@ else
         refuse "the command holds $kill_words kill word(s), $KILL_CMDS of which are the command word of a plain kill command (pkill, killall, snice, fuser, kill-* and terminate-* verbs, xargs kill, a kill inside a substitution or a subshell, a run-time command word and a kill word that is only mentioned are refused)"
     fi
     if [ "$OWN_TARGETS" -gt 0 ]; then
+        assigns=0
+        k=0
+        while [ "$k" -lt "$ST_N" ]; do
+            [ "${ST_A[k]}" != 1 ] || assigns=$((assigns + 1))
+            k=$((k + 1))
+        done
+        if [ "$OTHER_CMDS" -gt 0 ] || [ "$assigns" -gt 0 ]; then
+            refuse "the kill target \$CLAUDE_PID is read only when the command is nothing but kill commands: this one also runs $OTHER_CMDS other command(s) and $assigns assignment(s), and either can set CLAUDE_PID under a name built at run time (printf -v \"\$a\$b\", read, declare, arithmetic, eval, source), so what it holds is unknown"
+        fi
         count_sub "$cmd" CLAUDE_PID
         raw_count=$COUNT
         count_sub " ${ST_W[*]}" CLAUDE_PID

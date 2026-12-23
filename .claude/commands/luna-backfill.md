@@ -86,10 +86,10 @@ by a multi-vault test (two repos → two vaults, no cross-contamination).
 
 `--reheal` is a recovery sweep, not an import. Instead of reading transcripts
 into new notes, it scans the **resolved vault's** `sessions/**/*.md` for **husk
-notes** and overwrites them in place. A note is a husk when ALL hold:
+notes** and overwrites them in place. A note is a husk when all hold:
 
-- frontmatter `crystallized` is **not** `true`, **AND**
-- its Raw Conversation contains the literal `_Transcript unavailable._`, **AND**
+- frontmatter `crystallized` is **not** `true`, **and**
+- its Raw Conversation contains the literal `_Transcript unavailable._`, **and**
 - its Files Touched section is `_None._`.
 
 For each husk it reads `session_id`, locates
@@ -123,8 +123,8 @@ Background: [`docs/luna/end-session-wiki.md` → Crystallization](../../docs/lun
 
 ## Recrystallize mode (`--recrystallize`)
 
-`--reheal` only recovers **husks** (`crystallized != true` **AND**
-`_Transcript unavailable._` **AND** Files Touched `_None._`). But the common
+`--reheal` only recovers **husks** (`crystallized != true` **and**
+`_Transcript unavailable._` **and** Files Touched `_None._`). But the common
 uncrystallized note is **content-bearing, not a husk** — e.g. a backfilled
 prose-session note, or a live note left `crystallized: false` by an earlier
 crystallizer bug. `--reheal` *skips* those (`non-husk-skip`).

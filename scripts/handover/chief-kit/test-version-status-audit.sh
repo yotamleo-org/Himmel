@@ -50,6 +50,7 @@ mkl ACME-22 Task "To Do" "To Do" '["v1.0.1"]' '[]' '[]' '["ACME-20","ACME-3","AC
 mkl ACME-20 Task "To Do" "To Do" '[]' '[]' '[]' '[]'
 mkl ACME-21 Task "To Do" "To Do" '[]' '[]' '["ACME-22"]' '[]'
 mkl ACME-23 Task "To Do" "To Do" '[]' '["backlog"]' '["ACME-22"]' '[]'
+mkl ACME-29 Task "Backlog" "To Do" '[]' '[]' '["ACME-22"]' '[]'
 mkl ACME-24 Epic "To Do" "To Do" '[]' '[]' '["ACME-22"]' '[]'
 mkl ACME-25 Task "Done" "Done" '[]' '[]' '["ACME-22"]' '[]'
 mkl ACME-26 Task "To Do" "To Do" '[]' '[]' '["ACME-8","ACME-5"]' '[]'
@@ -77,6 +78,7 @@ has "later-version ticket owned by a live worker is OWNED" "$out" "ACME-7	In Rev
 has "versionless open blocker (target lists it as blocked_by) is a row" "$out" "BLOCKER-NO-VERSION	ACME-20	To Do	-	none	RESET"
 has "versionless open blocker (blocker lists the target in blocks) is a row" "$out" "BLOCKER-NO-VERSION	ACME-21	To Do	-	none	RESET"
 lacks "a backlog-labelled blocker yields no row" "$out" "ACME-23	"
+lacks "13091: a versionless blocker in status Backlog yields no row" "$out" "ACME-29	"
 lacks "an Epic blocker yields no row" "$out" "ACME-24	"
 lacks "a Done blocker yields no row" "$out" "ACME-25	"
 lacks "a blocker of a later-version or Done ticket yields no row" "$out" "ACME-26	"

@@ -1,0 +1,39 @@
+{
+  "_comment": "Fixture for profile-matrix.test.mjs. Not a real registry.",
+  "base": ["bs@fx"],
+  "floor": ["fl@fx"],
+  "mcpCatalog": {
+    "himmel-bus": { "command": "npm", "args": ["run", "start"] },
+    "playwright": { "command": "npx", "args": ["-y", "pw"] }
+  },
+  "profiles": {
+    "alpha": {
+      "purpose": "Add-on fixture role",
+      "uiProfile": true,
+      "enable": ["pa@fx"],
+      "contextMode": "standard",
+      "contextBudget": 100
+    },
+    "beta": {
+      "purpose": "Role-shaped fixture role",
+      "enable": ["pb@fx"],
+      "denyTools": ["Artifact"],
+      "mcpServers": ["himmel-bus", "qmd"]
+    },
+    "gamma": {
+      "purpose": "Read-only fixture role",
+      "enable": [],
+      "disallowedTools": ["Write", "Edit", "NotebookEdit"]
+    },
+    "delta-bundle": {
+      "purpose": "Bundle fixture role",
+      "enable": ["p1@fx", "p2@fx"]
+    },
+    "signer": {
+      "purpose": "Denied fixture role",
+      "enable": [],
+      "denyTools": ["WebFetch"]
+    },
+    "operator": null
+  }
+}

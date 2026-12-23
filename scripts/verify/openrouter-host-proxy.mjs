@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import http from "node:http";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const KEY = process.env.OPENROUTER_TEST_API_KEY || "";
@@ -145,6 +146,7 @@ for (let i = 0; i < argv.length; i += 2) {
   else if (k === "--price-in") opt.priceIn = Number(v);
   else if (k === "--price-out") opt.priceOut = Number(v);
   else if (k === "--upstream") opt.upstream = v.replace(/\/+$/, "");
+  else if (k === "--dispatch-check") opt.dispatchCheck = v;
   else die(2, "unknown option " + k);
 }
 for (const k of ["maxRequests", "maxRunUsd", "maxTokens", "minCredit", "dailyMax", "ttl", "priceIn", "priceOut"]) {
@@ -153,6 +155,13 @@ for (const k of ["maxRequests", "maxRunUsd", "maxTokens", "minCredit", "dailyMax
 if (!opt.matrix || !opt.portFile) die(2, "--matrix and --port-file are required");
 if (opt.pins.size < 1 || !opt.dataset) die(2, "--dataset and at least one --pin model=Provider are required");
 for (const [m, p] of opt.pins) if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._:-]+$/.test(m) || !/^[A-Za-z0-9 ._-]{1,40}$/.test(p)) die(2, "bad pin");
+const adaptiveOnly = (m) => {
+  const v = /^anthropic\/claude-(?:opus|sonnet)-(\d+)(?:\.(\d+))?/.exec(m);
+  return !!v && (Number(v[1]) > 5 || (Number(v[1]) === 5 && Number(v[2] ?? 0) >= 6));
+};
+for (const m of opt.pins.keys()) {
+  if (adaptiveOnly(m)) die(2, "pin " + m + " answers HTTP 400 to this run's temperature 0, disabled reasoning and forced tool choice (Opus and Sonnet 5.6 and later); pin a model that accepts them");
+}
 if (!/^https:\/\/openrouter\.ai\//.test(opt.upstream + "/") && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(opt.upstream + "/")) {
   die(3, "REFUSED - upstream must be https://openrouter.ai or loopback");
 }
@@ -187,13 +196,46 @@ const upstreamGet = async (p) => {
   try { return await r.json(); } catch (_) { return null; }
 };
 
+const lease = () => new Promise((resolve) => {
+  if (!opt.dispatchCheck) return resolve(async () => {});
+  let out = "", done = false, child, timer;
+  const settle = (ok) => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    if (!ok) { if (child) child.kill("SIGKILL"); return resolve(null); }
+    resolve(() => new Promise((res) => {
+      if (child.exitCode !== null || child.signalCode !== null) return res();
+      const t = setTimeout(() => child.kill("SIGKILL"), 5000);
+      child.on("close", () => { clearTimeout(t); res(); });
+      child.stdin.end();
+    }));
+  };
+  try { child = spawn(path.resolve(opt.dispatchCheck), [], { env: { PATH: process.env.PATH || "/usr/bin:/bin", HOME: process.env.HOME || "" }, stdio: ["pipe", "pipe", "ignore"] }); }
+  catch (_) { return settle(false); }
+  timer = setTimeout(() => settle(false), 5000);
+  child.stdin.on("error", () => {});
+  child.on("error", () => settle(false));
+  child.on("close", () => settle(false));
+  child.stdout.on("data", (d) => {
+    out += d;
+    if (out === "allow\n") settle(true);
+    else if (!"allow\n".startsWith(out)) settle(false);
+  });
+});
+const leasedGet = async (p) => {
+  const release = await lease();
+  if (!release) die(5, "dispatch check refused GET " + p + "; nothing started");
+  try { return await upstreamGet(p).catch(() => null); } finally { await release(); }
+};
+
 const spentToday = readDaily();
 if (spentToday >= opt.dailyMax) die(5, "daily spend $" + spentToday.toFixed(4) + " already at MAX_DAILY_USD=" + opt.dailyMax);
-const credits = await upstreamGet("/credits").catch(() => null);
+const credits = await leasedGet("/credits");
 const remaining = credits && credits.data ? Number(credits.data.total_credits) - Number(credits.data.total_usage) : NaN;
 if (!Number.isFinite(remaining)) die(5, "remaining credit UNKNOWN; refusing");
 if (remaining < opt.minCredit) die(5, "remaining credit $" + remaining.toFixed(2) + " is below OPENROUTER_MIN_CREDIT_USD=" + opt.minCredit);
-const keyInfo = await upstreamGet("/key").catch(() => null);
+const keyInfo = await leasedGet("/key");
 if (!keyInfo || !keyInfo.data) die(5, "key limit UNKNOWN; refusing");
 const limit = keyInfo.data.limit_remaining;
 if (typeof limit !== "number") die(5, "the key has no spending limit; set a monthly cap on the test key at OpenRouter");
@@ -224,6 +266,15 @@ async function forward(body) {
   if (spent + worst > opt.maxRunUsd) return [429, "run USD cap reached"];
   const out = { model: b.model, messages: [{ role: "user", content: c.prompt }], max_tokens: c.max_tokens, temperature: 0, reasoning: { enabled: false }, provider: { order: [provider], allow_fallbacks: false, max_price: { prompt: opt.priceIn, completion: opt.priceOut } }, usage: { include: true }, stream: false };
   if (c.tools) { out.tools = c.tools; out.tool_choice = { type: "function", function: { name: c.tools[0].function.name } }; }
+  const release = await lease();
+  if (!release) {
+    logLine({ model: b.model, status: 403, ms: 0, usd: 0, usd_source: "not-sent" });
+    return [403, "dispatch check refused; nothing sent"];
+  }
+  try { return await send(b, c, out, worst); } finally { await release(); }
+}
+
+async function send(b, c, out, worst) {
   const date = today();
   try { spend(b.model, worst, date); } catch (_) { return [500, "daily spend log is not writable; nothing sent"]; }
   if (readDaily(date) > opt.dailyMax) {
@@ -243,18 +294,18 @@ async function forward(body) {
     text = await res.text();
   } catch (e) {
     spent += worst;
-    logLine({ model: b.model, status: 502, ms: Date.now() - t0, err: e && e.name, usd: worst });
+    logLine({ model: b.model, status: 502, ms: Date.now() - t0, err: e && e.name, usd: worst, usd_source: "transport-worst-case" });
     return [502, "upstream request failed"];
   }
-  let usd = res.ok ? worst : 0, pt = 0, ct = 0;
+  let usd = res.ok ? worst : 0, pt = 0, ct = 0, source = res.ok ? "worst-case" : "error-zero";
   try {
     const u = JSON.parse(text).usage || {};
     pt = Number(u.prompt_tokens) || 0; ct = Number(u.completion_tokens) || 0;
-    if (typeof u.cost === "number") usd = u.cost;
+    if (typeof u.cost === "number") { usd = u.cost; source = "upstream"; }
   } catch (_) {}
   spent += usd;
   try { spend(b.model, usd - worst, date); } catch (_) {}
-  logLine({ model: b.model, status: res.status, ms: Date.now() - t0, prompt_tokens: pt, completion_tokens: ct, usd });
+  logLine({ model: b.model, status: res.status, ms: Date.now() - t0, prompt_tokens: pt, completion_tokens: ct, usd, usd_source: source });
   return [res.status, redact(text), true];
 }
 

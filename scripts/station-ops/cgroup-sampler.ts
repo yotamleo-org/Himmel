@@ -11,12 +11,12 @@ import { readPrivateFile } from "../config-ui/token-file";
 type Env = Record<string, string | undefined>;
 export type Class = "chief" | "worker" | "unknown";
 export type Group = Partial<GroupDetail> & { class?: Class };
-export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
+export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown; cpu?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
 export type Event = { ts: string; cause: string; unit: string; class?: string };
 export type Abort = { unit: string; class: string; reason: string };
 export type Cron = { state: string; restarts: number | null; oom_policy: string | null };
 export type Peak = (dir: string, cgroupId: number | null) => number | null;
-export type Options = { env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
+export type Options = { lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
 const UI_UNIT = "himmel-ui.service";
@@ -118,7 +118,26 @@ function readCron(p: Probes): Cron | null {
   return { state: kv.ActiveState ?? "unknown", restarts, oom_policy: kv.OOMPolicy ?? null };
 }
 
-export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak): Row & { batch_capped: boolean; counts: Record<string, number> } {
+const PSI_KINDS = ["cpu", "memory", "io"] as const;
+type PsiTotals = Record<string, { some: number | null; full: number | null }>;
+type Btrfs = { last_commit_ms: number; max_commit_ms: number };
+
+function readBtrfs(p: Probes): Btrfs | null {
+  let out: Btrfs | null = null;
+  for (const fs of p.listDir("/sys/fs/btrfs") ?? []) {
+    const kv = Object.fromEntries((p.readText(`/sys/fs/btrfs/${fs}/commit_stats`) ?? "").split("\n").map((l) => l.trim().split(/\s+/)));
+    if (!/^\d+$/.test(kv.last_commit_ms ?? "") || !/^\d+$/.test(kv.max_commit_ms ?? "")) continue;
+    out = { last_commit_ms: Math.max(out?.last_commit_ms ?? 0, Number(kv.last_commit_ms)), max_commit_ms: Math.max(out?.max_commit_ms ?? 0, Number(kv.max_commit_ms)) };
+  }
+  return out;
+}
+
+export function advanceDeadline(nextDue: number | null, wakeNow: number): { lagMs: number | null; nextDue: number } {
+  const base = nextDue === null || wakeNow - nextDue >= INTERVAL_MS ? wakeNow : nextDue;
+  return { lagMs: nextDue === null ? null : Math.max(0, wakeNow - nextDue), nextDue: base + INTERVAL_MS };
+}
+
+export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row): Row & { batch_capped: boolean; counts: Record<string, number> } {
   const { fixed, scopes, batch } = layout(p);
   const groups: Record<string, Group> = {};
   for (const { unit, dir } of fixed) {
@@ -140,18 +159,32 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
   counts.batch_suite_units = (p.listDir(batch) ?? []).filter((n) => n.startsWith("himmel-batch-suite-")).length;
   const live = new Set(scopes.map((s) => s.unit));
   counts.stopped_workers = before.filter((u) => !live.has(u) && classes[u] !== "chief").length;
+  const totals: PsiTotals = {};
   const psi = (kind: string) => {
     const parsed = parsePsi(p.readText(`/proc/pressure/${kind}`));
+    totals[kind] = { some: parsed?.some?.total ?? null, full: parsed?.full?.total ?? null };
     return { some: parsed?.some?.avg10 ?? null, full: parsed?.full?.avg10 ?? null };
   };
+  const psiRow = { cpu: psi("cpu"), memory: psi("memory"), io: psi("io") };
+  const boot_id = p.readText("/proc/sys/kernel/random/boot_id")?.trim() ?? null;
+  const prevTotals = prev && boot_id !== null && prev.boot_id === boot_id ? (prev.psi_total_us as PsiTotals | undefined) : undefined;
+  const delta = (kind: string, side: "some" | "full"): number | null => {
+    const a = prevTotals?.[kind]?.[side];
+    const b = totals[kind][side];
+    return typeof a === "number" && b !== null && b >= a ? b - a : null;
+  };
+  const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
   return {
     v: 1,
     ts: new Date(p.now()).toISOString(),
     host: hostname(),
     source: SOURCE,
     kind: "cgroup-sample",
-    boot_id: p.readText("/proc/sys/kernel/random/boot_id")?.trim() ?? null,
-    psi: { memory: psi("memory"), io: psi("io") },
+    boot_id,
+    psi: psiRow,
+    psi_total_us: totals,
+    psi_total_delta_us,
+    btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
     groups,
     counts,
@@ -363,7 +396,8 @@ function readJournal(unit: string, since: string): string | null {
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
   const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
-  const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak);
+  const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak, history[history.length - 1]);
+  row.lag_ms = o.lagMs ?? null;
   row.fleet_ok = o.fleet ?? null;
   const events = signalEvents(eventsFile(o.env));
   for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
@@ -397,17 +431,20 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
     console.error(`cgroup-sampler: not armed (${unitFile(o.env)} is missing): nothing sampled`);
     return 0;
   }
+  let nextDue: number | null = null;
   for (let n = 0; ; n++) {
+    const woke = advanceDeadline(nextDue, Math.trunc(performance.now()));
+    nextDue = woke.nextDue;
     try {
       if (n % PRUNE_EVERY === 0) prune(o.env, Date.now());
       const before = layout(defaultProbes()).scopes.map((s) => s.unit);
       await Bun.sleep(o.once || n === 0 ? 0 : STOP_WINDOW_MS);
-      tick({ env: o.env, stopped: before, fleet: await fleetAnswers(o.env) });
+      tick({ env: o.env, stopped: before, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
     } catch (e) {
       console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
     }
     if (o.once) return 0;
-    await Bun.sleep(INTERVAL_MS - STOP_WINDOW_MS);
+    await Bun.sleep(Math.max(0, nextDue - Math.trunc(performance.now())));
   }
 }
 

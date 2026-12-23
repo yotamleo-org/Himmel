@@ -2238,6 +2238,9 @@ out=$( ANTHROPIC_API_KEY=stub ANTHROPIC_BASE_URL=not-a-url GRAPHIFY_LEDGER="$CLA
   && pass "T40l malformed claude backend host is refused instead of collapsing into the himmel-code wildcard allow" \
   || fail "T40l malformed claude host should fail rc=2 before wildcard/graphify without value disclosure (got $rc): $out calls=$(cat "$CLAUDE_PREFLIGHT_CALLS") ledger=$(cat "$CLAUDE_PREFLIGHT_LEDGER" 2>/dev/null)"
 
+printf 'process.stdout.write(JSON.stringify({ alias: "sonnet" }));\n' > "$WS/route-ok.mjs"
+printf 'process.exit(3);\n' > "$WS/route-fail.mjs"
+export GRAPHIFY_MAP_ROUTE_MJS="$WS/route-ok.mjs"
 MODELBIN="$WS/modelbin"; mkdir -p "$MODELBIN"
 MODELLOG="$WS/model-env.log"
 cat > "$MODELBIN/graphify" <<STUB
@@ -2273,6 +2276,27 @@ for model_case in unset empty emptyeffort haiku; do
     && pass "T41 claude-cli model+effort case $model_case passes '$expected' on every dispatch" \
     || fail "T41 model+effort case $model_case expected '$expected' on every dispatch (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
 done
+
+printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$WS/route-other.mjs"
+: > "$MODELLOG"
+out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-other.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-routed --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-routed 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "stub-routed-alias:high" ] \
+  && pass "T41 an unset model is the router's answer on every dispatch" \
+  || fail "T41 routed model expected stub-routed-alias:high (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
+: > "$MODELLOG"
+out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-noroute --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-noroute 2>&1 ); rc=$?
+[ "$rc" -ne 0 ] && [ ! -s "$MODELLOG" ] && grep -qF 'route.mjs gave no model' <<< "$out" \
+  && pass "T41 a failing router refuses the semantic pass and dispatches nothing" \
+  || fail "T41 failing router should refuse before any dispatch (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
+
+: > "$MODELLOG"
+out=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_CLAUDE_CLI_MODEL=operator-pin GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-pinned --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-pinned 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "operator-pin:high" ] \
+  && pass "T41 an operator-set model runs even when the router gives none" \
+  || fail "T41 operator model should not need the router (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
 
 BUDGETBIN="$WS/budgetbin"; mkdir -p "$BUDGETBIN"
 BUDGETLOG="$WS/budget-args.log"

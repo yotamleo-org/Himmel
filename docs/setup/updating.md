@@ -132,6 +132,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
    bash ~/himmel/scripts/adopt.sh --profile core --scope project
    ```
 
+   Add the flag for each opt-in you use: `--with-qmd` (qmd search),
+   `--with-jira` (the Jira CLI) and `--with-guard-plugin` (the `himmel-guard`
+   plugin, `--scope project` only). A re-run without them leaves what is
+   installed in place but does not re-run those steps; it prints a `NOTE` for
+   an existing qmd `himmel` collection or Jira CLI build. `himmelctl` picks the
+   flags from your answers and existing installs.
+
 6. Read the release notes for the version you landed on: a one-time
    migration or a moved config field is carried there, not here.
 
@@ -454,7 +461,7 @@ plugins, so it can't surface a himmel plugin that is missing or being served
 from a non-`@himmel` marketplace; the report prints the
 `claude plugin install …@himmel` / migrate commands for any gap; run it
 standalone with `bash scripts/himmel-update.sh --plugins-check`), a lean
-plugin-set reconcile, the `i-have-adhd` always-on flag, a **retired-plugin
+plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
@@ -783,7 +790,8 @@ still need doing:
 
 - **Project-scope adopters must re-run `adopt.sh`.** A pull changes the files
   in this checkout; it does not re-wire a project that adopted himmel at an
-  earlier commit. Re-run the same adopt command you used originally so the
+  earlier commit. Re-run the same adopt command you used originally, opt-in
+  flags included (`--with-qmd`, `--with-jira`, `--with-guard-plugin`), so the
   project's `.claude/settings.json` and hooks pick up whatever this release
   changed.
 - **Read the release notes for the version you landed on.** Any upgrade step

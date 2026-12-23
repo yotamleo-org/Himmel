@@ -15,8 +15,11 @@ HOOK="$SCRIPT_DIR/block-unresolved-cr-merge.sh"
 # shellcheck source=../lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/portable-timeout.sh"
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+ALL_TMP="$(mktemp -d)" || exit 1
+trap 'rm -rf "$ALL_TMP"' EXIT
+
+new_fixture() {
+TMP="$1"; mkdir -p "$TMP"
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$TMP/ghread-none" "$TMP/ghread-pool"
@@ -76,12 +79,18 @@ case "$1 $2" in
     # lookup-only faults (the CR/CI reads stay healthy).
     case "${GH_STUB_PRVIEW:-}" in
       fail) exit 1 ;;
+      numfail) case "${3:-}" in *[!0-9]*) ;; *) exit 1 ;; esac ;;
       hang) sleep 30; exit 1 ;;
     esac
     echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
+    case "${GH_STUB_THREADS:-}" in
+      fail) exit 1 ;;
+      garbage) echo 'not json'; exit 0 ;;
+    esac
     case "$GH_STUB_MODE" in
       cr-ci-api-error) exit 1 ;;
+      threads-api-error) exit 1 ;;
       cr-hang) sleep 30; exit 1 ;;
       cr-hang-noterm) trap '' TERM; sleep 30; exit 1 ;;
       unresolved) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}]}}}}}' ;;
@@ -93,6 +102,7 @@ case "$1 $2" in
   "api repos/"*"/commits/abc123/check-runs"*)
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
+      ci-api-error) exit 1 ;;
       ci-hang)  sleep 30; exit 1 ;;
       ci-red)   echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"failure"}]}' ;;
       ci-green) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
@@ -106,6 +116,10 @@ case "$1 $2" in
   # tail — the gates query `/statuses?per_page=100`, and an exact-match arm
   # silently falls through to the `*)` catch-all and degrades the gate open.
   "api repos/"*"/commits/abc123/statuses"*)
+    case "${GH_STUB_CRSTATUS:-}" in
+      skipped) echo '[{"context":"CodeRabbit","state":"success","description":"Review skipped","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]'; exit 0 ;;
+      absent) echo '[]'; exit 0 ;;
+    esac
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
       inflight)   echo '[{"context":"CodeRabbit","state":"pending","created_at":"2026-07-16T19:08:46Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]' ;;
@@ -139,6 +153,11 @@ case "$1 $2" in
   "api repos/o/r/pulls/42/files"*)
     [ "${GH_STUB_TRUST:-}" = files-fail ] && exit 1
     printf '%s\t%s\n' "${GH_STUB_TRUST_FILE:-README.md}" "${GH_STUB_TRUST_PREV:-}" ;;
+  "api repos/o/r/pulls/42/reviews"*)
+    case "$GH_STUB_MODE" in
+      cr-ci-api-error|body-api-error) exit 1 ;;
+    esac
+    echo '[]' ;;
   "api repos/o/r/pulls/42")
     echo 'abc123|1' ;;
   "repo view")
@@ -161,6 +180,7 @@ chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
 git init -q -b trunk "$TMP" 2>/dev/null || git init -q "$TMP"
+}
 
 payload() {
   printf '{"tool_name":"%s","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$2" "${PAYLOAD_CWD:-$TMP}"
@@ -183,8 +203,25 @@ t() {
   if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
   else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  err: /' "$TMP/err-$name"; fi
 }
+err_has() {
+  if grep -q -- "$2" "$TMP/err-$1"; then pass=$((pass+1)); echo "ok   $1-names-$2"; else fail=$((fail+1)); echo "FAIL $1: stderr lacks '$2': $(cat "$TMP/err-$1")"; fi
+}
+err_lacks() {
+  if grep -q -- "$2" "$TMP/err-$1"; then fail=$((fail+1)); echo "FAIL $1: stderr has '$2': $(cat "$TMP/err-$1")"; else pass=$((pass+1)); echo "ok   $1-omits-$2"; fi
+}
+PIN="--match-head-commit abc123"
+
+go_fixture() {
+GOROOT="$TMP/handover_root"
+mkdir -p "$GOROOT/.locks/go"
+mkdir -p "$HOME/.config/himmel"
+( umask 077; printf '%064d\n' 3543 > "$HOME/.config/himmel/go-hmac.key" )
+GO_MAC_42="$(bash -c '. "$1"; go_mac 42 abc123 o/r' _ "$SCRIPT_DIR/../lib/go-gate.sh")"
+[ "${#GO_MAC_42}" -eq 64 ] || { fail=$((fail+1)); echo "FAIL setup: could not compute the scratch GO mac"; }
+}
 
 if [ "${HIMMEL_1495_SELF:-0}" = "1" ]; then
+    new_fixture "$ALL_TMP/self"
     export GH_STUB_LOG="$TMP/armed-probe.log"; : > "$GH_STUB_LOG"
     export GH_STUB_MODE=unresolved
     probe_rc=0
@@ -193,6 +230,7 @@ if [ "${HIMMEL_1495_SELF:-0}" = "1" ]; then
     exit 0
 fi
 
+g_xrepo() {
 mkdir -p "$TMP/other"; printf 'x/y' > "$TMP/other/.stub-nwo"
 PIN2141="--match-head-commit abc123"
 PAYLOAD_CWD="$TMP/other" GH_STUB_MODE=clean t xrepo-cwd-other-refuses 2 Bash "gh pr merge 42 --squash $PIN2141"
@@ -219,16 +257,13 @@ FORK_SHA="0123456789abcdef0123456789abcdef01234567"
 GH_STUB_MODE=clean t fork-bare-merge-refuses 2 Bash "gh pr merge 18 --repo yotamleo-org/qmd --squash --match-head-commit $FORK_SHA"
 if grep -q "project repo" "$TMP/err-fork-bare-merge-refuses"; then pass=$((pass+1)); echo "ok   fork-bare-merge-names-repos"; else fail=$((fail+1)); echo "FAIL fork-bare-merge-names-repos"; fi
 GH_STUB_MODE=clean t fork-chokepoint-passes 0 Bash "bash scripts/handover/merge-fork-pr.sh yotamleo-org/qmd 18 $FORK_SHA"
+}
 
+g_own_fork() {
+mkdir -p "$TMP/other"; printf 'x/y' > "$TMP/other/.stub-nwo"
 OWN_PIN="--match-head-commit abc123"
 set_forks() { mkdir -p "$HOME/.himmel"; printf '%s' "$1" > "$HOME/.himmel/config.json"; }
 forks_json() { set_forks "{\"policy\":{\"HIMMEL_MERGE_OWN_FORKS\":\"$1\"}}"; }
-err_has() {
-  if grep -q -- "$2" "$TMP/err-$1"; then pass=$((pass+1)); echo "ok   $1-names-$2"; else fail=$((fail+1)); echo "FAIL $1: stderr lacks '$2': $(cat "$TMP/err-$1")"; fi
-}
-err_lacks() {
-  if grep -q -- "$2" "$TMP/err-$1"; then fail=$((fail+1)); echo "FAIL $1: stderr has '$2': $(cat "$TMP/err-$1")"; else pass=$((pass+1)); echo "ok   $1-omits-$2"; fi
-}
 forks_json "x/y"
 GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-green-allows 0 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
 GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-long-repo-allows 0 Bash "gh --repo x/y pr merge 42 --squash $OWN_PIN"
@@ -281,7 +316,9 @@ HIMMEL_POLICY_FOLLOWS_HOME='' GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=c
 forks_json "x/ y"
 GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-inner-space-entry-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
 rm -f "$HOME/.himmel/config.json"
+}
 
+g_read_failures() {
 GH_STUB_MODE=unresolved t merge-with-unresolved-blocks   2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=clean      t merge-clean-allows             0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 mv "$CRIT_LEDGER" "$CRIT_LEDGER.off"
@@ -289,7 +326,52 @@ GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
 cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" | grep -q "BLOCK: codex (hard) cannot be read at head abc123" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
-GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-open 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=ci-api-error t ci-checkruns-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "ci-green-gate: degraded (check-runs page 1 query failed)" "$TMP/err-ci-checkruns-api-error-fails-closed" || { echo "FAIL ci-checkruns-api-error-fails-closed: not the CI check-runs read failure"; fail=$((fail+1)); }
+GH_STUB_MODE=threads-api-error t review-threads-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "reviewThreads query failed\|threads query failed" "$TMP/err-review-threads-api-error-fails-closed" || { echo "FAIL review-threads-api-error-fails-closed: not the review-threads read failure"; fail=$((fail+1)); }
+for _crst in skipped absent; do
+  for _thr in fail garbage; do
+    GH_STUB_MODE=ci-green GH_STUB_CRSTATUS=$_crst GH_STUB_THREADS=$_thr t "review-threads-$_thr-cr-$_crst-fails-closed" 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+    grep -q "could not read what it needs" "$TMP/err-review-threads-$_thr-cr-$_crst-fails-closed" || { echo "FAIL review-threads-$_thr-cr-$_crst-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+  done
+done
+GH_STUB_MODE=body-api-error t body-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "could not read what it needs" "$TMP/err-body-api-error-fails-closed" || { echo "FAIL body-api-error-fails-closed: no diagnostic"; fail=$((fail+1)); }
+GH_STUB_MODE=clean t merge-healthy-negative-control-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -qi "unresolved" "$TMP/err-merge-with-unresolved-blocks" || { echo "FAIL stderr reason missing"; fail=$((fail+1)); }
+}
+
+g_lookup() {
+mkdir -p "$TMP/nojq-bin"
+for _tool in sed tr grep cat dirname mktemp rm head sleep git pgrep kill awk; do
+    _p=$(type -P "$_tool" 2>/dev/null) && ln -sf "$_p" "$TMP/nojq-bin/$_tool"
+done
+nojq_t() {
+  local name="$1" want="$2" cmd="$3" rc=0
+  export GH_STUB_LOG="$TMP/calls-$name.log"; : > "$GH_STUB_LOG"
+  payload Bash "$cmd" | PATH="$TMP/nojq-bin:$TMP/bin" GH_STUB_MODE=clean "$BASH" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name" || rc=$?
+  if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
+  else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  err: /' "$TMP/err-$name"; fi
+}
+nojq_t no-jq-merge-denies 2 "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "jq is not on PATH" "$TMP/err-no-jq-merge-denies" || { echo "FAIL no-jq-merge-denies: diagnostic does not name jq"; fail=$((fail+1)); }
+nojq_t no-jq-flag-first-merge-denies 2 "gh -R o/r pr merge 42"
+nojq_t no-jq-quote-split-gh-merge-denies 2 "g\\\"\\\"h pr merge 42"
+nojq_t no-jq-gh-api-merge-field-view-allows 0 "gh pr view 42 --json mergeStateStatus"
+mkdir -p "$TMP/nojq-empty"
+nojq_empty_rc=0
+payload Bash "gh pr merge 42 --squash" | PATH="$TMP/nojq-empty" GH_STUB_MODE=clean "$BASH" "$HOOK" >/dev/null 2>"$TMP/err-no-jq-no-scanner-tools" || nojq_empty_rc=$?
+if [ "$nojq_empty_rc" = 2 ] && grep -q "jq is not on PATH" "$TMP/err-no-jq-no-scanner-tools"; then pass=$((pass+1)); echo "ok   no-jq-no-scanner-tools-merge-denies"; else fail=$((fail+1)); echo "FAIL no-jq-no-scanner-tools-merge-denies (rc=$nojq_empty_rc)"; fi
+nojq_t no-jq-git-status-allows 0 "git status"
+nojq_t no-jq-git-merge-allows 0 "git merge main"
+nojq_t no-jq-ghc-merge-allows 0 "ghc pr merge 42"
+GH_STUB_MODE=clean GH_STUB_PRVIEW=numfail t explicit-number-failed-lookup-not-reanchored 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -q "^pr view 42" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; looked_up=$?
+grep -q "^pr view trunk" "$TMP/calls-explicit-number-failed-lookup-not-reanchored.log"; reanchored=$?
+if [ "$looked_up" = 0 ] && [ "$reanchored" = 1 ]; then pass=$((pass+1)); echo "ok   explicit-number-never-reads-the-cwd-branch-pr"; else fail=$((fail+1)); echo "FAIL explicit-number-failed-lookup-not-reanchored: lookup of 42 rc=$looked_up (want 0), lookup of the cwd branch rc=$reanchored (want 1)"; fi
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t lookup-fail-selector-and-reanchor-denies 2 Bash "gh pr merge 42 --squash"
 grep -q "cannot resolve the PR" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny names no lookup reason"; fail=$((fail+1)); }
 grep -q "merge-on-green.sh" "$TMP/err-lookup-fail-selector-and-reanchor-denies" || { echo "FAIL lookup-fail deny does not name merge-on-green.sh"; fail=$((fail+1)); }
@@ -310,7 +392,9 @@ GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t merge-pipe-h-still-gated 2 Bash "gh pr 
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t merge-bg-h-still-gated 2 Bash "gh pr merge 42 --squash & ls -h"
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t merge-redirect-help-still-gated 2 Bash "gh pr merge 42 > --help"
 GH_STUB_MODE=clean GH_STUB_PRVIEW=fail t merge-help-then-real-merge-gated 2 Bash "gh pr merge --help; gh pr merge 42 --squash"
-PIN="--match-head-commit abc123"
+}
+
+g_detector() {
 GH_STUB_MODE=unresolved t flag-before-verb-gated          2 Bash "gh pr -R o/r merge 42 --squash $PIN"
 GH_STUB_MODE=unresolved t flag-before-pr-gated            2 Bash "gh -R o/r pr merge 42 --squash $PIN"
 GH_STUB_MODE=unresolved t repo-long-before-pr-gated       2 Bash "gh --repo o/r pr merge 42 --squash $PIN"
@@ -370,7 +454,9 @@ GH_STUB_MODE=unresolved t allow-abs-gh-pr-view 0 Bash "/usr/bin/gh pr view 42 --
 GH_STUB_MODE=unresolved t allow-computed-prog     0 Bash "\\\"\$PY\\\" x.py"
 GH_STUB_MODE=unresolved t allow-computed-prog-path 0 Bash "\\\"\$HOME/bin/tool\\\" run"
 GH_STUB_MODE=clean      t allow-mog-argv          0 Bash "gh pr merge 42 --repo o/r --squash $PIN"
-PIN="--match-head-commit abc123"
+}
+
+g_plain_command() {
 GH_STUB_MODE=clean t pin-missing-denies 2 Bash "gh pr merge 42 --squash"
 grep -q "must pin --match-head-commit abc123" "$TMP/err-pin-missing-denies" || { echo "FAIL pin-missing deny text does not name the head to pin"; fail=$((fail+1)); }
 GH_STUB_MODE=clean t pin-mismatch-denies 2 Bash "gh pr merge 42 --squash --match-head-commit deadbeef"
@@ -461,9 +547,15 @@ GH_STUB_MODE=clean t prefix-lookalike-nonmerge-allows 0 Bash "env gh pr view 42"
 GH_STUB_MODE=clean t prefix-lookalike-quoted-denies 2 Bash "git commit -m \\\"env gh pr merge 42\\\""
 GH_STUB_MODE=clean t cd-word-quoted-denies 2 Bash "gh pr merge 42 $PIN --body \\\"cd here\\\""
 GH_STUB_MODE=clean t hash-quoted-denies 2 Bash "gh pr merge 42 $PIN --body \\\"fixes #5\\\""
+}
+
+g_slow_gh() {
 _t0=$SECONDS
 GH_STUB_SLOW=9 GH_STUB_MODE=clean t slow-gh-budget-denies 2 Bash "gh pr merge 42 --squash $PIN"
 [ $((SECONDS - _t0)) -lt 55 ] || { echo "FAIL slow-gh-budget-denies took $((SECONDS - _t0))s - past the hook budget"; fail=$((fail+1)); }
+}
+
+g_hang() {
 for _row in "cr-graphql-hang|cr-hang" "ci-checkruns-hang|ci-hang"; do
     _n=${_row%%|*}; _m=${_row#*|}
     _t0=$SECONDS
@@ -480,6 +572,9 @@ GH_STUB_MODE=cr-hang-noterm t gh-ignores-sigterm-denies 2 Bash "gh pr merge 42 -
 [ $((SECONDS - _t0)) -lt 25 ] || { echo "FAIL gh-ignores-sigterm-denies took $((SECONDS - _t0))s - a SIGTERM-proof gh outlived its bound"; fail=$((fail+1)); }
 grep -q "timed out (10s bound)" "$TMP/err-gh-ignores-sigterm-denies" || { echo "FAIL gh-ignores-sigterm-denies: not the gate-timeout refusal"; fail=$((fail+1)); }
 if grep -n 'command gh' "$HOOK"; then fail=$((fail+1)); echo "FAIL hook-no-bare-gh-binary: the hook runs the gh binary past gh_read"; else pass=$((pass+1)); echo "ok   hook-no-bare-gh-binary"; fi
+}
+
+g_pool() {
 GH_READ_ENV_ROOT="$TMP/ghread-pool" GH_STUB_MODE=clean t pool-clean-allows 0 Bash "gh pr merge 42 --squash $PIN"
 if grep -q "^hookpooltoken pr view 42" "$TMP/calls-pool-clean-allows.log.tok" 2>/dev/null \
         && grep -q "^hookpooltoken api graphql" "$TMP/calls-pool-clean-allows.log.tok"; then
@@ -505,6 +600,9 @@ GH_STUB_MODE=clean t quoted-pin-with-space-denies 2 Bash "gh pr merge 42 --squas
 GH_STUB_MODE=clean t quoted-other-word-denies 2 Bash "gh pr merge 42 --squash \\\"--admin\\\" $PIN"
 GH_STUB_MODE=unresolved t ghc-is-not-gh-allows 0 Bash "ghc pr merge 42 --squash"
 GH_STUB_MODE=unresolved t xgh-is-not-gh-allows 0 Bash "xgh pr merge 42 --squash"
+}
+
+g_missing_lib() {
 for _lib in review-merge-gate ci-green-gate; do
     _root="$TMP/nolib-$_lib"
     mkdir -p "$_root/scripts/hooks"
@@ -548,6 +646,9 @@ for _row in "coderabbit-signal|review-merge-gate" "coderabbit-body-findings|revi
         fail=$((fail+1)); echo "FAIL nested-lib-missing-$_lib-denies (rc=$_rc want 2) err=$(cat "$TMP/err-nolib-nested-$_lib")"
     fi
 done
+}
+
+g_review_state() {
 GH_STUB_MODE=inflight   t inflight-review-allows         0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 GH_STUB_MODE=cr-absent  t absent-review-allows           0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 GH_STUB_MODE=cr-spoofed t spoofed-creator-id-allows      0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
@@ -577,12 +678,16 @@ unset CR_MERGE_GATE_OK
 GH_STUB_MODE=unresolved CR_PROFILE=none t profile-none-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 unset CR_PROFILE
 
-GOROOT="$TMP/handover_root"
-mkdir -p "$GOROOT/.locks/go"
-mkdir -p "$HOME/.config/himmel"
-( umask 077; printf '%064d\n' 3543 > "$HOME/.config/himmel/go-hmac.key" )
-GO_MAC_42="$(bash -c '. "$1"; go_mac 42 abc123 o/r' _ "$SCRIPT_DIR/../lib/go-gate.sh")"
-[ "${#GO_MAC_42}" -eq 64 ] || { fail=$((fail+1)); echo "FAIL setup: could not compute the scratch GO mac"; }
+for pt in non-merge-passthrough string-literal-passthrough quoted-merge-text-passthrough; do
+    [ -s "$TMP/calls-$pt.log" ] && { echo "FAIL $pt called gh"; fail=$((fail+1)); }
+done
+grep -q "block-red-ci-merge" "$TMP/err-merge-over-red-ci-blocks" || { echo "FAIL ci-block stderr reason missing"; fail=$((fail+1)); }
+grep -qi "has not reviewed" "$TMP/err-absent-review-allows" && { echo "FAIL absent-review-allows still blocks with the removed absent-review wording"; fail=$((fail+1)); }
+grep -qi "shaOLD\|never re-reviewed" "$TMP/err-freshness-stale-no-longer-blocks" && { echo "FAIL freshness-stale-no-longer-blocks still blocks with the removed stale-anchor wording"; fail=$((fail+1)); }
+}
+
+g_worker_go() {
+go_fixture
 
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-no-go-blocks 2 Bash "gh pr merge 42 --squash"
 
@@ -610,6 +715,25 @@ rm -f "$GOROOT/.locks/go/42.abc123"
 
 GH_STUB_MODE=clean t non-worker-untouched-by-go-gate 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 
+grep -qi "no chief GO" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing"; fail=$((fail+1)); }
+grep -q "42.abc123" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing GO path"; fail=$((fail+1)); }
+grep -qi "no chief GO" "$TMP/err-worker-stale-go-blocks" || { echo "FAIL worker-stale-go reason missing"; fail=$((fail+1)); }
+grep -qi "must pin" "$TMP/err-worker-valid-go-no-pin-blocks" || { echo "FAIL worker-valid-go-no-pin reason missing"; fail=$((fail+1)); }
+grep -qi "does not match" "$TMP/err-worker-valid-go-wrong-pin-blocks" || { echo "FAIL worker-valid-go-wrong-pin reason missing"; fail=$((fail+1)); }
+
+printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
+CR_MERGE_GATE_OK=1 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_PR_NWO=other/repo t worker-cross-repo-go-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123 --repo other/repo"
+grep -qi "mac" "$TMP/err-worker-cross-repo-go-blocks" || { echo "FAIL worker-cross-repo-go-blocks reason missing"; fail=$((fail+1)); }
+
+V1_MAC="$(printf 'himmel-go-v1|42|abc123' | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$HOME/.config/himmel/go-hmac.key")" | awk '{print $NF}')"
+printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$V1_MAC" > "$GOROOT/.locks/go/42.abc123"
+HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-v1-mac-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+grep -qi "mac" "$TMP/err-worker-v1-mac-blocks" || { echo "FAIL worker-v1-mac-blocks reason missing"; fail=$((fail+1)); }
+rm -f "$GOROOT/.locks/go/42.abc123"
+}
+
+g_agy() {
+go_fixture
 AGYW="$TMP/agy-chain"; mkdir -p "$AGYW"
 cp "$(command -v bash)" "$AGYW/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
@@ -654,23 +778,10 @@ if [ "$_rc" = "2" ]; then
 else
     fail=$((fail+1)); echo "FAIL agy-stale-export-denies (rc=$_rc want 2) err=$(cat "$TMP/err-agy-stale")"
 fi
+}
 
-grep -qi "no chief GO" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing"; fail=$((fail+1)); }
-grep -q "42.abc123" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing GO path"; fail=$((fail+1)); }
-grep -qi "no chief GO" "$TMP/err-worker-stale-go-blocks" || { echo "FAIL worker-stale-go reason missing"; fail=$((fail+1)); }
-grep -qi "must pin" "$TMP/err-worker-valid-go-no-pin-blocks" || { echo "FAIL worker-valid-go-no-pin reason missing"; fail=$((fail+1)); }
-grep -qi "does not match" "$TMP/err-worker-valid-go-wrong-pin-blocks" || { echo "FAIL worker-valid-go-wrong-pin reason missing"; fail=$((fail+1)); }
-
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-CR_MERGE_GATE_OK=1 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_PR_NWO=other/repo t worker-cross-repo-go-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123 --repo other/repo"
-grep -qi "mac" "$TMP/err-worker-cross-repo-go-blocks" || { echo "FAIL worker-cross-repo-go-blocks reason missing"; fail=$((fail+1)); }
-
-V1_MAC="$(printf 'himmel-go-v1|42|abc123' | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$HOME/.config/himmel/go-hmac.key")" | awk '{print $NF}')"
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$V1_MAC" > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-v1-mac-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-grep -qi "mac" "$TMP/err-worker-v1-mac-blocks" || { echo "FAIL worker-v1-mac-blocks reason missing"; fail=$((fail+1)); }
-rm -f "$GOROOT/.locks/go/42.abc123"
-
+g_no_timeout() {
+go_fixture
 printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
 GO_TIMEOUT_START=$(date +%s)
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=repo-view-timeout t worker-nwo-timeout-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
@@ -808,7 +919,10 @@ if [ "$nogomac_rc" -eq 2 ] && grep -qi "go_gate is not defined" "$NOGOMAC_ERR"; 
 else
     fail=$((fail+1)); echo "FAIL go-gate-stub-without-go-mac-refuses rc=$nogomac_rc (want 2, 'go_gate is not defined' on stderr) err=$(cat "$NOGOMAC_ERR")"
 fi
+}
 
+g_red_control() {
+go_fixture
 RESOLVE_ROOT_ANCHOR="$TMP/resolve-root-anchor"
 mkdir -p "$RESOLVE_ROOT_ANCHOR/scripts/hooks" "$RESOLVE_ROOT_ANCHOR/scripts/lib"
 cp_crgate_deps "$RESOLVE_ROOT_ANCHOR/scripts/lib"
@@ -1188,7 +1302,10 @@ RUNEOF
 
     unset -f go_gate
 fi
+}
 
+trust_fixture() {
+go_fixture
 TRUST_ANCHOR="$TMP/trust-anchor"
 mkdir -p "$TRUST_ANCHOR/scripts/hooks"
 cp -R "$SCRIPT_DIR/../lib" "$TRUST_ANCHOR/scripts/lib"
@@ -1209,6 +1326,10 @@ PIN="gh pr merge 42 --squash --match-head-commit abc123"
 MAIN_HOOK="$HOOK"
 HOOK="$TRUST_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 
+}
+
+g_trust_path() {
+trust_fixture
 cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen3.sh" "$HOOK"
 write_ordinary_go
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
@@ -1245,7 +1366,10 @@ HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t trust-path-operator-unpinned-blocks 2 Bash "gh pr merge 42 --squash"
 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t trust-path-operator-wrong-pin-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit def456"
+}
 
+g_trust_read() {
+trust_fixture
 write_ordinary_go
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
     t non-trust-worker-ordinary-go-allows 0 Bash "$PIN"
@@ -1289,7 +1413,10 @@ if [ "$tp_rc" -eq 2 ] && case "$tp_out" in "list "*"does not prove it is another
 else
     fail=$((fail+1)); echo "FAIL trust-lib-noncanonical-nwo-404-refuses rc=$tp_rc out=$tp_out"
 fi
+}
 
+g_harness() {
+trust_fixture
 HARNESS="$TMP/harness"; ROOT_B="$TMP/root-b"
 mkdir -p "$HARNESS/scripts" "$ROOT_B/.locks/go"
 cp -R "$SCRIPT_DIR/../lib" "$HARNESS/scripts/lib"
@@ -1322,16 +1449,9 @@ else
 fi
 [ -z "$r8_hd_set" ] || export HANDOVER_DIR="$r8_hd"
 rm -f "$ROOT_B/.locks/go/42.abc123"
-HOOK="$MAIN_HOOK"
+}
 
-for pt in non-merge-passthrough string-literal-passthrough quoted-merge-text-passthrough; do
-    [ -s "$TMP/calls-$pt.log" ] && { echo "FAIL $pt called gh"; fail=$((fail+1)); }
-done
-grep -qi "unresolved" "$TMP/err-merge-with-unresolved-blocks" || { echo "FAIL stderr reason missing"; fail=$((fail+1)); }
-grep -q "block-red-ci-merge" "$TMP/err-merge-over-red-ci-blocks" || { echo "FAIL ci-block stderr reason missing"; fail=$((fail+1)); }
-grep -qi "has not reviewed" "$TMP/err-absent-review-allows" && { echo "FAIL absent-review-allows still blocks with the removed absent-review wording"; fail=$((fail+1)); }
-grep -qi "shaOLD\|never re-reviewed" "$TMP/err-freshness-stale-no-longer-blocks" && { echo "FAIL freshness-stale-no-longer-blocks still blocks with the removed stale-anchor wording"; fail=$((fail+1)); }
-
+g_bitbucket() {
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     if CR_MERGE_GATE_OK=1 ARMAUTOMERGE=1 HIMMEL_1495_SELF=1 bash "$SCRIPT_DIR/test-block-unresolved-cr-merge.sh" >"$TMP/armed.log" 2>&1; then
         pass=$((pass+1)); echo "ok   hermetic-to-armed-env (self-reinvoke exits 0)"
@@ -1368,15 +1488,46 @@ t bb-text-mention-grep-not-denied 0 Bash "git grep -n forge_pr_merge scripts"
 t bb-text-mention-commit-not-denied 0 Bash "git commit -m bitbucket pr merge notes"
 t bb-pr-view-not-denied 0 Bash "node /x/scripts/bitbucket/dist/index.js pr get 7"
 t bb-pr-merge-sh-not-denied 0 Bash "bash scripts/handover/pr-merge.sh"
+}
 
-shim_libs=$(find "$TMP" -name cr-merge-gate.sh) # old-term-ok: the retired name is the input under test
-if [ -n "$(find "$TMP" -name review-merge-gate.sh | head -n 1)" ] && [ -z "$shim_libs" ]; then
+run_group() {
+  local t0=$SECONDS
+  new_fixture "$ALL_TMP/$1"
+  "g_$1"
+  echo "group $1: $((SECONDS - t0))s"
+  echo "$pass $fail" > "$ALL_TMP/$1.count"
+}
+lane() { local g; for g in "$@"; do (run_group "$g") > "$ALL_TMP/$g.out" 2>&1; done; }
+lane slow_gh &
+lane hang &
+lane pool xrepo &
+lane own_fork &
+lane read_failures lookup &
+lane detector plain_command &
+lane red_control missing_lib bitbucket &
+lane review_state agy &
+lane worker_go no_timeout &
+lane trust_path &
+lane trust_read harness &
+wait
+for g in $(declare -F | sed -n 's/^declare -f g_//p'); do
+    cat "$ALL_TMP/$g.out"
+    if read -r g_pass g_fail 2>/dev/null < "$ALL_TMP/$g.count"; then
+        pass=$((pass+g_pass))
+        fail=$((fail+g_fail))
+    else
+        fail=$((fail+1)); echo "FAIL group $g did not run to its last case"
+    fi
+done
+
+shim_libs=$(find "$ALL_TMP" -name cr-merge-gate.sh) # old-term-ok: the retired name is the input under test
+if [ -n "$(find "$ALL_TMP" -name review-merge-gate.sh | head -n 1)" ] && [ -z "$shim_libs" ]; then
     pass=$((pass+1)); echo "ok   no-fixture-lib-dir-holds-a-retired-gate-shim"
 else
     fail=$((fail+1)); echo "FAIL no-fixture-lib-dir-holds-a-retired-gate-shim: $shim_libs"
 fi
-shim_fns=$(find "$TMP" -name go-gate.sh -exec grep -l '^console_leg()' {} +) # old-term-ok: the retired name is the input under test
-if [ -n "$(find "$TMP" -name go-gate.sh | head -n 1)" ] && [ -z "$shim_fns" ]; then
+shim_fns=$(find "$ALL_TMP" -name go-gate.sh -exec grep -l '^console_leg()' {} +) # old-term-ok: the retired name is the input under test
+if [ -n "$(find "$ALL_TMP" -name go-gate.sh | head -n 1)" ] && [ -z "$shim_fns" ]; then
     pass=$((pass+1)); echo "ok   no-fixture-go-gate-defines-the-retired-function"
 else
     fail=$((fail+1)); echo "FAIL no-fixture-go-gate-defines-the-retired-function: $shim_fns"

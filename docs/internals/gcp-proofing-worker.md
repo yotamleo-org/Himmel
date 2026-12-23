@@ -58,6 +58,11 @@ own service account, so two workers with different secrets never share access.
 in place if the VM cannot be deleted. `--dry-run up` renders the create path; on
 an existing VM the live `up` updates its startup script instead.
 
+`--nested` (with an N2 or N4D `--machine`) creates a VM that can run KVM guests,
+which Google deletes after 12 hours of running. Repeating `up --nested` starts
+that VM again; it refuses (exit 2) an existing VM created without nested
+virtualization, and any existing VM when `--run-token` asks for a fresh one.
+
 A worker name is unique within a project (the service account is named from it,
 whatever the zone). To move a worker to another secret, run `down` with the old
 `--secret`, then `up` with the new one; `up` alone grants the new secret without
@@ -68,6 +73,22 @@ Knobs, as a flag or a `GCP_WORKER_*` variable: `--zone`, `--name` (3 to 24 chara
 `--machine` (default `e2-standard-4`; the trial caps regional vCPUs at 8 and the
 CI runner pool uses up to 4), `--idle-minutes` (default 30), `--max-ttl-hours`
 (default 12), `--repo-url`, `--repo-ref`.
+
+## What the bootstrap installs
+
+A fresh VM can run the VM and end-to-end proofs without further setup:
+
+- Node, at the version and sha256 pinned in `scripts/machine-setup/installer-pins.sh`
+  (the `.nvmrc` major, not Ubuntu's), in `/usr/local`.
+- The `claude` CLI, pinned in the same file. It is not logged in.
+- `gh` from Ubuntu's archive. It has no credential.
+- `bubblewrap`, with an AppArmor profile that lets `/usr/bin/bwrap` alone create
+  user namespaces. Ubuntu 24.04 refuses them to unprivileged programs, and the
+  system-wide restriction stays on.
+- `bun`, `rsync`, `socat`, `tmux`, `shellcheck` and a C toolchain.
+
+The startup script runs at every boot, so a VM made before a pin changed picks up
+the new version after `up`, or `stop` then `up` when it is running.
 
 ## Tailscale
 

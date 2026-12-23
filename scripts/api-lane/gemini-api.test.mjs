@@ -2,7 +2,9 @@
 // Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage
 // (cached input and thinking tokens included), a batch not priced at the table's batch rate, a key in any output,
 // on a URL, or taken from the environment, a rejected key left unmarked.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn } from 'node:child_process';
@@ -15,6 +17,7 @@ import { admitPrivate } from '../lib/google-private-egress.mjs';
 import * as geminiApi from './gemini-api.mjs';
 import * as budget from '../verify/llm-health-budget.mjs';
 import { grantFixtureHome } from './testlib-gemini-station.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUT = join(HERE, 'gemini-api.mjs');
@@ -78,9 +81,10 @@ function answer(text = 'hello from the stub', { usage = USAGE, finishReason = 'S
     usageMetadata: usage, modelVersion: MODEL, responseId: 'resp_test_1',
   };
 }
-const PRICES = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models[MODEL];
-const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, output: PRICES.output * 1000,
-  bInput: PRICES.batch_input * 1000, bOutput: PRICES.batch_output * 1000 };
+const PRICE_ROWS = loadPrices();
+const PRICES = apiPriceFor('gemini', MODEL, PRICE_ROWS);
+const NANO = { input: PRICES.input * 1000, cached: PRICES.cacheRead * 1000, output: PRICES.output * 1000,
+  bInput: PRICES.api.batchInput * 1000, bOutput: PRICES.api.batchOutput * 1000 };
 const micro = (nano) => `0.${String(Math.ceil(nano / 1000)).padStart(6, '0')}`;
 const COST = micro(800 * NANO.input + 200 * NANO.cached + 500 * NANO.output);
 
@@ -93,9 +97,11 @@ async function withFixture(opts, fn) {
 const onlyJob = (ledger) => Object.values(ledger.accounts.A.jobs).at(-1);
 
 test('the price table batch rate is half the standard rate for every model', () => {
-  for (const [name, p] of Object.entries(JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models)) {
-    assert.equal(p.batch_input * 2, p.input, `${name} input`);
-    assert.equal(p.batch_output * 2, p.output, `${name} output`);
+  const lane = PRICE_ROWS.filter((r) => r.api?.lane === 'gemini');
+  assert.ok(lane.length > 0, 'no gemini lane row');
+  for (const p of lane) {
+    assert.equal(p.api.batchInput * 2, p.input, `${p.prefix} input`);
+    assert.equal(p.api.batchOutput * 2, p.output, `${p.prefix} output`);
   }
 });
 
@@ -303,7 +309,7 @@ test('a response cut at the token limit settles its cost, prints what exists and
 
 const BIG = 'gemini-4-carbon';
 const HOP = 32768;
-const BIG_PRICES = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models[BIG];
+const BIG_PRICES = apiPriceFor('gemini', BIG, PRICE_ROWS);
 const thinkingHop = (token, { prompt = 1000, thoughts = HOP } = {}) => ({
   candidates: [{ finishReason: 'CONTINUATION', ...(token ? { continuationToken: token } : {}) }],
   usageMetadata: { promptTokenCount: prompt, thoughtsTokenCount: thoughts }, modelVersion: BIG, responseId: 'hop_1',
@@ -674,9 +680,9 @@ test('batch: an inherited property name is not a flag', () => withBatch({}, ['x'
 }));
 
 test('price table note states only text rates are listed', () => {
-  const table = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8'));
-  assert.match(table.note, /only text rates are listed/i);
-  assert.doesNotMatch(table.note, /billed per modality are left out/i);
+  const note = readFileSync(join(HERE, '..', 'lanes', 'lib', 'model-prices.tsv'), 'utf8').split('\n').filter((l) => l.startsWith('#')).join(' ');
+  assert.match(note, /only text rates\s+(#\s+)?are listed/i);
+  assert.doesNotMatch(note, /billed per modality are left out/i);
 });
 
 test('missing --corpus or --purpose refuses before any reservation or request', () => withBatch({}, ['x'], async (f, file) => {

@@ -275,7 +275,7 @@ if [ "${PM_TRACKER}" = none ] && [ -z "${PM_PATTERN}" ]; then
   echo "COMMIT REJECTED: TICKET_ID_REQUIRED=${TICKET_REQUIRED_RAW} with TRACKER=none is contradictory: tracker none has no ticket pattern, so nothing could be required." >&2
   echo "  Fix one: set TICKET_ID_REQUIRED=0 (or unset it; tracker none then defaults to 0)," >&2
   echo "  or choose a tracker (TRACKER=jira with JIRA_PROJECT_KEY, or TRACKER=local), or set TICKET_ID_PATTERN." >&2
-  echo "  In CI, edit the workflow's TICKET_ID_REQUIRED line (.github/workflows/ci.yml, pr-title-lint.yml)." >&2
+  echo "  In CI, edit the TICKET_ID_REQUIRED line of each workflow that runs this hook." >&2
   exit 2
 fi
 

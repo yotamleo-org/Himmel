@@ -48,7 +48,7 @@
     { "name": "test-audit", "source": ".claude/skills/test-audit/SKILL.md", "share": "generated", "antigravity": true },
     { "name": "unslop-prose", "source": ".claude/skills/unslop/SKILL.md", "share": "generated", "antigravity": false, "why": "listing room" },
     { "name": "writing-for-agents", "source": ".claude/skills/writing-for-agents/SKILL.md", "share": "generated", "antigravity": false, "why": "listing room" },
-    { "name": "handover", "source": "marketplace/plugins/handover/skills/handover/SKILL.md", "share": "generated", "antigravity": true, "description": "Handover system: new epic/task, wrap up, status, log a bug, lessons, init, resume. Use to start, wrap or resume work." },
+    { "name": "handover", "source": "marketplace/plugins/handover/skills/handover/SKILL.md", "share": "generated", "antigravity": true, "description": "Handover: new epic/task, wrap up, status, log a bug, lessons, init, resume. Use to start, wrap or resume tracked work." },
     { "name": "stuck-playbook", "source": "marketplace/plugins/himmel-ops/skills/stuck-playbook/SKILL.md", "share": "generated", "antigravity": true },
     { "name": "gh-pr-reply", "source": "plugins/himmel-gh/skills/gh-pr-reply/SKILL.md", "share": "generated", "antigravity": true, "description": "Reply to one PR review thread by its 6-char prefix. Use when asked to \"reply to thread a3f2c1\". Not general PR comments." },
     { "name": "gh-pr-comments", "source": "plugins/himmel-gh/skills/gh-pr-comments/SKILL.md", "share": "generated", "antigravity": true, "description": "List the review threads on one PR. Use when asked \"what comments are on PR 97\". Needs a PR number." }
