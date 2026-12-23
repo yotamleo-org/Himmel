@@ -35,7 +35,7 @@ send() {
         bash "$REPO/scripts/t3/t3-send.sh" "${@:2}" id-a "$W/msg" > "$W/out" 2>&1
 }
 
-send false || fail "a send to a thread id failed: $(cat "$W/out")"
+send false || { cat "$W/out"; fail "a send to a thread id failed"; }
 grep -q '^thread send' "$W/calls" || fail "nothing was sent"
 lists="$(grep -c '^thread list' "$W/calls")"
 [ "$lists" = 0 ] || fail "a send to a thread id read the thread list $lists times"
