@@ -402,19 +402,21 @@ sync_tree() {
     mv -f "$w.new" "$old" || return 1
     log "synced $(wc -l <"$w.changed" | tr -d ' ') changed, $(wc -l <"$w.gone" | tr -d ' ') removed to $id"
 }
-payload_refusal() (
+stage_refusal() (
     shopt -s dotglob nullglob
+    stage="$2"
     set -- "$1"/*
     [ "$#" -gt 0 ] || { echo "it holds no file"; return 0; }
     for p in "$@"; do
         if [ ! -f "$p" ] || [ -L "$p" ]; then printf '%q is not a plain file' "${p##*/}"; return 0; fi
         if secret_path "$p"; then printf 'it holds the fenced name %q' "${p##*/}"; return 0; fi
+        cp -P "$p" "$stage/" || { printf 'cannot copy %q' "${p##*/}"; return 0; }
     done
     return 1
 )
 send_payload() {
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
-    boat_cli push "$1" "$PAYLOAD" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
+    boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
 }
 prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$WT" "$LEASE_WT"; fi; }
@@ -491,12 +493,14 @@ worktree_root() {
     WT="$(cd "$WT" && pwd -P)" || die 2 "cannot enter the worktree"
     top="$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" && [ "$(cd "$top" && pwd -P)" = "$WT" ] || die 2 "--worktree must be the root of a git worktree"
 }
-payload_root() {
+stage_payload() {
     local reason
     [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
     PAYLOAD="$(cd "$PAYLOAD" && pwd -P)" || die 2 "cannot enter the payload"
-    ! reason="$(payload_refusal "$PAYLOAD")" || die 2 "refused payload: $reason"
+    mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
+    ! reason="$(stage_refusal "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: $reason"
     DEST="$PAYLOAD_DEST"
+    SPOILED=1
 }
 idle_ids() {
     now
@@ -520,9 +524,10 @@ cmd_acquire() {
 cmd_run() {
     local rc waited=0 tries=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
-    if [ -n "$PAYLOAD" ]; then payload_root; else worktree_root; fi
+    [ -n "$PAYLOAD" ] || worktree_root
     may_use
     setup
+    [ -z "$PAYLOAD" ] || stage_payload
     tidy
     while :; do
         lease "$WT"
@@ -536,7 +541,6 @@ cmd_run() {
                 tidy
                 continue ;;
         esac
-        [ -z "$PAYLOAD" ] || SPOILED=1
         if renew "$LEASE_ID" && prepare "$LEASE_ID"; then break; fi
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"

@@ -498,6 +498,12 @@ payloads() {
     check "payload-and-worktree: exit 2" rc_is 2
     check "payload-and-worktree: named" said "--worktree and --payload exclude each other"
     check "no refused payload reached the CLI" no_calls
+    printf '#!/usr/bin/env bash\necho private >%s\n' "$CASE/payload/late.pem" >"$F/on-exec"
+    chmod +x "$F/on-exec"
+    payload -- cat one.txt
+    check "payload-fence: a fenced file added after the check: the run goes on" printed one
+    check "payload-fence: a fenced file added after the check: it was there" test -e "$CASE/payload/late.pem"
+    check "payload-fence: a fenced file added after the check is not pushed" test "$(cat "$F/pushed.log")" = "bx_fake1 one.txt"
 
     for code in 7 124; do
         payload_case "payload-exit-$code-$1"
