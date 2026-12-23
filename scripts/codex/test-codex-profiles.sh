@@ -47,8 +47,8 @@ git -C "$T/pinsrc" add -A
 git -C "$T/pinsrc" -c user.name=t -c user.email=t@example.invalid commit -q -m pin || exit 1
 PIN="$(git -C "$T/pinsrc" rev-parse HEAD)"
 jq -n --arg repo "file://$T/pinsrc" --arg c "$PIN" '{profiles:{
-  design:{fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
-  creative:{fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
+  design:{resolve:"addon",fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
+  creative:{resolve:"addon",fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
 
 mkdir -p "$CODEX_HOME/skills/.system/imagegen" "$CODEX_HOME/skills/userskill" "$CODEX_HOME/plugins/cache"
 printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml"

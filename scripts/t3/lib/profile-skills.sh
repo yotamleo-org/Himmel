@@ -154,7 +154,7 @@ resolve_plugins() {
             add_skill_dirs "$out" "$spec" "$ip" "$id"
         done < "$WORK/specs"
         if printf '%s\n' "$via" | grep -qxF -- "$id"; then
-            tail -n +"$((before + 1))" "$out" | cut -f2 >> "$out.allowed"
+            tail -n +"$((before + 1))" "$out" >> "$out.allowed"
         fi
     done
     filter_skills "$p" "$out"
@@ -179,8 +179,7 @@ filter_skills() {
         jq -r --arg p "$p" '[(.profiles[$p].rootPinnedSkills // [])[].name, ((.profiles[$p].pinnedSkills // [])[] | (.include // [])[])] | .[]' "$REGISTRY" > "$WORK/pin-names" || die 2 "profile '$p': malformed pinned skills"
         grep -vxFf "$WORK/pin-names" "$WORK/skill-names" > "$WORK/skill-names.warn" || true
         warn_unmatched "$p" skillAllow "$out" "$WORK/skill-names.warn"
-        cat "$out.allowed" >> "$WORK/skill-names"
-        awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
+        awk -F'\t' 'FILENAME == ARGV[1] { own[$0] = 1; next } FILENAME == ARGV[2] { keep[$0] = 1; next } ($0 in own) || ($2 in keep)' "$out.allowed" "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
         cat "$WORK/skill-filtered" > "$out"
     fi
     name_list "$p" excludeSkills > "$WORK/skill-names"

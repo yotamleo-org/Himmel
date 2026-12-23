@@ -110,6 +110,9 @@ jq -e '.profiles | all(.[];
     and ((has("allowPluginSkills") | not) or (.allowPluginSkills | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._@-]+$"))))
     and (.generated != true or (has("fromProfiles") and has("resolve"))))' "$REGISTRY" >/dev/null 2>&1 \
     || die 2 "malformed registry generated, resolve or allowPluginSkills: $REGISTRY"
+noresolve="$(jq -r '[.profiles | to_entries[] | select((.value.fromProfiles // [] | length) > 0 and (.value | has("resolve") | not)) | .key] | join(" ")' "$REGISTRY")" \
+    || die 2 "malformed registry profiles: $REGISTRY"
+[ -z "$noresolve" ] || die 2 "profile(s) $noresolve: fromProfiles without resolve; add \"resolve\": \"role\" (base and floor plugins) or \"addon\" (enabled plugins only) to each in $REGISTRY"
 if [ "$MODE" = purposes ]; then
     [ -z "$SELECTED" ] || die 2 "--purposes takes no --profile"
     jq -c '[.profiles | to_entries[] | select(.value.purpose != null) | {key: .key, value: .value.purpose}] | from_entries' "$REGISTRY" || die 2 "cannot list profile purposes"

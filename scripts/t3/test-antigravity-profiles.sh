@@ -67,7 +67,7 @@ PIN="$(git -C "$T/pinsrc.git" rev-parse HEAD)"
 REPO="file://$T/pinsrc.git"
 write_registry() {
     jq -n --arg repo "$REPO" --arg c "$1" --argjson from "$2" \
-      '{profiles:{design:{fromProfiles:$from,pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/registry.json"
+      '{profiles:{design:{resolve:"addon",fromProfiles:$from,pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/registry.json"
 }
 write_registry "$PIN" '["design","design-imagegen"]'
 
@@ -407,13 +407,13 @@ printf '{"profiles":{"design":{},"x_relay":{}}}\n' > "$T/reg-relay2.json"
 env T3_AP_REGISTRY="$T/reg-relay2.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a profile ending _relay exits 2" "$rc" 2
 for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
-    jq -n --arg role "$role" '{profiles:{($role):{fromProfiles:["design"]}}}' > "$T/denied-reg.json"
+    jq -n --arg role "$role" '{profiles:{($role):{resolve:"addon",fromProfiles:["design"]}}}' > "$T/denied-reg.json"
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity registry role $role" "$rc" 2
-    jq -n --arg role "$role" '{profiles:{worker:{fromProfiles:[$role]}}}' > "$T/denied-reg.json"
+    jq -n --arg role "$role" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-reg.json"
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity source role $role" "$rc" 2
-    jq -n --arg role "${role}_relay" '{profiles:{worker:{fromProfiles:[$role]}}}' > "$T/denied-reg.json"
+    jq -n --arg role "${role}_relay" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-reg.json"
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity relay source role $role" "$rc" 2
 done
@@ -969,36 +969,36 @@ chief_hex="$(printf '%s' antigravity_chief | { sha256sum 2>/dev/null || shasum -
 expect_eq "chief-not-denied: chief is not in the shipped deniedRoles" "$(jq -c '.deniedRoles | index("chief")' "$REAL_REGISTRY")" null
 expect_eq "chief-not-denied: the shipped registry names a chief profile" "$(jq -r '.profiles | has("chief")' "$REAL_REGISTRY")" true
 expect_eq "chief-not-denied: --list on the shipped registry names it" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker chief design-a11y design-reference design-trial code-ui lane-impl worker-eval worker-docs worker-bus worker-vm worker-e2e worker-gcp lane-content "
-jq -n '{profiles:{chief:{fromProfiles:["design"]}}}' > "$T/chief-ok-reg.json"
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["design"]}}}' > "$T/chief-ok-reg.json"
 env T3_AP_REGISTRY="$T/chief-ok-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-not-denied: a registry role chief is accepted" "$rc" 0
 expect_eq "denied-kept: deniedRoles is the base list minus chief" "$(jq -c '.deniedRoles' "$REAL_REGISTRY")" '["signer","maintainer-hooks","chief-relay","t3-relay","release-manager","operator","user","console-judge"]'
 for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge chief_relay; do
-    jq -n --arg role "$role" '{profiles:{worker:{fromProfiles:[$role]}}}' > "$T/denied-kept.json"
+    jq -n --arg role "$role" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-kept.json"
     env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied-kept: $role as a fromProfile" "$rc" 2
-    jq -n --arg role "$role" '{profiles:{($role):{fromProfiles:["design"]}}}' > "$T/denied-kept.json"
+    jq -n --arg role "$role" '{profiles:{($role):{resolve:"addon",fromProfiles:["design"]}}}' > "$T/denied-kept.json"
     env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied-kept: $role as a registry role" "$rc" 2
 done
-jq -n '{profiles:{worker:{fromProfiles:["signer"]}}}' > "$T/denied-kept.json"
+jq -n '{profiles:{worker:{resolve:"addon",fromProfiles:["signer"]}}}' > "$T/denied-kept.json"
 env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "denied-kept: signer in fromProfiles" "$rc" 2
 for prof in design creative worker other; do
-    jq -n --arg p "$prof" '{profiles:{($p):{fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+    jq -n --arg p "$prof" '{profiles:{($p):{resolve:"addon",fromProfiles:["chief"]}}}' > "$T/chief-only.json"
     env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "chief-only: profile '$prof' with fromProfiles chief is refused" "$rc" 2
-    jq --arg p "$prof" '.profiles[$p] = {fromProfiles:["chief"]}' "$REAL_REGISTRY" > "$T/chief-only-real.json"
+    jq --arg p "$prof" '.profiles[$p] = {resolve:"addon",fromProfiles:["chief"]}' "$REAL_REGISTRY" > "$T/chief-only-real.json"
     env T3_AP_REGISTRY="$T/chief-only-real.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "chief-only: the shipped registry plus '$prof' fromProfiles chief is refused" "$rc" 2
 done
 jq '.profiles.design.fromProfiles += ["chief"]' "$REAL_REGISTRY" > "$T/chief-only-design.json"
 env T3_AP_REGISTRY="$T/chief-only-design.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-only: the shipped design profile gaining fromProfiles chief is refused" "$rc" 2
-jq -n '{profiles:{chief:{fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief"]}}}' > "$T/chief-only.json"
 env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-only: the profile named chief may use fromProfiles chief" "$rc" 0
-jq -n '{profiles:{chief:{fromProfiles:["chief","signer"]}}}' > "$T/chief-only.json"
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief","signer"]}}}' > "$T/chief-only.json"
 env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-only: the chief profile still refuses a denied role beside chief" "$rc" 2
 
@@ -1073,7 +1073,7 @@ write_installed_roots() {
       "m@mp":[{scope:"user",installPath:($r+"/m/named"),version:"1"}]})}' > "$P/installed_plugins.json"
 }
 printf '{"profiles":{"roots":{"enable":["h@mp","k@mp","m@mp"]}}}\n' > "$T/pp-roots.json"
-jq -n '{profiles:{design:{fromProfiles:["roots"]}}}' > "$T/reg-roots.json"
+jq -n '{profiles:{design:{resolve:"addon",fromProfiles:["roots"]}}}' > "$T/reg-roots.json"
 roots_gen() { env T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
 
 write_installed_roots
@@ -1166,7 +1166,7 @@ git -C "$T/rootsrc.git" add -A
 git -C "$T/rootsrc.git" -c user.name=t -c user.email=t@example.invalid commit -q -m root || exit 1
 RPIN="$(git -C "$T/rootsrc.git" rev-parse HEAD)"
 jq -n --arg repo "file://$T/rootsrc.git" --arg c "$RPIN" \
-  '{profiles:{design:{fromProfiles:["design"],skillAllow:["a1","rootsk"],rootPinnedSkills:[{repo:$repo,commit:$c,name:"rootsk",license:"MIT"}]}}}' > "$T/reg-rootpin.json"
+  '{profiles:{design:{resolve:"addon",fromProfiles:["design"],skillAllow:["a1","rootsk"],rootPinnedSkills:[{repo:$repo,commit:$c,name:"rootsk",license:"MIT"}]}}}' > "$T/reg-rootpin.json"
 rp() { env T3_AP_REGISTRY="$T/reg-rootpin.json" bash "$GEN" "$@"; }
 fresh
 out="$(rp --resolve --profile design 2>"$T/rp.err")"; rc=$?
@@ -1195,16 +1195,27 @@ env T3_AP_REGISTRY="$T/reg-missing.json" bash "$GEN" --dry-run --profile design 
 write_installed
 printf '%s\n' '{"base":["c@mp","b@mp"],"floor":["g@mp"],"profiles":{"worker-docs":{"drop":["b@mp"],"enable":["d@mp"]},"signer":{}}}' > "$T/pp-resolve.json"
 res() { env T3_AP_REGISTRY="$1" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile "$2" 2>/dev/null | cut -f2 | LC_ALL=C sort | tr '\n' ' '; }
-printf '%s\n' '{"profiles":{"zeta":{"resolve":"role","fromProfiles":["worker-docs"]},"worker":{"resolve":"addon","fromProfiles":["worker-docs"]},"plain":{"fromProfiles":["worker-docs"]}}}' > "$T/reg-resolve.json"
+printf '%s\n' '{"profiles":{"zeta":{"resolve":"role","fromProfiles":["worker-docs"]},"worker":{"resolve":"addon","fromProfiles":["worker-docs"]}}}' > "$T/reg-resolve.json"
 fresh
 expect_eq "role resolve by field: resolve role is base minus drop, plus enable, plus floor" "$(res "$T/reg-resolve.json" zeta)" "design-artifact g1 higgsfield-generate higgsfield-soul-id html "
 expect_eq "role resolve by field: an addon entry named worker resolves enable only" "$(res "$T/reg-resolve.json" worker)" "higgsfield-generate higgsfield-soul-id "
-expect_eq "role resolve by field: an entry with no resolve key is addon" "$(res "$T/reg-resolve.json" plain)" "higgsfield-generate higgsfield-soul-id "
+jq 'del(.profiles.worker.resolve)' "$T/reg-resolve.json" > "$T/reg-old.json"
+env T3_AP_REGISTRY="$T/reg-old.json" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile worker >"$T/old.out" 2>"$T/old.err"; expect_eq "a registry from before the resolve key is refused" "$?" 2
+expect_ok "a registry from before the resolve key: the refusal names the profile and the key" grep -q 'worker.*resolve' "$T/old.err"
+expect_eq "a registry from before the resolve key: no partial skill list" "$(cat "$T/old.out")" ""
 expect_eq "shipped hand entries carry an explicit resolve" "$(jq -rc '[.profiles | to_entries[] | select(.value.generated != true) | "\(.key)=\(.value.resolve)"] | sort' "$REAL_REGISTRY")" '["chief=role","creative=addon","design=addon","worker=role"]'
 
 jq '.profiles.zeta += {skillAllow:["html"],allowPluginSkills:["d@mp"],generated:true}' "$T/reg-resolve.json" > "$T/reg-allow.json"
 fresh
 expect_eq "allowPluginSkills: the named plugin's skills pass the skillAllow filter" "$(res "$T/reg-allow.json" zeta)" "higgsfield-generate higgsfield-soul-id html "
+
+cp "$T/plug/c/.claude-plugin/plugin.json" "$T/c-plugin.keep"
+mkskill "$T/plug/c/skills/higgsfield-generate"
+printf '{"name":"c","skills":["./skills/html","./skills/design-artifact","./skills/higgsfield-generate"]}\n' > "$T/plug/c/.claude-plugin/plugin.json"
+fresh
+expect_eq "allowPluginSkills: a same-named skill of another plugin stays out" "$(res "$T/reg-allow.json" zeta)" "higgsfield-generate higgsfield-soul-id html "
+expect_eq "allowPluginSkills: the admitted copy is the named plugin's" "$(env T3_AP_REGISTRY="$T/reg-allow.json" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile zeta 2>/dev/null | awk -F'\t' '$2 == "higgsfield-generate" { print $1 }')" "$(cd "$T/plug/d" && pwd -P)"
+cp "$T/c-plugin.keep" "$T/plug/c/.claude-plugin/plugin.json"; rm -rf "$T/plug/c/skills/higgsfield-generate"
 
 git init -q "$T/clean-co" || exit 1
 fresh

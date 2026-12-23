@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a generated Antigravity role profile resolves the role plugin set and appears in the registry the hook adapter reads
+# evidence: a generated Antigravity role profile resolves the role plugin set and the hook adapter allows its declared MCP server
 # verify: feature
 # mutate: scripts/t3/lib/profile-skills.sh::mode="$(jq -r --arg p "$p"
 # not-shown: the live T3 launch on the VM, still owed (https://github.com/yotamleo-org/Himmel)
@@ -11,16 +11,16 @@ repo="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-12929.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 t="$w/tree"
-mkdir -p "$t/scripts/lanes" "$t/scripts/t3" "$t/scripts/codex" "$t/scripts/docs" "$t/scripts/verify" "$t/scripts/hooks" "$t/scripts/antigravity" "$t/.codex" "$t/.agents" "$t/docs" "$w/home" || fail "no scratch tree"
+mkdir -p "$t/scripts/lanes" "$t/scripts/t3" "$t/scripts/codex" "$t/scripts/docs" "$t/scripts/verify" "$t/scripts/hooks" "$t/scripts/antigravity" "$t/.codex" "$t/.agents" "$t/docs" "$t/scripts/handover/chief-kit" "$w/home" || fail "no scratch tree"
 copy() { cp "$repo/$1" "$t/$1" || fail "cannot copy $1"; }
 for f in scripts/lanes/plugin-profiles.json scripts/lanes/lanes.json scripts/lanes/profile-matrix.json scripts/lanes/profile-matrix.mjs \
     scripts/lanes/profile-launch-proof.json scripts/t3/antigravity-profiles.json scripts/t3/antigravity-profiles.sh scripts/codex/codex-profiles.json \
     scripts/verify/t3code-on-vm.sh scripts/docs/gen-profiles-catalog.sh scripts/hooks/antigravity-hook-adapter.sh .codex/hooks.json .codex/run-hook.sh \
-    .codex/codex-hook-adapter.sh scripts/antigravity/install-antigravity-backstop.sh scripts/chokepoints.json docs/profiles-matrix.md docs/profiles-catalog.md .agents/skills.json; do
+    .codex/codex-hook-adapter.sh scripts/antigravity/install-antigravity-backstop.sh scripts/chokepoints.json docs/profiles-matrix.md docs/profiles-catalog.md .agents/skills.json scripts/handover/chief-kit/salus_marked.py; do
     copy "$f"
 done
-for d in scripts/lib scripts/t3/agy-skills .agents/skills; do
-    cp -R "$repo/$d" "$t/$d" || fail "cannot copy $d"
+for d in scripts/lib scripts/t3/agy-skills .agents/skills scripts/hooks scripts/guardrails; do
+    { mkdir -p "$t/$d" && cp -R "$repo/$d/." "$t/$d"; } || fail "cannot copy $d"
 done
 if [ -f "$repo/scripts/t3/lib/profile-skills.sh" ]; then
     mkdir -p "$t/scripts/t3/lib" && copy scripts/t3/lib/profile-skills.sh
@@ -43,5 +43,23 @@ got="$(sed -n "s/.*skip plugin '\([^']*\)': not installed.*/\1/p" "$w/err" | LC_
 want="$(jq -r '. as $d | $d.profiles["worker-docs"] as $r | ((($d.base // []) - ($r.drop // [])) + ($r.enable // []) + ($d.floor // [])) | unique | .[]' scripts/lanes/plugin-profiles.json | LC_ALL=C sort)"
 for name in $got; do echo "  plugin: $name;"; done
 [ -n "$want" ] && [ "$got" = "$want" ] || fail "worker-docs does not resolve its role plugin set"
+
+echo "4. antigravity-hook-adapter.sh, a himmel-bus read"
+unset HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HANDOVER_DIR
+. "$t/scripts/lib/sha256-bin.sh"
+adapter() {
+    local art hex
+    hex="$(printf '%s' "$1" | sha256_hex)" || fail "no instance hash"
+    art="$T3CODE_HOME/userdata/providers/antigravity/$hex/antigravity-acp/brain/conv-1"
+    mkdir -p "$art" || fail "no artifact directory"
+    jq -cn --arg cwd "$t" --arg art "$art" '{hookEventName:"PreToolUse",conversationId:"conv-1",cwd:$cwd,artifactDirectoryPath:$art,
+        transcriptPath:($art + "/transcript_full.jsonl"),toolCall:{id:"call_1",name:"call_mcp_tool",args:{ServerName:"himmel-bus",ToolName:"read",Arguments:{}}}}' \
+        | bash "$t/scripts/hooks/antigravity-hook-adapter.sh" 2>"$w/err"
+}
+out="$(adapter antigravity_worker-docs)" || fail "the adapter exited non-zero for worker-docs"
+[ -z "$out" ] || fail "the adapter does not allow himmel-bus on the generated worker-docs profile"
+echo "  worker-docs: allowed;"
+adapter antigravity_no-such-profile | grep -q 'does not declare' || fail "the adapter allows himmel-bus outside a declaring profile"
+echo "  no profile: denied;"
 
 echo "EVIDENCE-CLAIM holds"

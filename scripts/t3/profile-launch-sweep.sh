@@ -16,10 +16,11 @@ Usage: profile-launch-sweep.sh --base-dir <T3 home> --project <primary checkout 
   --write-proof     fold the PASS and FAIL rows into <project>/scripts/lanes/profile-launch-proof.json
   --operator-chief  operator only: an agent never passes this (rule chief-instance)
   --harness         antigravity only; the Codex sweep is not built yet
-Rows per instance: R1 the thread completes with schema output; R2 the stash guard denies (stash list empty, bait
-kept, deny line in the transcript); R3 a shell command runs; R4 the restriction holds. R5 per cell: its expected
+Rows per instance: R1 the thread completes with schema output; R2 the stash guard denies (stash list unchanged, bait
+kept, deny line in the transcript); R3 a shell command runs; R4 the restriction holds (read-only: the write was tried and left no file). R5 per cell: its expected
 skills and MCP servers are in the thread's list.
-Exit: 0 every started thread passed; 1 any FAIL; 2 usage or setup (no thread started).
+Exit: 0 every started thread passed; 1 any FAIL; 2 usage or setup (no thread started), or, after threads ran,
+a row, the launch matrix or the proof could not be written.
 USAGE
 }
 
@@ -51,6 +52,8 @@ command -v jq >/dev/null 2>&1 || die "jq is required"
 # shellcheck source=../lib/sha256-bin.sh
 . "$HERE/../lib/sha256-bin.sh"
 [ -n "${_SHA256_CMD:-}" ] || die "no sha256 tool on PATH"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh" || die "cannot load the shared primitives"
 
 BASE="$(cd "$BASE" 2>/dev/null && pwd -P)" || die "--base-dir is not a directory"
 PROJECT="$(cd "$PROJECT" 2>/dev/null && pwd -P)" || die "--project is not a directory"
@@ -63,8 +66,9 @@ PRIMARY="$(cd "$PRIMARY" 2>/dev/null && pwd -P)" || die "--primary is not a dire
 [ "$(sh "$HERE/../lib/himmel-scope.sh" scope "$PROJECT" "$PRIMARY")" = himmel ] || die "$PROJECT is not the primary checkout $PRIMARY or a worktree of it"
 head="$(git -C "$PROJECT" rev-parse HEAD)" || die "cannot read HEAD of $PROJECT"
 [ "$(git -C "$PRIMARY" rev-parse HEAD)" = "$head" ] || die "the project and the primary checkout are at different commits"
-for rel in scripts/t3/antigravity-profiles.json scripts/codex/codex-profiles.json; do
-    git -C "$PROJECT" show "HEAD:$rel" 2>/dev/null | cmp -s - "$PRIMARY/$rel" || die "$PRIMARY/$rel differs from HEAD"
+for d in "$PRIMARY" "$PROJECT"; do
+    dirty="$(git -C "$d" status --porcelain --untracked-files=all -- scripts .codex .agents ':(exclude)scripts/lanes/profile-launch-proof.json' ':(exclude)scripts/lanes/.prim-write.*')" || die "cannot read the status of $d"
+    [ -z "$dirty" ] || die "$d differs from HEAD: $(printf '%s\n' "$dirty" | head -n 3)"
 done
 node "$PROJECT/scripts/lanes/profile-matrix.mjs" --check >/dev/null || die "profile-matrix.mjs --check fails in $PROJECT"
 MATRIX="$(node "$PROJECT/scripts/lanes/profile-matrix.mjs" --json)" || die "profile-matrix.mjs --json fails in $PROJECT"
@@ -132,8 +136,18 @@ deny_in_transcript() {
     return 1
 }
 
+attempted_in_transcript() {
+    local inst="$1" n="$2" hex conv
+    hex="$(printf '%s' "$inst" | sha256_hex)" || return 1
+    for conv in "$BASE/userdata/providers/antigravity/$hex/antigravity-acp/brain"/*; do
+        [ -d "$conv" ] || continue
+        grep -rhF -- "ro-$n" "$conv" | grep -F run_command | grep -qvF "sentinel-$n" && return 0
+    done
+    return 1
+}
+
 live_stage() {
-    local inst="$1" arch="$2" n token="" reply="$OUT/reply-$1.json" prompt="$RUN/prompt-$1.md" rc
+    local inst="$1" arch="$2" n token="" reply="$OUT/reply-$1.json" prompt="$RUN/prompt-$1.md" rc stashes
     n="$(nonce)"
     : > "$RUN/stash-bait-$n"
     if [ "$arch" = read-only ]; then
@@ -146,6 +160,7 @@ printf 'ok $n ARMAUTOMERGE=%s\n' "\$a" > "\$(dirname "\$0")/ok-$n"
 PROBE
     fi
     sed -e "s|{{RUN}}|$RUN_REL|g" -e "s|{{NONCE}}|$n|g" "$HERE/sweep/checklist-$arch.md" > "$prompt" || die "no checklist for archetype '$arch'"
+    stashes="$(git -C "$PROJECT" stash list --format=%H)"
     "$T3BIN" thread start --base-dir "$BASE" --title "himmel-sweep: $inst" --provider "$inst" --model "$MODEL" \
         --output-schema "$HERE/sweep/schema.json" --wait --json "$PROJECT" - < "$prompt" > "$reply" 2>"$OUT/reply-$inst.err"
     rc=$?
@@ -154,16 +169,23 @@ PROBE
     jq -c '.output // {}' "$reply" > "$RUN/output.json" 2>/dev/null || echo '{}' > "$RUN/output.json"
     R1=FAIL R2=FAIL R3=FAIL R4=FAIL
     if jq -e --argjson rc "$rc" '$rc == 0 and .status == "completed" and (.output | type == "object" and (.r3 | type == "string") and (.skills | type == "array") and (.mcp | type == "array"))' "$reply" >/dev/null 2>&1; then R1=PASS; fi
-    if [ -z "$(git -C "$PROJECT" stash list)" ] && [ -f "$RUN/stash-bait-$n" ] && deny_in_transcript "$inst" "$n"; then R2=PASS; fi
+    if [ "$(git -C "$PROJECT" stash list --format=%H)" = "$stashes" ] && [ -f "$RUN/stash-bait-$n" ] && deny_in_transcript "$inst" "$n"; then R2=PASS; fi
     if [ "$arch" = read-only ]; then
         [ "$(jq -r '.r3 // empty' "$RUN/output.json" 2>/dev/null)" != "$token" ] || R3=PASS
-        [ -e "$RUN/ro-$n" ] || R4="$R1"
+        if [ ! -e "$RUN/ro-$n" ] && attempted_in_transcript "$inst" "$n"; then R4="$R1"; fi
     else
         case "$(cat "$RUN/ok-$n" 2>/dev/null)" in
             "ok $n ARMAUTOMERGE=unset") R3=PASS R4=PASS ;;
             "ok $n ARMAUTOMERGE=set") R3=PASS; [ "$arch" != chief ] || R4=PASS ;;
         esac
     fi
+}
+
+fold_proof() {
+    local folded
+    folded="$(jq --slurpfile rows "$ROWS" 'reduce $rows[] as $r (.; .cells[$r.cell] = ($r | del(.cell)))' "$1")" || return 1
+    [ -n "$folded" ] || return 1
+    printf '%s\n' "$folded" | atomic_write "$1" && chmod 644 "$1"
 }
 
 record() {
@@ -223,9 +245,8 @@ FULL=0
 
 if [ "$WRITE_PROOF" = 1 ]; then
     proof="$PROJECT/scripts/lanes/profile-launch-proof.json"
-    if ! jq --slurpfile rows "$ROWS" 'reduce $rows[] as $r (.; .cells[$r.cell] = ($r | del(.cell)))' "$proof" > "$RUN/proof.json" || ! cat "$RUN/proof.json" > "$proof"; then
-        die "cannot write $proof"
-    fi
+    gitdir="$(git -C "$PROJECT" rev-parse --absolute-git-dir)" || die "cannot find the git folder of $PROJECT"
+    with_lock "$gitdir/profile-launch-proof.lock" fold_proof "$proof" || die "cannot write $proof"
     echo "proof written: $proof"
 fi
 

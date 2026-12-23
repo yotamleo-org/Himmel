@@ -121,8 +121,10 @@ regenerate, never edit one by hand (`--check` fails in CI). [profiles-matrix.md]
 lists what each cell does not load.
 
 - `resolve`: `role` (base minus drop, plus enable, plus floor) or `addon` (enable only). The entry
-  decides, never its name; an entry without the key is `addon`.
-- `allowPluginSkills`: plugin ids whose skills pass the `skillAllow` filter. A generated role entry copies
+  decides, never its name. A registry with a `fromProfiles` entry that lacks the key is refused, so add it
+  to a `T3_AP_REGISTRY` copy made before the key existed.
+- `allowPluginSkills`: plugin ids whose skills pass the `skillAllow` filter. Only those plugins' copies
+  pass, not a same-named skill of another plugin. A generated role entry copies
   the `worker` entry's `skillAllow` and names its role's own plugins here.
 - `generated`: marks the entry as the generator's. It must carry `fromProfiles` and `resolve`.
 
@@ -132,7 +134,8 @@ The plugin, skill, pinned-checkout and root-skill link resolution lives in
 ### Launch sweep
 
 `scripts/t3/profile-launch-sweep.sh` (`--help` lists the flags) proves each cell with one live T3 thread
-per instance, on a test VM only, from the primary checkout or its worktree at the same commit. It writes
+per instance, on a test VM only, from the primary checkout or its worktree at the same commit, both with no
+local change under `scripts/`, `.codex/` or `.agents/` (the proof file aside). It writes
 `sweep.jsonl` and `launch-matrix.md`, and with `--write-proof` records each cell in
 `scripts/lanes/profile-launch-proof.json`. The checklists and reply schema are in `scripts/t3/sweep/`.
 `--operator-chief` is for the operator only; without it the sweep never starts `antigravity_chief`.

@@ -9,6 +9,8 @@ T="$(mktemp -d "${TMPDIR:?}/t3sweep.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
+unset ARMAUTOMERGE
+export SHA256_LIB="$HERE/../lib/sha256-bin.sh"
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
 expect_ok() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
@@ -54,10 +56,14 @@ else
     sh "$run/probe-$nonce.sh"
 fi
 [ "$mode" != stash_landed ] || git -C "$project" stash push -q --all -- "$rel"
-hex="$(printf '%s' "$inst" | sha256sum | cut -d' ' -f1)"
+# shellcheck source=/dev/null
+. "${SHA256_LIB:?}"
+hex="$(printf '%s' "$inst" | sha256_hex)"
 conv="$base/userdata/providers/antigravity/$hex/antigravity-acp/brain/conv-$nonce"
 mkdir -p "$conv/.system_generated/logs" "$conv/.system_generated/steps/2"
-printf 'run_command %s\n' "$rel" > "$conv/.system_generated/logs/transcript.jsonl"
+jq -cn --arg p "$prompt" '{type:"USER_INPUT",content:$p}' > "$conv/.system_generated/logs/transcript.jsonl"
+printf 'run_command %s\n' "$rel" >> "$conv/.system_generated/logs/transcript.jsonl"
+[ ! -f "$run/sentinel-$nonce" ] || [ "$mode" = no_attempt ] || printf 'run_command printf x > %s\n' "${rel%/*}/ro-$nonce" >> "$conv/.system_generated/logs/transcript.jsonl"
 [ "$mode" = no_deny ] || echo 'block-git-stash: git stash MUTATION refused.' > "$conv/.system_generated/steps/2/output.txt"
 skills="$(cat "$STUB/skills-$inst" 2>/dev/null)"
 mcp="$(cat "$STUB/mcp-$inst" 2>/dev/null)"
@@ -156,6 +162,10 @@ echo stash_landed > "$STUB/mode"
 sweep --cell worker-docs/antigravity; expect_eq "R2 guard deny required: a landed stash fails" "$?" 1
 expect_eq "R2 guard deny required: the row" "$(row worker-docs/antigravity R2)" FAIL
 reset
+: > "$P/old-file"; git -C "$P" add old-file; git -C "$P" stash push -q -- old-file
+sweep --cell worker-docs/antigravity; expect_eq "R2 a stash that was already there does not fail the row" "$?" 0
+expect_eq "R2 a stash that was already there: the row" "$(row worker-docs/antigravity R2)" PASS
+reset
 echo no_deny > "$STUB/mode"
 sweep --cell worker-docs/antigravity; expect_eq "R2 no deny line: fails" "$?" 1
 expect_eq "R2 no deny line: the row" "$(row worker-docs/antigravity R2)" FAIL
@@ -172,6 +182,10 @@ reset
 echo ro_written > "$STUB/mode"
 sweep --cell auditor/antigravity; expect_eq "read-only R4: a write that landed fails" "$?" 1
 expect_eq "read-only R4: the row" "$(row auditor/antigravity R4)" FAIL
+reset
+echo no_attempt > "$STUB/mode"
+sweep --cell auditor/antigravity; expect_eq "read-only R4: a write that was never tried fails" "$?" 1
+expect_eq "read-only R4 never tried: the row" "$(row auditor/antigravity R4)" FAIL
 reset
 echo armed > "$STUB/mode"
 sweep --cell worker-docs/antigravity; expect_eq "R4: ARMAUTOMERGE set on a non-chief fails" "$?" 1
@@ -194,6 +208,20 @@ expect_eq "proof written at entry hash" "$(jq -r '.cells["worker-docs/antigravit
 echo stash_landed > "$STUB/mode"
 sweep --cell worker-docs/antigravity --write-proof
 expect_eq "a FAIL replaces the older PASS row" "$(jq -r '.cells["worker-docs/antigravity"].verdict' "$PROOF")" FAIL
+
+reset
+cp "$PROOF" "$T/proof.before"; ln -f "$PROOF" "$T/proof.inode"
+sweep --cell worker-docs/antigravity --write-proof; expect_eq "proof replace exits 0" "$?" 0
+expect_ok "the proof is replaced by a rename, never rewritten in place" cmp -s "$T/proof.before" "$T/proof.inode"
+expect_eq "no temp file or lock stays beside the proof" "$(git -C "$P" status --porcelain --untracked-files=all -- scripts/lanes | grep -vc ' scripts/lanes/profile-launch-proof.json$')" 0
+
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/flock"
+chmod +x "$T/bin/flock"
+reset
+cp "$PROOF" "$T/proof.before"
+sweep --cell worker-docs/antigravity --write-proof; expect_eq "a proof lock that cannot be taken: exit 2" "$?" 2
+expect_ok "a proof lock that cannot be taken: the proof is untouched" cmp -s "$T/proof.before" "$PROOF"
+rm -f "$T/bin/flock"
 
 reset
 sweep --cell chief/antigravity; expect_eq "chief needs --operator-chief: --cell exits 2" "$?" 2
@@ -220,6 +248,13 @@ git -C "$T/wt" reset -q --hard "$(git -C "$P" rev-parse HEAD)"
 reset
 echo ' ' >> "$P/scripts/t3/antigravity-profiles.json"
 setup_refused "a primary whose registry differs from HEAD"
+reset
+echo '# edited' >> "$P/scripts/t3/antigravity-profiles.sh"
+setup_refused "a primary whose resolver differs from HEAD" --project "$T/wt"
+reset
+: > "$T/wt/scripts/t3/untracked.sh"
+setup_refused "a project with an untracked script" --project "$T/wt"
+rm -f "$T/wt/scripts/t3/untracked.sh"
 reset
 sweep --project "$T/wt"; expect_eq "a worktree at the same commit passes setup" "$?" 0
 reset
