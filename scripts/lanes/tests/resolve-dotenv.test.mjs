@@ -91,7 +91,7 @@ test('readable control: only the unreadable file loses its values', () => {
   assert.equal(res.stderr, skipped(res, 'checkout', 'EACCES'));
 });
 
-test('ENOENT after the existence check, and an absent .env, are silent', () => {
+test('a .env that is gone when it is read, and an absent .env, are silent', () => {
   const raced = run({ checkout: PAID, faults: { checkout: 'ENOENT' } });
   assert.ok(!ids(raced).includes('codex'));
   assert.equal(raced.stderr, '');
