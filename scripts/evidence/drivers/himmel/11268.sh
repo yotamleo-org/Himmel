@@ -10,8 +10,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 ROOT="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 KIT="$ROOT/scripts/handover/chief-kit"
-SUT="$KIT/judge-desk-compare.py"
-[ -f "$SUT" ] || fail "no comparator at this ref"
+SUT=judge-desk-compare.py
+[ -f "$KIT/$SUT" ] || fail "no comparator at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-11268.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 
@@ -24,7 +24,7 @@ printf '{"schema":1,"kind":"claim","run":"r1","pr":1,"head":"%s","desk_session":
 printf 'written-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 1\n' "$H" > "$B/verdicts/a1/judge.md"
 
 echo "1. compare one request: the chief's judge said NO-GO, the desk's judge said GO"
-python3 -I "$SUT" --bucket "$B" --since 2026-11-28T00:00:00+00:00 --desk-worktree "$w/deskwt" --projects "$w/projects" > "$w/out" 2>&1 \
+python3 -I "$KIT/$SUT" --bucket "$B" --since 2026-11-28T00:00:00+00:00 --desk-worktree "$w/deskwt" --projects "$w/projects" > "$w/out" 2>&1 \
     || fail "the comparator did not run"
 sed 's/^/   /' "$w/out"
 
