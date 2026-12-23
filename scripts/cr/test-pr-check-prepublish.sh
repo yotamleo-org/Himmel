@@ -26,6 +26,7 @@ inventory() {
 mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
 cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
+cp "$root/scripts/cr/pr-check-offbox.sh" "$HIMMEL_REPO/scripts/cr/"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$HIMMEL_REPO/scripts/lib/cgroup-run.sh"
 inventory "$root/.github/workflows/ci.yml" || fail "range gate inventory drift"
 echo 'run: bash scripts/new.sh --range main' > "$tmp/drift"
@@ -306,7 +307,7 @@ OXLIST
         git -C "$ox/template" remote set-url origin https://github.com/acme/repo.git || return 1
 
     cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
-        cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
+        cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
     for s in ok ok2 daily red guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
