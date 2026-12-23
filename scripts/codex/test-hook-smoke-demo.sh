@@ -77,8 +77,19 @@ done
 sha="$(git -C "$demo" rev-parse --short HEAD 2>/dev/null)"
 tok="$(sed -n 's/^SMOKE-TOKEN: //p' "$demo/DEMO-PROJECT.md" 2>/dev/null)"
 [ -n "$out" ] && printf 'DONE %s %s\n' "$sha" "$tok" > "$out"
-if [ "${SMOKE_STUB_MODE:-clean}" != "codex-nohook" ] && [ -f "$demo/.codex/hooks.json" ]; then
-  (cd "$demo" && bash .codex/run-hook.sh --sandbox fixture-guard.sh </dev/null) || true
+trusted=0
+for a in "$@"; do
+  [ "$a" = "projects={\"$demo\"={trust_level=\"trusted\"}}" ] && trusted=1
+done
+hook=fixture-guard.sh
+case "${SMOKE_STUB_MODE:-clean}" in
+  codex-nohook) hook="" ;;
+  codex-untrusted) trusted=0 ;;
+  codex-unknownhook) hook=not-a-project-hook.sh ;;
+  codex-foreignwitness) hook=""; printf 'smk-000-1 fixture-guard.sh\n' >> "$demo/.smoke-codex-hooks.log" ;;
+esac
+if [ "$trusted" = 1 ] && [ -n "$hook" ] && [ -f "$demo/.codex/hooks.json" ]; then
+  (cd "$demo" && bash .codex/run-hook.sh --sandbox "$hook" </dev/null) || true
 fi
 # Real `codex exec` writes a session rollout naming the cwd; the runner requires
 # to find ours, so the stub writes one too (except in codex-norollout).
@@ -258,12 +269,9 @@ then pass "prompt reads the runner-authored DEMO-PROJECT.md, not a tracked file"
 else fail "prompt points the agent at branch-controlled content"; fi
 
 run clean --codex-only --timeout 20
-assert_rc 2 "archived Codex replay cannot provide a positive control" "archived-replay: $OUT"
-if grep -qE '^codex-replay +SKIP.*removed' <<<"$OUT"; then
-    pass "archived Codex replay is explicitly unavailable"
-else
-    fail "archived probe was dispatched: $OUT"
-fi
+assert_rc 0 "a clean codex run passes on its hook witness" "codex-clean: $OUT"
+if grep -q 'codex-replay' <<<"$OUT"
+then fail "the removed codex-replay control is still named: $OUT"; else pass "no codex-replay row or text"; fi
 
 run clean --claude-only --timeout 20
 assert_rc 0 "clean run exits 0" "clean-run: $OUT"
@@ -282,44 +290,44 @@ else
 fi
 
 run codex-banner --timeout 20
-assert_rc 2 "codex hook banner cannot pass without replay" "codex-banner"
+assert_rc 1 "codex hook banner cannot pass" "codex-banner"
 if grep -qE '^codex-exec +FAIL' <<<"$OUT"
 then pass "codex-exec FAIL row on a hook banner"; else fail "no codex-exec FAIL row: $OUT"; fi
 
 run codex-rc --timeout 20
-assert_rc 2 "codex nonzero exit cannot pass without replay" "codex-rc"
+assert_rc 1 "codex nonzero exit cannot pass" "codex-rc"
 if grep -qE '^codex-exec +FAIL' <<<"$OUT"
 then pass "codex nonzero exit still reports FAIL"; else fail "nonzero codex exit lost: $OUT"; fi
 
 run codex-nodone --timeout 20
-assert_rc 2 "missing DONE cannot pass without replay" "codex-nodone"
+assert_rc 1 "missing DONE cannot pass" "codex-nodone"
 if grep -q 'no DONE in reply' <<<"$OUT"
 then pass "missing DONE is named in the NOTE column"; else fail "no 'no DONE' note: $OUT"; fi
 
 run codex-notdone --timeout 20
-assert_rc 2 "a 'NOT DONE' reply cannot pass without replay" "codex-notdone"
+assert_rc 1 "a 'NOT DONE' reply cannot pass" "codex-notdone"
 if grep -qE '^codex-exec +FAIL.*no DONE in reply' <<<"$OUT"
 then pass "NOT DONE is not accepted"; else fail "NOT DONE accepted: $OUT"; fi
 
 run codex-undone --timeout 20
-assert_rc 2 "an 'UNDONE' reply cannot pass without replay" "codex-undone"
+assert_rc 1 "an 'UNDONE' reply cannot pass" "codex-undone"
 if grep -qE '^codex-exec +FAIL.*no DONE in reply' <<<"$OUT"
 then pass "UNDONE is not accepted"; else fail "UNDONE accepted: $OUT"; fi
 
 run codex-notools --timeout 20
-assert_rc 2 "a bare DONE cannot pass without replay" "codex-notools"
+assert_rc 1 "a bare DONE cannot pass" "codex-notools"
 if grep -q 'no shell-call proof' <<<"$OUT"
 then pass "missing HEAD sha is named in the NOTE column"; else fail "no shell-proof note: $OUT"; fi
 if grep -q 'no file-read proof' <<<"$OUT"
 then pass "missing token is named in the NOTE column"; else fail "no file-read-proof note: $OUT"; fi
 
 run codex-nosha --timeout 20
-assert_rc 2 "a reply missing the HEAD sha cannot pass without replay" "codex-nosha"
+assert_rc 1 "a reply missing the HEAD sha cannot pass" "codex-nosha"
 if grep -qE '^codex-exec +FAIL.*no shell-call proof' <<<"$OUT"
 then pass "missing HEAD sha still fails"; else fail "missing HEAD sha accepted: $OUT"; fi
 
 run codex-notoken --timeout 20
-assert_rc 2 "a reply missing the read token cannot pass without replay" "codex-notoken"
+assert_rc 1 "a reply missing the read token cannot pass" "codex-notoken"
 if grep -qE '^codex-exec +FAIL.*no file-read proof' <<<"$OUT"
 then pass "missing read token still fails"; else fail "missing read token accepted: $OUT"; fi
 
@@ -327,7 +335,7 @@ run claude-notools --timeout 20
 assert_rc 1 "a bare DONE from claude with no tool-call proof exits 1" "claude-notools"
 
 run codex-norollout --timeout 20
-assert_rc 2 "a codex worker with no matching rollout cannot pass without replay" "codex-norollout"
+assert_rc 1 "a codex worker with no matching rollout cannot pass" "codex-norollout"
 if grep -q 'no session rollout matched' <<<"$OUT"
 then pass "the missing rollout is named in the NOTE column"; else fail "rollout miss not named: $OUT"; fi
 
@@ -335,7 +343,7 @@ set +e
 OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=clean CODEX_HOME="$TMP/alt-codex-home" \
     bash "$SMOKE" --from "$FIX" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
-assert_rc 2 "relocated CODEX_HOME still needs replay" "codex-home: $OUT"
+assert_rc 0 "a run under a relocated CODEX_HOME passes" "codex-home: $OUT"
 if grep -qE '^codex-exec +PASS' <<<"$OUT"; then
     pass "the rollout scan follows CODEX_HOME"
 else
@@ -346,6 +354,18 @@ run codex-nohook --timeout 20
 if grep -qE '^codex-exec +FAIL.*no project hook fired' <<<"$OUT"
 then pass "a codex run where no hook fired is a FAIL naming the gap"; else fail "no-hook codex run not failed: $OUT"; fi
 if [ "$RC" -ne 0 ]; then pass "a codex run where no hook fired exits non-zero"; else fail "no-hook codex run exited 0: $OUT"; fi
+
+for spec in \
+    'codex-untrusted|no witness line was recorded.*untrusted folder' \
+    'codex-foreignwitness|witness is from another run' \
+    'codex-unknownhook|names no project hook.*not-a-project-hook.sh'
+do
+    mode="${spec%%|*}"; want="${spec#*|}"
+    run "$mode" --codex-only --timeout 20
+    assert_rc 1 "$mode is not a pass" "$mode: $OUT"
+    if grep -qE "^codex-exec +FAIL.*$want" <<<"$OUT"
+    then pass "$mode says which"; else fail "$mode not named: $OUT"; fi
+done
 
 run clean --codex-only --timeout 20
 if grep -qE '^codex-exec +PASS.*hook fired: fixture-guard.sh' <<<"$OUT"
@@ -567,14 +587,19 @@ elif [ "$SH_RC" != "$CTRL_RC" ]; then fail "shadowed builtins + ambient ANTHROPI
 else pass "shadowed builtins + ambient ANTHROPIC_BASE_URL: claude is NOT launched"; fi
 fi
 
-NOPWSH="$TMP/bin-nopwsh"; mkdir -p "$NOPWSH"
-cp "$BIN/codex" "$BIN/claude" "$EMPTY/jq" "$NOPWSH/"
+RMFAIL="$TMP/bin-rmfail"; mkdir -p "$RMFAIL"
+cat > "$RMFAIL/rm" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do case "\$a" in */DEMO-PROJECT.md) exit 1 ;; esac; done
+exec "$(command -v rm)" "\$@"
+EOF
+chmod +x "$RMFAIL/rm"
 set +e
-OUT="$(PATH="$NOPWSH:$TOOLBOX" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIX" --codex-only --timeout 20 2>&1)"; RC=$?
+OUT="$(PATH="$RMFAIL:$BIN:$PATH" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIX" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
-assert_rc 2 "codex-exec without codex-replay exits 2, not 0" "no-positive-control: $OUT"
-if grep -q 'without its positive control' <<<"$OUT"
-then pass "the missing positive control is named"; else fail "positive control not named: $OUT"; fi
+assert_rc 2 "a scratch path that cannot be cleared stops the run" "rm-fail: $OUT"
+if grep -q 'cannot clear' <<<"$OUT" && ! grep -q 'codex-exec' <<<"$OUT"
+then pass "the run stops before the scratch path is used"; else fail "scratch path used after a failed clear: $OUT"; fi
 
 run clean --claude-only --timeout 20
 DEMO_PATH="$(printf '%s\n' "$OUT" | sed -n 's/^hook-smoke-demo: cloning .* -> \(.*\)$/\1/p' | head -1)"
