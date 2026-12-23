@@ -306,7 +306,8 @@ test("the spend tile is the Cost figure and its day, with the usage points as th
 
 test("Waits on you counts the owed items when no worker doc was read, and only an unread list is a question mark", () => {
   const waits = (...lines: string[]) => GEN.replace("- **1** worker(s) awaiting your GO\n- **0** worker question(s)", lines.join("\n"));
-  expect(tile(live([], waits("- **4** item(s) need you")), "Waits on you")).toEqual(["4", "4 need you"]);
+  expect(tile(live([], waits("- **4** item(s) need you")), "Waits on you")).toEqual(["4+", "4 need you"]);
+  expect(tile(live([], waits("- **0** item(s) need you")), "Waits on you")).toEqual(["?", "0 need you"]);
   expect(tile(live([], waits("- at least **4** item(s) need you (not read: x)")), "Waits on you")![0]).toBe("4+");
   expect(tile(live([], waits("- Items that need you: not available (x)")), "Waits on you")![0]).toBe("?");
   const none = ["- **0** worker(s) awaiting your GO", "- **0** worker question(s)"];
