@@ -20,6 +20,7 @@ registerHooks({ resolve: (specifier, context, next) =>
   specifier === 'node:test' && !context.parentURL?.startsWith('data:') ? { url: stub, shortCircuit: true } : next(specifier, context) });
 EOF
 
+sums() { while IFS= read -r name; do printf '%s' "$name" | cksum; done | LC_ALL=C sort; }
 list() {
     local f
     : >"$work/tap"
@@ -27,237 +28,237 @@ list() {
         HOME="$work" node --import "$work/list-hook.mjs" --test-reporter=tap "$f" >>"$work/tap" 2>"$work/err" \
             || { cat "$work/err" >&2; return 1; }
     done
-    sed -n 's/^ok [0-9]* - //p' "$work/tap" | sed 's/ # SKIP.*$//' | LC_ALL=C sort
+    sed -n 's/^ok [0-9]* - //p' "$work/tap" | sed 's/ # SKIP.*$//' | sums
 }
 
 cat >"$work/pinned.raw" <<'PINNED'
-managed API pause precedes credit, fallback and cap overrides
-managed funded API commits exact ownership and releases it on a terminal call
-managed API reservation racing pause in another chief refuses before the call
-managed API commitment is visible to pause until its terminal call is reaped
-an API call from inside a live managed worker joins its attempt and leaves it live
-a managed API call stopped by TERM mid-call leaves no attempt, no slot and a quiescent pause
-a managed API call that ignores TERM and has a subprocess is ended by the KILL and leaves nothing behind
-a managed API call stopped by TERM with a process of its tree that stays in the table leaves the attempt unknown
-funded API account proceeds while the native bank is exhausted; child sees an isolated env
-the launch record carries branch, head and PR; absent keys are empty and null
-judge j2229c: the harness hand-off names (LQ_API_*) never reach claude
-a refused call (an invalid account) sends one alert and re-runs the prompt once on the subscription, native auth, no key
-a credit-low answer (exit 6) alerts once and falls back; the API row and the fallback row are both recorded
-a failed call alerts once and falls back; a failing fallback returns its own code
-a budget-capped judge call alerts the chief inbox and does not page the operator
-with no HIMMEL_CONSOLE_NAME the newest armed chief gets the call-failed alert
-a named chief whose waiter exited on a non-wake reason, or whose wait file has no state, cannot swallow the alert
-the freshest heartbeat is skipped when its waiter exited: the alert goes to the armed chief, or pages the operator
-a waiter that exited on a wake reason is still armed and takes the alert
-a named chief whose waiter heartbeat is stale cannot swallow the alert: it pages the operator
-a stale named chief hands the alert to a fresh armed chief instead of paging the operator
-a call-failed alert with no chief inbox still pages the operator
-an operator-actionable failure (credit gone, key rejected) pages the operator even with a chief inbox
-every account out of credit still pages the operator, chief inbox present
-the alert-routing tests give the same answer when the caller TMPDIR is outside the guard scratch
-a call granted Edit, Write or Bash re-runs only after a refusal before any request; a run that started is never replayed
-a TERM to the launcher after its call ended is a caller stop: no alert, no subscription replay, even read-only
-a stop that lands while the alert is sent ends the failure path before the fallback runs
-the call watchdog ending a hung read-only call is a failed call: one alert, one subscription re-run
-a subscription preflight refusal runs no fallback, the alert names it and the original code stands
-one alert per kind and class per hour; a new class or an hour later alerts again
-a failed alert send writes no stamp, so the next failure inside the hour alerts again
-HIMMEL_API_FALLBACK=off still alerts but runs no fallback; a malformed request never falls back
-HIMMEL_API_FALLBACK unset or any value but on is off: no fallback, no sub-fallback row; on still runs it
-an alert goes to the operator chat in access.json as the api-lane-alert kind, and a chat id in .env is never read
-an alert with no operator chat is never dropped silently: stderr, one undelivered row, no stamp, the next failure alerts again
-a stdin prompt whose API call failed is replayed byte for byte on the subscription fallback
-the scratch prompt file is gone after success, a refusal before and after the buffer, and an ordinary failure
-a stdin prompt on a Bash-granted call that ran is still never replayed; a prompt in argv is untouched
-an argv prompt with a closed stdin still starts the call
-a terminal on stdin with no argv prompt is refused with no fallback and no scratch file
-a stdin prompt over 8 MiB is refused with no call, no fallback and no scratch file; 8 MiB itself is kept
-a stdin prompt whose scratch file vanishes after the size check still reaches the call
-a stdin prompt whose scratch file vanishes after the size check is still replayed by the fallback
-a launcher stopped while it buffers a stdin prompt removes the scratch file
-a timer subshell is only ever signalled uncatchably, so it cannot run the launcher cleanup
-a launcher stopped during the subscription fallback still writes the fallback launch record
-a stdin that never closes is cut at the call timeout, refused with no fallback, and leaves no scratch file
-the scratch prompt file is gone after the launcher is terminated mid-call
-a caller with no HIMMEL_API_TOOLS gets no tools (tool-free default, no --allowedTools, no MCP)
-an opted-in caller gets exactly the named set; the full set is reachable only by naming it
-HIMMEL_API_TOOLS=<empty> runs the call tool-free (no --allowedTools, empty --tools)
-HIMMEL_API_TOOLS narrows to a subset of the default grant
-HIMMEL_API_TOOLS can never widen the grant: an unknown, wider or blank entry is refused before any launch
-a lane call from inside a Claude Code session drops the session markers, so it bills as -p/Agent SDK usage
-source metadata is preserved in the secret-free launch record
-a reading of zero left is our estimate, not a block: the named account runs and the API credit answer decides
-no automatic A/B rotation: a named A with zero left runs on A and B stays untouched
-absent key and selector/credential mismatch refuse before any spawn
-conflicting provider (bedrock flag) refuses
-conflicting provider (vertex flag) refuses
-conflicting provider (auth token) refuses
-conflicting provider (openrouter lane) refuses
-lane is OFF without the opt-in and invalid accounts refuse
-argument policy: print only, no bg/cloud/bypass, explicit mode, model and budget
-unverified completion keeps the full reservation as unknown
-judge: bypass flags in any spelling and caller-supplied tool/settings/mcp flags are refused
-only allowlisted caller flags pass; an unknown, attached or clustered flag is refused with no spawn or reservation
---effort, in both spellings, and the positional prompt still pass
---append-system-prompt-file, in both spellings, takes a readable regular file and reaches claude unchanged
---append-system-prompt-file refuses anything but a readable regular file, with no spawn or reservation
---model and --permission-mode refuse dash-led values and the mode is an allowlist, in both spellings
-the exact argv shape scripts/eval/lane-quality/run.sh sends still passes
-an argument terminator is refused so the enforced options stay options
-a cost above the reservation is recorded as overrun, never as settled
-model and job id with JSON-unsafe characters refuse before any spawn
-a retired or unlisted model exits 2 naming the current one, with no spawn, no reservation and no subscription fallback
-a current model id and the opus alias pass the model gate and reach the call
-with enforce_budget on, a budget above the available credit refuses at reservation
-by default a budget above the available credit and past our own cap still runs: only the provider refuses for credit
-a non-API child is stripped of the key and every lane selector
-measure-credit reads the key from a file, refreshes the snapshot and prints only outcome and cost
-with no key in the caller env the launcher reads key-<account>.env beside the ledger, child env only
-a key file readable by others, or none at all, refuses before any reservation or spawn
-HIMMEL_API_ACCOUNT=auto spends the earliest-expiring grant first, never past its cap
-auto routing launches on a snapshot older than 24 h and warns
-auto routing launches with no snapshot file at all, inside the caps
-auto routing goes on past the bank gate when the old reading and the ledger leave no room
-with enforce_budget on, a caller-set optional flag does not widen the cap: an explicit account over our own cap still refuses
-a lane-off refusal never takes the subscription fallback, whatever the kind
-a refusal alerts for the eval kind only: a critic kind or a lane off by design sends none
-a critic call never takes the subscription fallback, for a refusal or a failed call
-a credit-refused auto call marks the account and the same call runs again on the next account
-a stdin prompt is replayed to the rotated call
-rotation stops after one pass: every account credit-refused exits 6 with one alert and one fallback decision
-rotation skips an account already marked exhausted: with the only other account marked, the fallback follows
-rotation never fires for a named account or a call granted Edit, Write or Bash
-a tool-granted auto call refused for credit at its first request rotates through A and B and runs on C
-a tool-granted auto call refused by every account at its first request exits 6 after A, B, C and D, never on the subscription
-a tool-granted auto call refused for credit after it already ran several turns never rotates
-a caller cannot widen the route through the tried list: a malformed list is ignored, a full one refuses
-a credit-too-low result exits 6, the non-retryable code, and the launch record names it exhausted
-an invalid-key result flags the account, exits 6 and the next auto pick skips it
-a plain failure that is neither rejection keeps the call exit code
-a failed call whose permission denials quote the phrase, but whose result does not, is not a rejection
-a successful call whose result text mentions an invalid API key is not a rejection
-auto routing refuses a caller-supplied key, which cannot follow the pick
-a Console refresh does not count already-billed ledger spend twice
-the key reaches claude through the environment only, never through any argv
-a refresh while the Console lags a fresh settlement still counts that settlement
-a refresh holds the ledger lock and refuses while another writer has it
-a refresh takes the ledger lock before it reads the snapshot
-the child never sees the Admin API org keys
-the api lane has no concurrency cap of its own: the 11th and the 20th held calls are admitted, and a call with no credit is still refused
-a grant date that does not exist on the calendar is refused, not rolled over
-the launcher moves per-machine prompt sections out of the cached system prompt
-the main-conversation cache TTL is 5m by default, 1h on request, and a caller CLAUDE_CODE_PROMPT_CACHE_TTL never wins
-a cache TTL or run kind outside the allowlist refuses before any spawn
-the launch record carries kind, TTL and the usage split so a hit rate can be read back
-a result without a usage object records null token counts, never zeros
-cache-report prints a per-kind hit rate and picks the TTL from the measured gaps
-cache-report gives no group to a native release judge row
-a call that exits non-zero settles its reservation instead of leaving it open
-a call killed by a signal settles its reservation too
-a launcher terminated mid-call stops the call and settles its reservation
-a call that outruns the call timeout is stopped, even one ignoring TERM, and settles
-HIMMEL_API_ACCOUNT=C with a graphify kind runs one stubbed call and bills the ledger row to C
-an explicit account C call runs for any kind, like A and B
-auto routes every kind of the himmel repo through the default order
-auto with the graphify kind from another repo is refused before any spawn
-the graph shim runs the lane from a scratch directory: the repo it judged rides in HIMMEL_API_AUTO_REPO_DIR
-a decision-525 policy refusal sends no alert, writes no stamp, runs no fallback and leaves one policy record
-an eval-kind refusal (not the policy one) still alerts, and a graph-pass call failure still alerts
-auto ranks account C like A and B
-account C refuses a wrong key id and a key file that is not mode 600
-HIMMEL_API_ACCOUNT=D runs one stubbed call on key-D.env and bills the ledger row to D
-auto ranks account D like A, B and C
-a graph role map naming D walks D on auto
-a refusal that names the key shows only its last 4 characters
-a rejected key names the account and the key by its last 4 characters only
-judge mapped to B picks B; with the map removed the same call uses the default order
-critic mapped to B picks B; with the map removed the same call uses the default order
-a critic call under auto from a temp directory with no role entry reaches the account chooser
-an unknown kind under auto uses the default account order
-a critic call under auto with a broken role map is still refused and never falls back
-a role mapped to B whose fresh reading has no room runs on B by default, and A is never used
-with enforce_budget on, a role mapped to B whose fresh reading has no room is refused, and A is never used
-a partial map narrows graphify by its live entry and ignores the broken judge entry; money commands still answer
-judge:[B,E] routes to B and says the entry was kept as [B]
-an invalid map: eval and graphify both refuse on the broken map
-a mapped judge from another repo is refused-policy: the map never widens the repo
-a named account never reads the role map
-a kind that is not a role (constructor, probe, other) uses the default order although the map is valid
-with no roles.json an auto graphify call still picks over all accounts and eval uses the default order
-K4: a graphify invalid-key answer on A tags A and sends one graph-key-A alert; an accepted call clears the tag and the sentinel
-K4 sub-row: a judge call accepted on A clears the sentinel a graphify rejection raised, so the next rejection sends again
-K4b: a credit-too-low answer marks exhausted only: no key tag, no graph-key alert, and a planted sentinel survives the next accepted call
-K4c: a judge invalid-key answer tags A and sends no graph-key alert
-K5 and K5b: a broken role map refuses an auto graphify call before any spawn, with no policy record, no fallback and no alert; C91 stays OK
-10425: an unknown balance (no snapshot, BANK-UNKNOWN) is not a block: the call runs on the named account
-10425: a stale balance (BANK-STALE) is not a block: the call runs on the named account
-10425: a locked ledger refuses under its own name, and the alert says ledger-locked, never a bare BANK-UNKNOWN
-10425: a later successful call clears an older exhaustion mark
-10425: our own cap never blocks by default; with enforce_budget on it refuses before any call and names it
-Uj5606a: a preflight that exits nonzero with no output (seam guard exit 96) refuses, and no claude runs
-Uj5606a: a preflight that prints no known verdict refuses; a printed BANK-STALE still proceeds
-a chain calls the accounts in the order it names, whatever the account in the environment says
-a chain stops at the first account that answers and walks on past a credit-exhausted or rejected one
-a chain ending in sub runs the call on the subscription once its accounts are spent, with HIMMEL_API_FALLBACK unset
-a chain without sub never takes the subscription, even with HIMMEL_API_FALLBACK=on
-a user with no API account and the chain sub gets the answer from the subscription, with the lane off and no key
-the chain sub replays a stdin prompt on the subscription
-a malformed chain is refused before any call and never takes the subscription
-a chain with a caller ANTHROPIC_API_KEY fails closed: no account is tried and the subscription never runs
-an explicit HIMMEL_API_FALLBACK=off wins over a chain ending in sub
-a chain naming sub is refused for a judge, critic or eval call, whatever else it holds
-operator opt-in allows judge, critic and eval to use sub only after both API providers refuse
-with the station grant a judge, critic or eval chain walks the API accounts first and never reaches sub while one answers
-with the station grant a judge, critic or eval chain of sub alone runs on the subscription with no API account tried
-a local refusal of one chain account moves on to the next paid account and never reaches sub while one is left
-a provider refusal of the first account and a local refusal of the second still reach sub with the operator switch on
-when every paid account of the chain refuses locally, the operator switch lets the chain reach sub and without it the call is refused
-a caller-controlled node on PATH cannot grant subscription fallback
-an exported command function cannot grant station fallback
-a granted A,B,sub chain retries both marked accounts on the next call
-explicit fallback off wins over a granted chain ending in sub
-operator opt-in keeps later API accounts available when an earlier account has no budget room
-operator opt-in does not treat an unrelated failure quoting a provider refusal as a rejection
-a budget skip between provider refusals keeps the remaining API account available and sub ineligible
-a later attempted account does not record exhaustion for an unrelated error quoting a provider refusal
-with no chain, a judge or eval call takes the subscription only with the station grant; another kind keeps HIMMEL_API_FALLBACK=on
-a judge A,B,sub chain with A marked and B unmarked reaches sub after both providers refuse only with the station grant
-a caller-supplied NODE_OPTIONS preload cannot grant subscription fallback, with or without a chain
-scrub stubs: a tool-free call whose scratch directory falls inside the checkout leaves none either
-a relative or leading-hyphen TMPDIR falls back to the system temp directory
-scrub stubs: nothing is removed when git cannot say whether the file is tracked
-scrub stubs: a tool-free call from a git checkout runs outside it and leaves no package.json
-scrub stubs: a tool-granted call runs in the checkout and its stub is removed, on success and on failure
-scrub stubs: a package.json that was there before the call, tracked or empty, is never removed
-scrub stubs: the subscription fallback leaves none either, tool-free or tool-granted
-probe mode refuses a budget over 0.020 before any call, reservation, alert or fallback
-probe mode refuses another model before any call, reservation, alert or fallback
-probe mode refuses a tool grant before any call, reservation, alert or fallback
-probe mode refuses auto routing before any call, reservation, alert or fallback
-probe mode refuses a fallback opt-in before any call, reservation, alert or fallback
-probe mode refuses an effort before any call, reservation, alert or fallback
-probe mode refuses a run with no reservation, and reads options rather than prompt words
-kind=probe without a reserved run is only a label, as measure-credit uses it
-R8: a malformed HIMMEL_API_PROOF tag is refused-allowance before the reader runs, with no alert, no fallback and no call
-R9: an absent, unreadable or failing reader is refused-allowance and nothing is spawned
-R10: a caller ANTHROPIC_API_KEY on a tagged call is refused allowance-caller-key
-R11: a tagged call reserves under the proof job id with the mapped flags, runs, settles, and prints proof spend
-R12: with the default roster and the real reader a tagged call on a host with no allowance row is refused and nothing is spawned
-R13: every non-PROCEED tagged reserve is refused-allowance with no alert stamp and no fallback, even with HIMMEL_API_FALLBACK=on
-R14: a job id already carrying the proof prefix is not prefixed twice, and a bare one is prefixed once
-P-3: the spawned claude and strip-env.sh carry no proof tag, chief tag or reader seam
-P-4: a ledger that never saw the version, with the reader showing rows, is refused unseeded
-P-14: a reader chain shorter than the ledger anchor is refused as shrunk
-a reader chain that rewrote an earlier row but kept the row count and last id is refused as rewritten, with no spawn
-a reader answer with no chain digest, a short one or a malformed one is allowance-reader-failed and nothing runs
-proof spend settled before a cycle rollover still counts against the allowance for the next tagged call
-P-16: spend books across calls and the call that would pass the allowance is refused without a spawn
-R21: with the isolated VM account, the real reader on the default roster is the only reader a tagged call trusts
-R22: a copy of the default roster whose ledger lives in the default state directory is the default roster, so a moved reader is not run
-R23: a symlink to the default roster is the default roster, so a moved reader is not run
-R24: a fixture roster outside the default state directory still takes the moved reader
-R25: a caller GIT_DIR or GIT_COMMON_DIR cannot point the reader at another checkout
+2666912858 61
+3780319379 77
+1974417293 77
+1730392110 76
+4057769134 82
+1753264862 92
+3315394199 104
+868191224 112
+1436740217 90
+919636487 77
+263287945 70
+2112893588 120
+713865272 107
+1318376295 81
+2836654202 80
+248898833 77
+277687497 113
+2473832999 114
+3447240951 72
+3340959803 93
+24096357 89
+2502668009 64
+2736810757 101
+4189684527 73
+2944483815 96
+787121172 120
+324230708 110
+443233557 88
+967802763 99
+4144025766 98
+4264750757 80
+2720027682 85
+2331849120 95
+2198346129 104
+4178211218 113
+3052248866 126
+1092107401 91
+3473213701 109
+3295923366 101
+1288761693 56
+1216390680 87
+1911013756 104
+2019931995 86
+3205687892 97
+1322124848 75
+168197433 90
+1331753123 91
+4166958458 106
+2817890613 73
+2548392946 94
+4252303728 90
+1589030990 83
+436412890 57
+785485437 105
+1185137038 106
+4127739109 61
+557509478 109
+2318578280 83
+3692061230 67
+1347587868 43
+2129130804 42
+582730526 41
+2170792690 46
+2715456925 58
+2466799408 80
+2721263620 59
+927013391 91
+1236241838 114
+2602805307 65
+4280527391 106
+1296888832 102
+418766015 100
+2316242256 72
+2990211699 70
+1683855715 69
+858843672 68
+1439767562 118
+2321504752 76
+3848574074 82
+3012204639 116
+2107379034 62
+3693853584 97
+173502551 100
+1876204678 86
+2261046533 84
+1334661804 61
+3873238836 67
+2655105940 89
+3868447876 125
+3296918723 75
+67298062 89
+3115168465 83
+2391767385 93
+1707770451 46
+1465813082 108
+1364672110 108
+4020053761 78
+507512556 102
+259673001 125
+3567543040 92
+3608220883 103
+142644500 97
+720456754 80
+1062132318 66
+2903137783 102
+1389152873 82
+333918123 72
+284853043 66
+2597014957 75
+2771170892 80
+742540784 71
+2992954154 60
+900448158 43
+1437994481 137
+1396691933 76
+2168286644 78
+3670544625 117
+1504403923 70
+2960009484 86
+223463402 70
+650930653 80
+1541167885 57
+1987475190 77
+1291895380 53
+3593109955 73
+700863010 84
+4043341190 93
+4071889779 58
+3858580473 67
+2894524601 73
+2498784928 107
+3730796160 108
+494748108 98
+1280480186 33
+2148001125 68
+1346656865 85
+1205998916 36
+780826845 41
+2529991951 61
+3203293084 74
+2952656381 84
+1885998156 85
+1280037235 93
+1387755834 57
+2105869746 85
+832455715 92
+114626471 106
+672645947 112
+1104473066 58
+801431073 63
+85347815 81
+2267971720 40
+2306925783 102
+2346717359 102
+2514549967 127
+3951205332 121
+2010332973 137
+526465600 67
+2139577910 139
+1234685919 104
+1004953746 86
+298048187 110
+2424311168 62
+2558722346 106
+2990197233 103
+3260242745 94
+1041511120 94
+3052364538 100
+2212666992 115
+3644729468 82
+2232187276 112
+3670429301 56
+1555082690 77
+1290760170 105
+2979660839 67
+1673436136 86
+1643453800 93
+3647290699 121
+1483773280 116
+608957215 110
+1940288579 117
+2023516685 133
+3499358956 67
+3136241308 58
+1185692276 69
+593635060 61
+439800716 93
+3990524859 93
+2518554379 100
+2514330950 102
+2907505709 129
+2813611592 118
+141950239 98
+3884745977 98
+3426754235 75
+2096168029 79
+3616009212 92
+121199969 104
+2035669033 94
+3654262299 84
+1091629144 86
+4107998590 80
+4244134545 79
+1730739743 79
+2148226381 84
+4152161247 76
+2864091241 88
+3984028910 76
+2126678352 120
+1797813306 87
+956394865 80
+2461117227 111
+3290198332 128
+2136946400 128
+1547121425 102
+3613473212 85
+1536189275 91
+555436268 72
+1539938954 116
+1014051703 112
+623011834 103
+2080331626 100
+549013180 112
+1855769401 135
+4112905855 88
+1473267743 86
+2311997574 83
 PINNED
 LC_ALL=C sort "$work/pinned.raw" >"$work/pinned"
 
@@ -268,7 +269,7 @@ echo "   listed: $(wc -l <"$work/here" | tr -d ' '), pinned from the unsplit fil
 
 echo "2. every pinned name is still listed, as many times as before"
 lost="$(LC_ALL=C comm -23 "$work/pinned" "$work/here")"
-[ -z "$lost" ] || { printf '%s\n' "$lost" | head -5; fail "case names are missing"; }
+[ -z "$lost" ] || { printf '%s\n' "$lost" | head -5; fail "case names are missing (listed as cksum of the name)"; }
 echo "   missing: 0, added since: $(LC_ALL=C comm -13 "$work/pinned" "$work/here" | wc -l | tr -d ' ')"
 
 echo "3. the same comparison on a copy with one case removed"
@@ -280,6 +281,6 @@ awk -v start="$victim" 'index($0, start) == 1 { skip = 1 } !skip { print } skip 
 cp "$work/cut" "$file"
 list "$work/copy/scripts/api-lane" >"$work/there" || fail "the runner could not list the copy"
 gone="$(LC_ALL=C comm -23 "$work/pinned" "$work/there")"
-echo "   missing from the copy: $gone"
-[ "$gone" = "a grant date that does not exist on the calendar is refused, not rolled over" ] || fail "the removed case was not reported"
+echo "   missing from the copy (cksum of the name): $gone"
+[ "$gone" = "$(printf '%s\n' "a grant date that does not exist on the calendar is refused, not rolled over" | sums)" ] || fail "the removed case was not reported"
 echo "EVIDENCE-CLAIM holds"
