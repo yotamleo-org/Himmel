@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # station-checks.sh — red main, stuck pull requests and forgotten machines, reported to the live chief; reads only, Linux only.
 # usage: station-checks.sh run [--repo DIR]
-# shellcheck disable=SC2329
+# shellcheck disable=SC2016,SC2329
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,12 +34,7 @@ finding() {
 
 deliver() {
     local text="$1" key="$2" out
-    out="$(
-        # shellcheck source=/dev/null
-        . "$ALERT_LIB" >/dev/null 2>&1
-        declare -F chief_first_alert >/dev/null || exit 127
-        chief_first_alert "$key" station-check "$text"
-    )"
+    out="$(timeout -k 5 "$(limit 30)" bash -c '. "$1" >/dev/null 2>&1; declare -F chief_first_alert >/dev/null || exit 127; chief_first_alert "$2" station-check "$3"' _ "$ALERT_LIB" "$key" "$text" </dev/null 9>&-)"
     case "$?:$out" in
         0:chief | 0:operator | 0:repeat) return 0 ;;
         127:*) echo "station-checks: chief_first_alert is not available; kept for the next run: $text" ;;
@@ -80,17 +75,17 @@ run_check() {
 }
 
 read_red_main() {
-    local out="$STATE_DIR/red.read" id sha conc title text="" state="red"
+    local out="$STATE_DIR/red.read" id sha conc text="" state="red"
     (cd "$REPO" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 5 "$(limit 60)" "$GH" run list --branch main --workflow ci.yml --status completed --limit 30 \
-        --json databaseId,headSha,conclusion,event,displayTitle \
-        --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion, .displayTitle] | @tsv') >"$out" </dev/null || return 1
-    while IFS="$TAB" read -r id sha conc title; do
+        --json databaseId,headSha,conclusion,event \
+        --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv') >"$out" </dev/null || return 1
+    while IFS="$TAB" read -r id sha conc _; do
         case "$conc" in
             success) break ;;
             failure | timed_out | startup_failure)
                 [ -z "$RED_RUN" ] || { state="still red"; break; }
                 RED_RUN="$id"
-                text="CI run $id failed at commit ${sha:0:9}${title:+ ($title)}. Read it with gh run view $id, then have the breaking change fixed or reverted." ;;
+                text="CI run $id failed at commit ${sha:0:9}. Read it with gh run view $id, then have the breaking change fixed or reverted." ;;
         esac
     done <"$out"
     [ -z "$RED_RUN" ] || finding "run-$RED_RUN" red 1 "Main is $state: $text"

@@ -122,8 +122,8 @@ STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h
 check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'
 check "arm installed the hourly chores entry beside the feed" 'grep -q "^17 \* \* \* \* .*# HIMMEL-StateChores" "$TMP/tab"'
 check "arm installed the station checks entry, every 15 minutes" 'grep -q "^\*/15 \* \* \* \* .*state-checks-cadence.sh.*# HIMMEL-StateChecks" "$TMP/tab"'
-bash "$CAD" arm --force >/dev/null 2>&1
-check "a forced second arm does not double the checks entry" '[ "$(grep -c "# HIMMEL-StateChecks" "$TMP/tab")" = 1 ]'
+bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
+check "a forced second arm does not double the checks entry" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-StateChecks" "$TMP/tab")" = 1 ]'
 bash "$CAD" status >"$TMP/st2.out" 2>&1
 check "status reads the checks entry" 'grep -q "^ARMED      HIMMEL-StateChecks (\*/15 " "$TMP/st2.out"'
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/checks.calls"\nexit "${STUB_CHECKS_RC:-0}"\n' "$TMP" >"$STUB/checks"
