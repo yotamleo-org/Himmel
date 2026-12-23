@@ -43,7 +43,7 @@ export EV_CHILDREN="$w/children"
 
 run() {
   local rc=0
-  (cd "$w" && exec setsid timeout -s KILL 30 bash "$src/scripts/ci/run-bun-tests.sh" "$1" > "$w/out" 2>&1) &
+  (cd "$w" && exec setsid timeout -s KILL 30 bash "$src/scripts/ci/run-bun-tests.sh" "$1" "$1" > "$w/out" 2>&1) &
   sid=$!
   wait "$sid" 2>/dev/null || rc=$?
   return "$rc"
@@ -74,7 +74,7 @@ echo "exit $rc after $took s"
 [ "$took" -lt 25 ] || fail "nothing stopped the process before the outer limit of 30 s"
 grep -q 'output before the wait' "$w/out" || fail "the output of the stopped process was not printed"
 grep -q '^\[TIMEOUT\] blocked — attempt 1: a bun process reached the 3 s limit and was stopped; last test file started: .*blocked/b\.test\.ts$' "$w/out" || fail "no [TIMEOUT] line names the test file"
-grep -q '^\[FAIL\] blocked — failed both attempts' "$w/out" || fail "the suite was not failed (exit $rc)"
+{ [ "$rc" -ne 0 ] && grep -q '^\[FAIL\] blocked — failed both attempts' "$w/out"; } || fail "the suite was not failed (exit $rc)"
 [ -s "$w/children" ] || fail "the blocking test started no child"
 [ -z "$alive" ] || fail "a child of the stopped process lived on:$alive"
 echo "EVIDENCE-CLAIM holds"

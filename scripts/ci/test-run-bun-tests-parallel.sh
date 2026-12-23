@@ -154,7 +154,7 @@ stopped() {
   while IFS= read -r pid; do
     kill -0 "$pid" 2>/dev/null || continue
     case "$(ps -o stat= -p "$pid")" in Z*) continue ;; esac
-    kill "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1
+    kill -KILL "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1
   done < "$BUN_HANG_PID"
 }
 BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=5 hang hang
