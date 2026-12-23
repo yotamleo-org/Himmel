@@ -424,6 +424,10 @@ a caption or voice transcript, and an empty text. Run it with an allow-listed en
 (`PATH`, `HOME`, `LANG`, `TZ`) so `BRIDGE_ROOT`, `TELEGRAM_ACCESS_PATH` and `BUN_*`
 cannot reach it; `test-bridge-words-seams.sh` shows that spawn.
 
+`jira release operator bridge-words <R>` (the chief's act) records that line for
+each ticket the bridge filed with `create --operator-update`: an `O-` words record
+that grants no placement, and a comment on the ticket quoting the words.
+
 ---
 
 ## Groups & channels
