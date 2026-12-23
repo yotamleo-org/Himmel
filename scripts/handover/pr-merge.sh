@@ -67,7 +67,8 @@ Squash-merges the PR associated with the current handover branch
 squash is the only allowed mode. Defaults to a plain merge; escalates to
 --admin only on a non-cosmetic failure when GH_ADMIN_MERGE_OK=1.
 
-Exits 10 when the current-base interaction gate refuses the merge.
+Exits 10 when the current-base interaction gate refuses the merge, or when the
+--admin retry finds that the base changed or cannot be read.
 
 Refuses (rc=3) if HEAD is not on a `handover/*` branch.
 
@@ -292,7 +293,7 @@ _pm_jira_close() {
     return 0
 }
 
-PM_IC=off PM_NWO="" PM_BASE="" PM_A1="" PM_TIP="" PM_VERDICTS="" PM_CMD_T=0
+PM_IC=off PM_NWO="" PM_BASE="" PM_A1="" PM_TIP="" PM_VERDICTS="" PM_CMD_T=0 PM_MOVED=""
 PM_RUN="$(date +%s).$$"
 _pm_url_nwo() {
     local u="${1%/}"
@@ -305,6 +306,28 @@ _pm_url_nwo() {
     esac
     printf '%s' "$u"
 }
+_pm_in_scope() {
+    local aurl anwo
+    [ -e "$_pm_anchor/scripts/handover/chief-kit/go.sh" ] || return 1
+    aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || aurl=""  # swallow-ok: an unreadable origin means not positively another repo
+    anwo=$(_pm_url_nwo "$aurl") || anwo=""
+    [ -z "$anwo" ] || [ -z "$PM_NWO" ] || [ "$(printf '%s' "$anwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$PM_NWO" | tr '[:upper:]' '[:lower:]')" ]
+}
+# shellcheck disable=SC2329
+_pm_base_check() {
+    local now
+    now=$("${GH_CMD:-$GH_READ_BIN}" pr view "$1" --json baseRefName --jq .baseRefName 2>/dev/null) || now=""  # swallow-ok: an empty base refuses below
+    now=${now%% *}
+    if [ -z "$PM_BASE" ] || [ -z "$now" ]; then
+        echo "PR #$1: the base could not be read; not merged. Run the merge again." >&2
+    elif [ "$PM_BASE" != "$now" ]; then
+        echo "PR #$1: the base changed from $PM_BASE to $now after the interaction gate looked; not merged. Run the merge again." >&2
+    else
+        return 0
+    fi
+    PM_MOVED=1
+    return 1
+}
 if [ "$forge" = "github" ]; then
     _pm_anchor=$(cd "$SCRIPT_DIR/../.." && pwd -P)
     _pm_url=$(git remote get-url origin 2>/dev/null) || _pm_url=""  # swallow-ok: an unreadable origin leaves the nwo empty and refuses on a harness anchor
@@ -313,13 +336,9 @@ if [ "$forge" = "github" ]; then
     # shellcheck disable=SC1091
     if [ -r "$SCRIPT_DIR/../lib/interaction-call.sh" ] && . "$SCRIPT_DIR/../lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
         PM_IC=on
-    elif [ -e "$_pm_anchor/scripts/handover/chief-kit/go.sh" ]; then
-        _pm_aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || _pm_aurl=""  # swallow-ok: an unreadable origin means not positively another repo
-        _pm_anwo=$(_pm_url_nwo "$_pm_aurl") || _pm_anwo=""
-        if [ -z "$_pm_anwo" ] || [ -z "$PM_NWO" ] || [ "$(printf '%s' "$_pm_anwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$PM_NWO" | tr '[:upper:]' '[:lower:]')" ]; then
-            echo "ERR pr-merge: the interaction gate library cannot load from $_pm_anchor — refusing to merge without the interaction check." >&2
-            exit 10
-        fi
+    elif _pm_in_scope; then
+        echo "ERR pr-merge: the interaction gate library cannot load from $_pm_anchor — refusing to merge without the interaction check." >&2
+        exit 10
     fi
 fi
 # shellcheck disable=SC2329
@@ -333,6 +352,7 @@ forge_pre_merge_attempt() {
         interaction_call pr-merge "$PM_RUN" call "$PM_NWO" "$num" "$head" "$PM_BASE" 300 || rc=$?
         PM_A1=$IC_RESULT PM_TIP=$IC_LIVE
     else
+        if _pm_in_scope; then _pm_base_check "$num" || return 1; fi
         [ "$PM_A1" != skip ] || return 0
         what=retry-late
         if [ "$PM_A1" = pass ]; then
@@ -373,7 +393,7 @@ if [ "$PM_IC" = on ] && [ -n "$PM_A1" ] && [ "$PM_A1" != skip ]; then
 fi
 if [ "$merge_rc" -eq 10 ] && [ "$PM_IC" = on ]; then
     rm -f "$merge_err"
-    echo "pr-merge: the interaction gate refused the merge. Run scripts/handover/merge-on-green.sh, or prove the interaction first (see the INTERACTION line above)." >&2
+    [ -n "$PM_MOVED" ] || echo "pr-merge: the interaction gate refused the merge. Run scripts/handover/merge-on-green.sh, or prove the interaction first (see the INTERACTION line above)." >&2
     exit 10
 fi
 if [ "$merge_rc" -eq 0 ]; then
