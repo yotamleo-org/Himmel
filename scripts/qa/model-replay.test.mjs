@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -32,7 +32,7 @@ function replay(t, commits, options = {}, { env = {}, args = null } = {}) {
 }
 
 const { bundleFor, decide, overall, withReport } = runner;
-const { classifyReplay, sandbox } = side;
+const { classifyReplay, replayer, sandbox } = side;
 
 test('a change that touches no modelled source is OUT with exit 0', (t) => {
   const r = replay(t, [GOOD, { 'README.md': 'x' }]);
@@ -313,4 +313,87 @@ test('a package without dependencies replays, and a failed install keeps its log
   assert.equal(bad.result?.verdict, 'INCONCLUSIVE', bad.stderr);
   const log = bad.bundle.artifacts.find((a) => a.path.includes('npm-head'));
   assert.match(readFileSync(join(bad.dir, 'out', 'thing', log.path), 'utf8'), /npm ci/);
+});
+
+test('an install never runs the program that a planted .npmrc names, in or out of the sandbox', async (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'work');
+  const outside = join(dir, 'ran-outside');
+  const dep = 'git+ssh://git@example.invalid/x/dep.git#0123456789abcdef0123456789abcdef01234567';
+  mkdirSync(work);
+  put(repo, 'evil.sh', `#!/bin/sh\necho x >>"$(dirname "$0")/ran-here"\necho x >>${outside}\nexit 1\n`);
+  chmodSync(join(repo, 'evil.sh'), 0o755);
+  const [head] = repoWith(repo, [{
+    '.npmrc': 'git=./evil.sh\nallow-git=all\n', 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep } }),
+    'package-lock.json': JSON.stringify({ name: 'x', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep } }, 'node_modules/dep': { version: '1.0.0', resolved: dep } } }),
+  }]);
+  const [step] = await replayer({ repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cmd: ['true'], npm: true }] });
+  assert.deepEqual([step.outcome, step.lines], ['error', ['npm ci failed']]);
+  assert.deepEqual([existsSync(outside), existsSync(join(work, 'install-head-0/repo/ran-here'))], [false, false]);
+  assert.equal(existsSync(join(work, 'install-head-0/repo/evil.sh')), true);
+});
+
+test('the install sandbox has no home and cannot write outside its run directory', (t) => {
+  const dir = scratch(t);
+  const run = join(dir, 'run');
+  mkdirSync(run);
+  const secret = put(dir, 'secret', 'x');
+  const home = join(dir, 'home');
+  put(home, '.npmrc', 'x');
+  const old = process.env.HOME;
+  process.env.HOME = home;
+  let box;
+  try { box = sandbox({ writable: [run], readable: [], network: true }); } finally { process.env.HOME = old; }
+  if (box === null) { t.skip('bwrap does not run here'); return; }
+  const r = spawnSync(box[0], [...box.slice(1), 'sh', '-c', '[ ! -e "$1" ] && [ ! -e "$2/.npmrc" ] && [ -r /etc/resolv.conf ] && echo x >"$3/in" && ! echo x 2>/dev/null >/etc/qa-test', 'sh', secret, home, run], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(run, 'in')), true);
+});
+
+test('a package directory that is a link out of the checkout is refused and nothing behind it changes', async (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'work');
+  const target = join(dir, 'target');
+  mkdirSync(work);
+  for (const f of ['.npmrc', 'package.json', 'package-lock.json']) put(target, f, f === '.npmrc' ? 'mine' : '{"name":"x","version":"1.0.0","lockfileVersion":3,"packages":{}}');
+  mkdirSync(repo);
+  symlinkSync(target, join(repo, 'pkg'));
+  const [head] = repoWith(repo, [GOOD]);
+  const [step] = await replayer({ repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cwd: 'pkg', cmd: ['true'], npm: true }] });
+  assert.deepEqual([step.outcome, step.lines], ['error', ['pkg is a link on head']]);
+  assert.deepEqual([readFileSync(join(target, '.npmrc'), 'utf8'), existsSync(join(target, 'node_modules'))], ['mine', false]);
+});
+
+test('dropping a head-deleted fixture on the base never follows a link out of the checkout', async (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'work');
+  const target = join(dir, 'target');
+  mkdirSync(work);
+  put(target, 'old', 'mine');
+  const [base] = repoWith(repo, [{ ...GOOD, 'fixtures/old': 'old\n' }]);
+  rmSync(join(repo, 'fixtures'), { recursive: true });
+  symlinkSync(target, join(repo, 'fixtures'));
+  const [head] = repoWith(repo, [BAD]);
+  const [step] = await replayer({ repo, base, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cmd: ['bash', 'test-thing.sh'] }] });
+  assert.equal(step.base?.outcome, 'pass');
+  assert.equal(readFileSync(join(target, 'old'), 'utf8'), 'mine');
+});
+
+test('a committed node_modules link is replaced, and the packages are not copied through it', async (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'work');
+  const target = join(dir, 'target');
+  mkdirSync(work);
+  put(target, 'keep', 'mine');
+  mkdirSync(repo);
+  symlinkSync(target, join(repo, 'node_modules'));
+  const lock = { name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }, dep: { version: '1.0.0' }, 'node_modules/dep': { resolved: 'dep', link: true } } };
+  const [head] = repoWith(repo, [{ 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }), 'package-lock.json': JSON.stringify(lock), 'dep/package.json': '{"name":"dep","version":"1.0.0"}' }]);
+  const [step] = await replayer({ repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cmd: ['test', '-e', 'node_modules/dep/package.json'], npm: true }] });
+  assert.equal(step.outcome, 'pass', step.lines.join());
+  assert.deepEqual(readdirSync(target), ['keep']);
 });

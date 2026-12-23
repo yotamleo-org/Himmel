@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -14,13 +14,13 @@ const RANDOM_NAME = /(RUN\/scratch\/[^/\s:'"]*)(\.[A-Za-z0-9]{6,}|[_-](?=[A-Za-z
 const keyOf = (line) => line.replace(RANDOM_NAME, '$1*').replace(/\b\d+(\.\d+)?\s?m?s\b/g, 'TIME');
 export const shared = (a, b) => a.keys.filter((k) => b.keys.includes(k));
 
-export function sandbox({ writable, readable }) {
+export function sandbox({ writable, readable, network = false }) {
   const home = homedir();
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
-  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', home, ...see([...tools, ...readable]),
-    ...writable.flatMap((p) => ['--bind', p, p]), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
+  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', home, ...see([...tools, ...readable, ...(network && existsSync('/etc/resolv.conf') ? [realpathSync('/etc/resolv.conf')] : [])]),
+    ...writable.flatMap((p) => ['--bind', p, p]), ...(network ? [] : ['--unshare-net']), '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;
 }
 
@@ -41,6 +41,8 @@ export function checkoutSide(repo, commit, dir) {
   return dir;
 }
 
+const isPlainDir = (top, rel) => realpathSync(join(top, rel)) === join(realpathSync(top), rel);
+
 export function replayer({ repo, base, head, work, settings }) {
   const breach = new RegExp(settings.breach);
   const installs = new Map();
@@ -52,7 +54,7 @@ export function replayer({ repo, base, head, work, settings }) {
   function freshEnv(run) {
     const dirs = { HOME: join(run, 'home'), TMPDIR: join(run, 'scratch'), HIMMEL_TMP_ROOT: join(run, 'himmel_tmp') };
     for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true, mode: 0o700 });
-    const env = cleanEnv({ ...dirs, SUITE_LOCK_WAIT: '60', npm_config_cache: join(homedir(), '.npm') });
+    const env = cleanEnv({ ...dirs, SUITE_LOCK_WAIT: '60' });
     for (const k of ['HIMMEL_SUITE_SEMAPHORE_DIR', 'HIMMEL_SUITE_SLOTS']) if (process.env[k]) env[k] = process.env[k];
     return env;
   }
@@ -61,19 +63,22 @@ export function replayer({ repo, base, head, work, settings }) {
     const named = step.cmd.map((a) => join(step.cwd ?? '', a)).filter((p) => /test/.test(p));
     for (const p of new Set([...named, ...support])) {
       if (blobOf(repo, head, p) !== null) git(dir, ['checkout', '--quiet', head, '--', `:(literal)${p}`]);
-      else if (support.includes(p)) rmSync(join(dir, p), { force: true });
+      else if (support.includes(p)) git(dir, ['rm', '--quiet', '--force', '--ignore-unmatch', '--', `:(literal)${p}`]);
     }
   }
 
   async function install(side, commit, step) {
     const run = join(work, `install-${side}-${installs.size}`);
-    const env = freshEnv(run);
+    const env = { ...freshEnv(run), npm_config_cache: join(run, 'npm-cache'), npm_config_userconfig: join(run, 'no-user-npmrc'), npm_config_globalconfig: join(run, 'no-global-npmrc'), npm_config_allow_git: 'none' };
     const top = checkoutSide(repo, commit, join(run, 'repo'));
     if (side === 'base') headTests(top, step);
     const dir = join(top, step.cwd ?? '');
     const log = join(work, `npm-${side}-${installs.size}.log`);
-    const r = await runBounded(['npm', 'ci', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir, env, timeoutS: settings.timeout_s, log });
-    return { ok: r.exit === 0, modules: join(dir, 'node_modules'), log };
+    if (!isPlainDir(top, step.cwd ?? '')) return { ok: false, log: null };
+    rmSync(join(dir, '.npmrc'), { recursive: true, force: true });
+    const box = sandbox({ writable: [run], readable: [], network: true });
+    const r = await runBounded([...(box ?? []), 'npm', 'ci', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir, env, timeoutS: settings.timeout_s, log });
+    return { ok: r.exit === 0, modules: join(dir, 'node_modules'), log, boxed: box !== null };
   }
 
   async function once(side, commit, step) {
@@ -84,17 +89,21 @@ export function replayer({ repo, base, head, work, settings }) {
     if (side === 'base') headTests(dir, step);
     const cwd = join(dir, step.cwd ?? '');
     if (!existsSync(cwd)) return { outcome: 'error', infra: 'replay-error', lines: [`${step.cwd} is absent on ${side}`], log: null };
+    if (!isPlainDir(dir, step.cwd ?? '')) return { outcome: 'error', infra: 'replay-error', lines: [`${step.cwd} is a link on ${side}`], log: null };
+    let boxed = true;
     if (step.npm) {
       const key = `${side} ${step.cwd}`;
       if (!installs.has(key)) installs.set(key, await install(side, commit, step));
       const got = installs.get(key);
+      boxed = got.boxed;
       if (!got.ok) return { outcome: 'error', infra: 'replay-error', lines: ['npm ci failed'], log: got.log };
+      rmSync(join(cwd, 'node_modules'), { recursive: true, force: true });
       if (existsSync(got.modules)) cpSync(got.modules, join(cwd, 'node_modules'), { recursive: true, verbatimSymlinks: true });
     }
     const box = sandbox({ writable: [run], readable: [objects] });
     const cmd = ['bash', '-c', SLOT, 'qa-replay', join(REPO, 'scripts/lib/suite-semaphore.sh'), ...(box ?? []), ...step.cmd];
     const r = await runBounded(cmd, { cwd, env, timeoutS: settings.timeout_s, log });
-    return { ...classifyReplay(r, breach, run), exit: r.exit, wallS: r.wallS, log, boxed: box !== null };
+    return { ...classifyReplay(r, breach, run), exit: r.exit, wallS: r.wallS, log, boxed: boxed && box !== null };
   }
 
   async function step(s) {
