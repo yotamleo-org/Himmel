@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
+import { ROWS } from "./rows";
+import { DIRECT, OPERATOR, type World } from "./world";
 
 const posix = process.platform !== "win32";
 
@@ -21,10 +23,7 @@ describe.if(posix)("the harness against the real poller", () => {
     expect(run).toStartWith("0 ");
     const rows = JSON.parse(readFileSync(join(dir, "rows.json"), "utf8")) as { id: string; status: string; ms: { thread: number | null } }[];
     const ids = rows.map((r) => r.id);
-    for (let i = 1; i <= 16; i++) expect(ids.some((id) => id === `1.${i}` || id === `1.${i}a`)).toBe(true);
-    for (let i = 1; i <= 10; i++) expect(ids).toContain(`2.${i}`);
-    expect(ids).toContain("M1");
-    expect(ids).toContain("M2");
+    expect(ids).toEqual("1.1 1.2 1.3 1.4a 1.4b 1.4c 1.4d 1.5 1.6 1.7 1.8 1.9 1.10 1.11 1.12 1.13 1.14 1.15 1.16 M1 M2 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 2.10".split(" "));
     expect(rows.filter((r) => r.status === "fail")).toEqual([]);
     expect(rows.find((r) => r.id === "1.6")!.ms.thread).not.toBeNull();
   });
@@ -59,6 +58,33 @@ describe.if(posix)("sudo", () => {
     expect(seen.direct).toEqual({ code: 1, refused: 1 });
     expect(seen.fromPoller).toEqual(seen.installed ? ["lockdown", "op-request", "approve"] : []);
   });
+});
+
+function worldThatSent(rc: number, id: string): World {
+  const sends = ["/halt", `[telegram from=${OPERATOR} chat=${DIRECT}] reply e2e-1.15`, "e2e-1.16a", "e2e-1.16b"].map((text) => ({ ts: 2, verb: "send", id, text, rc }));
+  const seen = { pushed: 0, picked: 0, messageId: 1, chat: DIRECT, marked: 1, sends, lines: ["held"], listCalls: 0 };
+  return {
+    thread: "live", setup() {}, say: async () => seen, answer: async () => {}, t3Calls: () => [], tg: { calls: [], picked: new Map() },
+    push: () => ({ update: 1 }), settle: async () => 0, observe: () => seen,
+  } as unknown as World;
+}
+
+describe.each(["1.12", "1.15", "1.16"])("row %s", (id) => {
+  const verdict = async (rc: number, thread: string) => {
+    const o = await ROWS.find((r) => r.id === id)!.run(worldThatSent(rc, thread));
+    return o.baseline ?? o.target ?? "pass";
+  };
+  test("passes on a send that reached the live thread", async () => expect(await verdict(0, "live")).toBe("pass"));
+  test("is red for a failed send", async () => expect(await verdict(1, "live")).not.toBe("pass"));
+  test("is red for a send to another thread", async () => expect(await verdict(0, "stale")).not.toBe("pass"));
+});
+
+test.if(posix)("HTTP: a child the harness did not build is refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tg-e2e-child-"));
+  const p = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "harness.ts"), "--child", "--rows", "none"], { env: { PATH: process.env.PATH!, HOME: dir, TMPDIR: dir, E2E_T3_DIR: dir }, stdin: new Blob([JSON.stringify({ dir })]), stdout: "ignore", stderr: "pipe" });
+  expect(await new Response(p.stderr).text()).toContain("only the harness starts this");
+  expect(await p.exited).toBe(3);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("the HTTP front records curl-shaped calls and takes only the made-up token", async () => {

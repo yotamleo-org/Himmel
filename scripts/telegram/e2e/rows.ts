@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { toDefaultChief } from "../reply-chat";
 import { replyViaOutbox } from "../poller";
 import { readRoutes } from "../routes";
-import { CHIEF, DIRECT, NEEDS_YOU, OLD_THREAD, OPERATOR, REPO, type Delivery, type Trace, type World } from "./world";
+import { CHIEF, DIRECT, NEEDS_YOU, OLD_THREAD, OPERATOR, REPO, type Call, type Delivery, type Trace, type World } from "./world";
 
 export type Slice = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "none";
 export type Outcome = { baseline?: string; target?: string; note?: string; trace?: Trace; unbuilt?: boolean };
@@ -24,9 +24,9 @@ export const BUILT: Record<Slice, () => boolean> = {
 
 const withRegistry = (w: World, defaultChief = CHIEF) => w.setup({ defaultChief, registry: { [CHIEF]: w.thread } });
 
-const has = (d: Delivery, w: World, marker: string, thread = w.thread): boolean => d.sends.some((s) => s.rc === 0 && s.id === thread && s.text.includes(marker));
+const landed = (sends: Call[], thread: string, marker = ""): Call[] => sends.filter((s) => s.verb === "send" && s.rc === 0 && s.id === thread && s.text.includes(marker));
 const delivered = (d: Delivery, w: World, marker: string, thread = w.thread): string | undefined =>
-  has(d, w, marker, thread) ? undefined : `not in the thread (bot said: ${d.lines.join(" / ").slice(0, 120) || "nothing"})`;
+  landed(d.sends, thread, marker).length ? undefined :`not in the thread (bot said: ${d.lines.join(" / ").slice(0, 120) || "nothing"})`;
 
 async function typed(w: World, chat: number, text: string, extra: Record<string, unknown> = {}) {
   const d = await w.say(chat, { text, ...extra });
@@ -44,7 +44,7 @@ async function chiefAsks(w: World, chat: number, name: string, text: string, kin
 async function media(w: World, marker: string, fields: Record<string, unknown>, wants: RegExp): Promise<Outcome> {
   withRegistry(w);
   const d = await w.say(DIRECT, fields);
-  const line = d.sends.find((s) => s.rc === 0 && s.id === w.thread && s.text.includes(marker))?.text ?? "";
+  const line = landed(d.sends, w.thread, marker)[0]?.text ?? "";
   return { target: line === "" ? delivered(d, w, marker) : wants.test(line) && line.includes(String(d.messageId)) ? undefined : "delivered without its path or message id", trace: d };
 }
 
@@ -109,7 +109,7 @@ export const ROWS: Row[] = [
     const named = await typed(w, DIRECT, "e2e-1.5 registered default");
     w.setup();
     const d = await typed(w, DIRECT, "e2e-1.5b alias default");
-    return { baseline: delivered(named, w, "e2e-1.5 "), target: delivered(d, w, "e2e-1.5b"), trace: has(d, w, "e2e-1.5b") ? d : named };
+    return { baseline: delivered(named, w, "e2e-1.5 "), target: delivered(d, w, "e2e-1.5b"), trace: landed(d.sends, w.thread, "e2e-1.5b").length ? d : named };
   } },
   { id: "1.6", title: "Direct Chief, /chief <name> <text>, speed", slice: ["A"], real: true, run: async (w) => {
     withRegistry(w);
@@ -140,7 +140,7 @@ export const ROWS: Row[] = [
     const bridge = join(w.dir, "bridge");
     await toDefaultChief(bridge, readRoutes().defaultChief, { from: OPERATOR, chat_id: OPERATOR }, "e2e-1.10 forwarded ask", (c, t, n) => replyViaOutbox(bridge, c, t, n));
     await w.quiet();
-    const send = w.t3Calls().slice(before).find((c) => c.verb === "send" && c.rc === 0 && c.id === w.thread && c.text.includes("e2e-1.10"));
+    const send = landed(w.t3Calls().slice(before), w.thread, "e2e-1.10")[0];
     return { target: send ? undefined : "not in the thread", note: "the front-desk model run itself is not exercised", trace: { pushed: picked, picked, messageId: 0, chat: OPERATOR, thread: send?.ts } };
   } },
   { id: "1.11", title: "button Send to chief", slice: ["B"], run: async (w) => {
@@ -155,7 +155,7 @@ export const ROWS: Row[] = [
   { id: "1.12", title: "fleet command with a T3 chief", slice: ["G"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(OPERATOR, { text: "/halt" });
-    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: d.sends.some((s) => s.rc === 0) || d.lines.some((l) => /(\/halt|command)[^.]*\b(removed|no longer)\b/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
+    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: landed(d.sends, w.thread).length || d.lines.some((l) => /(\/halt|command)[^.]*\b(removed|no longer)\b/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
   } },
   { id: "1.13", title: "approve reply in a reply group", slice: [], run: (w) => approve(w, NEEDS_YOU, 4242, "b") },
   { id: "1.14", title: "a bare six-digit number is replaced", slice: [], run: async (w) => {
@@ -167,7 +167,7 @@ export const ROWS: Row[] = [
   { id: "1.15", title: "the thread line names how to answer", slice: ["G"], run: async (w) => {
     withRegistry(w);
     const d = await typed(w, DIRECT, "e2e-1.15 words");
-    const line = d.sends.find((s) => s.text.includes("e2e-1.15"))?.text ?? "";
+    const line = landed(d.sends, w.thread, "e2e-1.15")[0]?.text ?? "";
     return { baseline: line.startsWith(`[telegram from=${OPERATOR} chat=${DIRECT}`) ? undefined : "no bridge tag", target: /chief-route|\breply\b|\back\b/.test(line.replace("e2e-1.15 words", "")) ? undefined : "names no way to answer", trace: d };
   } },
   { id: "1.16", title: "confirmation speed with a slow T3 send", slice: ["A"], run: async (w) => {
@@ -179,8 +179,8 @@ export const ROWS: Row[] = [
     await w.settle(b.update);
     const first = w.observe({ ...a, picked: w.tg.picked.get(a.update)! }, calls, at);
     const second = w.observe({ ...b, picked: w.tg.picked.get(b.update)! }, calls, at);
-    const order = first.sends.filter((s) => s.text.includes("e2e-1.16")).map((s) => /e2e-1\.16(.)/.exec(s.text)![1]).join("");
-    const sendA = first.sends.find((s) => s.text.includes("e2e-1.16a"));
+    const order = landed(first.sends, w.thread, "e2e-1.16").map((s) => /e2e-1\.16(.)/.exec(s.text)![1]).join("");
+    const sendA = landed(first.sends, w.thread, "e2e-1.16a")[0];
     const blocked = !second.marked || !sendA || second.marked > sendA.ts;
     return {
       baseline: order === "ab" ? undefined : `delivered out of order or lost: "${order}"`,
@@ -259,7 +259,7 @@ export const ROWS: Row[] = [
     const at = w.tg.calls.length;
     await w.run(["bash", "-c", `. "$1"; merge_block_alert e2e/repo 1 ${"a".repeat(40)} "e2e-2.8 rule"`, "e2e", join(REPO, "scripts", "lib", "merge-block-alert.sh")]);
     await w.quiet();
-    const toThread = w.t3Calls().slice(calls).some((c) => c.verb === "send" && c.rc === 0 && c.id === w.thread);
+    const toThread = landed(w.t3Calls().slice(calls), w.thread).length > 0;
     const paged = w.tg.calls.length > at || existsSync(join(w.dir, "curl.log"));
     return { target: toThread && !paged ? undefined : toThread ? "sent to the thread and also paged" : "the T3 chief is not found" };
   } },

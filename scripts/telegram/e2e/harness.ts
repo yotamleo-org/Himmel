@@ -30,7 +30,7 @@ async function parent(): Promise<number> {
 
   const log = Bun.file(join(dir, "poller.log"));
   const world = new Blob([JSON.stringify({ dir, real })]);
-  const child = Bun.spawn([process.execPath, import.meta.path, "--child", ...process.argv.slice(2)], { cwd: REPO, env, stdin: world, stdout: "inherit", stderr: log });
+  const child = Bun.spawn([process.execPath, "--no-env-file", import.meta.path, "--child", ...process.argv.slice(2)], { cwd: REPO, env, stdin: world, stdout: "inherit", stderr: log });
   const rc = await child.exited;
   if (rc !== 0) console.error(`harness: exit ${rc}; scratch and poller log kept in ${dir}`);
   else if (process.argv.includes("--keep")) console.error(`harness: scratch kept in ${dir}`);
@@ -47,6 +47,7 @@ const since = (t: Trace | undefined, key: "picked" | "marked" | "first" | "threa
 
 async function child(): Promise<number> {
   const { dir, real } = (await Bun.stdin.json()) as { dir: string; real?: Real };
+  if (process.env.E2E_T3_DIR !== dir || process.env.HOME !== join(dir, "home")) { console.error("harness: only the harness starts this"); return 3; }
   const refused = refuseSudo();
   const tg = makeFakeTelegram(TOKEN);
   globalThis.fetch = tg.fetch;
