@@ -124,7 +124,7 @@ export function resolveBankTargets(base, local, bankIds) {
 
 function parseDotenv(file, { optional = false } = {}) {
   const out = {};
-  if (!existsSync(file)) return out;
+  if (!optional && !existsSync(file)) return out;
   let text;
   try { text = readFileSync(file, 'utf8'); }
   catch (e) {

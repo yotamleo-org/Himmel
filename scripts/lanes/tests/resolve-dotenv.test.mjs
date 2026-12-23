@@ -1,5 +1,5 @@
 // scripts/lanes/tests/resolve-dotenv.test.mjs
-// Promise: an unreadable .env stops the lane instead of being skipped with one warning, or a broken himmel.conf is skipped too.
+// Promise: an unreadable .env is skipped with one warning, and an unreadable himmel.conf still fails.
 // Read errors are injected by a preload: a mode-000 file is still readable by root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ syncBuiltinESMExports();
 const primary = join(root, 'primary');
 const linked = join(root, 'linked');
 mkdirSync(primary);
-const git = (...args) => execFileSync('git', ['-C', primary, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { env: baseEnv, stdio: 'ignore' });
+const git = (...args) => execFileSync('git', ['-C', primary, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { env: { ...baseEnv, GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'ignore' });
 git('init', '-q');
 git('commit', '-q', '--allow-empty', '--no-verify', '-m', 'fixture');
 git('worktree', 'add', '-q', '--detach', linked);
@@ -98,6 +98,12 @@ test('ENOENT after the existence check, and an absent .env, are silent', () => {
   const absent = run({ main: PAID, faults: { main: 'EACCES' } });
   assert.ok(!ids(absent).includes('codex'));
   assert.equal(absent.stderr, skipped(absent, 'main', 'EACCES'));
+});
+
+test('a .env whose permission error hides it from an existence check is still reported', () => {
+  const res = run({ main: PAID, faults: { checkout: 'EACCES' } });
+  assert.ok(ids(res).includes('codex'));
+  assert.equal(res.stderr, skipped(res, 'checkout', 'EACCES'));
 });
 
 test('an unreadable himmel.conf still fails after .env is skipped', () => {

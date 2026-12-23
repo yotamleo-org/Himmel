@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-13222.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-w="$(cd "$w" && pwd -P)"
+w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
 mkdir -p "$w/repo/scripts/himmelctl" "$w/home/.himmel" || fail "no fixture tree"
 cp -R "$src/scripts/lanes" "$src/scripts/lib" "$w/repo/scripts/" || fail "cannot copy the resolver"
 cp -R "$src/scripts/himmelctl/lib" "$w/repo/scripts/himmelctl/" || fail "cannot copy the config keys"
@@ -36,7 +36,7 @@ echo "1. the lane list with an unreadable .env"
 run "$w/repo/.env"
 rc=$?
 echo "   exit $rc"
-grep -E 'skipping|EACCES' "$w/err" | head -n 2
+grep -E 'skipping|EACCES' "$w/err" | sed "s#$w#SCRATCH#g" | head -n 2
 [ "$rc" = 0 ] || fail "the resolver exits $rc on an unreadable .env"
 node -e 'const l = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (!l.length) process.exit(1)' "$w/out" || fail "stdout is not a lane list"
 [ "$(cat "$w/err")" = "lanes: skipping unreadable $w/repo/.env (EACCES)" ] || fail "stderr is not the one line naming the skipped file"
@@ -46,5 +46,5 @@ run "$w/home/.himmel/himmel.conf"
 rc=$?
 echo "   exit $rc"
 [ "$rc" != 0 ] || fail "an unreadable himmel.conf was ignored"
-grep -q "injected, open $w/home/.himmel/himmel.conf" "$w/err" || fail "the failure is not the himmel.conf read"
+grep -Fq "injected, open $w/home/.himmel/himmel.conf" "$w/err" || fail "the failure is not the himmel.conf read"
 echo "EVIDENCE-CLAIM holds"
