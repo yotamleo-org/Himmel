@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the scratch cleanup keeps a ticket folder whose git worktree was registered through a link to the scratch root, and still lists a folder without a worktree.
+# not-shown: worktree.sh prune, a macOS run, or a cleanup with --apply; git records a worktree by the path it was given (https://git-scm.com/docs/git-worktree#_details)
 # verify: fix
 # mutate: scripts/tmp-reap.sh::(cd "$w" 2>/dev/null && pwd -P) || :
 set -u
@@ -17,7 +18,7 @@ mkdir -p "$disk" "$tmp/empty" "$tmp/home"
 ln -s "$disk" "$link"
 
 git init -q "$main" || fail "the fixture repository could not be made"
-git -C "$main" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m x || fail "the fixture commit failed"
+git -C "$main" -c user.email=fixture -c user.name=fixture -c commit.gpgsign=false commit -q --allow-empty -m x || fail "the fixture commit failed"
 for n in 9001 9002; do
     mkdir "$disk/$project-$n"
     git -C "$main" worktree add -q --detach "$disk/$project-$n/wt" || fail "the fixture worktree could not be added"
