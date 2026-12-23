@@ -334,6 +334,36 @@ for row in 'duplicate ticket ACME-2@@[{"key":"ACME-2"},{"key":"ACME-2"}]' 'must 
     has "tracks: malformed snapshot $snap is refused by the validator" "$(cat "$WORK/bad-err")" "${row%%@@*}"
 done
 
+TM="$WORK/track-mirror"; mkdir -p "$TM"
+mkticket() {
+    printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\nfixVersions: %s\nlabels: %s\nparent: %s\nsector: %s\n---\n\nfixVersions: ["v9"]\n' \
+        "$1" "$2" "$3" "$4" "$5" "$6" > "$TM/ACME-$1.md"
+}
+printf '%s' '{"plan":{"buckets":[]},"overlay":null,"tracks":[{"id":"main","title":"Main","kind":"ordered","keys":["ACME-1"],"epics":["ACME-99"],"sectors":["core"],"labels":["cost"]}]}' > "$WORK/strict.json"
+export HIMMEL_FILL_ORDER="$SR/strict.jsonl"
+apply strict "$(code_of strict)" 1933; check "check-tracks: fixture record applied" 0 "$?"
+check_tracks() { HOLDS_MIRROR="$TM" bash "$SUT" check-tracks --fill-order "$HIMMEL_FILL_ORDER" "$@" 2>&1; }
+mkticket 1 "To Do" '["v1"]' '[]' null null
+mkticket 2 "In Progress" '["v1"]' '[]' '"ACME-99"' null
+mkticket 3 "To Do" '["v1"]' '[]' null '"core"'
+mkticket 4 "To Do" '["v1"]' '["cost"]' null null
+mkticket 5 "Done" '["v1"]' '[]' null null
+mkticket 6 "To Do" '["v2"]' '[]' null null
+out="$(check_tracks --version v1)"; check "check-tracks: every open ticket placed" 0 "$?"
+has "check-tracks: counts the open tickets" "$out" "4 open v1 tickets, all on a track"
+mkticket 7 "To Do" '["v1"]' '["other"]' null null
+out="$(check_tracks --version v1)"; check "check-tracks: an open ticket with no track fails" 1 "$?"
+has "check-tracks: names the ticket" "$out" "no track: ACME-7"
+lacks "check-tracks: a done ticket is not owed a track" "$out" "ACME-5"
+lacks "check-tracks: another version is out of scope" "$out" "ACME-6"
+out="$(check_tracks --version v3)"; check "check-tracks: a version no ticket carries is no pass" 5 "$?"
+printf 'no frontmatter\n' > "$TM/ACME-8.md"
+check_tracks --version v1 >/dev/null; check "check-tracks: an unreadable mirror file is no pass" 5 "$?"
+rm "$TM/ACME-8.md"
+HIMMEL_FILL_ORDER="$SR/none.jsonl" check_tracks --version v1 >/dev/null; check "check-tracks: no record is no pass" 5 "$?"
+check_tracks >/dev/null; check "check-tracks: a version is required" 2 "$?"
+export HIMMEL_FILL_ORDER="$REC"
+
 allowed="scripts/handover/chief-kit/priority.sh
 scripts/handover/chief-kit/fill_order.py
 scripts/handover/chief-kit/test-priority.sh
