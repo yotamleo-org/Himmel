@@ -119,6 +119,7 @@ make_mock_clone() {
     cp "$SRC_SCRIPTS/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$SRC_SCRIPTS/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
     cp "$SRC_SCRIPTS/lib/vm-mode.sh"           "$clone/scripts/lib/vm-mode.sh"
+    cp "$SRC_SCRIPTS/lib/vm-ssh-opts.sh"       "$clone/scripts/lib/vm-ssh-opts.sh"
     cp "$SRC_SCRIPTS/upstreams/update-marketplaces.sh" "$clone/scripts/upstreams/update-marketplaces.sh"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
