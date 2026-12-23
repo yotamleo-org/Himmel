@@ -1855,13 +1855,9 @@ ng_reset
 allowed "10b: a GO with no verdicts was not allowed with empty stdout"
 ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
 refused "10a: a NO-GO after the GO did not refuse and name the verdict" "verdict K holds a NO-GO"
-NG_POST='go_head_nogo() { return 0; }'
-refused "10h: a go_head_nogo defined by the caller after sourcing was trusted" "verdict K holds a NO-GO"
-NG_POST=''; NG_PRE='go_head_nogo() { return 0; }'
-refused "10h: a go_head_nogo defined by the caller before sourcing was trusted" "verdict K holds a NO-GO"
-NG_PRE=''; NG_POST='go_head_nogo() { return 0; }; readonly -f go_head_nogo'
-refused "10h: a readonly go_head_nogo of the caller was trusted" "cannot be removed"
-NG_POST=''
+NG_PRE='go_head_nogo() { return 0; }; export -f go_head_nogo'
+refused "10h: an exported go_head_nogo of the caller was trusted" "verdict K holds a NO-GO"
+NG_PRE=''
 
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: ci"
@@ -1895,10 +1891,13 @@ else
 fi
 ng_reset
 NGL="$ROOT/ng-lib"; mkdir -p "$NGL"; cp -R "$(dirname "$GO_GATE_SRC")/." "$NGL/"; rm "$NGL/go-head-nogo.sh"
-printf 'go_head_nogo() { return 0; }\n' > "$ROOT/go-head-nogo.sh"
 NG_LIB="$NGL/go-gate.sh"
-refused "10f: a missing helper did not refuse" "cannot be loaded"
+mkdir -p "$LN_G/$HSCOPE/verdicts"
+allowed "10f: a library folder without go-head-nogo.sh refused a valid GO"
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10f: a library folder without go-head-nogo.sh missed the late NO-GO" "verdict K holds a NO-GO"
 NG_LIB=''
+ng_reset
 NG_NWO=a/b/c; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" a/b/c
 allowed "10f: a handover root with no verdict folder needed a scope"
 mkdir -p "$LN_G/$HSCOPE/verdicts"

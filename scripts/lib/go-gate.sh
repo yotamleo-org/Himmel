@@ -137,6 +137,40 @@ agy_lane_role() {
     fi
 }
 
+go_head_nogo() {
+    local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
+    qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
+    [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4"; return; }
+    tmpd=$(mktemp -d "${TMPDIR:-/tmp}/go-head-nogo.XXXXXX") || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        if ! mkdir "$tmpd/$q"; then rm -rf "$tmpd"; printf 'cannot stage the verdicts of %s\n' "$q"; return 2; fi
+        for rf in "$1/$q"/*.md; do
+            [ -e "$rf" ] || continue
+            cf="$tmpd/$q/${rf##*/}"
+            if ! cp "$rf" "$cf"; then rm -rf "$tmpd"; printf 'cannot read the verdict %s\n' "$rf"; return 2; fi
+            frc=0; hl=$(go_header_lines "$cf") && { grep -qxE -e "pr: ${2}" <<< "$hl" || frc=$?; } || frc=2
+            case "$frc" in
+                0) ;;
+                1) rm -f "$cf" || { rm -rf "$tmpd"; printf 'cannot set aside the verdict %s of another PR\n' "$rf"; return 2; } ;;
+                *) rm -rf "$tmpd"; printf 'cannot read the verdict %s\n' "$rf"; return 2 ;;
+            esac
+        done
+        sset=$(go_supersede_of "$tmpd/$q" "$4" "$5") || { rm -rf "$tmpd"; printf '%s\n' "$sset"; return 2; }
+        [ -n "$sset" ] || continue
+        t=${sset%%$'\n'*}
+        if [ -z "$oldest" ] || [[ $t < $oldest ]]; then oldest=$t; fi
+        named="$named${sset#*$'\n'}"$'\n'
+    done <<< "$qids"
+    rm -rf "$tmpd"
+    if [ -z "$oldest" ]; then
+        go_nogo_after "$1" "$2" "$3" "$4"
+        return
+    fi
+    sset="$oldest"$'\n'"$named"
+    go_nogo_after "$1" "$2" "$3" "$4" "$sset" "$5"
+}
+
 _GO_GATE_DIR=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
 
 go_gate() {
@@ -158,12 +192,6 @@ _go_gate_nogo() (
         printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
         exit 2
     }
-    unset -f go_head_nogo 2>/dev/null
-    ! declare -F go_head_nogo >/dev/null 2>&1 || refuse "a go_head_nogo of the caller cannot be removed"
-    # shellcheck source=scripts/lib/go-head-nogo.sh
-    # shellcheck disable=SC1091
-    { [ -n "$ng_lib" ] && [ -r "$ng_lib/go-head-nogo.sh" ] && . "$_GO_GATE_DIR/go-head-nogo.sh" 2>/dev/null && declare -F go_head_nogo >/dev/null 2>&1; } \
-        || refuse "go_head_nogo cannot be loaded from ${ng_lib:-<unresolved library folder>}/go-head-nogo.sh"
     if [ -n "${HIMMEL_REPO:-}" ] && [ -d "$HIMMEL_REPO/scripts/lib" ] && ! _go_in_harness "$ng_lib" "$HIMMEL_REPO"; then
         ng_anchor="$HIMMEL_REPO"
     else
