@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the end-session hook writes the note to disk and never calls curl, with a saved rest-first setting and an Obsidian key file present.
-# not-shown: a real Claude Code session, which a synthetic transcript stands in for; macOS
+# verify: fix
+# not-shown: a real Claude Code session, which a synthetic transcript stands in for; a running Obsidian plugin (https://github.com/coddingtonbear/obsidian-local-rest-api); macOS
 # mutate: scripts/hooks/end-session-wiki.sh::log_msg "wrote (local fs) ${REL_PATH}"
 set -uo pipefail
 umask 077
