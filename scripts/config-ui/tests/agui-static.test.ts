@@ -36,7 +36,8 @@ test("the Fleet header ages the rows from the server's time, and from the build 
     import { renderToStaticMarkup } from "react-dom/server";
     import { FleetPage } from "./src/Fleet";
     globalThis.location = { hash: "" };
-    const old = Date.now() - 40_000;
+    const at = Date.now(), old = at - 40_000;
+    Date.now = () => at;
     const render = (state) => renderToStaticMarkup(createElement(FleetPage, { token: "fixture", state }));
     const fleet = (generatedAt) => ({ census: "ok", generatedAt, sessions: [] });
     console.log(JSON.stringify([

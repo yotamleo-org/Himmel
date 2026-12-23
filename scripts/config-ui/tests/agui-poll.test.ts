@@ -101,19 +101,19 @@ test("after a failed poll the next one asks for the body, not a 304 that leaves 
   expect(seen.data).toEqual([{ version: 1 }, { version: 1 }]);
 });
 
-test("a 200 and a 304 both hand the page the time the server says the data is from", async () => {
+test("a 200 and a 304 both date the data by the page's own clock and the age the server says", async () => {
   const p = page();
-  let at = 1_000;
+  let age = 1_000;
   p.env.fetch = async (_url, init) => {
-    const headers = { etag: 'W/"1"', "x-himmel-as-of": String(at) };
+    const headers = { etag: 'W/"1"', "x-himmel-age-ms": String(age) };
     return (init.headers as Record<string, string>)["If-None-Match"] ? new Response(null, { status: 304, headers }) : new Response("{}", { headers });
   };
   const got: unknown[] = [];
   startPoll({ url: "/api/agui/fleet", token: "t", onData: (_d, asOf) => got.push(asOf), onFresh: (asOf) => got.push(asOf), onError: () => {}, describe: (s) => `status ${s}` }, p.env);
   await p.settle();
-  at = 2_000;
+  age = 2_000;
   await p.advance(5_000);
-  expect(got).toEqual([1_000, 2_000]);
+  expect(got).toEqual([-1_000, 3_000]);
 });
 
 test("a window shown without focus still polls at once", async () => {

@@ -43,7 +43,7 @@ export function startPoll<T>(o: {
       if (env.hidden()) await env.fetch(HEARTBEAT_URL, { headers, cache: "no-store" });
       else {
         const r = await env.fetch(o.url, { headers: etag ? { ...headers, "If-None-Match": etag } : headers, cache: "no-store" });
-        const asOf = Number(r.headers.get("x-himmel-as-of")) || undefined;
+        const age = r.headers.get("x-himmel-age-ms"), asOf = age === null ? undefined : env.now() - Number(age);
         if (r.status === 304) { if (live) o.onFresh(asOf); }
         else if (!r.ok) throw new Error(o.describe(r.status));
         else {

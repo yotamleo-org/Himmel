@@ -757,7 +757,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     const { etag, body } = hit;
     const res = cached(req, etag, () => body);
-    if (part === "rows") res.headers.set("x-himmel-as-of", String(asOf));
+    if (part === "rows") res.headers.set("x-himmel-age-ms", String(now() - asOf));
     return res;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();

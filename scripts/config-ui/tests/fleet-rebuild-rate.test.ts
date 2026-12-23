@@ -41,7 +41,7 @@ function station() {
   let last = { status: 0, etag: "", age: NaN };
   const ask = async (etag = ""): Promise<Response> => {
     const r = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN, ...(etag ? { "If-None-Match": etag } : {}) } });
-    last = { status: r.status, etag: r.headers.get("etag") ?? "", age: wall() - Number(r.headers.get("x-himmel-as-of") ?? NaN) };
+    last = { status: r.status, etag: r.headers.get("etag") ?? "", age: Number(r.headers.get("x-himmel-age-ms") ?? NaN) };
     return r;
   };
   const poll = async () => { await ask(last.etag); return last; };
