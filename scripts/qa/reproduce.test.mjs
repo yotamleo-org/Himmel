@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { bundle, put, repoWith, scratch } from './qa-fixtures.mjs';
@@ -53,6 +53,25 @@ test('a NOT-REPRODUCED reason shows both exit codes and flags a command that fai
     assert.match(said, codes);
     assert.match(said, /failed without the symptom, so read its logs before you accept/);
   }
+});
+
+test('a blank-line symptom needs a blank line, and a symptom may span lines', (t) => {
+  const status = (script, symptom) => reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script }, symptom }).status;
+  assert.equal(status('echo fine\n', '^$'), 1);
+  assert.equal(status('true\n', '^$'), 1);
+  assert.equal(status('echo one; echo; echo two\n', '^$'), 0);
+  assert.equal(status('echo "Error: no total"; echo "  at sum"\n', 'no total\\n +at sum$'), 0);
+  assert.equal(status('echo "Error: no total"; echo "  at sum"\n', '^ +at sum$'), 0);
+});
+
+test('a sandbox that fails after its probe is INCONCLUSIVE, not a finished run', (t) => {
+  const bin = scratch(t);
+  const fake = put(bin, 'bwrap', '#!/usr/bin/env bash\n[ "${!#}" = true ] && exit 0\necho "bwrap: setup failed"; exit 1\n');
+  chmodSync(fake, 0o755);
+  const r = reproduce(t, ['bash', 'thing.sh'], { env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(r.status, 2, r.stderr);
+  assert.deepEqual([r.bundle.verdict, r.bundle.infra], ['INCONCLUSIVE', 'replay-error']);
+  assert.match(r.bundle.reason, /sandbox did not start/);
 });
 
 test('the caller\'s uncommitted edit never reaches the run', (t) => {

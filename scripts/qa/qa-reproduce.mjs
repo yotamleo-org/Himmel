@@ -9,7 +9,8 @@ import { REPO, cli, commitOf, fail, git, parseFlags, runBounded, sha256, cleanEn
 import { checkoutSide, sandbox } from './qa-replay-side.mjs';
 import { CLASSES, validateBundle } from './qa-verdict.mjs';
 
-const SLOT = '. "$1" || exit 70; started="$2"; shift 2; trap suite_sem_release EXIT; suite_sem_acquire suite "qa reproduce" || exit 75; : >"$started"; "$@"';
+const SLOT = '. "$1" || exit 70; shift; trap suite_sem_release EXIT; suite_sem_acquire suite "qa reproduce" || exit 75; "$@"';
+const START = ': >"$1" || exit 1; shift; exec "$@"';
 const ANSI = /\x1b\[[0-9;]*m/g;
 const EXIT = { PREEXISTING: 0, 'NOT-REPRODUCED': 1, INCONCLUSIVE: 2 };
 
@@ -19,12 +20,17 @@ const now = () => new Date().toISOString();
 function classify({ exit, timedOut, error, output }, started, symptom, run) {
   const stop = (infra, why) => ({ outcome: 'error', exit, infra, why, lines: [] });
   if (error) return stop('replay-error', `the command did not start (${error})`);
-  if (!started) return exit === 70 ? stop('blocked', 'the suite semaphore could not be loaded') : stop('capacity', 'no suite slot was free');
   if (timedOut) return stop('replay-timeout', 'the command ran out of time');
+  if (!started && exit === 70) return stop('blocked', 'the suite semaphore could not be loaded');
+  if (!started && exit === 75) return stop('capacity', 'no suite slot was free');
+  if (!started) return stop('replay-error', `the sandbox did not start the command (exit ${exit})`);
   if (exit === 126 || exit === 127) return stop('replay-error', `the command cannot start (exit ${exit})`);
   if (exit === null || exit > 128) return stop('replay-error', `the command was killed (exit ${exit})`);
-  const lines = output.replace(ANSI, '').replaceAll(run, 'RUN').split('\n').filter((l) => symptom.test(l)).map((l) => l.trim().slice(0, 200));
-  return { outcome: lines.length > 0 ? 'breach' : 'absent', exit, lines };
+  const text = output.replace(ANSI, '').replaceAll(run, 'RUN');
+  const seen = text === '' ? null : symptom.exec(text.replace(/\n$/, ''));
+  if (seen === null) return { outcome: 'absent', exit, lines: [] };
+  const from = text.slice(0, seen.index).lastIndexOf('\n') + 1;
+  return { outcome: 'breach', exit, lines: [text.slice(from).split('\n', 1)[0].trim().slice(0, 200)] };
 }
 
 async function once(n, { repo, commit, cwd, command, work, out, timeoutS, symptom }) {
@@ -42,8 +48,8 @@ async function once(n, { repo, commit, cwd, command, work, out, timeoutS, sympto
   }
   const objects = join(git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']), 'objects');
   const box = sandbox({ writable: [run], readable: [objects] });
-  const started = join(work, `started-${n}`);
-  const wrapped = ['bash', '-c', SLOT, 'qa-reproduce', join(REPO, 'scripts/lib/suite-semaphore.sh'), started, ...(box ?? []), 'bash', '-c', 'exec "$@"', 'qa-reproduce', ...command];
+  const started = join(run, 'started');
+  const wrapped = ['bash', '-c', SLOT, 'qa-reproduce', join(REPO, 'scripts/lib/suite-semaphore.sh'), ...(box ?? []), 'bash', '-c', START, 'qa-reproduce', started, ...command];
   const r = await runBounded(wrapped, { cwd: dir, env, timeoutS, log: join(out, log) });
   return { ...classify(r, existsSync(started), symptom, run), log, boxed: box !== null };
 }
@@ -71,7 +77,7 @@ await cli(import.meta, async (argv) => {
   const timeoutS = Number(o.timeout ?? 600);
   if (!(timeoutS > 0 && timeoutS <= 86400)) fail('--timeout is a number of seconds');
   let symptom;
-  try { symptom = new RegExp(o.symptom); } catch { fail('--symptom is not a regular expression'); }
+  try { symptom = new RegExp(o.symptom, 'm'); } catch { fail('--symptom is not a regular expression'); }
   const repo = git(process.cwd(), ['rev-parse', '--show-toplevel']);
   const commit = commitOf(repo, o.rev);
   try { mkdirSync(o.out, { mode: 0o700 }); } catch (e) { fail(`--out must be a new directory (${e.code})`); }
