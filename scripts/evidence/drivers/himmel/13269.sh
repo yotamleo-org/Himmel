@@ -13,7 +13,10 @@ repo="$PWD"
 TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" USERPROFILE='' CLAUDE_CONFIG_DIR="$TMP/claude" HERMES_HOME="$TMP/hermes"
-export HIMMELCTL_CACHE_DIR="$TMP/cache" CODEX_BIN="$TMP/none" CLAUDE_BIN="$TMP/none" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/none"
+none="$TMP/none"
+export HIMMELCTL_CACHE_DIR="$TMP/cache"
+export CODEX_BIN="$none" CLAUDE_BIN="$none"
+export HIMMEL_UPDATE_CLAUDE_BIN="$none"
 unset HIMMEL_UPDATE_CHANNEL HIMMEL_UPDATE_LOGGING HIMMEL_UPDATE_VERBOSE
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HIMMELCTL_CACHE_DIR"
 
