@@ -35,11 +35,11 @@ export function createToolHealthRunner(entry = join(import.meta.dir, "tool-healt
     task.settle(built);
     pump();
   };
-  const drop = () => { const c = child; child = null; c?.kill("SIGKILL"); };
+  const drop = () => { const c = child; child = null; if (!c) return; try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); } };
   const start = () => {
     spawns++;
     const c = Bun.spawn([process.execPath, entry], {
-      stdin: "ignore", stdout: "ignore", stderr: "inherit",
+      stdin: "ignore", stdout: "ignore", stderr: "inherit", detached: true,
       ipc(m: { id: number; body?: string; error?: string; ms?: number }) {
         if (child !== c || m.id !== running?.task.job.id) return;
         finish(typeof m.body === "string" ? { body: m.body } : { failed: m.error || "no answer" }, m.ms);

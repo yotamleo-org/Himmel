@@ -23,7 +23,11 @@ if (import.meta.main && process.send) {
   process.on("message", async (job: Job) => {
     clearTimeout(idle);
     const t = performance.now();
-    try { const body = JSON.stringify(await buildToolHealth(job)); process.send!({ id: job.id, body, ms: performance.now() - t }); }
+    try {
+      const out: any = await buildToolHealth(job);
+      const failedRead = out.state === "error" || out.state === "incomplete";
+      process.send!({ id: job.id, body: JSON.stringify(out), ms: failedRead ? 0 : performance.now() - t });
+    }
     catch (e) { process.send!({ id: job.id, error: String((e as Error)?.message || e) }); }
     rest();
   });
