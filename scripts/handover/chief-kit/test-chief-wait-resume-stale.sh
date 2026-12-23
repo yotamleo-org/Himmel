@@ -27,7 +27,6 @@ STUB="$WORK/stub"
 mkdir -p "$STUB"
 cat > "$STUB/tick.sh" <<'EOF'
 #!/usr/bin/env bash
-echo x >> "$STUB/ticks"
 [ ! -e "$STUB/gh-at" ] || [ -e "$STUB/next-round" ] || date +%s > "$STUB/next-round"
 cat "$STUB/tick.line"
 EOF
@@ -83,7 +82,7 @@ case_new() {
     : > "$LOG"
     printf 'FIXT-7\n' > "$INBOX.wait.underfill"
     touch -d '2 hours ago' "$INBOX.wait.underfill"  # gnu-ok: Linux-only suite
-    rm -f "$STUB/ticks" "$STUB/gh-calls" "$STUB/gh-at" "$STUB/next-round"
+    rm -f "$STUB/gh-calls" "$STUB/gh-at" "$STUB/next-round"
 }
 row() {
     printf '{"ts":"%s","event":"%s","key":"FIXT-7","result":"%s","rule":"%s"%s}\n' "$(iso_at $((NOW - $1)))" "$2" "$3" "$4" "${5:+,$5}" >> "$LOG"
