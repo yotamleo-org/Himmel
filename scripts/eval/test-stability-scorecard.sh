@@ -167,12 +167,21 @@ pool_run() {
 pool_run 2026-11-01; rc=$?
 check "pool: a refused main token still completes the row" "$rc" 0
 check "pool: red main is read through the pool" "$(sed -n 2p "$td/pool.tsv" | cut -f6)" 4
+now=$(date +%s)
 printf 'main\tcore\t0\t5000\t%s\t%s\tok\nread\tcore\t0\t5000\t%s\t%s\tok\nread2\tcore\t0\t5000\t%s\t%s\tok\n' \
   "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" >"$td/quota/quota.tsv"
 pool_run 2026-11-02; rc=$?
 check "quota low: the run waits and completes, not dying" "$rc" 0
 check "quota low: red main is read after the wait" "$(sed -n 3p "$td/pool.tsv" | cut -f6)" 4
 check "quota low: the wait is the earliest reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$td/slept")" ok
+
+now=$(date +%s)
+printf 'main\tcore\t300\t5000\t%s\t%s\tok\nread\tcore\t300\t5000\t%s\t%s\tok\nread2\tcore\t300\t5000\t%s\t%s\tok\n' \
+  "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" >"$td/quota/quota.tsv"
+rm -f "$td/slept"
+GHQ_SCAN_FLOOR=abc pool_run 2026-11-03; rc=$?
+check "a non-numeric GHQ_SCAN_FLOOR: the row completes" "$rc" 0
+check "a non-numeric GHQ_SCAN_FLOOR reads as 500: 300 waits for the reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$td/slept")" ok
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed"; exit 1

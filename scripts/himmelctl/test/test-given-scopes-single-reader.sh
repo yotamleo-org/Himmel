@@ -51,6 +51,7 @@ scripts/himmelctl/tbd-delta.json
 scripts/install/capture-operator-profile.mjs
 scripts/install/uninstall-manifest.tsv
 scripts/lib/user-slug.sh
+scripts/qa/qa-fixtures.mjs
 scripts/setup.sh
 scripts/setup/check-user-slug.sh
 scripts/upstreams/upstream-watch.sh'

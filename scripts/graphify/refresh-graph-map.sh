@@ -248,7 +248,11 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
       d="${d%/*}"
     done
     for cfg in "$HOME/.config/claude-glm/phi-roots" "$HOME/.config/claude-glm/egress-denylist"; do
-      [ -e "$cfg" ] || continue
+      if ! _guard_phi_dir_provable "${cfg%/*}"; then
+        PHI_POLICY_UNREADABLE="$cfg"
+        return 1
+      fi
+      [ -e "$cfg" ] || [ -L "$cfg" ] || continue
       if ! _guard_file_readable "$cfg"; then
         PHI_POLICY_UNREADABLE="$cfg"
         return 1
@@ -271,7 +275,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     exit 2
   fi
   if [ -n "$PHI_POLICY_UNREADABLE" ]; then
-    echo "refresh-graph-map: a PHI root list under $HOME/.config/claude-glm exists but is not readable (fail-closed)" >&2
+    echo "refresh-graph-map: a PHI root list under $HOME/.config/claude-glm is not readable, or its folder cannot be proven (fail-closed)" >&2
     exit 2
   fi
   unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY

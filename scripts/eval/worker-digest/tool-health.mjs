@@ -2,12 +2,12 @@
 // Denominators live in eval-runs metadata; class/recovery rows come from worker-failures.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readlinkSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readlinkSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { estimateProfileListing } from './profile-listing.mjs';
-import { chainLogPaths, memberOfGuardClass, readDenyRows, rollupChain } from './chain-incidents.mjs';
+import { chainLogPaths, chainWindow, memberOfGuardClass, readDenyRows, rollupChain } from './chain-incidents.mjs';
 import { t3Evals } from './t3-tool-health.mjs';
 import { readToolHealthTelemetry, uiReadsTelemetry } from '../../telemetry/read.mjs';
 
@@ -17,10 +17,48 @@ const rate = (n, d) => d !== null && d > 0 ? n / d : null;
 const dayOf = (t) => Number.isFinite(t) && Math.abs(t) <= 8640000000000000 ? new Date(t).toISOString().slice(0, 10) : null;
 export const UNKNOWN_TOOL = '(unknown)';
 const inferredTool = (cls) => cls.startsWith('error/') ? cls.slice(6).split(':')[0] : cls.startsWith('suite/') ? 'Bash' : cls.startsWith('denied/') ? UNKNOWN_TOOL : null;
-const parseRows = (text) => text.split('\n').flatMap((l) => { try { const r = JSON.parse(l); return r && typeof r === 'object' ? [r] : []; } catch { return []; } });
+const LINE_CHUNK = 1024 * 1024;
+function linesOf(buf, take) {
+  let at = 0;
+  for (let end; (end = buf.indexOf(10, at)) >= 0; at = end + 1) if (end > at) take(buf.toString('utf8', at, end));
+  return at;
+}
+export function eachLine(file, take) {
+  const fd = openSync(file, 'r');
+  try {
+    const chunk = Buffer.allocUnsafe(LINE_CHUNK);
+    let carry = [];
+    for (let n; (n = readSync(fd, chunk, 0, LINE_CHUNK, null)) > 0;) {
+      const part = chunk.subarray(0, n), first = part.indexOf(10);
+      if (first < 0) { carry.push(Buffer.from(part)); continue; }
+      if (carry.length) take(Buffer.concat([...carry, part.subarray(0, first)]).toString('utf8'));
+      const from = carry.length ? first + 1 : 0, rest = part.subarray(from), used = linesOf(rest, take);
+      carry = used < rest.length ? [Buffer.from(rest.subarray(used))] : [];
+    }
+    if (carry.length) take(Buffer.concat(carry).toString('utf8'));
+  } finally { closeSync(fd); }
+}
+const parseRow = (line) => { try { const r = JSON.parse(line); return r && typeof r === 'object' ? r : null; } catch { return null; } };
 function readRows(path) {
-  try { return parseRows(readFileSync(path, 'utf8')); }
+  const rows = [];
+  try { eachLine(path, (line) => { const r = parseRow(line); if (r) rows.push(r); }); return rows; }
   catch { return []; }
+}
+function legRows({ firstDay, lastDay }) {
+  const rows = [];
+  const inWindow = (day) => !(day < firstDay || day > lastDay);
+  const add = (line) => {
+    if (!line.includes('leg-trajectory')) return;
+    const r = parseRow(line), health = r?.meta?.tool_health;
+    if (!r || r.eval !== 'leg-trajectory') return;
+    rows.push(r);
+    if (!Array.isArray(health) || !health.length) return;
+    const day = dayOf(typeof r.meta.started_ts === 'number' ? r.meta.started_ts : Date.parse(r.ts));
+    const kept = health.filter((h) => inWindow(h?.day || day));
+    r.meta.tool_health = kept.length ? kept : health.slice(0, 1);
+    if (!kept.length && Array.isArray(r.meta.tool_failures)) r.meta.tool_failures = [];
+  };
+  return { rows, add };
 }
 const observability = (name) => fileURLToPath(new URL(`../../observability/${name}`, import.meta.url));
 function canonical(path) {
@@ -38,16 +76,21 @@ function hasArchives(path) {
     || existsSync(`${real}.journal.json`)
     || (existsSync(dirname(real)) && readdirSync(dirname(real)).some((n) => n.startsWith(prefix) && n.endsWith('.jsonl.zst')));
 }
-function readEvalRows(path, env) {
+function readEvalRows(path, env, window) {
   try {
     if (!hasArchives(path)) {
-      const rows = readRows(path);
-      if (!hasArchives(path)) return { rows };
+      const hot = legRows(window);
+      try { eachLine(path, hot.add); } catch { hot.rows.length = 0; }
+      if (!hasArchives(path)) return { rows: hot.rows };
     }
     const args = [observability('compact-ledgers.mjs'), '--registry', env.HIMMEL_LEDGER_REGISTRY || observability('ledgers.json'), '--id', 'eval-runs', '--read'];
     for (let attempt = 0; ; attempt++) {
-      const out = spawnSync('node', args, { env: { ...env, HIMMEL_EVAL_RUNS_LEDGER: resolve(path) }, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 60_000 });
-      if (out.status === 0) return { rows: parseRows(out.stdout) };
+      const out = spawnSync('node', args, { env: { ...env, HIMMEL_EVAL_RUNS_LEDGER: resolve(path) }, maxBuffer: 512 * 1024 * 1024, timeout: 60_000 });
+      if (out.status === 0) {
+        const all = legRows(window), used = linesOf(out.stdout, all.add);
+        if (used < out.stdout.length) all.add(out.stdout.toString('utf8', used));
+        return { rows: all.rows };
+      }
       const why = String(out.stderr || out.error?.message || '').trim();
       if (attempt >= 20 || !why.includes('ledger lock busy')) return { error: `eval-runs archive unreadable: ${why}` };
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
@@ -108,14 +151,14 @@ export function readToolHealth(env = process.env, query = new URLSearchParams(),
     : estimateListing ? estimateProfileListing({ configDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude') }) : {};
   const viaStore = uiReadsTelemetry(env);
   const snap = viaStore ? readToolHealthTelemetry(env, undefined, { now }) : null;
-  const legacy = snap ? null : readEvalRows(env.HIMMEL_EVAL_RUNS_LEDGER || join(home, '.himmel', 'eval-runs.jsonl'), env);
+  const legacy = snap ? null : readEvalRows(env.HIMMEL_EVAL_RUNS_LEDGER || join(home, '.himmel', 'eval-runs.jsonl'), env, chainWindow(query, now));
   if (legacy?.error) return { ...rollupToolHealth([], [], query, now), state: 'incomplete', reason: legacy.error };
   const evals = snap ? snap.legs?.rows ?? [] : legacy.rows;
   if (snap && t3 !== undefined) t3 = snap.t3;
   const merged = Array.isArray(t3) ? t3Evals(t3, new Set(evals.flatMap((r) => r?.eval === 'leg-trajectory' && typeof r.run_id === 'string' && Array.isArray(r.meta?.tool_health) && r.meta.tool_health.length ? [r.run_id] : []))) : null;
   const rollup = rollupToolHealth(merged ? [...evals, ...merged.evals] : evals,
     readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
-    { rtk, eligible, chain, guardFp: guardFp ?? ((a) => guardFpFromChain(a.chain, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay: a.firstDay, lastDay: a.lastDay })), launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
+    { rtk, eligible, chain, guardFp: guardFp ?? ((a) => guardFpFromChain(a.chain, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay: a.firstDay, lastDay: a.lastDay, maxBytes: GUARD_FP_MAX_BYTES })), launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
   if (!snap) return rollup;
   const { t3: t3Coverage, ...ledgers } = snap.coverage;
   return { ...rollup, telemetry: { mode: 'telemetry', state: snap.state, ...(snap.reason ? { reason: snap.reason } : {}), ...(t3Coverage ? { t3: t3Coverage } : {}), ledgers, ...(snap.legs?.truncated ? { truncated: snap.legs.truncated } : {}) } };
@@ -289,6 +332,11 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       for (const t of tools.values()) t.calls = null;
       bashCalls = null; totalCalls = null;
     }
+    const dailyByGroup = new Map();
+    for (const d of daily.values()) {
+      const group = `${d.day}\0${d.model}\0${d.lane}\0${d.role}`, rows = dailyByGroup.get(group);
+      if (rows) rows.push(d); else dailyByGroup.set(group, [d]);
+    }
     const unknownGroups = new Set(list.filter((s) => !s.known || s.incomplete).map((s) => `${s.day}\0${s.model}\0${s.lane}\0${s.role}`));
     for (const d of daily.values()) if (unknownGroups.has(`${d.day}\0${d.model}\0${d.lane}\0${d.role}`)) d.calls = null;
     const withEligible = (h, rows, complete) => {
@@ -301,7 +349,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     const allKnown = !list.some((s) => !s.known || s.incomplete);
     return { tools: [...tools.values()].map(finish).map(({ timing_raw, ...t }) => ({ ...t, timing: timingOf(timing_raw) })), daily: [...daily.values()].map(finish),
       hooks: [...hooks.values()].map((h) => finish(withEligible({ ...h, calls: bashCalls }, [...tools.values()], allKnown))),
-      daily_hooks: [...dailyHooks.values()].map(({ group, ...h }) => finish(withEligible({ ...h, calls: bashByGroup.get(group) }, [...daily.values()].filter((d) => `${d.day}\0${d.model}\0${d.lane}\0${d.role}` === group), !unknownGroups.has(group)))), totalCalls };
+      daily_hooks: [...dailyHooks.values()].map(({ group, ...h }) => finish(withEligible({ ...h, calls: bashByGroup.get(group) }, dailyByGroup.get(group) ?? [], !unknownGroups.has(group)))), totalCalls };
   }
   const everySlot = [...slots.values()];
   const usable = everySlot.some((s) => s.known) ? everySlot.filter((s) => s.known) : everySlot;
@@ -310,9 +358,14 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   const result = aggregate(filtered);
   const class_counts = Object.create(null);
   for (const s of filtered) for (const f of s.failures) class_counts[f.class] = (class_counts[f.class] || 0) + f.count;
+  const dailyByTool = new Map();
+  for (const d of result.daily) {
+    const key = `${d.tool}\0${d.day}`, rows = dailyByTool.get(key);
+    if (rows) rows.push(d); else dailyByTool.set(key, [d]);
+  }
   for (const t of result.tools) {
     t.trend = Array.from({ length: trendDays }, (_, i) => {
-      const day = dayOf(Date.parse(trendFirst) + i * 86400000), rows = result.daily.filter((d) => d.tool === t.tool && d.day === day);
+      const day = dayOf(Date.parse(trendFirst) + i * 86400000), rows = dailyByTool.get(`${t.tool}\0${day}`) ?? [];
       const calls = rows.length ? rows.reduce((n, d) => sumCalls(n, d.calls), 0) : null;
       const value = rate(rows.reduce((n, d) => n + d.failures, 0), calls);
       return { day, calls, failures: rows.reduce((n, d) => n + d.failures, 0), rate: value, x: i * 118 / trendDays, height: value === null ? null : Math.min(26, value * 26) };
@@ -386,7 +439,9 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     const ok = [...s.tools.values()].every((h) => validOutcomes(h.outcomes, h.calls));
     (s.known && ok ? withPartition : withoutPartition).add(s.session);
   }
-  for (const id of new Set(filtered.map((s) => s.session))) { const v = filtered.find((s) => s.session === id).defv; digestV[v] = (digestV[v] || 0) + 1; }
+  const firstDefv = new Map();
+  for (const s of filtered) if (!firstDefv.has(s.session)) firstDefv.set(s.session, s.defv);
+  for (const v of firstDefv.values()) digestV[v] = (digestV[v] || 0) + 1;
   for (const id of withPartition) if (withoutPartition.has(id)) withPartition.delete(id);
   const outcomesTotal = result.tools.length && result.tools.every((t) => t.outcomes)
     ? Object.fromEntries(OUTCOMES.map((k) => [k, result.tools.reduce((n, t) => n + t.outcomes[k], 0)])) : null;
@@ -414,57 +469,92 @@ const WRITE_VERB = new RegExp([
   'HEREDOC', String.raw`\bxargs\b`, String.raw`\beval\b`, String.raw`\bbash\s+(-c|\S+\.sh)`, String.raw`\bsh\s+-c`].join('|'));
 export const hasWriteVerb = (command) => WRITE_VERB.test(unquote(String(command ?? '')));
 
-const transcriptMemo = new Map();
-const MEMO_MAX = 256;
-function parseTranscript(file) {
-  let st; try { st = statSync(file); } catch { return null; }
-  const key = `${file}\0${st.mtimeMs}\0${st.size}`, hit = transcriptMemo.get(key);
-  if (hit) return hit;
-  const calls = [], results = new Map(), usage = new Map(), order = [];
-  let text; try { text = readFileSync(file, 'utf8'); } catch { return null; }
-  for (const line of text.split('\n')) {
-    if (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes('"usage"')) continue;
-    let e; try { e = JSON.parse(line); } catch { continue; }
-    const m = e?.message ?? {}, c = m.content;
+export const GUARD_FP_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+const REACTION_MEMO_MAX = 4096;
+const reactionMemo = new Map();
+const HOOK_TEXT = /hook error|PreToolUse/;
+function settle({ call, next }, denies, results, final) {
+  if (!final && (next.length < REACTION_WINDOW || next.some((n) => n.mid !== call.mid && !results.has(n.id)))) return null;
+  let outcome = 'stopped', ended = call.mid;
+  for (const n of next) {
+    if (n.mid === call.mid) continue;
+    ended = n.mid;
+    const res = results.get(n.id);
+    if (!res || denies.has(n.id) || res.hook) continue;
+    const close = similarity(call.text, n.text) >= 0.35 || (n.name !== call.name && [...words(n.text)].some((w) => w.includes('/') && call.text.includes(w)));
+    if (close && !res.error) { outcome = n.name === call.name ? 'reshaped' : 'switched-tool'; break; }
+  }
+  return { outcome, mid: call.mid, ended, write_verb: hasWriteVerb(call.text) };
+}
+const RESULTS = [{ error: false, hook: false }, { error: true, hook: false }, { error: false, hook: true }, { error: true, hook: true }];
+function readReactions(file, denies) {
+  const results = new Map(), at = new Map(), fresh = [], cacheRead = [], settled = new Map(), seen = new Set();
+  let open = [];
+  const sweep = (final) => {
+    open = open.filter((w) => { const r = settle(w, denies, results, final); if (r) settled.set(w.call.id, r); return !r; });
+  };
+  eachLine(file, (line) => {
+    if (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes('"usage"')) return;
+    const e = parseRow(line), m = e?.message ?? {}, c = m.content;
+    if (!e) return;
     if (e.type === 'assistant') {
       const mid = m.id;
-      if (mid && !usage.has(mid)) {
+      if (mid && !at.has(mid)) {
         const u = m.usage ?? {};
-        usage.set(mid, { fresh: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0), cache_read: u.cache_read_input_tokens || 0 });
-        order.push(mid);
+        at.set(mid, fresh.length);
+        fresh.push((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0)); cacheRead.push(u.cache_read_input_tokens || 0);
       }
-      if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use' && typeof b.id === 'string') calls.push({ id: b.id, name: b.name, text: callText(b.input), mid });
+      if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use' && typeof b.id === 'string') {
+        const starts = denies.has(b.id) && !seen.has(b.id);
+        if (!starts && !open.length) continue;
+        const call = { id: b.id, name: b.name, text: callText(b.input), mid };
+        for (const w of open) if (w.next.length < REACTION_WINDOW) w.next.push(call);
+        if (starts) { seen.add(b.id); open.push({ call, next: [] }); }
+      }
     } else if (Array.isArray(c)) {
-      for (const b of c) if (b?.type === 'tool_result') { const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? ''); results.set(b.tool_use_id, { error: !!b.is_error, body: body.slice(0, 600) }); }
+      for (const b of c) if (b?.type === 'tool_result') {
+        const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
+        results.set(b.tool_use_id, RESULTS[(b.is_error ? 1 : 0) + (HOOK_TEXT.test(body.slice(0, 600)) ? 2 : 0)]);
+      }
     }
+    if (open.length) sweep(false);
+  });
+  sweep(true);
+  const out = new Map();
+  for (const [id, r] of settled) {
+    const k = at.get(r.mid) ?? -1, to = Math.max(k + 1, at.get(r.ended) ?? -1);
+    let tokens = 0, cached = 0;
+    if (k >= 0) for (let i = k + 1; i <= to && i < fresh.length; i++) { tokens += fresh[i]; cached += cacheRead[i]; }
+    out.set(id, { outcome: r.outcome, tokens, cache_read_tokens: cached, write_verb: r.write_verb });
   }
-  const parsed = { calls, results, usage, order };
-  if (transcriptMemo.size >= MEMO_MAX) transcriptMemo.clear();
-  transcriptMemo.set(key, parsed);
-  return parsed;
+  return out;
 }
 
-function reactionsIn(parsed, denies, out) {
-  const { calls, results, usage, order } = parsed;
-  calls.forEach((call, i) => {
-    const deny = denies.get(call.id);
-    if (!deny || out.has(call.id)) return;
-    let outcome = 'stopped', ended = call.mid;
-    const last = Math.min(calls.length, i + 1 + REACTION_WINDOW);
-    for (let j = i + 1; j < last; j++) {
-      const next = calls[j], res = results.get(next.id);
-      if (next.mid === call.mid) continue;
-      ended = next.mid;
-      if (!res || denies.has(next.id) || res.body.includes('hook error') || res.body.includes('PreToolUse')) continue;
-      const close = similarity(call.text, next.text) >= 0.35 || (next.name !== call.name && [...words(next.text)].some((w) => w.includes('/') && call.text.includes(w)));
-      if (close && !res.error) { outcome = next.name === call.name ? 'reshaped' : 'switched-tool'; break; }
+const digestOf = (ids) => createHash('sha256').update(ids.sort().join('\0')).digest('hex');
+function transcriptReactions(transcripts, denies, { maxBytes, window }) {
+  const bySession = new Map();
+  for (const [id, d] of denies) { const ids = bySession.get(d.session); if (ids) ids.push(id); else bySession.set(d.session, [id]); }
+  const every = window === null ? digestOf([...denies.keys()]) : null;
+  const files = [];
+  for (const [session, list] of transcripts) {
+    const scope = every ?? `${window}\0${digestOf(bySession.get(session) ?? [])}`;
+    for (const file of list) {
+      let st; try { st = statSync(file); } catch { continue; }
+      const key = `${st.mtimeMs}\0${st.size}\0${scope}`, hit = reactionMemo.get(file);
+      files.push({ file, key, size: st.size, mtime: st.mtimeMs, found: hit?.key === key ? hit.found : null });
     }
-    const k = order.indexOf(call.mid);
-    const from = k + 1, to = Math.max(from, order.indexOf(ended));
-    let fresh = 0, cacheRead = 0;
-    if (k >= 0) for (const mid of order.slice(from, to + 1)) { const u = usage.get(mid); if (u) { fresh += u.fresh; cacheRead += u.cache_read; } }
-    out.set(call.id, { outcome, tokens: fresh, cache_read_tokens: cacheRead, text: call.text });
-  });
+  }
+  let left = maxBytes, skipped = 0;
+  for (const f of files.filter((x) => !x.found).sort((a, b) => b.mtime - a.mtime)) {
+    if (f.size > left) { skipped++; continue; }
+    left -= f.size;
+    try { f.found = readReactions(f.file, denies); } catch { continue; }
+    reactionMemo.delete(f.file); reactionMemo.set(f.file, { key: f.key, found: f.found });
+    if (reactionMemo.size > REACTION_MEMO_MAX) reactionMemo.delete(reactionMemo.keys().next().value);
+  }
+  const reactions = new Map();
+  for (const f of files) if (f.found) for (const [id, r] of f.found) if (!reactions.has(id)) reactions.set(id, r);
+  return { reactions, skipped };
 }
 
 export function findTranscripts(sessions, claudeDir) {
@@ -501,9 +591,8 @@ export function denyCalls(rows, { firstDay = null, lastDay = null } = {}) {
 export const guardVerdict = (g, t = GUARD_FP_VERDICT) => g.refusals >= t.minRefusals && g.joined >= t.minJoined && g.reached_anyway_rate >= t.minReachedAnywayRate
   && (g.no_write_verb_rate === null ? !WRITE_GUARDS.has(g.member) : g.no_write_verb_rate >= t.minNoWriteVerbRate) ? 'harmful' : 'keep';
 
-export function guardFalsePositives(denies, transcripts) {
-  const reactions = new Map();
-  for (const files of transcripts.values()) for (const f of files) { const parsed = parseTranscript(f); if (parsed) reactionsIn(parsed, denies, reactions); }
+export function guardFalsePositives(denies, transcripts, { maxBytes = Infinity, window = null } = {}) {
+  const { reactions, skipped } = transcriptReactions(transcripts, denies, { maxBytes, window });
   const by = new Map();
   for (const [id, d] of denies) {
     const reaction = reactions.get(id);
@@ -514,26 +603,26 @@ export function guardFalsePositives(denies, transcripts) {
       if (!reaction) continue;
       g.joined++; g.reaction_tokens += reaction.tokens; g.reaction_cache_read_tokens += reaction.cache_read_tokens;
       if (reaction.outcome === 'stopped') g.stopped++; else { g.reached_anyway++; if (reaction.outcome === 'reshaped') g.reshaped++; else g.switched_tool++; }
-      if (WRITE_GUARDS.has(member) && d.tool === 'Bash') { g.bash_joined++; if (!hasWriteVerb(reaction.text)) g.no_write_verb++; }
+      if (WRITE_GUARDS.has(member) && d.tool === 'Bash') { g.bash_joined++; if (!reaction.write_verb) g.no_write_verb++; }
     }
   }
   const guards = [...by.values()].map((g) => {
     const row = { ...g, reached_anyway_rate: rate(g.reached_anyway, g.joined), no_write_verb_rate: WRITE_GUARDS.has(g.member) ? rate(g.no_write_verb, g.bash_joined) : null };
     return { ...row, verdict: guardVerdict(row) };
   }).sort((a, b) => b.refusals - a.refusals || (a.member < b.member ? -1 : 1));
-  return { denies: denies.size, joined: [...denies.keys()].filter((id) => reactions.has(id)).length, guards, thresholds: GUARD_FP_VERDICT, reaction_window: REACTION_WINDOW };
+  return { denies: denies.size, joined: [...denies.keys()].filter((id) => reactions.has(id)).length, guards, thresholds: GUARD_FP_VERDICT, reaction_window: REACTION_WINDOW, ...(skipped ? { transcripts_skipped: skipped } : {}) };
 }
 
-export function guardFpFromRows(rows, { claudeDir, firstDay = null, lastDay = null } = {}) {
+export function guardFpFromRows(rows, { claudeDir, firstDay = null, lastDay = null, maxBytes } = {}) {
   const denies = denyCalls(rows, { firstDay, lastDay });
   const sessions = [...new Set([...denies.values()].map((d) => d.session).filter((s) => typeof s === 'string'))];
   const transcripts = findTranscripts(sessions, claudeDir);
-  return { state: 'ok', first_day: firstDay, last_day: lastDay, sessions: sessions.length, transcripts: [...transcripts.values()].reduce((n, f) => n + f.length, 0), ...guardFalsePositives(denies, transcripts) };
+  return { state: 'ok', first_day: firstDay, last_day: lastDay, sessions: sessions.length, transcripts: [...transcripts.values()].reduce((n, f) => n + f.length, 0), ...guardFalsePositives(denies, transcripts, { maxBytes, window: `${firstDay}|${lastDay}` }) };
 }
 
-export function guardFpFromChain(chain, { claudeDir, firstDay, lastDay }) {
+export function guardFpFromChain(chain, { claudeDir, firstDay, lastDay, maxBytes }) {
   if (chain?.run?.state !== 'ok' || !Array.isArray(chain.run.rows)) return { state: chain ? 'absent' : 'not-read' };
-  return { ...guardFpFromRows(chain.run.rows, { claudeDir, firstDay, lastDay }), truncated: chain.run.truncated === true };
+  return { ...guardFpFromRows(chain.run.rows, { claudeDir, firstDay, lastDay, maxBytes }), truncated: chain.run.truncated === true };
 }
 
 export function guardFpFromLogs(env, repoRoot, { firstDay = null, lastDay = null, logs = null } = {}) {
