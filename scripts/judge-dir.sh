@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # scripts/judge-dir.sh <PR> [suffix] [--head <sha>] - create a judge scratch dir
 # <disk temp root>/claude-<uid>/j<PR>[a-z] (scripts/lib/himmel-tmp.sh) and write its holder file, so tmp-reap.sh can tell a
-# live judge from a dead one. Prints the dir on stdout; on ANY failure prints
+# live judge from a dead one. Prints the dir on stdout; exit 3 = no tree/, 4 = dir taken
 # shellcheck disable=SC2015,SC2086  # A && B || C guards; positional split of /proc stat
 set -uo pipefail
 
-die() { echo "judge-dir: $*" >&2; exit "${2:-1}"; }
+die() { [ "${2:-1}" = 4 ] && [ -n "${JUDGE_DIR_ONE:-}" ] || echo "judge-dir: $*" >&2; exit "${2:-1}"; }
 DIR_ID="" PREFIX=t3 HEAD_SHA=""
 case "${BASH_SOURCE[0]}" in */*) _jd_dir="${BASH_SOURCE[0]%/*}" ;; *) _jd_dir=. ;; esac
 if [ "${1:-}" = "--t3" ]; then
@@ -148,12 +148,20 @@ fi
 [ -f "$DIR/.verdict-written" ] && [ ! -L "$DIR/.verdict-written" ] \
     && die "$DIR already released by a written verdict; use another suffix" 4
 [ -z "${JUDGE_DIR_TEST_SLEEP:-}" ] || sleep "$JUDGE_DIR_TEST_SLEEP"
+if [ -n "$HEAD_SHA" ]; then
+    [ ! -e "$DIR/tree" ] && [ ! -L "$DIR/tree" ] || die "$DIR/tree already exists; use another suffix" 4
+fi
 printf '%s %s\n' "$holder" "$start" > "$DIR/.holder" 2>/dev/null || die "cannot write $DIR/.holder"
 [ -s "$DIR/.holder" ] || die "holder file empty: $DIR/.holder"
 if [ -n "$HEAD_SHA" ]; then
-    [ ! -e "$DIR/tree" ] && [ ! -L "$DIR/tree" ] || die "$DIR/tree already exists; use another suffix" 4
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-    no_tree() { rm -rf "$DIR/tree" "$DIR/.index"; printf '%s\n' "$DIR"; die "$1; no tree/, but the dir above is yours: save a NO-GO there" 3; }
+    no_tree() {
+        rm -rf "$DIR/tree" "$DIR/.index"
+        [ ! -e "$DIR/tree" ] && [ ! -L "$DIR/tree" ] || die "$1, and cannot clear the partial $DIR/tree; run judge-dir.sh $PR <suffix> without --head for a dir"
+        printf '%s\n' "$1" > "$DIR/no-tree.txt" || die "$1, and cannot write $DIR/no-tree.txt"
+        printf '%s\n' "$DIR"
+        die "$1; no tree/, but the dir above is yours: save a NO-GO there" 3
+    }
     git -C "$_jd_dir/.." cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || no_tree "no commit $HEAD_SHA here: run git fetch origin, then judge-dir.sh again"
     { mkdir "$DIR/tree" \
         && GIT_INDEX_FILE="$DIR/.index" git -C "$_jd_dir/.." read-tree "$HEAD_SHA" \

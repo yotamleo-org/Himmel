@@ -144,7 +144,11 @@ check "11. an unfetched head exits 3 and still prints the dir" "$rc:$out" "3:$T/
 check "11. the dir is there for a NO-GO, with no tree" "$([ -d "$out" ] && [ ! -e "$out/tree" ] && echo yes)" "yes"
 check "11. and says to fetch" "$(grep -c 'run git fetch origin' "$T/nohead.err")" 1
 
-d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head" 2>/dev/null)"; rc=$?
+printf '1 stale\n' > "$T/head/claude-$UID_NOW/j9820/.holder"
+held="$(cat "$T/head/claude-$UID_NOW/j9820/.holder")"
+d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head" 2>"$T/skip.err")"; rc=$?
+check "11b. the skipped dir keeps its own holder" "$(cat "$T/head/claude-$UID_NOW/j9820/.holder")" "$held"
+check "11b. a skipped dir prints no error" "$(cat "$T/skip.err")" ""
 check "11b. a rejudge over a left-over tree/ gets the next free dir" "$rc:${d##*/}:$(cat "$d/tree/new.txt" 2>/dev/null)" "0:j9820a:at head"
 : > "$T/head/claude-$UID_NOW/j9820a/.verdict-written"
 d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head" 2>/dev/null)"; rc=$?
@@ -156,7 +160,20 @@ printf '{}' > "$T/sessions/$$.json"
 d1="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9823 --head "$head" 2>/dev/null)"
 d2="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9823 --head "$head" 2>/dev/null)"
 check "11c. two judges under one session get their own dirs" "${d1##*/}:${d2##*/}" "j9823:j9823a"
+nohead="$(printf '0%.0s' $(seq 1 40))"
+d1="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9826 --head "$nohead" 2>/dev/null)"
+d2="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9826 --head "$nohead" 2>/dev/null)"
+check "11c. two judges with an unfetched head get their own dirs too" "${d1##*/}:${d2##*/}" "j9826:j9826a"
 rm -f "$T/sessions/$$.json"
+
+mkdir "$T/shim" || exit 1
+printf '#!/bin/sh\ncase " $* " in *" checkout-index "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$T/shim/git"
+chmod +x "$T/shim/git"
+out="$(jd PATH="$T/shim:$PATH" HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9827 --head "$head" 2>/dev/null)"; rc=$?
+check "11f. a failed unpack exits 3 with no tree" "$rc:${out##*/}:$([ -e "$out/tree" ] && echo tree)" "3:j9827:"
+printf '#!/bin/sh\nexit 1\n' > "$T/shim/rm"; chmod +x "$T/shim/rm"
+out="$(jd PATH="$T/shim:$PATH" HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9828 --head "$head" 2>/dev/null)"; rc=$?
+check "11f. a partial tree that cannot be cleared is not called absent" "$rc:$out" "1:"
 
 d="$(jd GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=true HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9824 --head "$head")"; rc=$?
 check "11d. core.autocrlf does not rewrite the tree" "$rc:$(wc -c < "$d/tree/new.txt" | tr -d ' ')" "0:8"
