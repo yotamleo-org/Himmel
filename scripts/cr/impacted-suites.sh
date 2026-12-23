@@ -1114,7 +1114,7 @@ read_blobs() {
         printf '%s:%s\n' "$head_sha" "$p" >> "$dir.req" || io_fail "listing the files to read"
         n=$((n + 1))
         blob_args[n]=$n
-    done < "$list"
+    done < "$list"  # read-sink-ok: a hit list this script wrote in its own scratch folder; each line is only sent to git as <head>:<path>
     [ "$n" -gt 0 ] || return 0
     rm -rf "$dir"
     mkdir "$dir" || io_fail "creating the scratch tree of files to read"
