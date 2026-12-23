@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { userInfo } from "node:os";
 import { makeFakeTelegram } from "./fake-telegram";
 
 const USAGE = `usage: bun scripts/telegram/e2e/serve.ts --record <calls.jsonl> [--token 1:e2e-<word>] [--poller]
@@ -9,7 +10,7 @@ Serves the fake Telegram on 127.0.0.1 and prints {"url","token","record"} as its
   GET  /control/calls         every call so far
   GET  /control/wait?method=  answers with the first call of that method, waiting for it
 --poller also runs the real poller in this process against the same fake; it then needs a scratch
-BRIDGE_ROOT, TELEGRAM_ACCESS_PATH, TELEGRAM_ENV (holding the made-up token) and HIMMEL_CONFIG_DIR.`;
+HOME, BRIDGE_ROOT, TELEGRAM_ACCESS_PATH, TELEGRAM_ENV (holding the made-up token) and HIMMEL_CONFIG_DIR.`;
 
 const flag = (name: string): string | undefined => {
   const i = process.argv.indexOf(name);
@@ -26,6 +27,7 @@ const token = flag("--token") ?? "1:e2e-fake-token";
 const poller = process.argv.includes("--poller");
 const needed = ["BRIDGE_ROOT", "TELEGRAM_ACCESS_PATH", "TELEGRAM_ENV", "HIMMEL_CONFIG_DIR"].filter((k) => !process.env[k]);
 if (poller && needed.length) stop(`serve: --poller needs a scratch ${needed.join(", ")}`);
+if (poller && (!process.env.HOME || process.env.HOME === userInfo().homedir)) stop("serve: --poller needs a scratch HOME; the poller writes approvals under it");
 const tg = makeFakeTelegram(token, record);
 const server = tg.serve();
 process.stdout.write(JSON.stringify({ url: `http://127.0.0.1:${server.port}`, token, record }) + "\n");

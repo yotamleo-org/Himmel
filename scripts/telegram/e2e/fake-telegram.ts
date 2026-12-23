@@ -33,7 +33,7 @@ export function makeFakeTelegram(token: string, record?: string) {
       if (!queue.some((u) => u.update_id >= offset)) await new Promise<void>((r) => { wake = r; setTimeout(r, 200); });
       const due = queue.filter((u) => u.update_id >= offset);
       for (const u of due) picked.set(u.update_id, picked.get(u.update_id) ?? Date.now());
-      queue.length = 0;
+      queue.splice(0, queue.length, ...queue.filter((u) => u.update_id >= offset));
       return ok(due);
     }
     const sends = method === "sendMessage" || method === "sendDocument";

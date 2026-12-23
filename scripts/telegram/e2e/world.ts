@@ -13,7 +13,7 @@ export const CHIEF = "e2e-chief";
 export type Call = { ts: number; verb: string; id: string | null; text: string; rc: number };
 export type Trace = { pushed: number; picked: number; messageId: number; chat: number; marked?: number; first?: number; thread?: number; answered?: number };
 export type Delivery = Trace & { sends: Call[]; lines: string[]; listCalls: number };
-export type Setup = { defaultChief?: string; registry?: Record<string, string>; pointer?: string | null; sendDelayMs?: number };
+export type Setup = { defaultChief?: string; registry?: Record<string, string>; pointer?: string | null; sendDelayMs?: number; otherLive?: boolean };
 
 export type World = ReturnType<typeof makeWorld>;
 
@@ -39,7 +39,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     for (const [name, id] of Object.entries(o.registry ?? {})) writeFileSync(join(consoles, `${name}.t3.json`), JSON.stringify({ thread: id }));
     const pointer = o.pointer === undefined ? thread : o.pointer;
     if (pointer) writeFileSync(join(consoles, "live-chief.json"), JSON.stringify({ project: REPO, thread: pointer, name: CHIEF, since: new Date().toISOString() }));
-    writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads: [threadRow(thread, true), threadRow(OLD_THREAD, false)], real, sendDelayMs: o.sendDelayMs ?? 0 }));
+    writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads: [threadRow(thread, true), { ...threadRow(OLD_THREAD, false), settled: !o.otherLive }], real, sendDelayMs: o.sendDelayMs ?? 0 }));
   }
 
   async function until(done: () => boolean, ms = real ? 180_000 : 60_000): Promise<void> {
@@ -79,11 +79,11 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     const calls = t3Calls().slice(callsBefore);
     const sends = calls.filter((c) => c.verb === "send");
     const out = tg.calls.slice(tgBefore).filter((c) => c.chat === p.chat);
-    const mark = out.find((c) => c.method === "setMessageReaction" && c.body.message_id === p.messageId);
+    const mark = out.find((c) => c.method === "setMessageReaction" && c.body.message_id === p.messageId && c.body.reaction?.length);
     return {
       ...p, sends, listCalls: calls.filter((c) => c.verb === "list").length,
       lines: out.filter((c) => c.method === "sendMessage").map((c) => String(c.body.text)),
-      marked: mark?.ts, first: out[0]?.ts, thread: sends.find((s) => s.rc === 0)?.ts,
+      marked: mark?.ts, first: out.find((c) => /^(sendMessage|sendDocument|setMessageReaction)$/.test(c.method))?.ts, thread: sends.find((s) => s.rc === 0)?.ts,
     };
   }
 
