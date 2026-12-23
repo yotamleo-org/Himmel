@@ -228,7 +228,7 @@ then the reason, or the version, parent and parent version); any other read dele
 
 unplaced=<new>[,pending=<n>][,legacy=<n>][,stale-label=<n>] and serious-later=<n>:<oldest KEY> follow ask-apart= and read
 `intake-backfill.sh --unplaced --list --since-door` over the same OK state read (the tick reads no date of its own; the script
-owns the door's date): the open tickets with no version and no backlog label, and the High or Highest tickets in a version later
+owns the door's date): the open tickets with no version and not in Backlog, and the High or Highest tickets in a version later
 than the declared current one. Each is ABSENT at zero and when the state read is not OK; the buckets after new print only when
 non-zero. Neither is in chief-wait's action key, and neither is part of the exit code.
 
@@ -303,7 +303,7 @@ the tick makes no budget call of its own. gql=? when quota.tsv has no reading.
 
 quota=<token>.<bucket>:<remaining>@<reset HH:MM>[,...]: a GitHub budget the
 tick found out. Token is main or read, bucket graphql or core. Listed when the bucket is
-under GHQ_SCAN_FLOOR (default 500) or a read was refused (remaining ? when unknown), and
+under its ghq_floor (gh-quota.sh) or a read was refused (remaining ? when unknown), and
 <token>.<bucket>:stall when a probe or a read timed out. ABSENT when every budget is healthy.
 ghq_refresh runs first in the tick; after a timed-out probe or read, and past TICK_DEADLINE_SEC,
 the tick exports GH_READ_OFF=1, so every later router read fails fast into its own ? field and
@@ -1933,8 +1933,6 @@ if [ "$stale_mode" -eq 1 ]; then
 fi
 
 quota_items=""
-quota_floor="${GHQ_SCAN_FLOOR:-500}"
-case "$quota_floor" in '' | *[!0-9]*) quota_floor=500 ;; esac
 tick_reads_off() { export GH_READ_OFF=1; }
 tick_deadline_off() { [ "$SECONDS" -lt "$tick_deadline" ] || tick_reads_off; }
 tick_epoch_hm() {
@@ -1966,7 +1964,9 @@ if [ "$quota_ready" -eq 1 ]; then
             case "$GHQ_STATE" in
                 timed-out) quota_stall "$q_tok.$q_bucket"; tick_reads_off ;;
                 refused) quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-0}@$(tick_epoch_hm "$GHQ_RESET")" ;;
-                ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+                ok) if ghq_low "$q_bucket"; then
+                        quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"
+                    fi ;;
             esac
         done
     done

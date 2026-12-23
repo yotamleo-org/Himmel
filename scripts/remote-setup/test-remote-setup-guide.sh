@@ -168,7 +168,14 @@ t_guide_commands_parse_in_bash_zsh_fish() {
     local out p s missing=""
     out=$(lint_page "$PAGE" 2>&1 | grep 'does not parse')
     if [ "${CI:-}" = true ]; then
-        for s in zsh fish; do command -v "$s" > /dev/null 2>&1 || missing="$missing $s"; done
+        for s in zsh fish; do
+            command -v "$s" > /dev/null 2>&1 && continue
+            if [ "$s" = fish ] && [ "$(uname -s)" = Darwin ]; then
+                echo "SKIP: guide_commands_parse_in_fish: macOS has no fish; the Linux CI job installs it and runs this check"
+                continue
+            fi
+            missing="$missing $s"
+        done
     fi
     if [ -n "$missing" ]; then
         bad "guide_commands_parse_in_bash_zsh_fish: CI=true and not installed:$missing, so the page was not parsed in it"

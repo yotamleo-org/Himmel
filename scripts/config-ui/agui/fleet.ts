@@ -471,6 +471,11 @@ function t3TreeOf(rows: LineageRow[], env: Record<string, string | undefined>, r
   } catch { return null; }
 }
 
+export function t3Nodes(opts: { script: string; env: Record<string, string | undefined> }, redact: (s: string) => string): T3Node[] | null {
+  const read = t3StoreOf(opts);
+  return read ? t3TreeOf(read.rows, opts.env, redact)?.nodes ?? null : null;
+}
+
 const pidsOf = (owned: OwnedPid[]) => {
   const shared = owned.filter((o) => o.shared).map((o) => o.pid);
   return { pids: owned.map((o) => o.pid), ...(shared.length ? { sharedPids: shared } : {}) };

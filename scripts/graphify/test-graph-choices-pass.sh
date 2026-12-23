@@ -86,7 +86,7 @@ cfg() {
 queue() { : >"$FX/queue"; local l; for l in "$@"; do printf '%s\n' "$l" >>"$FX/queue"; done; }
 
 run_pass() {
-  OUT="$(env -i PATH="$FX/bin:$BASE_PATH" HOME="$H" HIMMEL_CONFIG_DIR="$H/.himmel" XDG_DATA_HOME="$FX/xdg" \
+  OUT="$(env -i PATH="$FX/bin:$BASE_PATH" HOME="$H" TMPDIR="$TD" HIMMEL_CONFIG_DIR="$H/.himmel" XDG_DATA_HOME="$FX/xdg" \
     GRAPHMAP_BAT_DIR="$FX/bat" HIMMEL_CONFIG_AUDIT_DIR="$FX/audit" CADENCE_ALERT_FILE="$FX/alerts.log" \
     CADENCE_ALERT_DEDUPE_DIR="$FX/dedupe" CADENCE_ALERT_SEND_CMD="$FX/send.sh" FX="$FX" \
     GRAPH_CHOICES_AST_UPDATE="$FX/ast.sh" GRAPH_CHOICES_SEMANTIC_UPDATE="$FX/sem.sh" HIMMEL_TEST_FIXTURE=1 \
@@ -559,6 +559,20 @@ cad status
 has "K5 status says not armed" "$OUT" "not armed  HIMMEL-GraphChoices"
 cad arm --time 25:99
 check "K6 a bad time is refused" "$RC" 1
+cad disarm
+check "K6 disarm before the shadowing row" "$RC" 0
+mkdir -p "$FX/picked" "$FX/bunhome"
+printf '#!/bin/sh\nexit 0\n' >"$FX/picked/claude"
+cp "$FX/picked/claude" "$FX/bunhome/claude"
+cp "$FX/picked/claude" "$FX/bunhome/bun"
+chmod +x "$FX/picked/claude" "$FX/bunhome/claude" "$FX/bunhome/bun"
+base_path="$BASE_PATH"
+BASE_PATH="$FX/picked:$FX/bunhome:$base_path"
+cad arm
+BASE_PATH="$base_path"
+resolved="$(env -i PATH=/usr/bin:/bin sh -c "$(grep '^export PATH=' "$FX/bat-gc/graph-choices.sh")
+command -v claude")"
+check "K7 the runner resolves the claude chosen at arm, not one beside bun" "$resolved" "$FX/picked/claude"
 
 echo
 [ "$fails" -eq 0 ] && echo "all rows passed" || echo "$fails row(s) failed"

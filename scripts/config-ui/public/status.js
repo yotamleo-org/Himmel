@@ -1,103 +1,234 @@
-import { esc } from "./render.js";
-
+// The frame of the Status page, and the small DOM helpers its views share.
 export const STATUS_VIEWS = [["breakdown", "Breakdown"], ["live", "Live"], ["waves", "Waves"], ["workflow", "Workflow"]];
-export const STATUS_REFRESH_MS = 10_000;
-export const WORKFLOW_MODES = [["chain", "Whole chain"], ["main", "Main line"], ["step", "By short step"]];
 
-const age = (ms) => {
-  const m = Math.floor(Math.max(0, Number(ms) || 0) / 60_000);
-  return m < 1 ? "just now" : m < 120 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+export const make = (tag, cls, text) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
 };
-const seg = (attr, options, value, label) =>
-  `<div class="st-seg" role="group" aria-label="${esc(label)}">${options.map(([id, text]) =>
-    `<button type="button" class="st-btn" ${attr}="${esc(id)}" aria-pressed="${id === value}">${esc(text)}</button>`).join("")}</div>`;
-const pill = (cls, text) => `<span class="pill ${cls}">${esc(text)}</span>`;
-const prLabel = (pr) => (pr ? `${esc(pr.repo)}#${esc(pr.number)}${pr.draft ? " (draft)" : ""}` : "—");
-const empty = (text) => `<p class="sub st-empty">${esc(text)}</p>`;
-const table = (label, head, rows) =>
-  `<div class="tw"><table class="tbl" aria-label="${esc(label)}"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
-
-const holdChips = (holds) => holds.map((h) => pill(h.expired ? "fail" : "off", `${h.kind}${h.expired ? " · review due" : ""}`)).join(" ");
-
-const sourceBanner = (m) => {
-  const s = m.source;
-  if (s.state === "error") return `<p class="sub st-note" data-source="error">${esc(s.reason || "the state database could not be read")}</p>`;
-  const ing = s.lastIngest ? `Last complete ingest ${age(s.lastIngest.ageMs)}${s.stale ? " (stale)" : ""}.` : "No complete ingest is recorded yet (stale).";
-  if (s.state === "ok") return `<p class="sub" data-source="ok">${esc(ing)}</p>`;
-  return `<p class="sub st-note" data-source="${esc(s.state)}">${esc(/[.!?]$/.test(s.reason || "") ? s.reason : (s.reason || s.state) + ".")} ${esc(ing)}</p>`;
+export const btn = (cls, text, fn) => {
+  const b = make("button", cls, text);
+  b.type = "button";
+  if (fn) b.onclick = fn;
+  return b;
 };
+export const press = (b, on) => (b.setAttribute("aria-pressed", String(!!on)), b);
+export const has = (v) => v != null && v !== "";
+export const list = (v) => (has(v) ? String(v).split(",") : []);
+export const fmt = (n) => n.toLocaleString("en-US");
+export const many = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
+export const pct = (n, total) => {
+  const x = total ? (100 * n) / total : 0;
+  return (x > 0 && x < 1 ? "<1" : x > 99 && x < 100 ? ">99" : Math.round(x)) + "%";
+};
+/** One decimal, cut and not rounded, so 100% means that every ticket is done. */
+export const pctDone = (done, total) => (total ? Math.floor((1000 * done) / total) / 10 : 0) + "%";
 
-const bellPanel = (m) =>
-  `<section class="card st-needs" data-panel="needs"><div class="card-h"><h3>Needs you</h3></div>` +
-  (m.needs.items.length
-    ? `<ul>${m.needs.items.map((i) => `<li data-need="${esc(i.kind)}">${esc(i.label)}</li>`).join("")}</ul>`
-    : empty("Nothing needs you right now.")) + `</section>`;
-
-function breakdown(m) {
-  const max = Math.max(1, ...m.breakdown.stages.map((s) => s.count));
-  const groups = m.breakdown.base.map((b) => `<div class="st-group" data-group="${esc(b.label)}"><b>${esc(b.count)}</b><span>${esc(b.label)}</span></div>`).join("");
-  const bars = m.breakdown.stages.map((s) =>
-    `<div class="st-bar" data-stage="${esc(s.id)}"><span class="st-bar-l">${esc(s.label)}</span>` +
-    `<span class="st-bar-t"><i data-w="${Math.round((100 * s.count) / max)}"></i></span><b class="st-bar-n">${s.reported ? esc(s.count) : "–"}</b></div>`).join("");
-  const rows = m.tickets.map((t) =>
-    `<tr data-ticket="${esc(t.key)}"><td class="mono">${esc(t.key)}</td><td data-step="${esc(t.step)}">${esc(t.stepLabel)}</td><td>${prLabel(t.pr)}</td>` +
-    `<td>${holdChips(t.holds)}</td></tr>`);
-  return `<div class="st-groups">${groups}</div><div class="st-bars">${bars}</div>` +
-    (m.tickets.length ? table("Tickets", ["Ticket", "Step", "Pull request", "Holds"], rows) : empty("No tickets recorded in the state database."));
-}
-
-function live(m) {
-  const active = m.live.active.map((t) =>
-    `<tr data-ticket="${esc(t.key)}"><td class="mono">${esc(t.key)}</td><td>${esc(t.role)}</td><td>${esc(t.stepLabel)}</td><td>${prLabel(t.pr)}</td></tr>`);
-  const prs = m.live.prs.map((p) =>
-    `<tr data-pr="${esc(p.repo)}#${esc(p.number)}"><td class="mono">${esc(p.repo)}#${esc(p.number)}</td><td>${esc(p.branch)}</td><td>${esc(p.ticket || "no ticket")}</td><td>${p.is_draft ? "draft" : "open"}</td></tr>`);
-  const holds = m.live.holds.map((h) =>
-    `<tr data-hold="${esc(h.ticket)}"><td class="mono">${esc(h.ticket)}</td><td>${esc(h.kind)}</td><td>${esc(h.reason)}</td><td>${esc(h.how)}</td><td>${h.expired ? pill("fail", "review due") : pill("ok", "active")}</td></tr>`);
-  return `<section class="card"><h3>Working now</h3>${active.length ? table("Active tickets", ["Ticket", "Role", "Step", "Pull request"], active) : empty("No ticket is being worked on.")}</section>` +
-    `<section class="card"><h3>Open pull requests</h3>${prs.length ? table("Open pull requests", ["Pull request", "Branch", "Ticket", "State"], prs) : empty("No open pull requests.")}</section>` +
-    `<section class="card"><h3>Holds</h3>${holds.length ? table("Holds", ["Ticket", "Kind", "Reason", "How it is kept", "State"], holds) : empty("No active holds.")}</section>`;
-}
-
-function waves(m) {
-  const w = m.waves;
-  const cards = w.waves.map((x) =>
-    `<section class="card st-wave" data-wave="${esc(x.doc)}"><h3>${esc(x.order)}. ${esc(x.doc)} ${x.blocked ? pill("fail", `blocked by ${x.held.length}`) : pill("ok", "clear")}</h3>` +
-    `<p class="sub">${esc(x.repo)} · ${esc(x.total)} tickets · ${esc(x.inFlight)} in flight · ${esc(x.done)} done</p>` +
-    (x.tickets.length ? `<ul>${x.tickets.map((t) => `<li data-ticket="${esc(t.key)}"><span class="mono">${esc(t.key)}</span> ${esc(t.step)}</li>`).join("")}</ul>` : "") + `</section>`).join("");
-  const q = w.mergeQueue;
-  const tracks = w.tracks.length
-    ? table("Priority record", ["Track", "Priority", "Floor", "Merging"], w.tracks.map((t) =>
-      `<tr data-track="${esc(t.id)}"><td>${esc(t.title)}</td><td>${esc(t.priority)}</td><td>${esc(t.floor_pct)}%</td><td>${t.blocked ? pill("fail", "held") : pill("ok", "open")}</td></tr>`))
-    : "";
-  return (cards || empty("No queue document is active.")) +
-    `<section class="card" data-panel="capacity"><h3>Merge queue</h3><p class="sub">${esc(q.inFlight)} merging now · ${esc(q.intent)} waiting for test capacity · ${esc(q.unknown)} unsettled</p></section>` +
-    (tracks ? `<section class="card"><h3>Priority record</h3>${tracks}</section>` : "");
-}
-
-function workflow(m, ui) {
-  const stages = m.workflow.stages;
-  const mode = WORKFLOW_MODES.some(([id]) => id === ui.mode) ? ui.mode : "chain";
-  let body;
-  if (mode === "step") {
-    const rows = stages.flatMap((s) => s.subs.map((x) =>
-      `<tr data-step="${esc(x.id)}"><td>${esc(s.label)}</td><td>${esc(x.label)}</td><td class="n">${x.reported ? esc(x.count) : "not reported"}</td><td class="mono">${esc(x.keys.join(", "))}</td></tr>`));
-    body = table("Steps", ["Stage", "Short step", "Tickets", "Which"], rows);
-  } else {
-    const shown = mode === "main" ? stages.filter((s) => s.mainLine) : stages;
-    body = `<ol class="st-chain" data-mode="${mode}">${shown.map((s) =>
-      `<li class="st-node" data-stage="${esc(s.id)}"><div class="st-node-h"><b>${esc(s.label)}</b><span class="st-node-n">${s.reported ? esc(s.count) : "–"}</span></div>` +
-      (mode === "chain" ? `<ul>${s.subs.map((x) => `<li data-step="${esc(x.id)}">${esc(x.label)} <b>${x.reported ? esc(x.count) : "–"}</b></li>`).join("")}</ul>` : "") +
-      `<div class="st-gate" title="${esc(s.gateWhy)}">Gate: ${esc(s.gate)}</div></li>`).join("")}</ol>`;
+export const stageOf = (step) => step.split("/")[0];
+export const paint = (e, stage) => {
+  const token = `--step-${stage}`;
+  e.style.setProperty("--s", `var(${token})`);
+  return e;
+};
+export const sw = (stage) => paint(make("span", "w21-sw"), stage);
+export const chev = () => {
+  const e = make("span", "w21-chev");
+  e.setAttribute("aria-hidden", "true");
+  return e;
+};
+export const link = (href, text, cls = "w21-key") => {
+  if (!href) return make("span", cls, text);
+  const a = make("a", cls, text);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+};
+export const jiraLink = (model, key) => link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`, key);
+export const prLink = (model, pr, cls) => {
+  const base = model.prBase ?? "", own = !pr.repo || base.endsWith(`/${pr.repo}`);
+  const root = !base || own ? base : `${base.split("/").slice(0, 3).join("/")}/${pr.repo.split("/").map(encodeURIComponent).join("/")}`;
+  return link(root && `${root}/pull/${pr.number}`, own ? `PR #${pr.number}` : `${pr.repo}#${pr.number}`, cls);
+};
+export const typeChip = (type) => (type ? make("span", `w21-ty w21-ty-${type.toLowerCase().replace(/[^a-z]+/g, "-")}`, type) : make("span"));
+export const cap = (title, n, ...rest) => {
+  const c = make("div", "w21-cap");
+  c.append(make("b", "", title), n == null ? "" : fmt(n), ...rest);
+  return c;
+};
+export const seg = (label, options, value, fn) => {
+  const g = make("div", "w21-seg");
+  g.setAttribute("role", "group");
+  g.setAttribute("aria-label", label);
+  for (const [v, text] of options) g.append(press(btn("", text, () => fn(v)), v === value));
+  return g;
+};
+export const pick = (label, options, value, fn) => {
+  const s = make("select", "w21-pick");
+  s.setAttribute("aria-label", label);
+  for (const [v, text] of options) {
+    const o = make("option", "", text);
+    o.value = v;
+    s.append(o);
   }
-  return seg("data-st-mode", WORKFLOW_MODES, mode, "Workflow mode") + body;
+  s.value = String(value ?? "");
+  if (fn) s.onchange = () => fn(s.value);
+  return s;
+};
+/** The full text of a name that does not fit, or with `always` what a control means. */
+export const tip = (el, text, always) => {
+  if (text) {
+    el.dataset.tip = text;
+    if (always) el.dataset.tipAlways = "1";
+  }
+  return el;
+};
+
+const DAY = 86_400_000;
+export const dayOf = (iso, now) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+};
+export const span = (ms) => {
+  const m = Math.floor(Math.max(0, ms) / 60_000);
+  return m < 1 ? "less than a minute" : m < 120 ? many(m, "minute") : m < 2880 ? many(Math.floor(m / 60), "hour") : many(Math.floor(m / 1440), "day");
+};
+export const daysOld = (iso, now) => {
+  const ms = now - Date.parse(iso);
+  return Number.isFinite(ms) ? `${Math.max(0, Math.floor(ms / DAY))} d` : "–";
+};
+
+export const DROPPED = "done/dropped";
+export const STOP = new Set(["todo/waits", "built/vm", "built/held", "review/conflict", "checks/failing"]);
+export const RUNNING = ["agent", "built", "review", "checks", "go"];
+
+const INDEX = new WeakMap();
+/** What every view looks up: the shown tickets by key, who waits on whom, the epics and the steps. */
+export function indexOf(model) {
+  let ix = INDEX.get(model);
+  if (ix) return ix;
+  const all = [...model.tickets, ...(model.closed ?? [])], by = new Map(all.map((t) => [t.key, t])), waiting = new Map(), epics = new Set();
+  const wait = (blocker, key) => { if (waiting.has(blocker)) waiting.get(blocker).push(key); else waiting.set(blocker, [key]); };
+  for (const t of all) {
+    if (t.type === "Epic") epics.add(t.key);
+    for (const b of t.blockedBy ?? []) wait(b, t.key);
+  }
+  for (const [key, o] of Object.entries(model.outside)) {
+    if (o.type === "Epic") epics.add(key);
+    for (const b of o.blockedBy ?? []) wait(b, key);
+  }
+  const steps = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, { ...x, stage: s }])));
+  ix = { all, by, waiting, epics, steps };
+  INDEX.set(model, ix);
+  return ix;
+}
+export const outsideOf = (model, key) => (Object.hasOwn(model.outside, key) ? model.outside[key] : null);
+export const titleOf = (model, key) => indexOf(model).by.get(key)?.title ?? outsideOf(model, key)?.title ?? key;
+export const stepLabel = (model, step) => indexOf(model).steps.get(step)?.label ?? step;
+/** A blocker that is done, or that nobody knows, holds nothing. */
+export const openBlockers = (model, ticket) => (ticket.blockedBy ?? []).filter((k) => {
+  const t = indexOf(model).by.get(k);
+  return t ? stageOf(t.step) !== "done" : outsideOf(model, k)?.done === false;
+});
+export const meaning = (model, step) => model.chain?.tips?.steps?.[step]?.[1] ?? "";
+export const liveSteps = (stage) => stage.steps.filter((x) => x.live);
+/** The server sends no count for a step that it could not look for; nothing found is then not a zero. */
+export const stepCount = (step, n, say = fmt) => (n || step.count !== null ? say(n) : "–");
+export const versionName = (v) => (v.name === "none" ? "No version" : v.name);
+
+/** A peek at the tickets behind a number, drawn on hover by the page. */
+export function peek(el, stage, label, tickets, shares = []) {
+  el.onmouseenter = () => {
+    const pop = make("div", "w21-pop"), head = make("div", "w21-pop-h"), all = tickets();
+    head.append(sw(stage), make("span", "", label), make("span", "", many(all.length, "ticket")));
+    pop.append(head);
+    for (const [of, total] of shares) pop.append(make("div", "w21-pop-s", `${pct(all.length, total)} of ${of} (${fmt(total)})`));
+    for (const t of all.slice(0, 5)) pop.append(make("div", "w21-pop-t", t.title));
+    pop.append(make("div", "w21-pop-f", all.length > 5 ? `and ${fmt(all.length - 5)} more. Click to list them.` : "Click to list them."));
+    float(pop, el);
+  };
+  el.onmouseleave = unfloat;
+}
+let floating = null;
+export const unfloat = () => { floating?.remove(); floating = null; };
+export function float(box, el) {
+  const host = el.closest(".w21-status");
+  unfloat();
+  if (!host) return;
+  floating = box;
+  host.append(box);
+  const r = el.getBoundingClientRect(), w = host.getBoundingClientRect(), below = r.bottom - w.top + 8;
+  box.style.setProperty("left", `${Math.max(8, Math.min(r.left - w.left, w.width - box.offsetWidth - 8))}px`);
+  box.style.setProperty("top", `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(0, r.top - w.top - box.offsetHeight - 8) : below}px`);
 }
 
-const VIEW = { breakdown, live, waves, workflow };
+const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
+const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
+const STATE = { absent: "not there", disabled: "switched off", error: "could not be read" };
+/** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
+export function sourceLine(model, at, now, failed) {
+  const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
+  const add = (id, text, warn) => {
+    const e = make("span", warn ? "w21-warn" : "", text);
+    e.dataset.source = id;
+    e.dataset.state = model.sources[id]?.state ?? "error";
+    p.append(e);
+  };
+  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.`));
+  for (const [id, name] of Object.entries(SOURCE)) {
+    const s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
+    if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, true);
+    else if (id === "jira") add(id, old ? `${name} is ${old} old.` : `${name} does not say how old it is.`, s.stale);
+    else if (s.stale) add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be} of unknown age.`, true);
+  }
+  return p;
+}
 
-export function renderStatus(model, ui = {}) {
-  if (!model) return `<section class="card"><div class="card-h"><h2>Status</h2></div><p class="sub">loading…</p></section>`;
-  const view = VIEW[ui.view] ? ui.view : "breakdown";
-  const head = `<div class="card-h st-head"><h2>Status</h2>${seg("data-st-view", STATUS_VIEWS, view, "View")}` +
-    `<button type="button" class="st-bell" data-st-bell aria-expanded="${!!ui.bell}" aria-label="Needs you: ${esc(model.needs.count)}">Needs you <b data-bell-count>${esc(model.needs.count)}</b></button></div>`;
-  return `<section class="card st-page" data-view="${view}">${head}${sourceBanner(model)}${ui.bell ? bellPanel(model) : ""}<div class="st-body">${VIEW[view](model, ui)}</div></section>`;
+/** The seven stages as one line, the furthest first. `count` gives the tickets of a stage. */
+export function progress(model, count, go) {
+  const bar = make("div", "w21-prog");
+  for (const s of [...model.stages].reverse()) {
+    const n = count(s);
+    if (!n) continue;
+    const b = btn("", "", () => go({ view: "breakdown", t: "", step: liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id).join(",") }));
+    b.style.setProperty("flex", `${n} 0 0`);
+    paint(b, s.id);
+    b.dataset.stage = s.id;
+    b.setAttribute("aria-label", `${s.label}: ${fmt(n)}`);
+    bar.append(tip(b, `${s.label}: ${many(n, "ticket")}`, true));
+  }
+  return bar;
+}
+
+export function versionPick(model, go) {
+  if (!model.version || !model.versions.length) return null;
+  const options = model.versions.map((v) => [v.name, `${versionName(v)} · ${fmt(v.done)} of ${fmt(v.total)} done`]);
+  return pick("Version", options, model.version.name, (v) => go({ v }));
+}
+
+/**
+ * The head of every view. `trail` is [[name, fn or null]], `sub` the nodes under the title.
+ */
+export function pageHead({ ui, go, trail, title, sub, tail, back }) {
+  const head = make("header", "w21-head"), bar = make("div", "w21-bar1"), crumbs = make("nav", "w21-crumbs"), views = make("div", "w21-seg w21-views");
+  crumbs.setAttribute("aria-label", "Where you are");
+  if (back) crumbs.append(back);
+  trail.forEach(([name, fn], i) => {
+    if (i) crumbs.append(chev());
+    crumbs.append(tip(fn && i < trail.length - 1 ? btn("", name, fn) : make("span", "w21-here", name), name));
+  });
+  views.setAttribute("role", "group");
+  views.setAttribute("aria-label", "View");
+  for (const [id, label] of STATUS_VIEWS) {
+    const b = press(btn("", label, () => go({ view: id, t: "", sub: "" })), ui.view === id && !has(ui.t));
+    b.dataset.stView = id;
+    views.append(b);
+  }
+  bar.append(crumbs, views);
+  const line = make("div", "w21-sub");
+  line.append(...sub);
+  head.append(bar, make("h1", "", title), line, ...tail);
+  return head;
 }

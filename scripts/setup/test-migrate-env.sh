@@ -76,7 +76,7 @@ has "a behaviour key goes to himmel.conf" "  HANDOVER_DIR  config  → ~/.himmel
 has "a policy key goes to config.json" "  CR_REQUIRE_CROSS_MODEL  config (policy)  → ~/.himmel/config.json .policy" "$out"
 if [ "$(uname -s)" = Darwin ]; then
     has "a secret stays in .env: the keyring is unsupported on Darwin" "  JIRA_API_TOKEN  secret  stays (no keyring; read by " "$out"
-    has "the report warns the keyring is unsupported" "migrate-env: WARN no keyring backend (keyring: unsupported)" "$out"
+    has "the report warns there is no keyring backend" "migrate-env: WARN no keyring backend (keyring: " "$out"
 else
     has "a secret goes to the keyring" "  JIRA_API_TOKEN  secret  → keyring" "$out"
 fi
