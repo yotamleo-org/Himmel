@@ -121,13 +121,18 @@ test("a reader process that dies is a 503, never an endless wait, and the defaul
 });
 
 (process.platform === "win32" ? test.skip : test)("the hard limit also ends a subprocess the reader is blocked on", async () => {
-  const w = world({ HIMMEL_TOOL_HEALTH_WAIT_MS: "20000", HIMMEL_TOOL_HEALTH_LIMIT_MS: "1000" }), entry = join(w.root, "blocked.ts"), nap = `37.${process.pid}`;
+  const w = world({ HIMMEL_TOOL_HEALTH_WAIT_MS: "20000", HIMMEL_TOOL_HEALTH_LIMIT_MS: "5000" }), entry = join(w.root, "blocked.ts"), nap = `37.${process.pid}`;
   writeFileSync(entry, `import { spawnSync } from "node:child_process";\nprocess.on("message", () => spawnSync("sleep", ["${nap}"]));\n`);
   const runner = createToolHealthRunner(entry);
   undo.push(() => runner.stop());
-  expect((await runner.read(w.env, w.repo, new URLSearchParams(), NOW)).status).toBe(504);
+  const napping = () => spawnSync("pgrep", ["-f", `^sleep ${nap}$`]).status === 0;
+  const reply = runner.read(w.env, w.repo, new URLSearchParams(), NOW);
+  let started = false;
+  for (let i = 0; i < 40 && !(started = napping()); i++) await Bun.sleep(100);
+  expect(started).toBe(true);
+  expect((await reply).status).toBe(504);
   await Bun.sleep(200);
-  expect(spawnSync("pgrep", ["-f", `^sleep ${nap}$`]).status).toBe(1);
+  expect(napping()).toBe(false);
 });
 
 test("the T3 read takes only the asked window from the store and folds equal rows into one", () => {

@@ -1,6 +1,7 @@
 // tool-health-runner.ts — the server's side of GET /api/tool-health: one child process, one job at a time.
 // Equal requests share a job. A request gives up after the wait (504) while its job runs on for the next request,
 // and a job past the hard limit is killed with the child, which returns all of its memory to the station.
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { Job } from "./tool-health-worker";
 
@@ -35,11 +36,11 @@ export function createToolHealthRunner(entry = join(import.meta.dir, "tool-healt
     task.settle(built);
     pump();
   };
-  const drop = () => { const c = child; child = null; if (!c) return; try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); } };
+  const drop = () => { const c = child; child = null; if (!c) return; spawnSync("pkill", ["-KILL", "-P", String(c.pid)]); c.kill("SIGKILL"); };
   const start = () => {
     spawns++;
     const c = Bun.spawn([process.execPath, entry], {
-      stdin: "ignore", stdout: "ignore", stderr: "inherit", detached: true,
+      stdin: "ignore", stdout: "ignore", stderr: "inherit",
       ipc(m: { id: number; body?: string; error?: string; ms?: number }) {
         if (child !== c || m.id !== running?.task.job.id) return;
         finish(typeof m.body === "string" ? { body: m.body } : { failed: m.error || "no answer" }, m.ms);
