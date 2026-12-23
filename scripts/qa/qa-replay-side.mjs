@@ -2,7 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from '
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { LOG_LIMIT, REPO, blobOf, cleanEnv, diffPaths, git, runBounded } from './qa-lib.mjs';
+import { REPO, blobOf, cleanEnv, diffPaths, git, runBounded } from './qa-lib.mjs';
 import { SELF as PROXY, serveProxy } from './qa-install-proxy.mjs';
 
 const SLOT = '. "$1" || exit 70; shift; trap suite_sem_release EXIT; suite_sem_acquire suite "qa replay" || exit 75; "$@"';
@@ -28,7 +28,7 @@ export function sandbox({ writable, readable }) {
 
 export function classifyReplay({ exit, timedOut, error, logLimitHit, output }, breach, run = null) {
   if (error) return { outcome: 'error', infra: 'replay-error', lines: [`did not start (${error})`] };
-  if (logLimitHit) return { outcome: 'error', infra: 'replay-error', lines: [`hit the log limit of ${LOG_LIMIT / 1024 / 1024} MiB`] };
+  if (logLimitHit) return { outcome: 'error', infra: 'replay-error', lines: ['hit the log limit'] };
   if (timedOut) return { outcome: 'error', infra: 'replay-timeout', lines: ['ran out of time'] };
   if (exit === 0) return { outcome: 'pass', lines: [] };
   if (exit === 75) return { outcome: 'error', infra: 'capacity', lines: ['no suite slot was free'] };
