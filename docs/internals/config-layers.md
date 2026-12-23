@@ -210,7 +210,10 @@ config loud and recoverable:
   An unaudited deletion, truncation or key loss alerts the operator's DM and
   every live chief inbox, naming the file, the lost keys and the newest backup
   that holds them. `config-audit.sh accept` takes the live set as healthy after a
-  deliberate hand edit.
+  deliberate hand edit. Each pass is counted in
+  `~/.himmel/state/config-audit/watch-days.jsonl`, one row per UTC day (passes,
+  failed passes, alerts, gaps over ten minutes; 60 days kept, no key names or
+  values); `config-audit.sh week` prints the last seven days.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
   The operator restores from Telegram with `/config restore <id> <code>`
   (`scripts/telegram/README.md`). The code is a TOTP from a separate seed,

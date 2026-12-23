@@ -778,7 +778,7 @@ has "20h week prints the day counts" "2026-03-01  first 12:00:00Z  last 12:03:00
 has "20h a day with no pass is named" "2026-02-28  no passes" "$out"
 has "20h a gap inside the window is named" "gap 2026-03-01T12:03:00Z to 2026-03-02T00:00:00Z (717 min)" "$out"
 has "20h a gap from the window start is named" "gap 2026-02-24T00:00:00Z to 2026-03-01T12:00:00Z" "$out"
-lacks "20h five minutes since the last pass is no gap" "to 2026-03-02T00:05:00Z" "$out"
+has "20h five minutes since the last pass is no gap" "gaps over ten minutes: 2" "$out"
 has "20h the retired key alert is listed apart" "naming only the retired TELEGRAM_GROUP_CHAT_ID: 1" "$out"
 has "20h the other alert is counted" "other alerts: 1" "$out"
 lacks "20h week prints no value" "$CANARY" "$out"
