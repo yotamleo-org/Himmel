@@ -43,9 +43,14 @@ claude_lane_egress() {
     prev="$d"; d="${d%/*}"; [ -n "$d" ] || d=/
   done
   if [ "$corpus" != salus ]; then
+    # shellcheck source=../guardrails/phi-egress-lib.sh
+    . "$_CLAUDE_LANE_DIR/../guardrails/phi-egress-lib.sh" 2>/dev/null || {
+      echo "claude-lane: REFUSED - cannot load the PHI guard lib (fail closed)" >&2; return 3; }
     for list in phi-roots egress-denylist; do
       list="${CLAUDE_GLM_CONFIG_DIR:-$HOME/.config/claude-glm}/$list"
-      [ -e "$list" ] || continue
+      _guard_phi_dir_provable "${list%/*}" || {
+        echo "claude-lane: REFUSED - the folder of guard config $list cannot be proven (fail closed)" >&2; return 3; }
+      [ -e "$list" ] || [ -L "$list" ] || continue
       if ! { [ -f "$list" ] && [ -r "$list" ]; }; then
         echo "claude-lane: REFUSED - guard config $list is unreadable (fail closed)" >&2; return 3
       fi

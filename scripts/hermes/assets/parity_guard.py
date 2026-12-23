@@ -50,6 +50,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import stat
 import sys
 import time
 import urllib.parse
@@ -936,11 +937,33 @@ def _salus_marked(ap: str) -> bool:
     return False
 
 
+def _dir_provable(d: str) -> bool:
+    """False when a list in `d` cannot be proven absent: os.path.exists is False
+    on EACCES. A local copy: this file is deployed without the himmel checkout."""
+    while True:
+        try:
+            os.lstat(d)
+            break
+        except FileNotFoundError:
+            up = os.path.dirname(d) or "."
+            if up == d:
+                return True
+            d = up
+        except OSError:
+            return False
+    try:
+        return stat.S_ISDIR(os.stat(d).st_mode) and os.access(d, os.X_OK)
+    except OSError:
+        return False
+
+
 def _under_any_root(ap: str, listfile: str) -> str:
     """'hit' | 'miss' | 'unreadable' — is absolute `ap` a listed root or a
     descendant of one? Mirrors phi-egress-guard.ts pathUnderAny (fail-closed
     tri-state)."""
-    if not os.path.exists(listfile):
+    if not _dir_provable(os.path.dirname(listfile)):
+        return "unreadable"
+    if not os.path.lexists(listfile):
         return "miss"
     try:
         if not os.path.isfile(listfile):
@@ -989,7 +1012,9 @@ def terminal_phi_egress_reason(cmd_norm: str):
                 "prevent cloud egress.")
     for name in PHI_ROOT_LISTS:
         listfile = os.path.join(PHI_CONFIG_DIR, name)
-        if not os.path.exists(listfile):
+        if not _dir_provable(PHI_CONFIG_DIR):
+            return f"PHI root list {listfile} unreadable — failing closed."
+        if not os.path.lexists(listfile):
             continue
         try:
             if not os.path.isfile(listfile):

@@ -14,6 +14,9 @@ import stat
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'guardrails'))
+from phi_list_paths import phi_dir_provable  # noqa: E402
+
 YES, NO = 0, 10
 
 
@@ -34,6 +37,8 @@ def _dir_marked(d):
             return True
     for cfg, name in _lists():
         f = os.path.join(cfg, name)
+        if not phi_dir_provable(cfg):
+            return True
         if not os.path.lexists(f):
             continue
         try:
