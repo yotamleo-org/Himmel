@@ -230,6 +230,56 @@ else
     chmod 755 "$LOCKED"
 fi
 
+record_kept() {
+    jq -e --arg spec "$SPEC" --arg project "$1" \
+        '.plugins[$spec] == [{scope:"project",projectPath:$project,installPath:"cached copy",version:"d95debbaef15"}]' \
+        "$HIMMEL_INSTALLED_PLUGINS_JSON"
+}
+check_unverifiable() {
+    local label="$1" project="$2" at="$3"
+    fixture "$project"
+    run_case
+    check "$label dry-run registry byte-identical" cmp -s "$TMP/before.json" "$HIMMEL_INSTALLED_PLUGINS_JSON"
+    check "$label dry-run keep notice printed" grep -Fq \
+        "keep: $SPEC project-scope record kept — cannot verify $project (ancestor $at not accessible)" "$TMP/output"
+    run_case --apply
+    check "$label record preserved" record_kept "$project"
+    check "$label keep notice printed" grep -Fq \
+        "keep: $SPEC project-scope record kept — cannot verify $project (ancestor $at not accessible)" "$TMP/output"
+}
+
+echo '== project behind a dangling symlink =='
+ln -s "$TMP/no such target" "$TMP/dangling link"
+check_unverifiable 'dangling symlink ancestor' "$TMP/dangling link/proj" "$TMP/dangling link"
+check_unverifiable 'dangling symlink project path' "$TMP/dangling link" "$TMP/dangling link"
+
+echo '== project behind a symlink to an executable file =='
+: > "$TMP/program"
+chmod 755 "$TMP/program"
+ln -s "$TMP/program" "$TMP/file link"
+check_unverifiable 'file symlink ancestor' "$TMP/file link/proj" "$TMP/file link"
+
+echo '== project behind a symlink into an inaccessible directory =='
+if [ "$(id -u)" -eq 0 ]; then
+    echo 'SKIP: symlink into an inaccessible directory — running as root'
+else
+    mkdir -p "$TMP/sealed/target/proj"
+    ln -s "$TMP/sealed/target" "$TMP/sealed link"
+    chmod 000 "$TMP/sealed"
+    check_unverifiable 'unfollowable symlink ancestor' "$TMP/sealed link/proj" "$TMP/sealed link"
+    check_unverifiable 'unfollowable symlink project path' "$TMP/sealed link" "$TMP/sealed link"
+    chmod 755 "$TMP/sealed"
+fi
+
+echo '== gone project behind a followable symlink is still dropped =='
+mkdir -p "$TMP/open target"
+ln -s "$TMP/open target" "$TMP/open link"
+fixture "$TMP/open link/proj"
+run_case --apply
+# shellcheck disable=SC2016 # This variable belongs to jq.
+check 'gone project behind followable symlink dropped' jq -e --arg spec "$SPEC" \
+    'all(.plugins[$spec][]?; .scope != "project")' "$HIMMEL_INSTALLED_PLUGINS_JSON"
+
 echo '== concurrent registry write during prune =='
 fixture "$GONE"
 jq '.plugins["concurrent@writer"] = [{scope:"user"}]' "$TMP/before.json" > "$TMP/expected.json"

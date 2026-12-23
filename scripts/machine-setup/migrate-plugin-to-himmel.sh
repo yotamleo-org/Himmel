@@ -86,11 +86,12 @@ for spec in "${SPECS[@]}"; do
         while IFS= read -r project_path; do
             [ -z "$project_path" ] && continue
             if [ ! -e "$project_path" ]; then
-                a=$(dirname "$project_path")
+                a=$project_path
                 while [ ! -e "$a" ] && [ "$a" != / ] && [ "$a" != . ]; do
+                    [ -L "$a" ] && break
                     a=$(dirname "$a")
                 done
-                if [ ! -r "$a" ] || [ ! -x "$a" ]; then
+                if [ ! -r "$a" ] || [ ! -x "$a" ] || { [ -L "$a" ] && [ ! -d "$a" ]; }; then
                     echo "keep: $spec project-scope record kept — cannot verify $project_path (ancestor $a not accessible)"
                     continue
                 fi
