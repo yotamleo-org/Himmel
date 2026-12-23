@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A review panel run whose origin/main advances mid-run completes against the base captured at start and spends one round, and a run whose own checkout moves, on the first attempt or on the retry, exits 7 and gives its round back so the counter is unchanged
 # verify: fix
-# mutate: scripts/cr/panel-first-pass.sh:483
+# mutate: scripts/cr/panel-first-pass.sh:510
 set -u
 # not-shown: a live PR round with a real critic while origin/main advances (https://git-scm.com/docs/git-merge-base); the suite stubs the critic
 
