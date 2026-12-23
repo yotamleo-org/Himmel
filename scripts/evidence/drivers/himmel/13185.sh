@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: usage-compute.sh starts no more jq and node processes for 45 transcripts than for 5 (within 10), and the suite's 600-doc check passes on the real reader and fails when the reader is slowed or opens every doc twice (https://github.com/yotamleo-org/Himmel)
 # verify: fix
-# mutate: scripts/usage/window-pass.mjs::keys.push(
+# mutate: scripts/usage/window-pass.mjs::writeFileSync(a.files, planned);
 # not-shown: the CI runner's own clock, the rest of test-usage.sh, the ci-minutes.sh batching, --store runs and live transcripts; every session and doc is a synthetic fixture (https://github.com/yotamleo-org/Himmel)
 set -u
 
