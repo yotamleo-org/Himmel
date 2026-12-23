@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/qmd/qmd-jina-gate.mjs::if (!dirProvable(cfgDir)) throw
 # not-shown: a real outbound request to Jina or OpenRouter; only the local refusal is run (https://jina.ai/embeddings, https://openrouter.ai/docs)
+# billed-exempt: runs only local refusal checks; the claude lane line calls the egress check, never a model
 set -u
 
 cd "${EVIDENCE_REPO:-.}" || { echo "setup: no checkout"; exit 2; }
