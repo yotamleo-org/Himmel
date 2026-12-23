@@ -167,7 +167,7 @@ capped 45 301 300 '' '    FAIL  1: a'
 run 44 --against 45
 is "another cap with a case line is DIFFERENT" 1 DIFFERENT
 
-printf '  FAIL  1: \033]52;c;QUJD\007a\033[31mb\033Pzz\033\\c\007d\re\302\233\063\061mf\342\200\256g\177h\033(B\n' > "$T/x"
+printf '  FAIL  1: \033]52;c;QUJD\007a\033[31mb\033Pzz\033\\c\007d\re\302\233\063\061mf\342\200\256g\177\302\255h\033(B\n' > "$T/x"
 echo 'FAIL: 1 case(s) failed' >> "$T/x"
 joblog 61 "$T/x" "$(printf 'scripts/a/\033]0;t\007test-a.sh')"
 clean() {
@@ -183,6 +183,7 @@ printf '#!/usr/bin/env bash\nprintf "gh: \\033]0;owned\\007 not found\\n" >&2\ne
 chmod +x "$T/err/gh" || exit 1
 out="$(PATH="$T/err:$PATH" TMPDIR="$T" bash "$tool" 7 2>&1)"; rc=$?
 exits "a failed fetch is exit 2" 2
+has "the error text is kept" "not found"
 if clean; then ok "the error text holds no control character"; else no "the error text holds no control character"; fi
 
 cp "$T/bin/gh" "$T/nopy/gh" || exit 1
@@ -196,6 +197,90 @@ joblog 63 "$T/y" "$suite"
 cat "$T/jobs/62.log" "$T/jobs/63.log" > "$T/jobs/64.log"
 run 64
 is "one suite with two different dumps is unknown" 2 "64	$suite	$cut_line"
+
+unk() { printf '%s\t%s\tunknown: case cut off, read the failed-logs artifact' "$1" "$suite"; }
+block() {
+  printf '[FAIL] %s (rc=%s, 9s)\n----- last 100 lines -----\n' "$suite" "$1"
+  shift
+  printf '    %s\n' "$@" 'FAIL: 1 case(s) failed'
+  printf '%s\n' '--------------------------'
+}
+summary() { printf '== Summary ==\nFailed suites:\n  %s (rc=1)\n' "$suite"; }
+
+{ block 1 '  FAIL  1: a'; printf '[FAIL] %s (rc=1, 9s)\n' "$suite"; summary; } > "$T/jobs/71.log"
+run 71
+is "a second header without its dump is unknown" 2 "$(unk 71)"
+{ block 1 '  FAIL  1: a'; block 1 '  FAIL  2: b'; block 1 '  FAIL  1: a'; summary; } > "$T/jobs/72.log"
+run 72
+is "dumps A, B, A stay unknown" 2 "$(unk 72)"
+
+retried() {
+  printf '[RETRY] %s failed (rc=%s); re-running it once\n----- first attempt, last 40 lines -----\n' "$suite" "$2"
+  printf '    %s\n' "$3" 'FAIL: 1 case(s) failed'
+  { printf '%s\n' '--------------------------'; block 1 '  FAIL  1: a'; summary; }
+}
+retried 73 1 '  FAIL  1: a' > "$T/jobs/73.log"
+run 73
+is "two attempts that agree are read" 0 "73	$suite	1	1: a	-"
+retried 74 1 '  PASS  9' > "$T/jobs/74.log"
+run 74
+is "a first attempt whose case was cut leaves the last one" 0 "74	$suite	1	1: a	-"
+retried 75 1 '  FAIL  2: b' > "$T/jobs/75.log"
+run 75
+is "a first attempt that failed another case is unknown" 2 "$(unk 75)"
+retried 76 124 '  PASS  9' > "$T/jobs/76.log"
+run 76
+is "a first attempt with another exit code is unknown" 2 "$(unk 76)"
+
+retried 77 1 '  home-canary: FAIL first only' > "$T/jobs/77.log"
+run 77
+is "a canary line only the first attempt shows is unknown" 2 "$(unk 77)"
+retried 78 124 '  PASS  9' | sed '/^----- first attempt/,/^-\{26\}$/d' > "$T/jobs/78.log"
+run 78
+is "a retry line without its tail still counts its exit code" 2 "$(unk 78)"
+
+pair "random ten-character folders after tmp. are SAME" 0 '  FAIL  9: left /ci/tmp.AbCdE12345/f' '  FAIL  9: left /ci/tmp.ZyXwV98765/f'
+pair "an ordinary word after tmp. stays" 1 '  FAIL  9: left /ci/tmp.background/f' '  FAIL  9: left /ci/tmp.foreground/f'
+pair "a name outside a path is content" 1 '  FAIL  9: run-lane01 lost' '  FAIL  9: run-lane02 lost'
+pair "an arrow inside a canary reason is content" 1 \
+  '  FAIL  9: x ==> /ci/a.out <== home-canary: FAIL old==> one' \
+  '  FAIL  9: x ==> /ci/a.out <== home-canary: FAIL old==> two'
+pair "an unfinished escape sequence drops no text" 1 "$(printf '  FAIL  9: got \033]one')" "$(printf '  FAIL  9: got \033]two')"
+pair "a canary line above the case is read" 1 \
+  "$(printf '  home-canary: FAIL one\n  PASS 8\n  FAIL  9: x')" "$(printf '  home-canary: FAIL two\n  PASS 8\n  FAIL  9: x')"
+
+two() {
+  local name=$1 want=$2 first=$3
+  run 81 --against 82
+  is "$name" "$want" "$first"
+}
+{ block 1 '  FAIL  1: a'; summary; } > "$T/jobs/81.log"
+{ block 139 '  FAIL  1: a'; summary; } > "$T/jobs/82.log"
+two "another exit code of the suite is DIFFERENT" 1 DIFFERENT
+{ block 1 '  FAIL  1: a'; printf '[LIVE-STATE] %s — wrote the live ledger\n' "$suite"; summary; } > "$T/jobs/82.log"
+two "a live-state line of one job is DIFFERENT" 1 DIFFERENT
+{ block 1 '  FAIL  1: a'; summary; echo 'home-canary: FAIL honeytoken .env was read'; } > "$T/jobs/82.log"
+two "a canary line of the whole shard is DIFFERENT" 1 DIFFERENT
+has "the shard line is named" "honeytoken .env was read"
+{ block 1 '  FAIL  1: a'; summary; printf '##[error]Process completed with exit code 1.\n%.0s' 1 2; } > "$T/jobs/82.log"
+two "a job with a second failed step is not SAME" 2 "$cut_line"
+{ block 1 '  FAIL  1: a'; summary; echo '  scripts/z/test-z.sh (killed)'; } > "$T/jobs/82.log"
+two "an unreadable summary entry is not SAME" 2 "$cut_line"
+
+{
+  printf '[FAIL] %s (rc=1, 9s)\n----- last 100 lines -----\n' "$suite"
+  echo '    FAIL  1: a'
+  seq 1 98 | sed 's/^/      PASS  /'
+  echo 'another stream'
+  printf '%s\n' '--------------------------'
+  summary
+} > "$T/jobs/83.log"
+run 83
+is "a tail with another stream's line in it still counts as full" 2 "$(unk 83)"
+{ printf '%s\n' '  FAIL  1: a' '    FAIL  nested'; seq 1 98 | sed 's/^/  PASS  /'; echo 'FAIL: 1 case(s) failed'; } > "$T/x"
+joblog 84 "$T/x" "$suite"
+run 84
+is "a full tail with another number of case lines than counted is unknown" 2 "$(unk 84)"
 
 run 99 --against $bait
 exits "an unreadable job is exit 2" 2
