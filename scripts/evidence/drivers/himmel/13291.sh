@@ -24,6 +24,7 @@ scan() {
 }
 scan off || fail "the scan refuses the line that turns the key store off"
 scan on && fail "the scan accepts a line that turns the key store on"
+grep -q "^driver-secret-path .*:3$" "$w/on.out" || fail "the scan refuses the line for another reason"
 
 echo "2. run drivers directly, with a stand-in key-store tool that counts its calls"
 mkdir -p "$w/bin" "$w/home"

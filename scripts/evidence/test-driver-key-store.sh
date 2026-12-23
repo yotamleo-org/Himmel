@@ -15,6 +15,8 @@ fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 bad() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 
+name_of() { local n="${1#"$HERE/drivers/"}"; n="${n#"$w/"}"; n="${n%.sh}"; printf '%s\n' "${n//\//-}"; }
+
 run_counted() {
     local driver="$1" d="$w/$2"
     mkdir -p "$d/bin" "$d/home" "$d/tmp"
@@ -33,15 +35,16 @@ sed 's/NODE_ENV: "test", //' "$HERE/drivers/himmel/12654.sh" > "$w/without-setti
 
 while IFS= read -r driver; do
     while [ "$(jobs -rp | wc -l)" -ge 4 ]; do sleep 0.2; done
-    run_counted "$driver" "$(basename "$driver" .sh)" &
+    run_counted "$driver" "$(name_of "$driver")" &
 done <<< "$drivers
 $w/without-setting.sh"
 wait
 
 while IFS= read -r driver; do
-    name="$(basename "$driver" .sh)"
+    name="$(name_of "$driver")"
     calls="$(grep -c . "$w/$name/calls")"
-    if [ "$calls" -eq 0 ]; then pass "$name asks the key store 0 times (exit $(cat "$w/$name/rc"))"; else bad "$name asks the key store $calls times"; fi
+    if [ "$(cat "$w/$name/rc")" -ne 0 ]; then bad "$name does not hold, so its call count proves nothing: $(tail -n 1 "$w/$name/log")"; fi
+    if [ "$calls" -eq 0 ]; then pass "$name asks the key store 0 times"; else bad "$name asks the key store $calls times"; fi
 done <<< "$drivers"
 
 calls="$(grep -c . "$w/without-setting/calls")"
